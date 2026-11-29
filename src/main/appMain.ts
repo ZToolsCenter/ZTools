@@ -135,17 +135,20 @@ app.on('open-file', (event, filePath) => {
 // ========== 注册自定义协议为特权协议（必须在 app.ready 之前调用）==========
 registerIconScheme()
 
-// Windows 已在启动入口禁用硬件加速，其他平台继续在 app.ready 前读取用户设置。
-if (!platform.isWindows) {
-  try {
-    const settingsDoc = lmdbInstance.get('ZTOOLS/settings-general')
-    if (settingsDoc?.data?.disableGpuAcceleration === true) {
-      app.disableHardwareAcceleration()
-      console.log('[Main] 已禁用 GPU 硬件加速（用户设置）')
-    }
-  } catch {
-    // 读取失败时保留 Electron 的默认 GPU 行为。
-  }
+// 在 app.ready 前从设备设置读取 GPU 模式；读取失败时保留各平台默认策略。
+let disableGpuAcceleration = false
+try {
+  disableGpuAcceleration =
+    lmdbInstance.get('ZTOOLS/settings-general')?.data?.disableGpuAcceleration === true
+} catch (error) {
+  console.warn('[Main] 读取 GPU 加速设置失败:', error)
+}
+if (disableGpuAcceleration) {
+  app.disableHardwareAcceleration()
+  console.log('[Main] 已禁用 GPU 硬件加速（用户设置）')
+} else if (platform.isWindows) {
+  // 保留 WebGL 等硬件能力，只让 Chromium 走软件图层合成以兼容 Win11 原生 Accent。
+  app.commandLine.appendSwitch('disable-gpu-compositing')
 }
 
 // 配置 electron-log

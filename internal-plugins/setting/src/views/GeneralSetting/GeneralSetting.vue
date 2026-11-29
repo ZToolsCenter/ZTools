@@ -294,6 +294,7 @@ const devToolsMode = ref<'right' | 'bottom' | 'undocked' | 'detach'>('detach')
 
 // 关闭 GPU 加速（兜底方案，修改后需重启生效）
 const disableGpuAcceleration = ref(false)
+const savingGpuAcceleration = ref(false)
 
 // 代理设置
 const proxyEnabled = ref(false)
@@ -1246,14 +1247,28 @@ async function handleDevToolsModeChange(): Promise<void> {
   }
 }
 
-// 处理关闭 GPU 加速开关变化
+/**
+ * 单独保存 GPU 启动策略，确认成功后提示重启。
+ * @returns 设置写入或界面状态恢复后结束的 Promise。
+ */
 async function handleDisableGpuAccelerationChange(): Promise<void> {
+  const disabled = disableGpuAcceleration.value
+  savingGpuAcceleration.value = true
   try {
-    await saveSettings()
+    // 合并设备设置，只更新 GPU 字段，保留其他页面写入的配置。
+    const settings = await window.ztools.internal.dbGet('settings-general')
+    const result = await window.ztools.internal.dbPut('settings-general', {
+      ...settings,
+      disableGpuAcceleration: disabled
+    })
+    if (!result?.ok) throw new Error(result?.message || result?.error || 'GPU 设置写入失败')
     info('设置已保存，重启应用后生效')
-    console.log('关闭 GPU 加速设置已更新:', disableGpuAcceleration.value)
   } catch (err) {
-    console.error('保存关闭 GPU 加速设置失败:', err)
+    disableGpuAcceleration.value = !disabled
+    console.error('保存 GPU 加速设置失败:', err)
+    error('保存 GPU 加速设置失败')
+  } finally {
+    savingGpuAcceleration.value = false
   }
 }
 
@@ -1385,7 +1400,7 @@ async function loadSettings(): Promise<void> {
       // 开发者工具位置
       devToolsMode.value = data.devToolsMode ?? 'detach'
       // GPU 加速控制
-      disableGpuAcceleration.value = data.disableGpuAcceleration ?? false
+      disableGpuAcceleration.value = data.disableGpuAcceleration === true
 
       // 代理配置
       proxyEnabled.value = data.proxyEnabled ?? false
@@ -1471,7 +1486,6 @@ async function saveSettings(): Promise<void> {
       // 数据库 IPC 同样只接收可结构化克隆的普通壁纸对象。
       searchWallpaper: normalizeSearchWallpaperConfig(searchWallpaper.value),
       devToolsMode: devToolsMode.value,
-      disableGpuAcceleration: disableGpuAcceleration.value,
       proxyEnabled: proxyEnabled.value,
       proxyUrl: proxyUrl.value,
       autoCheckUpdate: autoCheckUpdate.value,
@@ -2472,10 +2486,16 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="platform !== 'win32'" class="setting-item">
+      <div class="setting-item">
         <div class="setting-label">
-          <span>关闭 GPU 加速</span>
-          <span class="setting-desc"
+          <span id="gpu-acceleration-label">{{
+            platform === 'win32' ? '完全禁用 GPU 加速' : '关闭 GPU 加速'
+          }}</span>
+          <span v-if="platform === 'win32'" class="setting-desc">
+            默认仅关闭 GPU 图层合成，保留 3D
+            等硬件加速。遇到渲染兼容性问题时可开启此项，修改后需重启。
+          </span>
+          <span v-else class="setting-desc"
             >禁用硬件加速渲染，可解决白屏、渲染异常等 GPU 兼容性问题，修改后需重启应用生效</span
           >
         </div>
@@ -2484,6 +2504,8 @@ onUnmounted(() => {
             <input
               v-model="disableGpuAcceleration"
               type="checkbox"
+              aria-labelledby="gpu-acceleration-label"
+              :disabled="savingGpuAcceleration"
               @change="handleDisableGpuAccelerationChange"
             />
             <span class="toggle-slider"></span>

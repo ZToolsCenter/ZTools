@@ -32,6 +32,9 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
     expect(
       await app.evaluate(({ app }) => app.commandLine.hasSwitch('wm-window-animations-disabled'))
     ).toBe(true)
+    expect(
+      await app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-gpu-compositing'))
+    ).toBe(true)
     // Win10 和 Win11 都应实际使用软件合成，不以启动命令行作为判断依据。
     await expect
       .poll(() => app.evaluate(({ app }) => app.getGPUFeatureStatus().gpu_compositing))
@@ -57,7 +60,6 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
           const panelBackground = getComputedStyle(panel).backgroundColor
           if (${simulate}) dataset.material = material
           return {
-            showGpuAccelerationSetting: document.body.innerText.includes('关闭 GPU 加速'),
             material,
             internal,
             theme: window.ztools.getThemeInfo().windowMaterial,
@@ -73,7 +75,6 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
     const expectedBackground =
       expectedMaterial === 'acrylic' ? transparent : expect.stringMatching(solid)
     const expectedSettings = {
-      showGpuAccelerationSetting: false,
       material: expectedMaterial,
       internal: expectedMaterial,
       theme: expectedMaterial,
