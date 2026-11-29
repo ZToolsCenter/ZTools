@@ -248,6 +248,32 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
         panelBackground: transparent
       })
     }
+
+    // 用实际标题栏按钮关闭，确保保留宿主和迁移视图的销毁行为，而不是仅隐藏窗口。
+    const detachedHost = await app.browserWindow(detached)
+    const { windowId, viewId } = await detachedHost.evaluate((window) => ({
+      windowId: window.id,
+      viewId: (window.contentView.children[0] as Electron.WebContentsView).webContents.id
+    }))
+    // 隐藏可能仍置顶的搜索宿主，避免挡住分离窗口的标题栏。
+    await host.evaluate((window) => window.hide())
+    // 在下一轮事件循环激活按钮，避免合成鼠标事件仍在处理时销毁其页面。
+    const closeButton = detached.locator('button.close-btn')
+    await expect(closeButton).toBeVisible()
+    await closeButton.evaluate((button: HTMLButtonElement) => {
+      setTimeout(() => button.click(), 0)
+    })
+    await expect
+      .poll(() =>
+        app.evaluate(
+          ({ BrowserWindow, webContents }, ids) => ({
+            windowClosed: !BrowserWindow.fromId(ids.windowId),
+            viewClosed: !webContents.fromId(ids.viewId)
+          }),
+          { windowId, viewId }
+        )
+      )
+      .toEqual({ windowClosed: true, viewClosed: true })
   } finally {
     // 仅清理本用例创建的临时目录。
     await instance?.close()

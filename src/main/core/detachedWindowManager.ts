@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, Menu, WebContentsView } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { v4 as uuidv4 } from 'uuid'
 import databaseAPI from '../api/shared/database'
+import { WindowManager as NativeWindowManager } from './native/index.js'
+import { isWindows11 } from '../utils/windowUtils'
 import {
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
@@ -264,6 +266,10 @@ class DetachedWindowManager {
 
       if (isWindows) {
         initializeWindowsHostWindowMaterial(win)
+        if (isWindows11()) {
+          // 首次显示前指定原生圆角，避免 DWM 关闭过渡回退为直角矩形。
+          NativeWindowManager.setNativeWindowRoundedCorners(win.getNativeWindowHandle())
+        }
 
         // 设置插件窗口ID，避免任务栏窗口合并
         win.setAppDetails({
