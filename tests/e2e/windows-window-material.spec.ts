@@ -29,6 +29,13 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
       }
     })
     instance = app
+    expect(
+      await app.evaluate(({ app }) => app.commandLine.hasSwitch('wm-window-animations-disabled'))
+    ).toBe(true)
+    // Win10 和 Win11 都应实际使用软件合成，不以启动命令行作为判断依据。
+    await expect
+      .poll(() => app.evaluate(({ app }) => app.getGPUFeatureStatus().gpu_compositing))
+      .toBe('disabled_software')
 
     /**
      * 从设置 WebContentsView 读取实际样式和两个材质查询结果。
@@ -50,6 +57,7 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
           const panelBackground = getComputedStyle(panel).backgroundColor
           if (${simulate}) dataset.material = material
           return {
+            showGpuAccelerationSetting: document.body.innerText.includes('关闭 GPU 加速'),
             material,
             internal,
             theme: window.ztools.getThemeInfo().windowMaterial,
@@ -65,6 +73,7 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
     const expectedBackground =
       expectedMaterial === 'acrylic' ? transparent : expect.stringMatching(solid)
     const expectedSettings = {
+      showGpuAccelerationSetting: false,
       material: expectedMaterial,
       internal: expectedMaterial,
       theme: expectedMaterial,
@@ -100,7 +109,7 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
       .locator('.app-item,.list-item')
       .filter({ hasText: '通用设置' })
       .first()
-    if (windowsBuild >= 22621) {
+    if (expectedMaterial === 'acrylic') {
       const mainWindow = await app.browserWindow(page)
       const header = page.locator('.search-box')
       /**
@@ -161,8 +170,61 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
     }
 
     await searchInput.fill('通用设置')
-    await settingsResult.click()
+    const loadingSpinner = page.locator('.avatar-wrapper.loading')
+    if (expectedMaterial === 'acrylic') {
+      // 暂停真实设置页的主框架请求，让检查在视图挂载前完成，不依赖网络或机器速度。
+      const loadingGate = await app.evaluateHandle(async ({ session }, url) => {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        const requests = session.fromPartition('persist:setting').webRequest
+        let allowNavigation: (() => void) | undefined
+        requests.onBeforeRequest({ urls: [`${url}/*`], types: ['mainFrame'] }, (_details, done) => {
+          allowNavigation = () => done({})
+        })
+        return {
+          isWaiting: () => allowNavigation !== undefined,
+          release: () => {
+            requests.onBeforeRequest(null)
+            allowNavigation?.()
+          }
+        }
+      }, settingsUrl)
+      try {
+        await settingsResult.click()
+        await expect(loadingSpinner).toBeVisible()
+        await expect.poll(() => loadingGate.evaluate((gate) => gate.isWaiting())).toBe(true)
+        const host = await app.browserWindow(page)
+        expect(await host.evaluate((window) => window.contentView.children.length)).toBe(0)
+        // 宿主占位比标题栏高 1 DIP；分数缩放时允许 Electron 回报边界产生舍入误差。
+        const headerHeight = 58
+        const loadingHeight = headerHeight + 1
+        const rounding = (await page.evaluate(() => Number.isInteger(devicePixelRatio))) ? 0 : 2
+        await expect
+          .poll(async () => {
+            const { bounds, content } = await host.evaluate((window) => ({
+              bounds: window.getBounds().height,
+              content: window.getContentBounds().height
+            }))
+            const { viewport, body } = await page.evaluate(() => ({
+              viewport: innerHeight,
+              body: document.body.getBoundingClientRect().height
+            }))
+            return Math.max(
+              ...[bounds, content, viewport, body].map((height) => Math.abs(height - loadingHeight))
+            )
+          })
+          .toBeLessThanOrEqual(rounding)
+        await expect(page.locator('.search-box')).toHaveCSS('height', `${headerHeight}px`)
+      } finally {
+        await loadingGate.evaluate((gate) => gate.release())
+        await loadingGate.dispose()
+      }
+    } else {
+      await settingsResult.click()
+    }
     await expect.poll(readSettingsMaterial).toEqual(expectedSettings)
+    await expect(loadingSpinner).toHaveCount(0)
+    const host = await app.browserWindow(page)
+    expect(await host.evaluate((window) => window.contentView.children[0].getBounds().y)).toBe(58)
 
     // 分离时沿用插件页面，查询和样式须一起切换到新宿主。
     const [detached] = await Promise.all([

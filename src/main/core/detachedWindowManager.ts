@@ -245,7 +245,7 @@ class DetachedWindowManager {
         windowConfig.transparent = true
         windowConfig.vibrancy = 'fullscreen-ui'
       }
-      // 与主搜索窗口使用相同的合成路径，不让插件内容覆盖宿主材质。
+      // 分离后的窗口沿用主搜索窗口的原生 Accent 路径。
       else if (isWindows) {
         Object.assign(windowConfig, getWindowsHostWindowOptions())
         // 设置插件窗口独立图标
@@ -263,7 +263,7 @@ class DetachedWindowManager {
       const win = new BrowserWindow(windowConfig)
 
       if (isWindows) {
-        initializeWindowsHostWindowMaterial(win, windowConfig)
+        initializeWindowsHostWindowMaterial(win)
 
         // 设置插件窗口ID，避免任务栏窗口合并
         win.setAppDetails({

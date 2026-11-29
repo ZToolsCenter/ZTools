@@ -124,6 +124,7 @@ interface NativeAddon {
   activateWindow: (identifier: string | number) => boolean
   setNativeWindowAcrylic?: (hwnd: Buffer, dark: boolean) => boolean
   setNativeWindowFrameChanged?: (hwnd: Buffer) => boolean
+  setNativeWindowRoundedCorners?: (hwnd: Buffer) => boolean
   useAppKitWindowCornerMask?: () => boolean
   simulatePaste: () => boolean
   simulateKeyboardTap: (key: string, ...modifiers: string[]) => boolean
@@ -501,6 +502,16 @@ export class WindowManager {
       console.warn('[NativeWindowManager] 刷新 Windows 原生窗口边框失败:', error)
       return false
     }
+  }
+
+  /**
+   * 为窗口指定 Win11 原生圆角，不禁用窗口过渡。
+   * @param hwnd Electron 返回的原生窗口句柄。
+   * @returns DWM 接受设置时返回 true，否则返回 false。
+   */
+  static setNativeWindowRoundedCorners(hwnd: Buffer): boolean {
+    if (platform !== 'win32') return false
+    return (addon as NativeAddon | null)?.setNativeWindowRoundedCorners?.(hwnd) === true
   }
 
   /**

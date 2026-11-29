@@ -198,8 +198,7 @@ vi.mock('../../src/main/core/superPanelManager', () => ({
 }))
 
 vi.mock('../../src/main/utils/windowUtils', () => ({
-  getSystemWindowMaterial: vi.fn(() => 'none'),
-  getWindowsWindowOptions: vi.fn(() => ({}))
+  isWindows11: vi.fn(() => false)
 }))
 
 vi.mock('../../src/main/managers/pluginManager', () => ({

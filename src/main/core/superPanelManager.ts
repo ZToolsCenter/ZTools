@@ -15,8 +15,10 @@ import dndManager from './dndManager.js'
 import pluginsAPI from '../api/renderer/plugins.js'
 import windowManager from '../managers/windowManager.js'
 import clipboardManager, { type LastCopiedContent } from '../managers/clipboardManager.js'
-import { getWindowsWindowOptions } from '../utils/windowUtils.js'
-import { recordElectronWindowMaterial } from '../utils/windowMaterial'
+import {
+  getWindowsHostWindowOptions,
+  initializeWindowsHostWindowMaterial
+} from '../utils/windowMaterial'
 import providerManager from './provider/providerManager.js'
 import { filterSuperPanelPinnedCommands } from './superPanelPinnedCommands.js'
 import { decodeFileUrlToPath } from '../utils/common'
@@ -426,14 +428,12 @@ class SuperPanelManager extends MainWindowClient {
     if (process.platform === 'darwin') {
       windowConfig.transparent = true
       windowConfig.vibrancy = 'fullscreen-ui'
-    }
-    // 超级面板继续使用 Electron 的 Windows 背景材质。
-    else if (process.platform === 'win32') {
-      Object.assign(windowConfig, getWindowsWindowOptions())
+    } else if (process.platform === 'win32') {
+      Object.assign(windowConfig, getWindowsHostWindowOptions())
     }
 
     const win = new BrowserWindow(windowConfig)
-    recordElectronWindowMaterial(win, windowConfig.backgroundMaterial)
+    initializeWindowsHostWindowMaterial(win)
     registerCommandHost(win.webContents)
     win.webContents.on('did-start-loading', () => {
       // 重载页面丢失展示身份时，同步回收面板独立所有者下的快照。

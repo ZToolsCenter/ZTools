@@ -1,15 +1,13 @@
 import { EventEmitter } from 'node:events'
 import os from 'os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { app, nativeTheme } from 'electron'
+import { nativeTheme } from 'electron'
 import {
   applyHostWindowOpacity,
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
-  initializeWindowsHostWindowMaterial,
-  recordElectronWindowMaterial
+  initializeWindowsHostWindowMaterial
 } from '../../src/main/utils/windowMaterial'
-import { getWindowsWindowOptions } from '../../src/main/utils/windowUtils'
 
 const { applyAccent, refreshFrame } = vi.hoisted(() => ({
   applyAccent: vi.fn(),
@@ -18,7 +16,6 @@ const { applyAccent, refreshFrame } = vi.hoisted(() => ({
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 
 vi.mock('electron', () => ({
-  app: { commandLine: { hasSwitch: vi.fn(() => false) } },
   nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false })
 }))
 
@@ -41,20 +38,10 @@ function createWindow() {
   return { win, hwnd, host: win as unknown as Electron.BrowserWindow }
 }
 
-/**
- * 按当前测试的 Windows 版本构造并初始化 Accent 宿主。
- * @param host 窗口替身。
- * @returns 无返回值。
- */
-function initializeAccentWindow(host: Electron.BrowserWindow): void {
-  initializeWindowsHostWindowMaterial(host, getWindowsHostWindowOptions())
-}
-
 describe('Windows 窗口亚克力', () => {
   beforeEach(() => {
     Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'win32' })
     vi.spyOn(os, 'release').mockReturnValue('10.0.22000')
-    vi.mocked(app.commandLine.hasSwitch).mockReturnValue(false)
     Reflect.set(nativeTheme, 'shouldUseDarkColors', false)
     applyAccent.mockReset().mockReturnValue(true)
     refreshFrame.mockReset().mockReturnValue(true)
@@ -66,48 +53,25 @@ describe('Windows 窗口亚克力', () => {
     vi.restoreAllMocks()
   })
 
-  it('Build 22000 使用透明 HWND 上的原生 Accent', () => {
-    expect(getWindowsHostWindowOptions()).toEqual({
-      backgroundColor: '#00FFFFFF',
-      transparent: true,
-      show: false
-    })
-    expect(getWindowsWindowOptions()).toEqual({ backgroundColor: '#f4f4f4' })
-  })
-
-  it('Build 22621 起优先使用 Electron DWM，不启用透明窗口或原生 Accent', () => {
-    vi.mocked(os.release).mockReturnValue('10.0.22621')
-    const { win, host } = createWindow()
-    const options = getWindowsHostWindowOptions()
-    expect(options).toEqual({
-      backgroundColor: '#00000000',
-      backgroundMaterial: 'acrylic',
-      show: false
-    })
-    initializeWindowsHostWindowMaterial(host, options)
-    expect(getHostWindowMaterial(host)).toBe('acrylic')
-    expect(applyAccent).not.toHaveBeenCalled()
-    expect(win.getNativeWindowHandle).not.toHaveBeenCalled()
-    expect(applyHostWindowOpacity(host, 1)).toBe(false)
-    expect(win.setOpacity).not.toHaveBeenCalled()
-  })
-
-  it('Build 22621 禁用 GPU 时仍使用透明 HWND 上的原生 Accent', () => {
-    vi.mocked(os.release).mockReturnValue('10.0.22621')
-    vi.mocked(app.commandLine.hasSwitch).mockImplementation((name) => name === 'disable-gpu')
-    expect(getWindowsHostWindowOptions()).toEqual({
-      backgroundColor: '#00FFFFFF',
-      transparent: true,
-      show: false
-    })
-  })
+  it.each(['10.0.22000', '10.0.22621', '10.0.26300'])(
+    'Windows %s 在普通 HWND 创建后才启用原生 Accent',
+    (release) => {
+      vi.mocked(os.release).mockReturnValue(release)
+      const { win, host, hwnd } = createWindow()
+      expect(getWindowsHostWindowOptions()).toEqual({ backgroundColor: '#00FFFFFF', show: false })
+      expect(applyAccent).not.toHaveBeenCalled()
+      initializeWindowsHostWindowMaterial(host)
+      expect(applyAccent).toHaveBeenCalledExactlyOnceWith(hwnd, false)
+      expect(getHostWindowMaterial(host)).toBe('acrylic')
+      win.emit('closed')
+    }
+  )
 
   it('Windows 10 使用实色，不取句柄或调用原生入口', () => {
     vi.mocked(os.release).mockReturnValue('10.0.19045')
     const { win, host } = createWindow()
-    const options = getWindowsHostWindowOptions()
-    expect(options).toEqual({ backgroundColor: '#f4f4f4' })
-    initializeWindowsHostWindowMaterial(host, options)
+    expect(getWindowsHostWindowOptions()).toEqual({ backgroundColor: '#f4f4f4' })
+    initializeWindowsHostWindowMaterial(host)
     expect(win.getNativeWindowHandle).not.toHaveBeenCalled()
     expect(applyAccent).not.toHaveBeenCalled()
     expect(getHostWindowMaterial(host)).toBe('none')
@@ -118,10 +82,10 @@ describe('Windows 窗口亚克力', () => {
     const detached = createWindow()
     const fallback = createWindow()
     applyAccent.mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValueOnce(false)
-    initializeAccentWindow(main.host)
-    initializeAccentWindow(detached.host)
-    initializeAccentWindow(fallback.host)
-    initializeAccentWindow(main.host)
+    initializeWindowsHostWindowMaterial(main.host)
+    initializeWindowsHostWindowMaterial(detached.host)
+    initializeWindowsHostWindowMaterial(fallback.host)
+    initializeWindowsHostWindowMaterial(main.host)
     expect(refreshFrame).not.toHaveBeenCalled()
 
     // 边框刷新失败不应撤销已经设置成功的 Accent，重显时可以重试。
@@ -144,16 +108,13 @@ describe('Windows 窗口亚克力', () => {
   it('只有初始化成功的存活窗口才在明暗变化时重新应用 Accent', () => {
     const main = createWindow()
     const detached = createWindow()
-    const updater = createWindow()
     applyAccent.mockReturnValueOnce(true).mockReturnValueOnce(false)
-    initializeAccentWindow(main.host)
-    initializeAccentWindow(detached.host)
-    recordElectronWindowMaterial(updater.host, 'acrylic')
+    initializeWindowsHostWindowMaterial(main.host)
+    initializeWindowsHostWindowMaterial(detached.host)
     expect(applyAccent).toHaveBeenNthCalledWith(1, main.hwnd, false)
     expect(detached.win.setBackgroundColor).toHaveBeenCalledWith('#f4f4f4')
     expect(getHostWindowMaterial(main.host)).toBe('acrylic')
     expect(getHostWindowMaterial(detached.host)).toBe('none')
-    expect(getHostWindowMaterial(updater.host)).toBe('acrylic')
 
     Reflect.set(nativeTheme, 'shouldUseDarkColors', true)
     nativeTheme.emit('updated')
@@ -170,7 +131,7 @@ describe('Windows 窗口亚克力', () => {
 
   it('主题刷新失败时保留已经启用的材质及生效底色', () => {
     const { win, host } = createWindow()
-    initializeAccentWindow(host)
+    initializeWindowsHostWindowMaterial(host)
     applyAccent.mockReturnValueOnce(false)
     Reflect.set(nativeTheme, 'shouldUseDarkColors', true)
     nativeTheme.emit('updated')
@@ -183,8 +144,8 @@ describe('Windows 窗口亚克力', () => {
     const acrylic = createWindow()
     const fallback = createWindow()
     applyAccent.mockReturnValueOnce(true).mockReturnValueOnce(false)
-    initializeAccentWindow(acrylic.host)
-    initializeAccentWindow(fallback.host)
+    initializeWindowsHostWindowMaterial(acrylic.host)
+    initializeWindowsHostWindowMaterial(fallback.host)
 
     // 100% 和非默认值都不能触发原生宿主的分层样式。
     expect(applyHostWindowOpacity(acrylic.host, 1)).toBe(false)

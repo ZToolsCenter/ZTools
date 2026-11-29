@@ -28,7 +28,6 @@ import { useAppKitWindowCornerMask } from './core/native'
 import pluginManager from './managers/pluginManager'
 import windowManager from './managers/windowManager'
 import superPanelManager from './core/superPanelManager'
-import { disableWindowHardwareAcceleration } from './utils/windowMaterial'
 import { normalizeMacWindowBackground, type MacWindowBackground } from '@shared/macWindowBackground'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
@@ -136,16 +135,17 @@ app.on('open-file', (event, filePath) => {
 // ========== 注册自定义协议为特权协议（必须在 app.ready 之前调用）==========
 registerIconScheme()
 
-// ========== GPU 加速控制（必须在 app.ready 之前）==========
-// 硬件加速开关只能在 app ready 之前应用，所以需要提前直接读数据库。
-try {
-  const settingsDoc = lmdbInstance.get('ZTOOLS/settings-general')
-  if (settingsDoc?.data?.disableGpuAcceleration === true) {
-    disableWindowHardwareAcceleration()
-    console.log('[Main] 已禁用 GPU 硬件加速（用户设置）')
+// Windows 已在启动入口禁用硬件加速，其他平台继续在 app.ready 前读取用户设置。
+if (!platform.isWindows) {
+  try {
+    const settingsDoc = lmdbInstance.get('ZTOOLS/settings-general')
+    if (settingsDoc?.data?.disableGpuAcceleration === true) {
+      app.disableHardwareAcceleration()
+      console.log('[Main] 已禁用 GPU 硬件加速（用户设置）')
+    }
+  } catch {
+    // 读取失败时保留 Electron 的默认 GPU 行为。
   }
-} catch {
-  // 读取失败时忽略，保持默认行为（GPU 加速开启）
 }
 
 // 配置 electron-log

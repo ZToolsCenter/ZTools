@@ -28,20 +28,6 @@ function hasWindowsBuild(minimumBuild: number): boolean {
 }
 
 /**
- * 生成继续使用 Electron 内置材质的 Windows 窗口背景参数。
- * @returns 要传入 BrowserWindow 的背景颜色和可选材质。
- */
-export function getWindowsWindowOptions(): Pick<
-  Electron.BrowserWindowConstructorOptions,
-  'backgroundColor' | 'backgroundMaterial'
-> {
-  // Electron 内置背景材质从 22621 开始生效，与原生 Accent 的门槛不同。
-  return hasWindowsBuild(22621)
-    ? { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' }
-    : { backgroundColor: '#f4f4f4' }
-}
-
-/**
  * 打开文件选择窗口
  *
  * @param parentWindow 可用的父窗口；主窗口休眠时允许为空。

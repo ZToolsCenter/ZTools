@@ -29,6 +29,7 @@ import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
 import pluginManager from './pluginManager'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
 import {
@@ -69,7 +70,7 @@ interface AppShortcutLaunchContext {
  */
 class WindowManager {
   private mainWindow: BrowserWindow | null = null
-  private dwmMainWindowHeight: number | undefined
+  private mainWindowLayoutHeight: number | undefined
   private readonly sleep = new HiddenWindowSleep(() => this.destroyHiddenMainWindow())
   /**
    * 子窗口关闭后的下一轮事件循环中再检查父子关系。
@@ -491,6 +492,9 @@ class WindowManager {
     const settings = databaseAPI.dbGet('settings-general')
     this.setCompactMainWindowHeader(settings?.compactMainWindowHeader === true)
     const initialHeight = this.getMainWindowHeaderHeight()
+    // 基于展开后的窗口尺寸居中，避免窗口扩展时超出屏幕。
+    const x = displayX + Math.floor((width - WINDOW_WIDTH) / 2)
+    const y = displayY + Math.floor((height - WINDOW_DEFAULT_HEIGHT) / 2)
 
     // 根据平台设置不同的窗口配置
     const windowConfig: Electron.BrowserWindowConstructorOptions = {
@@ -499,9 +503,8 @@ class WindowManager {
       width: WINDOW_WIDTH,
       height: initialHeight,
       alwaysOnTop: true,
-      // 基于最大窗口高度计算居中位置，确保窗口扩展时不会超出屏幕
-      x: displayX + Math.floor((width - WINDOW_WIDTH) / 2),
-      y: displayY + Math.floor((height - WINDOW_DEFAULT_HEIGHT) / 2),
+      x,
+      y,
       frame: false, // 无边框
       resizable: false, // 禁止用户手动调整窗口大小
       maximizable: false, // 禁用最大化
@@ -526,8 +529,6 @@ class WindowManager {
     // 在创建 HWND 前选择与系统合成方式匹配的材质参数。
     else if (platform.isWindows) {
       Object.assign(windowConfig, getWindowsHostWindowOptions())
-      // Electron 34 的无边框 DWM 窗口需要保留可缩放边框，否则移动时会反复扣减内容高度。
-      if (windowConfig.backgroundMaterial === 'acrylic') windowConfig.resizable = true
     }
     // Linux 系统配置
     else if (platform.isLinux) {
@@ -538,14 +539,12 @@ class WindowManager {
     }
 
     this.mainWindow = new BrowserWindow(windowConfig)
-    this.dwmMainWindowHeight =
-      windowConfig.backgroundMaterial === 'acrylic' ? initialHeight : undefined
-    if (platform.isWindows) {
-      if (windowConfig.backgroundMaterial === 'acrylic') {
-        // 保留 DWM 所需的可缩放边框，只拦截用户拉伸，不影响搜索结果自动调整高度。
-        this.mainWindow.on('will-resize', (event) => event.preventDefault())
-      }
-      initializeWindowsHostWindowMaterial(this.mainWindow, windowConfig)
+    // Windows 拖动时继续使用应用请求的布局高度，而不是读回 DPI 舍入后的边界。
+    this.mainWindowLayoutHeight = platform.isWindows ? initialHeight : undefined
+    initializeWindowsHostWindowMaterial(this.mainWindow)
+    if (isWindows11()) {
+      // 在首次显示前指定原生圆角，避免 DWM 隐藏过渡回退为直角矩形。
+      NativeWindowManager.setNativeWindowRoundedCorners(this.mainWindow.getNativeWindowHandle())
     }
 
     // 强化置顶层级并允许在所有桌面和全屏应用上显示。
@@ -1227,22 +1226,23 @@ class WindowManager {
   }
 
   /**
-   * 判断当前主窗口是否通过记录的布局尺寸来避免 DWM 边界舍入累积。
-   * @returns 主窗口使用 Electron 内置 DWM 亚克力时返回 true。
+   * 判断主窗口移动时是否直接使用应用记录的布局尺寸。
+   * @returns Windows 主窗口已记录布局高度时返回 true。
    */
-  public usesDwmMainWindow(): boolean {
-    return this.dwmMainWindowHeight !== undefined
+  public tracksMainWindowLayoutSize(): boolean {
+    return this.mainWindowLayoutHeight !== undefined
   }
 
   /**
-   * 按应用布局调整主窗口，并保留 DWM 后续移动所用的逻辑高度。
-   * @param height 已按工作区约束的主窗口高度。
+   * 按应用布局调整主窗口，并记录 Windows 拖动时使用的高度。
+   * @param height 已按工作区约束的主窗口高度（DIP）。
    * @returns 无返回值。
    */
   public resizeMainWindow(height: number): void {
     if (!this.mainWindow) return
 
-    if (this.dwmMainWindowHeight !== undefined) this.dwmMainWindowHeight = height
+    // 普通 HWND 不需要 64px 补偿，保留原始布局高度供跨屏移动使用。
+    if (this.tracksMainWindowLayoutSize()) this.mainWindowLayoutHeight = height
     this.mainWindow.setBounds({ width: WINDOW_WIDTH, height })
   }
 
@@ -1260,9 +1260,9 @@ class WindowManager {
   ): void {
     if (!this.mainWindow) return
 
-    // DWM 在非整数 DPI 下报告的边界可能有舍入偏差，不能把读回的尺寸反复写回。
-    if (this.dwmMainWindowHeight !== undefined) {
-      this.mainWindow.setBounds({ x, y, width: WINDOW_WIDTH, height: this.dwmMainWindowHeight })
+    // 移动时使用布局请求的尺寸，不反复写回原生边界的 DPI 舍入误差。
+    if (this.mainWindowLayoutHeight !== undefined) {
+      this.mainWindow.setBounds({ x, y, width: WINDOW_WIDTH, height: this.mainWindowLayoutHeight })
     } else if (lockedSize) {
       this.mainWindow.setBounds({ x, y, ...lockedSize })
     } else {

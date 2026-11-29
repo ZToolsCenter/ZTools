@@ -1,21 +1,10 @@
-import { app, nativeTheme, type BrowserWindow } from 'electron'
+import { nativeTheme, type BrowserWindow } from 'electron'
 import { WindowManager as NativeWindowManager } from '../core/native/index.js'
-import { getWindowsWindowOptions, isWindows11 } from './windowUtils'
+import { isWindows11 } from './windowUtils'
 
 type WindowMaterial = 'acrylic' | 'none'
 
-const electronAcrylicWindows = new WeakSet<BrowserWindow>()
 const nativeAcrylicWindows = new Map<BrowserWindow, { hwnd: Buffer; dark: boolean }>()
-let hardwareAccelerationDisabled = false
-
-/**
- * 在启动时禁用硬件加速，并让此进程后续创建的窗口使用兼容的材质路径。
- * @returns 无返回值。
- */
-export function disableWindowHardwareAcceleration(): void {
-  app.disableHardwareAcceleration()
-  hardwareAccelerationDisabled = true
-}
 
 /**
  * 在明暗主题变化时刷新仍然存活的原生亚克力窗口。
@@ -47,50 +36,29 @@ function getBackgroundColor(dark: boolean, acrylic: boolean): string {
   return dark ? '#303133' : '#f4f4f4'
 }
 
-type HostWindowOptions = Pick<
-  Electron.BrowserWindowConstructorOptions,
-  'backgroundColor' | 'backgroundMaterial' | 'transparent' | 'show'
->
-
 /**
- * 为主搜索和分离窗口选择 Windows 材质的构造参数。
- * @returns 与系统版本和硬件加速开关匹配的窗口参数。
+ * 为 Windows 宿主设置底色，不在创建时进入 Chromium 的透明 HWND 路径。
+ * @returns 可与原生 Accent 配合的窗口构造参数；旧系统使用实色。
  */
-export function getWindowsHostWindowOptions(): HostWindowOptions {
-  const dark = nativeTheme.shouldUseDarkColors
-  if (!isWindows11()) return { backgroundColor: getBackgroundColor(dark, false) }
-
-  const builtin = getWindowsWindowOptions()
-  if (
-    builtin.backgroundMaterial === 'acrylic' &&
-    !hardwareAccelerationDisabled &&
-    !app.commandLine.hasSwitch('disable-gpu')
-  ) {
-    // 让 Electron 通过 DWM 合成；同时设置 transparent 会挡住内置材质。
-    return { ...builtin, show: false }
-  }
-
-  // Accent 需要 Chromium 提交带 alpha 的窗口表面；仅设置透明底色不会开启它。
-  return { backgroundColor: getBackgroundColor(dark, true), transparent: true, show: false }
+export function getWindowsHostWindowOptions(): Pick<
+  Electron.BrowserWindowConstructorOptions,
+  'backgroundColor' | 'show'
+> {
+  const acrylic = isWindows11()
+  const backgroundColor = getBackgroundColor(nativeTheme.shouldUseDarkColors, acrylic)
+  // 暂不显示 Win11 宿主，先应用原生材质并等待页面内容就绪。
+  return acrylic ? { backgroundColor, show: false } : { backgroundColor }
 }
 
 /**
- * 在窗口加载前记录内置材质，或安装原生 Accent 及其生命周期监听。
- * @param window 新建且尚未显示的 Windows 宿主窗口。
- * @param options 实际传给 BrowserWindow 的构造参数。
+ * 在加载页面前为 Windows 11 宿主启用原生 Accent 和生命周期监听。
+ * @param window 使用 getWindowsHostWindowOptions 创建的宿主窗口。
  * @returns 无返回值。
  */
-export function initializeWindowsHostWindowMaterial(
-  window: BrowserWindow,
-  options: HostWindowOptions
-): void {
-  if (options.backgroundMaterial === 'acrylic') {
-    recordElectronWindowMaterial(window, options.backgroundMaterial)
-    return
-  }
-  if (!options.transparent || nativeAcrylicWindows.has(window)) return
+export function initializeWindowsHostWindowMaterial(window: BrowserWindow): void {
+  if (!isWindows11() || nativeAcrylicWindows.has(window)) return
 
-  // 只对按 Accent 路径创建的透明 HWND 申请原生材质。
+  // 在普通 HWND 上设置材质，不触发透明 HWND 的最小尺寸补偿。
   const hwnd = window.getNativeWindowHandle()
   const dark = nativeTheme.shouldUseDarkColors
   if (!NativeWindowManager.setNativeWindowAcrylic(hwnd, dark)) {
@@ -131,29 +99,12 @@ export function initializeWindowsHostWindowMaterial(
 }
 
 /**
- * 记录使用 Electron 内置亚克力的窗口。
- * @param window 使用 Electron 背景选项创建的窗口。
- * @param material 传给 Electron 的实际窗口材质选项。
- * @returns 无返回值。
- */
-export function recordElectronWindowMaterial(
-  window: BrowserWindow,
-  material: Electron.BrowserWindowConstructorOptions['backgroundMaterial']
-): void {
-  if (material === 'acrylic') electronAcrylicWindows.add(window)
-}
-
-/**
- * 查询本窗口是否已使用亚克力，不向其它窗口借用状态。
+ * 查询本窗口是否已启用原生亚克力，不向其它窗口借用状态。
  * @param window 要查询的实际宿主窗口。
  * @returns 窗口使用亚克力则为 acrylic，否则为 none。
  */
 export function getHostWindowMaterial(window: BrowserWindow | null): WindowMaterial {
-  return window &&
-    !window.isDestroyed() &&
-    (nativeAcrylicWindows.has(window) || electronAcrylicWindows.has(window))
-    ? 'acrylic'
-    : 'none'
+  return window && !window.isDestroyed() && nativeAcrylicWindows.has(window) ? 'acrylic' : 'none'
 }
 
 /**

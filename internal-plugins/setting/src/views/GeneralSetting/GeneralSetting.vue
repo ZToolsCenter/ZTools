@@ -2472,7 +2472,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="setting-item">
+      <div v-if="platform !== 'win32'" class="setting-item">
         <div class="setting-label">
           <span>关闭 GPU 加速</span>
           <span class="setting-desc"

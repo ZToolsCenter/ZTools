@@ -99,12 +99,9 @@ vi.mock('../../src/main/managers/windowManager', () => ({
   }
 }))
 
-vi.mock('../../src/main/utils/windowUtils.js', () => ({
-  getWindowsWindowOptions: vi.fn(() => ({}))
-}))
-
 vi.mock('../../src/main/utils/windowMaterial', () => ({
-  recordElectronWindowMaterial: vi.fn()
+  getWindowsHostWindowOptions: vi.fn(() => ({})),
+  initializeWindowsHostWindowMaterial: vi.fn()
 }))
 
 vi.mock('../../src/main/api/serverUpdateCatalog', () => ({

@@ -372,6 +372,15 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     page = await electronApp.firstWindow()
     await expect(page.locator('.search-input')).toBeVisible()
     await expect(page.locator('.search-box')).toHaveCSS('height', '44px')
+    if (process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22000) {
+      // 搜索列表可能已因最近使用展开；重新进入空结果搜索，确认紧凑模式没有 64px 补偿。
+      await page.locator('.search-input').fill('ztools-e2e-no-result-96a2')
+      await expect
+        .poll(async () => Math.abs((await page.evaluate(() => innerHeight)) - 44))
+        .toBeLessThanOrEqual(
+          (await page.evaluate(() => Number.isInteger(devicePixelRatio))) ? 1 : 2
+        )
+    }
   } finally {
     await electronApp?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

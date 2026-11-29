@@ -43,8 +43,8 @@ export class WindowAPI extends MainWindowClient {
     )
     // 拖动控制：锁定/解锁窗口尺寸
     ipcMain.on('set-window-size-lock', (_event, lock: boolean) => {
-      // DWM 的移动路径始终使用应用记录的尺寸，不依赖原生边界快照。
-      if (!this.mainWindow || windowManager.usesDwmMainWindow()) return
+      // Windows 主窗口使用布局尺寸移动，不把 DPI 舍入后的尺寸写回。
+      if (!this.mainWindow || windowManager.tracksMainWindowLayoutSize()) return
 
       if (lock) {
         // 锁定：记录当前尺寸（宽度使用固定常量，避免多显示器 DPI 缩放导致尺寸漂移）

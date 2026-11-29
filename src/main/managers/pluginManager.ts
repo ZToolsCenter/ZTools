@@ -636,7 +636,7 @@ export class PluginManager extends MainWindowClient {
       }
       console.log('[Plugin] 准备启动:', { requestId: request.id, pluginPath, featureCode })
 
-      // 已就绪的缓存直接恢复，避免先收起再展开；仍在加载的缓存也需要占位。
+      // 已就绪的缓存直接恢复；冷加载时各平台统一使用顶部栏高度加 1 DIP 的占位。
       if (!this.pluginView && !cached?.loading.isReady) {
         api.resizeWindow(windowManager.getMainWindowHeaderHeight() + 1)
       }

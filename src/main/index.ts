@@ -9,6 +9,10 @@ import {
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('top.z-tools')
+  // 避免 Chromium 内容在原生窗口出现之后单独缩放淡入，不改变系统动画设置。
+  app.commandLine.appendSwitch('wm-window-animations-disabled')
+  // Windows 启动时统一禁用硬件加速；Win11 的普通 HWND 由此走软件合成以显示原生 Accent。
+  app.disableHardwareAcceleration()
 }
 
 if (process.platform === 'win32' && !isWindows11()) {
