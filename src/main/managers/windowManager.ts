@@ -585,8 +585,12 @@ class WindowManager {
     this.mainWindow.webContents.setZoomFactor(1.0) // 重置缩放为 100%
     this.mainWindow.webContents.setVisualZoomLevelLimits(1, 1) // 禁用未来缩放
 
-    // 拦截缩放快捷键 (Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+Wheel)
-    // 同时监听应用快捷键
+    /**
+     * 拦截宿主窗口的缩放按键并按当前视图分发应用快捷键。
+     * @param event Electron 按键分发事件。
+     * @param input 按键及修饰键信息。
+     * @returns 无返回值。
+     */
     this.mainWindow.webContents.on('before-input-event', (event, input) => {
       // 拦截缩放快捷键
       if (input.control || input.meta) {
@@ -604,25 +608,6 @@ class WindowManager {
 
       // 快捷键只在按下时触发。
       if (input.type === 'keyDown') {
-        // ⌘Q 在主窗口内处理，避免经过应用级退出事件。
-        if (
-          platform.isMacOS &&
-          input.meta &&
-          !input.control &&
-          !input.alt &&
-          !input.shift &&
-          input.key.toLowerCase() === 'q' &&
-          this.isKillPluginShortcutEnabled()
-        ) {
-          event.preventDefault()
-          if (pluginManager.getCurrentPluginPath() !== null) {
-            pluginManager.killCurrentPlugin()
-          } else {
-            this.hideWindow(false)
-          }
-          return
-        }
-
         if (
           (input.key === 'w' || input.key === 'W') &&
           (input.meta || input.control) &&
@@ -637,17 +622,25 @@ class WindowManager {
           }
         }
 
-        // 只在主搜索界面生效，插件打开时忽略应用快捷键
-        if (pluginManager.getCurrentPluginPath() !== null) {
-          return
-        }
-
+        // 搜索页优先分发已配置的应用快捷键，插件运行期间仅处理内置快捷键。
+        const hasActivePlugin = pluginManager.getCurrentPluginPath() !== null
         const shortcut = this.buildShortcutString(input)
-        const target = this.appShortcuts.get(shortcut)
+        const target = hasActivePlugin ? undefined : this.appShortcuts.get(shortcut)
         if (target) {
           console.log(`应用快捷键触发: ${shortcut} -> ${target}`)
           event.preventDefault()
           this.handleAppShortcut(target)
+          return
+        }
+
+        // macOS 的内置 ⌘Q 留在窗口内处理，避免触发应用退出。
+        if (platform.isMacOS && shortcut === 'Command+Q' && this.isKillPluginShortcutEnabled()) {
+          event.preventDefault()
+          if (hasActivePlugin) {
+            pluginManager.killCurrentPlugin()
+          } else {
+            this.hideWindow(false)
+          }
         }
       }
     })

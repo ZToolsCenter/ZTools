@@ -96,6 +96,24 @@ export function updateMacWindowBackground(
 if (platform.isMacOS) {
   app.dock?.hide()
   ipcMain.handle('get-mac-window-background', readMacWindowBackground)
+
+  /**
+   * 为宿主和插件页面启用退出期间的卸载处理。
+   * @param _event Electron 创建页面事件。
+   * @param contents 新建页面的 WebContents。
+   * @returns 无返回值。
+   */
+  app.on('web-contents-created', (_event, contents) => {
+    /**
+     * 在应用退出期间放行页面卸载，保留平常关闭或导航时的页面确认。
+     * @param event Electron 页面取消卸载事件。
+     * @returns 无返回值。
+     */
+    contents.on('will-prevent-unload', (event) => {
+      // 插件仍可在 beforeunload 中清理资源，但不能中止应用退出。
+      if (windowManager.getQuitting()) event.preventDefault()
+    })
+  })
 }
 
 app.on('second-instance', (_event, argv) => {

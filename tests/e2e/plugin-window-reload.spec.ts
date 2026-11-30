@@ -150,6 +150,60 @@ const test = base.extend<{ windowFixture: { application: ElectronApplication; ma
   windowFixture: provideWindowFixture
 })
 
+test.describe('macOS 原生退出', () => {
+  test.skip(() => process.platform !== 'darwin', '仅验证 macOS 的原生退出')
+
+  test('插件自建窗口可以取消普通关闭，系统退出仍会完成', async ({
+    windowFixture: { application, main }
+  }) => {
+    // 通过真实插件接口创建独立窗口，模拟页面有尚未保存的编辑。
+    expect(
+      await main.evaluate(() =>
+        window.ztools.commands.execute({
+          target: 'E2E 独立窗口重载',
+          context: { searchQuery: '', pastedText: null, pastedImage: null, pastedFiles: null },
+          source: 'global-shortcut'
+        })
+      )
+    ).toMatchObject({ success: true })
+    await expect
+      .poll(() => application.windows().some((page) => page.url().endsWith('/child.html')))
+      .toBe(true)
+    const window = application.windows().find((page) => page.url().endsWith('/child.html'))!
+    await expect(window.locator('body')).toContainText('加载次数 2')
+    // Electron 自己处理页面卸载，避免 Playwright 尝试关闭同一个对话框。
+    window.on('dialog', () => {})
+    await window.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<button>编辑</button>')
+      window.addEventListener('beforeunload', (event) => event.preventDefault())
+    })
+    await window.getByRole('button', { name: '编辑' }).click()
+
+    // 普通关窗应该尊重 beforeunload 的否决。
+    const bypassedVeto = await application.evaluate(({ BrowserWindow }, url) => {
+      const child = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)
+      if (!child) throw new Error('未找到插件自建窗口')
+      return new Promise<boolean>((resolve) => {
+        child.webContents.once('will-prevent-unload', (event) => {
+          resolve(event.defaultPrevented === true)
+        })
+        child.close()
+      })
+    }, window.url())
+    expect(bypassedVeto).toBe(false)
+    expect(window.isClosed()).toBe(false)
+
+    // 模拟原生退出，恢复正常模式下主窗口对关闭事件的拦截。
+    const processHandle = application.process()
+    await application.evaluate(({ Menu }) => {
+      delete process.env.ZTOOLS_E2E
+      setImmediate(() => Menu.sendActionToFirstResponder('terminate:'))
+    })
+    await expect.poll(() => processHandle.exitCode).toBe(0)
+    expect(processHandle.signalCode).toBeNull()
+  })
+})
+
 test('插件自建窗口可在创建回调中重载且共享会话不重复注入 preload', async ({
   windowFixture: { application, main }
 }) => {

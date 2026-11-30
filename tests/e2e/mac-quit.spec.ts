@@ -1,4 +1,4 @@
-import { expect, test, _electron as electron } from '@playwright/test'
+import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs/promises'
@@ -8,7 +8,57 @@ import path from 'node:path'
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
 
-test('macOS 的 ⌘Q 隐藏窗口或结束插件，系统退出请求正常结束进程', async () => {
+/**
+ * 等待设置插件就绪，更新自定义 ⌘Q，再用插件的内置 ⌘Q 返回搜索页。
+ * @param application 当前测试的 Electron 实例。
+ * @param enabled 是否注册自定义应用快捷键。
+ * @returns 设置插件视图销毁后结束的 Promise。
+ * @throws 找不到设置插件视图时抛出错误。
+ */
+async function configureShortcutAndLeaveSettings(
+  application: ElectronApplication,
+  enabled: boolean
+): Promise<void> {
+  // 视图已显示标题不代表插件 API 已就绪，需等待设置正文。
+  await expect
+    .poll(() =>
+      application.evaluate(async ({ webContents }, url) => {
+        const plugin = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().startsWith(url))
+        if (!plugin || plugin.isLoading()) return ''
+        return await plugin.executeJavaScript('document.body?.innerText || ""')
+      }, settingsUrl)
+    )
+    .toContain('插件内 ESC 直接隐藏')
+
+  const { pluginId, result } = await application.evaluate(
+    async ({ webContents }, { url, enabled }) => {
+      const plugin = webContents
+        .getAllWebContents()
+        .find((contents) => contents.getURL().startsWith(url))
+      if (!plugin) throw new Error('未找到设置插件视图')
+      const pluginId = plugin.id
+      // 通过设置插件的真实接口配置快捷键，随后验证插件内仍优先执行结束操作。
+      const result = await plugin.executeJavaScript(
+        enabled
+          ? 'window.ztools.internal.registerAppShortcut("Command+Q", "通用设置")'
+          : 'window.ztools.internal.unregisterAppShortcut("Command+Q")'
+      )
+      plugin.sendInputEvent({ type: 'keyDown', keyCode: 'Q', modifiers: ['meta'] })
+      return { pluginId, result }
+    },
+    { url: settingsUrl, enabled }
+  )
+  expect(result).toMatchObject({ success: true })
+
+  // 等待旧视图完成退出，下次打开设置时才能按 URL 唯一定位新视图。
+  await expect
+    .poll(() => application.evaluate(({ webContents }, id) => !!webContents.fromId(id), pluginId))
+    .toBe(false)
+}
+
+test('macOS 保留自定义 ⌘Q，并支持窗口快捷键和原生退出', async () => {
   test.skip(process.platform !== 'darwin', '仅验证 macOS 的菜单快捷键和原生退出')
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-mac-quit-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
@@ -39,30 +89,25 @@ test('macOS 的 ⌘Q 隐藏窗口或结束插件，系统退出请求正常结�
       )?.accelerator
     })
     expect(quitAccelerator).toBe('')
-    const mainWindow = await electronApp.browserWindow(page)
+    const mainWindow = await electronApp.evaluateHandle(({ BrowserWindow }, url) => {
+      const window = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL() === url)
+      if (!window) throw new Error('未找到主窗口')
+      return window
+    }, page.url())
 
-    // 等待插件正文就绪，再向它自己的 WebContents 发送 ⌘Q。
+    // 先验证插件内的 ⌘Q 结束插件，再验证搜索页的同键自定义指令。
     await searchInput.fill('通用设置')
     await page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
     await expect(page.locator('.plugin-tag')).toBeVisible()
-    await expect
-      .poll(() =>
-        electronApp.evaluate(async ({ webContents }, url) => {
-          const plugin = webContents
-            .getAllWebContents()
-            .find((contents) => contents.getURL().startsWith(url))
-          if (!plugin || plugin.isLoading()) return ''
-          return await plugin.executeJavaScript('document.body?.innerText || ""')
-        }, settingsUrl)
-      )
-      .toContain('插件内 ESC 直接隐藏')
-    await electronApp.evaluate(({ webContents }, url) => {
-      const plugin = webContents
-        .getAllWebContents()
-        .find((contents) => contents.getURL().startsWith(url))
-      if (!plugin) throw new Error('未找到设置插件视图')
-      plugin.sendInputEvent({ type: 'keyDown', keyCode: 'Q', modifiers: ['meta'] })
-    }, settingsUrl)
+    await configureShortcutAndLeaveSettings(electronApp, true)
+    await expect(page.locator('.plugin-tag')).toHaveCount(0)
+    expect(await mainWindow.evaluate((window) => window.isVisible())).toBe(true)
+
+    await mainWindow.evaluate((window) => {
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Q', modifiers: ['meta'] })
+    })
+    await expect(page.locator('.plugin-tag')).toBeVisible()
+    await configureShortcutAndLeaveSettings(electronApp, false)
     await expect(page.locator('.plugin-tag')).toHaveCount(0)
     expect(await mainWindow.evaluate((window) => window.isVisible())).toBe(true)
 
