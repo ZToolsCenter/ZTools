@@ -162,14 +162,10 @@ ztools/
 
 ### 代码拉取
 
-1. 先 fork 仓库
-
-- 如果需要贡献代码请 fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli) 仓库
-
-2. 拉取完整代码
+贡献代码时，请先 fork 对应的仓库。API 类型定义和插件 CLI 分别在 [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli) 中维护。
 
 ```bash
-git clone https://github.com/ZToolsCenter/ZTools.git --recurse-submodules
+git clone https://github.com/ZToolsCenter/ZTools.git
 ```
 
 ### 开发命令

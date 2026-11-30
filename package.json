@@ -42,8 +42,6 @@
     "test:windows-scanner": "electron scripts/compare-windows-scanner.cjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "sync-api-types": "node scripts/sync-api-types.js",
-    "check-api-types": "node -p \"require('./ztools-api-types/package.json')['utools-version']\"",
     "hooks:install": "git config core.hooksPath .githooks",
     "postinstall": "pnpm run hooks:install || true"
   },
