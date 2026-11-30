@@ -43,6 +43,19 @@ import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
 
 const WINDOW_BLUR_DRAG_INPUT_CONSUMER = 'window-blur-drag'
 const DEFAULT_MODAL_DIALOG_BLUR_HIDE_RELEASE_DELAY_MS = 500
+const WINDOWS_HOTKEY_REFOCUS_DELAY_MS = 80
+const HOTKEY_TRANSIENT_BLUR_MS = 350
+
+interface WindowShowOptions {
+  windowsHotkey?: boolean
+  doubleTap?: boolean
+}
+
+interface WindowsHotkeyFocus {
+  window: BrowserWindow
+  blurUntil: number
+  retry: ReturnType<typeof setTimeout> | null
+}
 
 /**
  * 应用快捷键触发时携带的文件输入
@@ -127,9 +140,7 @@ class WindowManager {
   private lastBlurHideTime: number = 0 // blur 导致隐藏窗口的时间戳（用于解决托盘点击竞态）
   private blurHideTimer: ReturnType<typeof setTimeout> | null = null // Linux blur 延迟隐藏定时器
   private isPreparingMacSpace = false // 透明迁移阶段不恢复输入焦点，正式显示时再恢复
-  // Double-tap 唤醒窗口时，Windows 可能紧跟一个短暂 blur；这两个 timer 用于跳过误关闭并补一次焦点。
-  private doubleTapFocusTimer: ReturnType<typeof setTimeout> | null = null
-  private windowsHotkeyFocusTimer: ReturnType<typeof setTimeout> | null = null
+  private windowsHotkeyFocus: WindowsHotkeyFocus | null = null
   private transientBlurSuppressTimer: ReturnType<typeof setTimeout> | null = null
   private transientBlurSuppressUntil: number = 0 // 瞬时 blur 抑制截止时间戳，取最长值避免提前释放
   // 全局左键状态用于区分“点击外部关闭”和“从外部拖文件进窗口”。拖拽时 blur 先挂起，等 mouseup 再判断。
@@ -224,7 +235,7 @@ class WindowManager {
    *
    * 窗口激活/呼出瞬间（尤其在其它应用处于全屏时抢焦点）系统可能补发一次瞬时 blur，
    * 若不抑制会立刻触发 hideWindow 造成"一闪而过"。多次调用取最长的抑制时长，
-   * 避免后一次较短抑制把先前更长的抑制提前释放（例如双击唤醒与普通呼出叠加）。
+   * 避免后一次较短抑制把先前更长的抑制提前释放。
    */
   private suppressBlurHideTransiently(durationMs: number): void {
     const until = Date.now() + durationMs
@@ -565,7 +576,11 @@ class WindowManager {
     const host = this.mainWindow
     host.on('hide', () => {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
+      this.cancelWindowsHotkeyFocus()
       this.sleep.hide()
+    })
+    host.once('closed', () => {
+      if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
     })
     host.on('show', () => {
       if (this.isPreparingMacSpace) return
@@ -684,8 +699,14 @@ class WindowManager {
       }
     })
 
-    this.mainWindow.on('blur', () => {
-      if (this.isBlurHideSuppressed()) return
+    host.on('blur', () => {
+      if (this.mainWindow !== host || this.isBlurHideSuppressed()) return
+      const activation = this.windowsHotkeyFocus
+      if (activation?.window === host) {
+        // 原生补激活可能收到排队的 blur；真正切到其它窗口时仍按原规则隐藏。
+        if (Date.now() < activation.blurUntil && this.isWindowsForeground(host)) return
+        this.cancelWindowsHotkeyFocus()
+      }
 
       // 左键仍按下时可能是从外部拖文件进窗口，先等 mouseup 再决定是否隐藏。
       if (this.leftMouseDown) {
@@ -1002,70 +1023,38 @@ class WindowManager {
   }
 
   /**
-   * 切换窗口可见性，休眠时按需唤醒。
+   * 切换窗口可见性，休眠时保留触发方式以便窗口重建后恢复焦点。
+   * @param doubleTap 是否由双击修饰键触发。
    * @returns 无返回值。
    */
-  private toggleWindow(): void {
+  private toggleWindow(doubleTap = false): void {
+    const options = { windowsHotkey: platform.isWindows, doubleTap }
     if (!this.mainWindow || this.restoring) {
-      this.showWindow()
+      this.showWindow(options)
       return
     }
 
-    const isFocused = this.mainWindow.isFocused()
-    const isVisible = this.mainWindow.isVisible()
-
-    // 判断窗口是否聚焦显示
-    // 修复：同时检查聚焦和可见状态，避免alert弹窗后判断错误
-    if (isFocused && isVisible) {
-      // 窗口已显示且聚焦 → 隐藏
-
-      // 记录当前的焦点状态（在隐藏之前）
+    // 同时检查焦点和可见性，避免弹窗后的焦点状态导致切换错误。
+    if (this.mainWindow.isFocused() && this.mainWindow.isVisible()) {
+      this.cancelWindowsHotkeyFocus()
       this.recordFocusState()
-
       this.mainWindow.blur()
       this.mainWindow.hide()
-      this.restorePreviousWindow()
-    } else {
-      // 窗口已隐藏或失焦 → 显示并强制激活
-      // 但如果是刚刚因为 blur 事件隐藏的（点击托盘图标导致失焦），
-      // 说明用户意图是隐藏窗口，不应再重新显示
-      const timeSinceBlurHide = Date.now() - this.lastBlurHideTime
-      if (timeSinceBlurHide < 300) {
-        return
-      }
-      this.showWindow()
-      if (platform.isWindows) {
-        this.scheduleWindowsHotkeyRefocus()
-      }
+      void this.restorePreviousWindow()
+      return
     }
+
+    // 点击托盘可能已经因失焦关闭窗口，避免在同一次操作中重新显示。
+    if (Date.now() - this.lastBlurHideTime < 300) return
+    this.showWindow(options)
   }
 
   /**
-   * 按双击修饰键切换窗口，必要时先恢复搜索页。
+   * 按双击修饰键切换窗口，并将触发方式传到实际显示阶段。
    * @returns 无返回值。
    */
   private toggleWindowFromDoubleTap(): void {
-    if (!this.mainWindow) {
-      this.showWindow()
-      return
-    }
-
-    const willShow = !(this.mainWindow.isFocused() && this.mainWindow.isVisible())
-    if (willShow) {
-      // Double-tap 的 uiohook 回调刚触发后，系统可能补发一次 transient blur，短暂忽略避免刚显示就关闭。
-      this.suppressBlurHideTransiently(350)
-    }
-
-    this.toggleWindow()
-
-    if (willShow && platform.isWindows) {
-      if (this.doubleTapFocusTimer) clearTimeout(this.doubleTapFocusTimer)
-      // Windows 上延后一小段时间再聚焦，避开窗口 show 和系统焦点切换尚未稳定的阶段。
-      this.doubleTapFocusTimer = setTimeout(() => {
-        this.refocusSearchAfterDoubleTap()
-        this.doubleTapFocusTimer = null
-      }, 80)
-    }
+    this.toggleWindow(true)
   }
 
   /**
@@ -1104,45 +1093,66 @@ class WindowManager {
     this.mainWindow.focus()
   }
 
-  private refocusSearchAfterDoubleTap(): void {
-    if (!platform.isWindows) return
-    if (!this.mainWindow?.isVisible()) return
-
-    this.refocusActiveContentOnWindows()
-  }
-
-  private scheduleWindowsHotkeyRefocus(): void {
-    if (!platform.isWindows) return
-    if (this.windowsHotkeyFocusTimer) clearTimeout(this.windowsHotkeyFocusTimer)
-    // Windows 前台键盘目标有时会晚于 show/focus 稳定，延后一小段时间再补激活。
-    this.windowsHotkeyFocusTimer = setTimeout(() => {
-      this.refocusActiveContentOnWindows()
-      this.windowsHotkeyFocusTimer = null
-    }, 80)
+  /**
+   * 比较 Win32 前台窗口与本次唤出的 HWND，不把应用内焦点或同 PID 当成前台切换成功。
+   * @param window 要检查的主窗口。
+   * @returns 该 HWND 当前在系统前台时为 true。
+   */
+  private isWindowsForeground(window: BrowserWindow): boolean {
+    const handle = window.getNativeWindowHandle()
+    const hwnd = handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE()
+    return NativeWindowManager.getActiveWindow()?.hwnd === hwnd
   }
 
   /**
-   * 在 Windows 激活窗口后将键盘焦点交给实际已挂载的插件或宿主。
-   * @returns 无返回值
+   * 取消此前唤出的补激活与瞬时失焦保护。
+   * @returns 无返回值。
    */
-  private refocusActiveContentOnWindows(): void {
-    if (!platform.isWindows) return
-    if (!this.mainWindow?.isVisible()) return
+  private cancelWindowsHotkeyFocus(): void {
+    const retry = this.windowsHotkeyFocus?.retry
+    if (retry) clearTimeout(retry)
+    this.windowsHotkeyFocus = null
+  }
 
-    app.focus({ steal: true })
-    this.mainWindow.show()
-    this.mainWindow.moveTop()
-    // Electron 的 isFocused 有时已经为 true，但 Windows 前台键盘目标仍未切到本应用；这里用原生激活补齐。
-    NativeWindowManager.activateWindow(process.pid)
-    this.mainWindow.focus()
-    // 加载占位不代表已有可聚焦的视图，必须保留宿主作为键盘目标。
-    if (pluginManager.getCurrentPluginView() !== null && this.lastFocusTarget !== 'mainWindow') {
-      pluginManager.focusPluginView()
-      setImmediate(() => pluginManager.forceRepaintCurrentView())
-      return
-    }
+  /**
+   * 在实际显示后为本次 Windows 唤出安排一次前台检查与补激活。
+   * @param window 本次已显示的主窗口。
+   * @returns 无返回值。
+   */
+  private scheduleWindowsHotkeyRefocus(window: BrowserWindow): void {
+    const activation: WindowsHotkeyFocus = { window, blurUntil: 0, retry: null }
+    this.windowsHotkeyFocus = activation
+    activation.retry = setTimeout(() => {
+      activation.retry = null
+      // 只操作本次仍可见的原宿主，不能让旧定时器激活重建后的窗口。
+      if (this.windowsHotkeyFocus !== activation) return
+      if (
+        this.isQuitting ||
+        this.mainWindow !== window ||
+        window.isDestroyed() ||
+        !window.isVisible() ||
+        this.isWindowsForeground(window)
+      ) {
+        this.cancelWindowsHotkeyFocus()
+        return
+      }
 
-    this.restoreMainWindowInputFocus()
+      activation.blurUntil = Date.now() + HOTKEY_TRANSIENT_BLUR_MS
+      NativeWindowManager.activateWindow(process.pid)
+      // PID 激活可能选中同进程的另一个窗口；用目标 HWND 验证结果。
+      if (this.windowsHotkeyFocus !== activation) return
+      if (!this.isWindowsForeground(window)) {
+        this.cancelWindowsHotkeyFocus()
+        return
+      }
+
+      // 只恢复已有输入目标，不再 show 或重发带清空逻辑的 focus-search。
+      if (pluginManager.getCurrentPluginView() !== null && this.lastFocusTarget === 'plugin') {
+        pluginManager.focusPluginView()
+      } else {
+        window.webContents.focus()
+      }
+    }, WINDOWS_HOTKEY_REFOCUS_DELAY_MS)
   }
 
   /**
@@ -1283,20 +1293,23 @@ class WindowManager {
   }
 
   /**
-   * 恢复并显示主搜索窗口。
+   * 恢复并显示主搜索窗口，重建时保留唤出方式。
+   * @param options 本次唤出的前台及失焦处理选项。
    * @returns 无返回值。
    */
-  public showWindow(): void {
-    // 多次呼出共用加载结果，重建期间的隐藏请求可以取消显示。
+  public showWindow(options: WindowShowOptions = {}): void {
+    // 新请求替换旧补激活；重建期间的隐藏请求仍可取消显示。
     if (this.isQuitting) return
+    this.cancelWindowsHotkeyFocus()
     const request = ++this.wakeRequest
     if (this.sleeping || this.restoring) {
       void this.ensureMainWindowReady().then((win) => {
-        if (win && request === this.wakeRequest) this.showWindow()
+        if (win && win === this.mainWindow && request === this.wakeRequest) this.showWindow(options)
       })
       return
     }
-    if (!this.mainWindow) return
+    const window = this.mainWindow
+    if (!window || window.isDestroyed()) return
 
     // 开始恢复焦点流程，防止 focus 事件监听器修改 lastFocusTarget
     this.isRestoringFocus = true
@@ -1325,8 +1338,22 @@ class WindowManager {
     // mainHide feature 启动时可能把插件视图高度压成 0，窗口重新显示时按需恢复
     pluginManager.restoreCurrentPluginViewHeightOnWindowShow()
 
-    // 使用强制激活逻辑（注意：show 事件会清除 isRestoringFocus 标志）
+    // 保留非 Windows 双击路径原有的失焦保护。
+    if (!platform.isWindows && options.doubleTap) {
+      this.suppressBlurHideTransiently(HOTKEY_TRANSIENT_BLUR_MS)
+    }
+
+    // 使用强制激活逻辑（注意：show 事件会清除 isRestoringFocus 标志）。
     this.forceActivateWindow()
+    if (
+      options.windowsHotkey &&
+      request === this.wakeRequest &&
+      this.mainWindow === window &&
+      !window.isDestroyed() &&
+      window.isVisible()
+    ) {
+      this.scheduleWindowsHotkeyRefocus(window)
+    }
   }
 
   /**
@@ -1338,6 +1365,7 @@ class WindowManager {
     console.log('[Window] 隐藏窗口', _restoreFocus)
 
     this.wakeRequest++
+    this.cancelWindowsHotkeyFocus()
     const wasMainWindowVisible = this.mainWindow?.isVisible() === true
 
     // 只有主窗口实际显示过，才记录并恢复其隐藏前的焦点状态。
