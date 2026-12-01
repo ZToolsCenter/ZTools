@@ -20,6 +20,8 @@ const props = withDefaults(
     showPinButton?: boolean
     showDisableToggle?: boolean
     showDetail?: boolean
+    /** 横滑入场期间保留加载态，暂缓求值已消毒的 README HTML。 */
+    deferReadme?: boolean
     showCommands?: boolean
     showComments?: boolean
     showData?: boolean
@@ -209,9 +211,9 @@ function onSwitchTab(tabId: TabId): void {
       :plugin="plugin"
       :active-tab="activeTab"
       :available-tabs="availableTabs"
-      :readme-loading="readmeLoading"
+      :readme-loading="deferReadme || readmeLoading"
       :readme-error="readmeError"
-      :rendered-markdown="renderedMarkdown as string"
+      :rendered-markdown="!deferReadme && activeTab === 'detail' ? renderedMarkdown : ''"
       :readme-content="readmeContent"
       :doc-keys="docKeys"
       :data-loading="dataLoading"

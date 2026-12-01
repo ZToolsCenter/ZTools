@@ -205,66 +205,70 @@ onUnmounted(() => unsubscribe?.())
 
 <template>
   <div class="h-full content-panel">
-    <div v-show="!showEditor" class="scrollable-content">
-      <div class="panel-header">
-        <span class="panel-hint">到点在后台运行指令，无需插件保持打开</span>
-        <button class="btn" @click="openEditor()">添加任务</button>
-      </div>
+    <Transition name="command-editor-slide">
+      <div v-show="!showEditor" class="scrollable-content" :inert="showEditor">
+        <div class="panel-header">
+          <span class="panel-hint">到点在后台运行指令，无需插件保持打开</span>
+          <button class="btn" @click="openEditor()">添加任务</button>
+        </div>
 
-      <div v-if="filteredTasks.length > 0" class="task-list">
-        <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
-          <div class="task-info">
-            <div class="task-title">{{ taskTitle(task) }}</div>
-            <div class="task-schedule">
-              {{ describeSchedule(task.schedule) }}
-              <span v-if="!findTarget(task.target) && !loading" class="task-invalid">
-                目标指令不可用
-              </span>
+        <div v-if="filteredTasks.length > 0" class="task-list">
+          <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
+            <div class="task-info">
+              <div class="task-title">{{ taskTitle(task) }}</div>
+              <div class="task-schedule">
+                {{ describeSchedule(task.schedule) }}
+                <span v-if="!findTarget(task.target) && !loading" class="task-invalid">
+                  目标指令不可用
+                </span>
+              </div>
+              <div :class="['task-status', { failed: task.lastRun?.status === 'failed' }]">
+                {{ taskStatus(task) }}
+              </div>
             </div>
-            <div :class="['task-status', { failed: task.lastRun?.status === 'failed' }]">
-              {{ taskStatus(task) }}
+            <div class="task-actions">
+              <button class="icon-btn" title="立即运行" @click="handleRun(task)">
+                <div class="i-z-play font-size-14px" />
+              </button>
+              <button class="icon-btn edit-btn" title="编辑" @click="openEditor(task)">
+                <div class="i-z-settings font-size-14px" />
+              </button>
+              <button class="icon-btn delete-btn" title="删除" @click="handleDelete(task)">
+                <div class="i-z-trash font-size-14px" />
+              </button>
+              <label class="toggle" :title="task.enabled ? '停用' : '启用'">
+                <input
+                  type="checkbox"
+                  :checked="task.enabled"
+                  @change="handleToggle(task, ($event.target as HTMLInputElement).checked)"
+                />
+                <span class="toggle-slider"></span>
+              </label>
             </div>
           </div>
-          <div class="task-actions">
-            <button class="icon-btn" title="立即运行" @click="handleRun(task)">
-              <div class="i-z-play font-size-14px" />
-            </button>
-            <button class="icon-btn edit-btn" title="编辑" @click="openEditor(task)">
-              <div class="i-z-settings font-size-14px" />
-            </button>
-            <button class="icon-btn delete-btn" title="删除" @click="handleDelete(task)">
-              <div class="i-z-trash font-size-14px" />
-            </button>
-            <label class="toggle" :title="task.enabled ? '停用' : '启用'">
-              <input
-                type="checkbox"
-                :checked="task.enabled"
-                @change="handleToggle(task, ($event.target as HTMLInputElement).checked)"
-              />
-              <span class="toggle-slider"></span>
-            </label>
+        </div>
+
+        <div v-else-if="!loading" class="empty-state">
+          <div class="i-z-clock empty-icon" style="font-size: 64px" />
+          <div class="empty-text">{{ searchQuery ? '未找到匹配的任务' : '暂无定时任务' }}</div>
+          <div class="empty-hint">
+            {{ searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令' }}
           </div>
         </div>
       </div>
+    </Transition>
 
-      <div v-else-if="!loading" class="empty-state">
-        <div class="i-z-clock empty-icon" style="font-size: 64px" />
-        <div class="empty-text">{{ searchQuery ? '未找到匹配的任务' : '暂无定时任务' }}</div>
-        <div class="empty-hint">
-          {{ searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令' }}
-        </div>
-      </div>
-    </div>
-
-    <ScheduledTaskEditor
-      v-if="showEditor"
-      :task="editingTask"
-      :task-target="editingTask ? findTarget(editingTask.target) : null"
-      :target-options="targetOptions"
-      :saving="saving"
-      @back="showEditor = false"
-      @save="handleSave"
-    />
+    <Transition name="command-editor-slide">
+      <ScheduledTaskEditor
+        v-if="showEditor"
+        :task="editingTask"
+        :task-target="editingTask ? findTarget(editingTask.target) : null"
+        :target-options="targetOptions"
+        :saving="saving"
+        @back="showEditor = false"
+        @save="handleSave"
+      />
+    </Transition>
   </div>
 </template>
 

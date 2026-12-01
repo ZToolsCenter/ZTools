@@ -2549,15 +2549,22 @@ onUnmounted(() => {
 
 /* 设置项 */
 .setting-item {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 20px 0;
-  border-bottom: 1px solid var(--divider-color);
 }
 
-.setting-group .setting-item:last-child {
-  border-bottom: none;
+.setting-item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 30px;
+  bottom: 0;
+  left: 30px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
+  pointer-events: none;
 }
 
 .setting-label {

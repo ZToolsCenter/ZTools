@@ -98,6 +98,20 @@ test('macOS 窗口 RGBA 背景色按主题实时应用、保存并恢复默认',
       await settingsScript("document.getElementById('mac-window-background-dark-alpha')?.value")
     ).toBe('171')
 
+    // 正文和侧栏共用宿主材质，亮暗模式都不应在右侧额外铺一层底色。
+    const settingsPage = page
+      .context()
+      .pages()
+      .find((view) => view.url().startsWith('http://127.0.0.1:15177'))!
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await settingsPage.emulateMedia({ colorScheme })
+      await expect(settingsPage.locator('.content-panel')).toHaveCSS(
+        'background-color',
+        'rgba(0, 0, 0, 0)'
+      )
+    }
+    await settingsPage.emulateMedia({ colorScheme: null })
+
     // 分离后在设置插件的真实表单中编辑，同时验证两个已打开的宿主窗口。
     const [detached] = await Promise.all([
       app.waitForEvent('window'),

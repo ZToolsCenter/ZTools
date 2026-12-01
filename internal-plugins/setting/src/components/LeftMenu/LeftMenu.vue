@@ -308,12 +308,24 @@ async function handleGithubLoginSuccess(data: {
 <style scoped>
 /* 左侧菜单 */
 .settings-sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 200px;
   height: 100%;
-  border-right: 1px solid var(--divider-color);
+  padding-right: 1px;
   min-height: 0;
+}
+
+.settings-sidebar::after {
+  content: '';
+  position: absolute;
+  top: 30px;
+  right: 0;
+  bottom: 30px;
+  width: 1px;
+  background: linear-gradient(transparent, var(--divider-color) 10% 90%, transparent);
+  pointer-events: none;
 }
 
 .menu-list {
@@ -378,8 +390,12 @@ async function handleGithubLoginSuccess(data: {
   background: var(--hover-bg);
 }
 
+.menu-item.active,
+.sidebar-footer.active {
+  background-color: rgb(from var(--active-bg) r g b / min(alpha, 0.8));
+}
+
 .menu-item.active {
-  background: var(--active-bg);
   color: var(--primary-color);
   font-weight: 500;
 }
@@ -407,10 +423,6 @@ async function handleGithubLoginSuccess(data: {
   gap: 6px;
   margin: 0 8px 8px;
   border-radius: 8px;
-}
-
-.sidebar-footer.active {
-  background: var(--active-bg);
 }
 
 .sidebar-footer:not(.active):hover {

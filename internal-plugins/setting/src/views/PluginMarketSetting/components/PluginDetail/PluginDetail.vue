@@ -8,6 +8,7 @@ import type { PluginDownloadState } from '../types'
 
 const props = defineProps<{
   plugin: any
+  deferReadme?: boolean
   isLoading?: boolean
   downloadState?: PluginDownloadState
   isRunning?: boolean
@@ -346,6 +347,7 @@ function highlightComment(commentId: number): void {
 <template>
   <SharedPluginDetail
     :plugin="plugin"
+    :defer-readme="deferReadme"
     :is-loading="isLoading"
     :download-state="downloadState"
     :is-running="isRunning"

@@ -53,9 +53,9 @@ body::-webkit-scrollbar {
   --dialog-bg: #f4f4f4;
 }
 
-/* macOS 下使用透明背景 */
+/* macOS 由宿主绘制窗口材质和叠色，设置页面直接透出宿主背景。 */
 .os-mac:root {
-  --bg-color: #f4f4f44f;
+  --bg-color: transparent;
 }
 
 /* Windows 下默认使用普通背景色 */
@@ -145,11 +145,6 @@ body::-webkit-scrollbar {
     --danger-light-bg: rgba(248, 113, 113, 0.2);
     --danger-border: rgba(248, 113, 113, 0.4);
     --dialog-bg: #303133;
-  }
-
-  /* macOS 暗色模式下使用透明背景 */
-  .os-mac:root {
-    --bg-color: transparent;
   }
 
   /* Windows 暗色模式下默认使用普通背景色 */

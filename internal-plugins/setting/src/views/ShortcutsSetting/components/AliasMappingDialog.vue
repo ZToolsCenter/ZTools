@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { AdaptiveIcon, DetailPanel } from '@/components'
+import { AdaptiveIcon } from '@/components'
+import CommandEditorLayout from './CommandEditorLayout.vue'
 import CommandTargetSelector from './CommandTargetSelector.vue'
 import type {
   ShortcutsSettingAliasCommandOption as AliasCommandOption,
@@ -30,7 +31,6 @@ const emit = defineEmits<{
 }>()
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const containerRef = ref<HTMLElement | null>(null)
 const aliasInputRef = ref<HTMLInputElement | null>(null)
 const mode = ref<AliasDialogState['mode']>('create')
 const originalCommandId = ref<string | undefined>()
@@ -39,12 +39,15 @@ const alias = ref('')
 const icon = ref<string | undefined>()
 const target = ref<AliasCommandOption | null>(null)
 
+/**
+ * 在编辑页渲染后聚焦别名输入框。
+ * @param select 是否同时选中已有别名。
+ * @returns 无返回值。
+ */
 function focusAliasInput(select = true): void {
+  // 打开或切换编辑对象时，等 Vue 更新输入值后再聚焦和选中。
   nextTick(() => {
-    const input =
-      aliasInputRef.value ||
-      (containerRef.value?.querySelector('input[type="text"]') as HTMLInputElement | null)
-
+    const input = aliasInputRef.value
     input?.focus()
     if (select) {
       input?.select()
@@ -168,141 +171,90 @@ defineExpose({
 </script>
 
 <template>
-  <DetailPanel :title="dialogTitle" @back="handleCancel">
-    <div ref="containerRef" class="alias-dialog-container">
-      <div class="alias-dialog-content">
-        <!-- alias 输入与图标设置区 -->
-        <div class="alias-dialog-main">
-          <div class="form-group">
-            <label class="form-label">自定义别名</label>
-            <input
-              ref="aliasInputRef"
-              v-model="alias"
-              type="text"
-              class="input"
-              placeholder="输入自定义别名"
-              @keyup.enter="handleSave"
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">图标</label>
-            <div class="icon-row">
-              <div class="icon-preview">
-                <AdaptiveIcon
-                  v-if="displayIcon"
-                  :src="displayIcon"
-                  class="preview-img"
-                  alt="别名图标"
-                  draggable="false"
-                />
-                <div v-else class="icon-placeholder">
-                  <div class="i-z-command font-size-22px" />
-                </div>
-              </div>
-              <div class="btn-group flex gap-2">
-                <button class="btn btn-sm" type="button" @click="handlePickIcon">上传图标</button>
-                <button class="btn btn-sm" type="button" :disabled="!icon" @click="handleClearIcon">
-                  清除自定义图标
-                </button>
-              </div>
-            </div>
-            <p class="form-hint">未上传时默认使用目标指令图标</p>
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept="image/*"
-              class="hidden-file-input"
-              @change="handleFileChange"
-            />
-          </div>
-        </div>
-
-        <!-- 目标选择区：先选分组，再选指令 -->
-        <div class="alias-dialog-selector">
-          <label class="form-label">目标</label>
-          <CommandTargetSelector
-            :options="targetOptions"
-            :selected-command-id="target?.commandId || null"
-            :selected-option="target"
-            @select="handleSelectTarget"
-            @escape="handleSelectorEscape"
-          />
-        </div>
-      </div>
-
-      <!-- 底部操作区 -->
-      <div class="dialog-footer">
-        <button class="btn" type="button" @click="handleCancel">取消</button>
-        <button class="btn btn-solid" type="button" :disabled="saving" @click="handleSave">
-          {{ saving ? '保存中...' : '保存' }}
-        </button>
-      </div>
+  <CommandEditorLayout :title="dialogTitle" @back="handleCancel">
+    <div class="form-item">
+      <label class="form-label" for="command-alias">自定义别名</label>
+      <input
+        id="command-alias"
+        ref="aliasInputRef"
+        v-model="alias"
+        type="text"
+        class="input"
+        placeholder="输入自定义别名"
+        @keyup.enter="handleSave"
+      />
     </div>
-  </DetailPanel>
+
+    <div class="form-item">
+      <label class="form-label">图标</label>
+      <div class="icon-row">
+        <div class="icon-preview">
+          <AdaptiveIcon
+            v-if="displayIcon"
+            :src="displayIcon"
+            class="preview-img"
+            alt="别名图标"
+            draggable="false"
+          />
+          <div v-else class="icon-placeholder">
+            <div class="i-z-command font-size-22px" />
+          </div>
+        </div>
+        <div class="icon-actions">
+          <button class="btn btn-sm" type="button" @click="handlePickIcon">上传图标</button>
+          <button class="btn btn-sm" type="button" :disabled="!icon" @click="handleClearIcon">
+            清除自定义图标
+          </button>
+        </div>
+      </div>
+      <p class="form-hint">未上传时默认使用目标指令图标</p>
+      <input
+        ref="fileInputRef"
+        type="file"
+        accept="image/*"
+        class="hidden-file-input"
+        @change="handleFileChange"
+      />
+    </div>
+
+    <template #target>
+      <CommandTargetSelector
+        :options="targetOptions"
+        :selected-command-id="target?.commandId || null"
+        :selected-option="target"
+        @select="handleSelectTarget"
+        @escape="handleSelectorEscape"
+      />
+    </template>
+
+    <template #footer>
+      <button class="btn" type="button" @click="handleCancel">取消</button>
+      <button class="btn btn-solid" type="button" :disabled="saving" @click="handleSave">
+        {{ saving ? '保存中...' : '保存' }}
+      </button>
+    </template>
+  </CommandEditorLayout>
 </template>
 
 <style lang="less" scoped>
-.alias-dialog-container {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.alias-dialog-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  padding: 20px 24px;
-  gap: 20px;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.alias-dialog-main,
-.alias-dialog-selector {
-  min-height: 0;
-}
-
-.alias-dialog-main {
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.form-group {
-  margin-bottom: 20px;
-
-  &:last-child {
-    margin-bottom: 0;
-  }
-}
-
-.form-label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.form-hint {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 .icon-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.icon-actions {
+  display: flex;
   flex-wrap: wrap;
+  gap: 4px;
 }
 
 .icon-preview,
 .icon-placeholder {
-  width: 64px;
-  height: 64px;
-  border-radius: 14px;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
 }
 
 .icon-preview,
@@ -322,14 +274,5 @@ defineExpose({
 
 .hidden-file-input {
   display: none;
-}
-
-.dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 24px;
-  background: var(--bg-color);
-  border-top: 1px solid var(--divider-color);
 }
 </style>

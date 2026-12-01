@@ -100,6 +100,8 @@ const hasStorefront = computed(() => storefrontSections.value.length > 0)
 
 // 插件详情面板状态
 const isDetailVisible = ref(false)
+// 入场期间允许请求 README，面板就位后再解析和显示正文。
+const detailEntered = ref(false)
 const selectedPlugin = ref<Plugin | null>(null)
 const pendingDetailPluginName = ref<string | null>(null)
 const pendingDetailTab = ref<TabId | undefined>()
@@ -521,7 +523,7 @@ onUnmounted(() => {
 <template>
   <div class="plugin-market">
     <!-- 可滚动内容区 -->
-    <Transition name="list-slide">
+    <Transition name="market-list">
       <div v-show="showScrollableContent" class="scrollable-content" :aria-busy="isLoading">
         <div v-if="isLoading" class="storefront market-skeleton" role="status">
           <span class="sr-only">正在加载插件市场</span>
@@ -707,34 +709,42 @@ onUnmounted(() => {
       </div>
     </Transition>
 
-    <!-- 分类详情覆盖面板 -->
-    <Transition name="slide">
+    <!-- 外层负责首页与分类的切换，内层与插件详情同帧滑动并保留分类滚动位置。 -->
+    <Transition name="market-page">
       <div
         v-if="isCategoryDetailVisible && selectedCategory"
         class="category-panel-container"
-        :class="{ 'shifted-left': isDetailVisible }"
+        :inert="isDetailVisible"
       >
-        <CategoryDetail
-          :category="selectedCategory"
-          :layout="getCategoryLayout(selectedCategory.key)"
-          :installing-plugin="installingPlugin"
-          :download-states="downloadStates"
-          :plugin-map="pluginMap"
-          :can-upgrade="canUpgrade"
-          @back="closeCategoryDetail"
-          @click-plugin="openPluginDetail"
-          @open-plugin="handleOpenPlugin"
-          @download-plugin="downloadPlugin"
-          @upgrade-plugin="handleUpgradePlugin"
-        />
+        <Transition name="market-list">
+          <CategoryDetail
+            v-show="!isDetailVisible"
+            :category="selectedCategory"
+            :layout="getCategoryLayout(selectedCategory.key)"
+            :installing-plugin="installingPlugin"
+            :download-states="downloadStates"
+            :plugin-map="pluginMap"
+            :can-upgrade="canUpgrade"
+            @back="closeCategoryDetail"
+            @click-plugin="openPluginDetail"
+            @open-plugin="handleOpenPlugin"
+            @download-plugin="downloadPlugin"
+            @upgrade-plugin="handleUpgradePlugin"
+          />
+        </Transition>
       </div>
     </Transition>
 
     <!-- 插件详情覆盖面板组件 -->
-    <Transition name="slide">
+    <Transition
+      name="market-page"
+      @before-enter="detailEntered = false"
+      @after-enter="detailEntered = true"
+    >
       <PluginDetail
         v-if="isDetailVisible && selectedPlugin"
         :plugin="selectedPlugin"
+        :defer-readme="!detailEntered"
         :is-loading="installingPlugin === selectedPlugin.name"
         :download-state="downloadStates[selectedPlugin.name]"
         :initial-tab="activeDetailTab"
@@ -769,37 +779,31 @@ onUnmounted(() => {
   background: var(--bg-color);
 }
 
-/* 列表滑动动画 */
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
+/* 相邻页面按同一进度移动一个视口宽度，使两页边缘在整个过渡中保持相接。 */
+.market-list-enter-active,
+.market-list-leave-active,
+.market-page-enter-active,
+.market-page-leave-active {
+  transition: transform 200ms ease;
 }
 
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from {
+.market-list-enter-from,
+.market-list-leave-to {
   transform: translateX(-100%);
-  opacity: 0;
 }
 
-.list-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
+.market-page-enter-from,
+.market-page-leave-to {
+  transform: translateX(100%);
 }
 
-.list-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  .market-list-enter-active,
+  .market-list-leave-active,
+  .market-page-enter-active,
+  .market-page-leave-active {
+    transition: none;
+  }
 }
 
 /* Storefront 布局 */
@@ -911,17 +915,11 @@ onUnmounted(() => {
   color: var(--text-color);
 }
 
-/* 分类详情容器（支持左移动画） */
+/* 分类面板自身绘制背景，容器只提供定位，避免滑动时多叠一层材质。 */
 .category-panel-container {
   position: absolute;
   inset: 0;
   z-index: 10;
-  background: var(--bg-color);
-  transition: transform 0.2s ease-out;
-}
-
-.category-panel-container.shifted-left {
-  transform: translateX(-100%);
 }
 
 /* 分类导航网格 */

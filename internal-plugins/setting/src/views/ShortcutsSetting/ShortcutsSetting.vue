@@ -944,8 +944,8 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 </script>
 <template>
   <div class="h-full content-panel">
-    <Transition name="list-slide">
-      <div v-show="!showDetailPanel" class="scrollable-content">
+    <Transition name="command-editor-slide">
+      <div v-show="!showDetailPanel" class="scrollable-content" :inert="showDetailPanel">
         <!-- tab 切换区 -->
         <div class="tabs-container">
           <div class="tab-group">
@@ -1167,7 +1167,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       </div>
     </Transition>
 
-    <Transition name="slide">
+    <Transition name="command-editor-slide">
       <!-- 快捷键编辑面板 -->
       <ShortcutEditor
         v-if="showShortcutEditor"
@@ -1180,7 +1180,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       />
     </Transition>
 
-    <Transition name="alias-slide" @after-enter="handleAliasDialogAfterEnter">
+    <Transition name="command-editor-slide" @after-enter="handleAliasDialogAfterEnter">
       <!-- alias 编辑面板 -->
       <AliasMappingDialog
         v-if="showAliasEditor"
@@ -1197,38 +1197,6 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 </template>
 
 <style lang="less" scoped>
-.alias-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.alias-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.alias-slide-enter-from {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-.alias-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.alias-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.alias-slide-leave-to {
-  transform: translateX(100%);
-  opacity: 1;
-}
-
 .content-panel {
   position: relative;
   height: 100%;
@@ -1287,38 +1255,6 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
   background: var(--active-bg);
   color: var(--primary-color);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.list-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
 }
 
 .panel-header {

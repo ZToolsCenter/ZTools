@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { DetailPanel } from '@/components'
+import CommandEditorLayout from '@/views/ShortcutsSetting/components/CommandEditorLayout.vue'
 import CommandTargetSelector from '@/views/ShortcutsSetting/components/CommandTargetSelector.vue'
 import type { ShortcutsSettingShortcutTargetOption } from '@/views/ShortcutsSetting/ShortcutsSetting'
 import {
@@ -107,148 +107,109 @@ function handleSave(): void {
 </script>
 
 <template>
-  <DetailPanel :title="task ? '编辑定时任务' : '添加定时任务'" @back="emit('back')">
-    <div class="editor-wrapper">
-      <div class="editor-main">
-        <div class="editor-form">
-          <div class="form-item">
-            <label class="form-label">名称</label>
-            <input v-model="name" class="input" type="text" placeholder="可选，默认显示目标指令" />
-          </div>
-
-          <div class="form-item">
-            <label class="form-label">运行时间</label>
-            <div class="kind-group">
-              <button
-                v-for="option in KIND_OPTIONS"
-                :key="option.value"
-                type="button"
-                :class="['kind-btn', { active: kind === option.value }]"
-                @click="kind = option.value"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-
-            <div v-if="kind === 'weekly'" class="weekday-group">
-              <button
-                v-for="day in WEEKDAY_OPTIONS"
-                :key="day.value"
-                type="button"
-                :class="['kind-btn', { active: days.includes(day.value) }]"
-                @click="toggleDay(day.value)"
-              >
-                {{ day.label }}
-              </button>
-            </div>
-
-            <input
-              v-if="kind === 'daily' || kind === 'weekly'"
-              v-model="time"
-              class="input schedule-input"
-              type="time"
-            />
-            <input
-              v-else-if="kind === 'once'"
-              v-model="onceAt"
-              class="input schedule-input"
-              type="datetime-local"
-            />
-            <label v-else class="interval-row">
-              每
-              <input
-                v-model.number="minutes"
-                class="input interval-input"
-                type="number"
-                min="1"
-                step="1"
-              />
-              分钟运行一次
-            </label>
-          </div>
-
-          <div v-if="!isPower" class="form-item">
-            <label class="form-label">错过后补执行</label>
-            <label class="toggle editor-toggle">
-              <input v-model="catchUp" type="checkbox" />
-              <span class="toggle-slider"></span>
-            </label>
-            <span class="form-hint">
-              到点时设备休眠或 ZTools 未运行，则在下次恢复后运行一次；关闭时超过 2 分钟即跳过
-            </span>
-          </div>
-
-          <div v-if="powerIntervalBlocked" class="form-notice danger">
-            关机、重启等电源指令不支持按间隔重复，请选择其他运行时间
-          </div>
-          <div v-else-if="isPower" class="form-notice danger">
-            到点后会直接执行，不再询问，未保存的工作可能丢失。错过时间不会补执行
-          </div>
-        </div>
-
-        <div class="editor-selector">
-          <CommandTargetSelector
-            hide-empty
-            :options="targetOptions"
-            :selected-command-id="target?.commandId || null"
-            :selected-option="target"
-            @select="target = $event as ShortcutsSettingShortcutTargetOption"
-            @escape="emit('back')"
-          />
-        </div>
-      </div>
-
-      <div class="editor-footer">
-        <button class="btn" @click="emit('back')">取消</button>
-        <button class="btn" :disabled="!canSave" @click="handleSave">确定</button>
-      </div>
+  <CommandEditorLayout :title="task ? '编辑定时任务' : '添加定时任务'" @back="emit('back')">
+    <div class="form-item">
+      <label class="form-label" for="scheduled-task-name">名称</label>
+      <input
+        id="scheduled-task-name"
+        v-model="name"
+        class="input"
+        type="text"
+        placeholder="可选，默认显示目标指令"
+      />
     </div>
-  </DetailPanel>
+
+    <div class="form-item">
+      <label class="form-label">运行时间</label>
+      <div class="kind-group">
+        <button
+          v-for="option in KIND_OPTIONS"
+          :key="option.value"
+          type="button"
+          :class="['kind-btn', { active: kind === option.value }]"
+          @click="kind = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+
+      <div v-if="kind === 'weekly'" class="weekday-group">
+        <button
+          v-for="day in WEEKDAY_OPTIONS"
+          :key="day.value"
+          type="button"
+          :class="['kind-btn', { active: days.includes(day.value) }]"
+          @click="toggleDay(day.value)"
+        >
+          {{ day.label }}
+        </button>
+      </div>
+
+      <input
+        v-if="kind === 'daily' || kind === 'weekly'"
+        v-model="time"
+        class="input schedule-input"
+        type="time"
+      />
+      <input
+        v-else-if="kind === 'once'"
+        v-model="onceAt"
+        class="input schedule-input"
+        type="datetime-local"
+      />
+      <label v-else class="interval-row">
+        每
+        <input
+          v-model.number="minutes"
+          class="input interval-input"
+          type="number"
+          min="1"
+          step="1"
+        />
+        分钟运行一次
+      </label>
+    </div>
+
+    <div v-if="!isPower" class="form-item">
+      <div class="form-toggle-row">
+        <label class="form-label" for="scheduled-task-catch-up">错过后补执行</label>
+        <label class="toggle">
+          <input id="scheduled-task-catch-up" v-model="catchUp" type="checkbox" />
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <span class="form-hint">
+        到点时设备休眠或 ZTools 未运行，则在下次恢复后运行一次；关闭时超过 2 分钟即跳过
+      </span>
+    </div>
+
+    <div v-if="powerIntervalBlocked" class="form-notice danger">
+      关机、重启等电源指令不支持按间隔重复，请选择其他运行时间
+    </div>
+    <div v-else-if="isPower" class="form-notice danger">
+      到点后会直接执行，不再询问，未保存的工作可能丢失。错过时间不会补执行
+    </div>
+
+    <template #target>
+      <CommandTargetSelector
+        :options="targetOptions"
+        :selected-command-id="target?.commandId || null"
+        :selected-option="target"
+        @select="target = $event as ShortcutsSettingShortcutTargetOption"
+        @escape="emit('back')"
+      />
+    </template>
+
+    <template #footer>
+      <button class="btn" @click="emit('back')">取消</button>
+      <button class="btn" :disabled="!canSave" @click="handleSave">确定</button>
+    </template>
+  </CommandEditorLayout>
 </template>
 
 <style scoped>
-.editor-wrapper {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.editor-main {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 20px;
-  padding: 20px 24px;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.editor-form {
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.form-item {
-  margin-bottom: 24px;
-}
-
-.form-label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-
-.form-hint {
-  display: block;
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 6px;
-}
-
 .form-notice {
+  margin-top: 16px;
   padding: 12px 16px;
   border-radius: 8px;
   font-size: 13px;
@@ -261,22 +222,27 @@ function handleSave(): void {
   border: 1px solid var(--danger-color);
 }
 
-.kind-group,
+.kind-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+  gap: 4px;
+}
+
 .weekday-group {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
 }
 
 .weekday-group,
 .schedule-input,
 .interval-row {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 
 .kind-btn {
-  min-width: 36px;
-  padding: 6px 12px;
+  min-width: 28px;
+  padding: 5px 4px;
   font-size: 13px;
   color: var(--text-color);
   background: var(--control-bg);
@@ -308,25 +274,5 @@ function handleSave(): void {
 
 .interval-input {
   width: 90px;
-}
-
-.editor-toggle {
-  display: inline-flex;
-}
-
-.editor-selector {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.editor-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 24px;
-  border-top: 1px solid var(--divider-color);
-  background: var(--bg-color);
 }
 </style>
