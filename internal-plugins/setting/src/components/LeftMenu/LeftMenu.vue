@@ -8,7 +8,8 @@ import {
   promptDefaultDataImportAfterLogin
 } from '@/composables/useZToolsAccount'
 import { MenuRouterItemType } from '@/router'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type ObjectDirective } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { useAccountProfile, useNotificationCenter } from '@/composables'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -27,6 +28,82 @@ let stopSyncStatusListener: (() => void) | null = null
 const loggedIn = computed(() => accountProfile.loggedIn)
 const avatar = computed(() => accountProfile.avatarUrl || defaultAvatar)
 const displayName = computed(() => accountProfile.nickname || accountProfile.uid || 'ZTools 用户')
+
+const pressedRipples = new Map<number, HTMLSpanElement>()
+
+/**
+ * 让指定指针的波纹淡出，允许下一次按压立即创建新的波纹。
+ * @param pointerId 本次按压的指针编号
+ * @returns 无返回值
+ */
+function releaseRipple(pointerId: number): void {
+  const ripple = pressedRipples.get(pointerId)
+  if (!ripple) return
+
+  // 外层淡出时，内部圆形仍可继续扩散，快速点击也能看到反馈。
+  pressedRipples.delete(pointerId)
+  const fade = ripple.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' })
+  fade.onfinish = () => ripple.remove()
+}
+
+/**
+ * 在菜单项的按压位置创建一个能扩散到最远角的圆形波纹。
+ * @param event 菜单项收到的指针按下事件
+ * @returns 无返回值
+ */
+function startRipple(event: PointerEvent): void {
+  // 辅助按键和系统减少动态效果模式均沿用菜单原有的静态反馈。
+  if (event.button !== 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  const item = event.currentTarget as HTMLElement
+  const rect = item.getBoundingClientRect()
+  const x = event.clientX - rect.left
+  const y = event.clientY - rect.top
+  const radius = Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y))
+
+  // 每次按压单独裁剪，连续点击不会中断上一圈的退场动画。
+  releaseRipple(event.pointerId)
+  const ripple = document.createElement('span')
+  ripple.className = 'menu-ripple'
+  ripple.setAttribute('aria-hidden', 'true')
+  ripple.style.setProperty('--ripple-left', `${x - radius}px`)
+  ripple.style.setProperty('--ripple-top', `${y - radius}px`)
+  ripple.style.setProperty('--ripple-size', `${radius * 2}px`)
+  item.append(ripple)
+  pressedRipples.set(event.pointerId, ripple)
+}
+
+const vRipple: ObjectDirective<HTMLElement> = {
+  /**
+   * 在菜单项挂载时启用按压反馈。
+   * @param item 当前菜单项
+   * @returns 无返回值
+   */
+  mounted(item) {
+    item.addEventListener('pointerdown', startRipple)
+  },
+  /**
+   * 在菜单项卸载时解除按压监听。
+   * @param item 即将卸载的菜单项
+   * @returns 无返回值
+   */
+  beforeUnmount(item) {
+    item.removeEventListener('pointerdown', startRipple)
+  }
+}
+
+// 在窗口捕获释放事件，移出菜单松手也能淡出，并保留浏览器原有的点击目标。
+useEventListener(
+  window,
+  ['pointerup', 'pointercancel'],
+  (event) => releaseRipple(event.pointerId),
+  {
+    capture: true
+  }
+)
+useEventListener(window, 'blur', () => {
+  for (const pointerId of pressedRipples.keys()) releaseRipple(pointerId)
+})
 
 /**
  * 切换右侧设置页面。
@@ -177,6 +254,7 @@ async function handleGithubLoginSuccess(data: {
       <div
         v-for="menuRoute in menuRoutes"
         :key="menuRoute.name"
+        v-ripple
         class="menu-item"
         :class="{ active: route.name === menuRoute.name }"
         @click="setActiveMenu(menuRoute)"
@@ -247,6 +325,8 @@ async function handleGithubLoginSuccess(data: {
 }
 
 .menu-item {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   padding: 10px 12px;
@@ -256,6 +336,38 @@ async function handleGithubLoginSuccess(data: {
   transition: all 0.2s;
   color: var(--text-color);
   border-radius: 8px;
+}
+
+/* 指令创建的装饰层位于菜单背景和内容之间，沿用菜单项圆角。 */
+.menu-item :deep(.menu-ripple) {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.menu-item :deep(.menu-ripple)::before {
+  content: '';
+  position: absolute;
+  left: var(--ripple-left);
+  top: var(--ripple-top);
+  width: var(--ripple-size);
+  height: var(--ripple-size);
+  border-radius: 50%;
+  background: var(--primary-color);
+  opacity: 0.14;
+  animation: menu-ripple-expand 450ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes menu-ripple-expand {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 
 .menu-item:last-child {

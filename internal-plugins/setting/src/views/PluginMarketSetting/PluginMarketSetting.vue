@@ -522,10 +522,29 @@ onUnmounted(() => {
   <div class="plugin-market">
     <!-- 可滚动内容区 -->
     <Transition name="list-slide">
-      <div v-show="showScrollableContent" class="scrollable-content">
-        <div v-if="isLoading" class="loading-state">
-          <div class="loading-spinner"></div>
-          <span>加载中...</span>
+      <div v-show="showScrollableContent" class="scrollable-content" :aria-busy="isLoading">
+        <div v-if="isLoading" class="storefront market-skeleton" role="status">
+          <span class="sr-only">正在加载插件市场</span>
+          <div v-if="!isSearchMode" class="banner-stage skeleton-block" aria-hidden="true" />
+          <div
+            v-for="group in isSearchMode ? ['plugins'] : ['categories', 'plugins']"
+            :key="group"
+            class="storefront-section"
+            :class="{ 'skeleton-categories': group === 'categories' }"
+            aria-hidden="true"
+          >
+            <div v-if="!isSearchMode" class="skeleton-block skeleton-heading" />
+            <div class="market-grid">
+              <div v-for="n in group === 'categories' ? 4 : 6" :key="n" class="card skeleton-card">
+                <span class="skeleton-block skeleton-icon" />
+                <div class="skeleton-copy">
+                  <span class="skeleton-block skeleton-title" />
+                  <span class="skeleton-block skeleton-description" />
+                </div>
+                <span v-if="group === 'plugins'" class="skeleton-block skeleton-action" />
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 搜索模式：扁平网格 -->
@@ -919,28 +938,78 @@ onUnmounted(() => {
   gap: 8px;
 }
 
-.loading-state {
+.market-skeleton {
+  --skeleton-base: color-mix(in srgb, var(--text-color) 10%, transparent);
+  --skeleton-highlight: color-mix(in srgb, var(--text-color) 4%, transparent);
+  pointer-events: none;
+}
+
+.skeleton-block {
+  background: linear-gradient(
+    100deg,
+    var(--skeleton-base) 42%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 58%
+  );
+  background-size: 240% 100%;
+  animation: market-shimmer 1.6s ease-in-out infinite;
+}
+
+.skeleton-card {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
   gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
 }
 
-.loading-spinner {
+.skeleton-categories .skeleton-card {
+  padding: 14px 16px;
+}
+
+.skeleton-icon {
+  flex: none;
+  width: 48px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+
+.skeleton-categories .skeleton-icon {
+  width: 36px;
+}
+
+.skeleton-copy {
+  flex: 1;
+  display: grid;
+  gap: 7px;
+}
+
+.skeleton-heading,
+.skeleton-title,
+.skeleton-description,
+.skeleton-action {
+  border-radius: 4px;
+}
+
+.skeleton-heading {
+  width: 5em;
+  height: 16px;
+}
+
+.skeleton-title {
+  width: 60%;
+  height: 12px;
+}
+
+.skeleton-description {
+  width: 90%;
+  height: 9px;
+}
+
+.skeleton-action {
   width: 32px;
-  height: 32px;
-  border: 3px solid var(--divider-color);
-  border-top-color: var(--primary-color);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.loading-state span {
-  font-size: 13px;
-  color: var(--text-color-secondary);
+  height: 20px;
+  border-radius: 10px;
 }
 
 .empty-state {
@@ -962,9 +1031,19 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-@keyframes spin {
+@keyframes market-shimmer {
+  from {
+    background-position: 100% 0;
+  }
   to {
-    transform: rotate(360deg);
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    background: var(--skeleton-base);
   }
 }
 </style>
