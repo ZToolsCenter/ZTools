@@ -1,23 +1,42 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { app } from 'electron'
 
-// 该模块只用到 app.isPackaged / app.getAppPath，测试里不需要真实 Electron。
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getAppPath: () => '/opt/ztools' }
+  app: {
+    isPackaged: false,
+    getAppPath: () => '/opt/ztools',
+    commandLine: { hasSwitch: mocks.hasSwitch }
+  }
 }))
 
-// 拦截 gsettings：记录调用参数，并让 get 返回可控的现有条目列表。
+// 分开模拟 GSettings 写入和会话总线探测。
 const mocks = vi.hoisted(() => ({
   calls: [] as string[][],
-  getResult: "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/']"
+  getResult: "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/']",
+  gdbus: vi.fn(),
+  hasSwitch: vi.fn()
 }))
 
 vi.mock('child_process', () => ({
-  execFileSync: (_cmd: string, args: string[]) => {
+  execFileSync: (cmd: string, args: string[]) => {
+    if (cmd === 'gdbus') return mocks.gdbus(args)
     mocks.calls.push(args)
     return args[0] === 'get' ? mocks.getResult : ''
   }
 }))
+
+beforeEach(() => {
+  vi.stubEnv('APPIMAGE', undefined)
+  vi.stubEnv('ZTOOLS_DATA_ROOT', undefined)
+  vi.stubEnv('ZTOOLS_LEGACY_USER_DATA_PATH', undefined)
+  mocks.hasSwitch.mockReset().mockReturnValue(false)
+  mocks.gdbus.mockReset().mockReturnValue('(false,)\n')
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  app.isPackaged = false
+})
 
 const { toGnomeAccelerator, getToggleCommand, installGnomeShortcut } =
   await import('../../src/main/core/linuxShortcutIntegration')
@@ -58,11 +77,6 @@ describe('toGnomeAccelerator', () => {
 })
 
 describe('getToggleCommand', () => {
-  afterEach(() => {
-    delete process.env.APPIMAGE
-    app.isPackaged = false
-  })
-
   it('开发模式下同时带上 electron 可执行文件与项目路径', () => {
     const command = getToggleCommand()
     expect(command).toContain('--toggle')
@@ -71,16 +85,26 @@ describe('getToggleCommand', () => {
     expect(command.startsWith('"')).toBe(true)
   })
 
-  it('打包后只用可执行文件本身', () => {
+  it('开发预览的命令保留数据目录和显式沙箱参数', () => {
+    vi.stubEnv('ZTOOLS_DATA_ROOT', '/tmp/ZTools "preview"/data')
+    vi.stubEnv('ZTOOLS_LEGACY_USER_DATA_PATH', '/tmp/ZTools preview/legacy')
+    mocks.hasSwitch.mockImplementation((name) => name === 'no-sandbox')
+
+    expect(getToggleCommand()).toBe(
+      `env "ZTOOLS_DATA_ROOT=/tmp/ZTools \\"preview\\"/data" "ZTOOLS_LEGACY_USER_DATA_PATH=/tmp/ZTools preview/legacy" "${process.execPath}" "/opt/ztools" --toggle --no-sandbox`
+    )
+  })
+
+  it('打包后只用可执行文件本身，保留沙箱默认行为', () => {
     app.isPackaged = true
+    mocks.hasSwitch.mockReturnValue(true)
     const command = getToggleCommand()
-    expect(command).toContain('--toggle')
-    expect(command).not.toContain('/opt/ztools')
+    expect(command).toBe(`"${process.execPath}" --toggle`)
   })
 
   it('AppImage 下改用 APPIMAGE 的持久路径而非临时挂载点', () => {
     app.isPackaged = true
-    process.env.APPIMAGE = '/home/u/Apps/ZTools.AppImage'
+    vi.stubEnv('APPIMAGE', '/home/u/Apps/ZTools.AppImage')
 
     const command = getToggleCommand()
 
@@ -95,8 +119,7 @@ describe('installGnomeShortcut 写入 gsettings 的转义', () => {
     mocks.calls.length = 0
     mocks.getResult =
       "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/']"
-    // isGnomeDesktop 依赖该环境变量，显式固定以免受运行环境影响
-    process.env.XDG_CURRENT_DESKTOP = 'ubuntu:GNOME'
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'ubuntu:GNOME')
   })
 
   it('command 值被包成 GVariant 字符串字面量', () => {
@@ -135,8 +158,22 @@ describe('installGnomeShortcut 写入 gsettings 的转义', () => {
     expect(mocks.calls).toHaveLength(0)
   })
 
-  it('非 GNOME 桌面直接返回可手动执行的命令', () => {
-    process.env.XDG_CURRENT_DESKTOP = 'KDE'
+  it.each(['Unity', undefined])('桌面标识为 %s 时，通过 GNOME 会话服务识别', (desktop) => {
+    vi.stubEnv('XDG_CURRENT_DESKTOP', desktop)
+    mocks.gdbus.mockReturnValue('(true,)\n')
+
+    expect(installGnomeShortcut('Option+Z').success).toBe(true)
+    expect(mocks.gdbus).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        'org.freedesktop.DBus.NameHasOwner',
+        'org.gnome.SettingsDaemon.MediaKeys'
+      ])
+    )
+    expect(mocks.calls.some((args) => args[0] === 'set')).toBe(true)
+  })
+
+  it('非 GNOME 桌面返回可手动执行的命令', () => {
+    vi.stubEnv('XDG_CURRENT_DESKTOP', 'KDE')
 
     const result = installGnomeShortcut('Option+Z')
 

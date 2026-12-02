@@ -11,11 +11,36 @@ import { execFileSync } from 'child_process'
  */
 
 /**
- * 当前是否为 GNOME 桌面（自定义快捷键是 GNOME 特有机制）。
+ * 判断当前会话是否支持 GNOME 自定义快捷键。
+ * @returns 桌面标识或会话总线确认 GNOME 时返回 true。
  */
 export function isGnomeDesktop(): boolean {
   const desktop = (process.env.XDG_CURRENT_DESKTOP || '').toLowerCase()
-  return desktop.includes('gnome') || desktop.includes('ubuntu')
+  if (desktop.includes('gnome') || desktop.includes('ubuntu')) return true
+
+  // Electron 的 Linux 托盘可能把桌面标识改成 Unity，此时以实际运行的快捷键服务为准。
+  try {
+    const result = execFileSync(
+      'gdbus',
+      [
+        'call',
+        '--session',
+        '--dest',
+        'org.freedesktop.DBus',
+        '--object-path',
+        '/org/freedesktop/DBus',
+        '--method',
+        'org.freedesktop.DBus.NameHasOwner',
+        '--timeout',
+        '2',
+        'org.gnome.SettingsDaemon.MediaKeys'
+      ],
+      { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }
+    )
+    return result.trim() === '(true,)'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -66,21 +91,34 @@ export function toGnomeAccelerator(accelerator: string): string | null {
 }
 
 /**
- * 生成系统快捷键调用的命令行。开发模式下需要同时带上 Electron 与项目路径。
+ * 为 GNOME 启动命令引用单个参数，保留路径中的空格和特殊字符。
+ * @param value 未转义的命令参数。
+ * @returns 可放进 GNOME 命令行的参数。
+ */
+function quoteCommandArg(value: string): string {
+  return `"${value.replace(/["\\$`]/g, '\\$&')}"`
+}
+
+/**
+ * 生成系统快捷键调用的命令行。
+ * @returns 启动同一 ZTools 实例的命令行。
  */
 export function getToggleCommand(): string {
-  // AppImage 下 execPath 指向临时挂载点（/tmp/.mount_xxx），进程退出后即失效，
-  // 必须改用 APPIMAGE 记录的 .AppImage 本体路径，否则写入的快捷键会失效。
-  const appImagePath = process.env.APPIMAGE
-  if (appImagePath) {
-    return `"${appImagePath}" --toggle`
-  }
+  // AppImage 下 execPath 指向随进程退出而失效的临时挂载点，改用 .AppImage 本体。
+  const executable = quoteCommandArg(process.env.APPIMAGE || process.execPath)
+  if (app.isPackaged || process.env.APPIMAGE) return `${executable} --toggle`
 
-  if (app.isPackaged) {
-    return `"${process.execPath}" --toggle`
-  }
+  // GNOME 启动的第二实例不会继承开发预览的环境，带上隔离数据路径以命中同一把锁。
+  const env = ['ZTOOLS_DATA_ROOT', 'ZTOOLS_LEGACY_USER_DATA_PATH'].flatMap((key) => {
+    const value = process.env[key]
+    return value ? [quoteCommandArg(`${key}=${value}`)] : []
+  })
+  const args = env.length ? ['env', ...env, executable] : [executable]
+  args.push(quoteCommandArg(app.getAppPath()), '--toggle')
 
-  return `"${process.execPath}" "${app.getAppPath()}" --toggle`
+  // 仅当当前开发实例显式禁用沙箱时，第二实例才使用相同的启动参数。
+  if (app.commandLine.hasSwitch('no-sandbox')) args.push('--no-sandbox')
+  return args.join(' ')
 }
 
 const MEDIA_KEYS_SCHEMA = 'org.gnome.settings-daemon.plugins.media-keys'
