@@ -15,6 +15,7 @@ interface DetachedWindowLayoutSnapshot {
   windowHeight: number
   minimumHeight: number
   pluginBounds: Electron.Rectangle | null
+  displayId: number
 }
 
 /**
@@ -101,12 +102,12 @@ async function readMainWindowLayout(
 /**
  * 读取当前分离窗口及其插件 WebContentsView 的布局快照。
  * @param electronApp 当前隔离 Electron 应用实例。
- * @returns 分离窗口高度和插件视图边界；窗口尚未创建时返回 null。
+ * @returns 分离窗口高度、插件视图边界和所在显示器；窗口尚未创建时返回 null。
  */
 async function readDetachedWindowLayout(
   electronApp: ElectronApplication
 ): Promise<DetachedWindowLayoutSnapshot | null> {
-  return await electronApp.evaluate(({ BrowserWindow }) => {
+  return await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const detachedWindow = BrowserWindow.getAllWindows().find((window) =>
       window.webContents.getURL().includes('detached-titlebar.html')
     )
@@ -116,7 +117,8 @@ async function readDetachedWindowLayout(
     return {
       windowHeight: detachedWindow.getContentBounds().height,
       minimumHeight: detachedWindow.getMinimumSize()[1],
-      pluginBounds: pluginView?.getBounds() || null
+      pluginBounds: pluginView?.getBounds() || null,
+      displayId: screen.getDisplayMatching(detachedWindow.getBounds()).id
     }
   })
 }
@@ -296,6 +298,22 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect
       .poll(() => readSettingsText(electronApp!), { timeout: 15_000 })
       .toContain('紧凑顶部栏')
+
+    // 多屏时让主窗口留在主屏，并在测试进程中把鼠标坐标设到副屏。
+    const cursorDisplayId = await electronApp.evaluate(({ BrowserWindow, screen }) => {
+      const primary = screen.getPrimaryDisplay()
+      const display = screen.getAllDisplays().find(({ id }) => id !== primary.id) ?? primary
+      if (display.id !== primary.id) {
+        const mainWindow = BrowserWindow.getAllWindows().find((win) => win.getTitle() === 'ZTools')!
+        mainWindow.setPosition(primary.workArea.x, primary.workArea.y)
+      }
+      const { x, y, width, height } = display.workArea
+      screen.getCursorScreenPoint = () => ({
+        x: x + Math.floor(width / 2),
+        y: y + Math.floor(height / 2)
+      })
+      return display.id
+    })
     expect(await page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
       success: true
     })
@@ -314,6 +332,7 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect(detachedTitlebar).toHaveCSS('height', '40px')
     await expect(detachedPage!.locator('.logo-container')).toHaveCSS('height', '30px')
     const compactDetachedLayout = await readDetachedWindowLayout(electronApp)
+    expect(compactDetachedLayout?.displayId).toBe(cursorDisplayId)
     expect(compactDetachedLayout?.minimumHeight).toBe(40)
     expect(compactDetachedLayout?.pluginBounds?.y).toBe(40)
 

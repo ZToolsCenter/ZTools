@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, WebContentsView } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, screen, WebContentsView } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { v4 as uuidv4 } from 'uuid'
 import databaseAPI from '../api/shared/database'
@@ -180,7 +180,7 @@ class DetachedWindowManager {
   }
 
   /**
-   * 创建承载指定插件视图的独立窗口，并初始化自定义标题栏状态。
+   * 在鼠标所在显示器创建独立窗口，承载插件视图并初始化自定义标题栏。
    * @param pluginPath 插件物理路径
    * @param pluginName 插件运行时名称
    * @param pluginView 待迁移的插件 WebContentsView
@@ -219,9 +219,17 @@ class DetachedWindowManager {
       const isMac = process.platform === 'darwin'
       const isWindows = process.platform === 'win32'
 
+      // 以鼠标所在显示器的工作区为基准，超出工作区的尺寸从该屏的起点放置。
+      const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      const height = options.height + titlebarHeight
+      const x = workArea.x + Math.max(0, Math.floor((workArea.width - options.width) / 2))
+      const y = workArea.y + Math.max(0, Math.floor((workArea.height - height) / 2))
+
       const windowConfig: Electron.BrowserWindowConstructorOptions = {
         width: options.width,
-        height: options.height + titlebarHeight,
+        height,
+        x,
+        y,
         title: options.title,
         frame: false, // 两个平台都无边框
         titleBarStyle: isMac ? 'hiddenInset' : undefined, // macOS 保留交通灯按钮
