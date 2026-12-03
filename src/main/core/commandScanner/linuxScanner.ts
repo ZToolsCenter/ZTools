@@ -194,17 +194,27 @@ async function isExecutableInPath(command: string): Promise<boolean> {
 // 图标解析
 // ============================================================
 
-// XDG 图标主题搜索路径（按优先级排列）
+/**
+ * 获取图标主题搜索路径。
+ *
+ * 直接从 XDG 应用目录反推所属数据目录，这样 Flatpak 导出目录（
+ * `<数据目录>/flatpak/exports/share`）下的图标也会被覆盖，无需重复维护
+ * 一份 XDG 目录列表。
+ * @returns 去重后的图标搜索目录。
+ */
 function getIconSearchPaths(): string[] {
   const home = os.homedir()
+  // getLinuxApplicationPaths 每项都是 `<数据目录>/applications`，取父目录即数据目录。
+  const dataDirs = getLinuxApplicationPaths()
+    .map((dir) => path.dirname(dir))
+    .filter((value, index, list) => list.indexOf(value) === index)
   return [
     path.join(home, '.local/share/icons'),
-    '/usr/share/icons',
-    '/usr/share/pixmaps',
+    ...dataDirs.map((dir) => path.join(dir, 'icons')),
     path.join(home, '.icons'),
-    '/usr/local/share/icons',
-    '/usr/local/share/pixmaps'
-  ]
+    ...dataDirs.map((dir) => path.join(dir, 'pixmaps')),
+    '/usr/share/pixmaps'
+  ].filter((value, index, list) => list.indexOf(value) === index)
 }
 
 const ICON_EXTENSIONS = ['.png', '.svg', '.xpm']
@@ -327,7 +337,10 @@ async function collectDesktopFiles(dirs: string[]): Promise<{
     }
 
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.desktop')) continue
+      // Flatpak 与部分发行版把导出的 .desktop 做成符号链接，
+      // Dirent.isFile() 对符号链接返回 false，只判断 isFile() 会整类漏掉。
+      if (!entry.name.endsWith('.desktop')) continue
+      if (!entry.isFile() && !entry.isSymbolicLink()) continue
       // 先到先得：高优先级目录已经登记的 ID 不再被覆盖
       if (!byId.has(entry.name)) {
         byId.set(entry.name, path.join(dirPath, entry.name))
