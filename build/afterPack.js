@@ -127,6 +127,27 @@ async function prunePlatformSpecificRuntimeFiles(context) {
 }
 
 /**
+ * 为 Linux 安装包补齐 chrome-sandbox 的 setuid 权限。
+ *
+ * Ubuntu 24.04 / Debian 13 起默认通过 AppArmor 限制非特权用户命名空间，
+ * 此时 Chromium 只能依赖 setuid 沙箱助手启动；缺权限会让应用在解包后直接退出。
+ *
+ * @param context Electron Builder 打包上下文。
+ * @returns 权限写入完成后结束的 Promise。
+ * @throws {Error} 沙箱助手存在但无法修改权限时抛出错误。
+ */
+async function ensureLinuxSandboxHelper(context) {
+  if (context.electronPlatformName !== 'linux') return
+
+  const sandboxPath = path.join(context.appOutDir, 'chrome-sandbox')
+  if (!(await pathExists(sandboxPath))) return
+
+  // 4755 = setuid + 所有者可读写执行 + 其他用户可读执行，Chromium 要求 root 拥有且带 setuid。
+  await fs.chmod(sandboxPath, 0o4755)
+  console.log(`已设置 chrome-sandbox 权限: 4755 ${sandboxPath}`)
+}
+
+/**
  * 完成 Electron Builder afterPack 阶段的资源清理、安装标记写入和内置插件复制。
  * @param {import('app-builder-lib').AfterPackContext} context Electron Builder 打包上下文。
  * @returns {Promise<void>} 所有 afterPack 操作完成后结束的 Promise。
@@ -258,6 +279,12 @@ module.exports = async function (context) {
   // 在签名前移除其他平台和架构的原生运行时文件。
   console.log('\n开始裁剪平台专属原生资源...')
   await prunePlatformSpecificRuntimeFiles(context)
+
+  // 补齐 Linux 沙箱助手权限，避免 Ubuntu 24.04+ 无法启动。
+  if (context.electronPlatformName === 'linux') {
+    console.log('\n开始设置 Linux 沙箱助手权限...')
+    await ensureLinuxSandboxHelper(context)
+  }
 
   // 写入完整安装标记，供标准更新器隔离 legacy ASAR 安装。
   console.log('\n开始写入完整安装标记...')
