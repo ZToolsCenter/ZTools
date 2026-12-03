@@ -20,6 +20,7 @@ interface SearchPlugin {
 interface SearchState {
   instance: string
   enterCount: number
+  focusRequests: number
   outCount: number
   query: string
   changes: string[]
@@ -42,6 +43,7 @@ interface SearchHost {
 async function createSearchHost(): Promise<SearchHost> {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-sub-input-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
+  const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
   let app: ElectronApplication | undefined
 
   /**
@@ -57,7 +59,9 @@ async function createSearchHost(): Promise<SearchHost> {
     // 当前和旧数据目录都隔离，禁止测试启动迁移真实用户数据。
     await fs.mkdir(legacyRoot)
     app = await electron.launch({
-      args: [projectRoot],
+      args: displayName
+        ? ['-r', path.join(__dirname, 'fixtures/background-display.cjs'), projectRoot]
+        : [projectRoot],
       cwd: projectRoot,
       env: {
         ...Object.fromEntries(
@@ -95,7 +99,7 @@ async function createSearchHost(): Promise<SearchHost> {
         path.join(pluginRoot, 'index.html'),
         `<!doctype html><html><body><main id="results"></main><script>
 const state = window.__searchState = {
-  instance: crypto.randomUUID(), enterCount: 0, outCount: 0, query: '', changes: [], items: []
+  instance: crypto.randomUUID(), enterCount: 0, focusRequests: 0, outCount: 0, query: '', changes: [], items: []
 }
 /**
  * 根据插件内部关键词刷新正文，独立于宿主输入框的可见值。
@@ -125,6 +129,7 @@ async function onEnter() {
   await ztools.setSubInputValue('')
   refresh()
   ztools.subInputFocus()
+  state.focusRequests++
 }
 /**
  * 记录插件退出，验证编辑输入期间没有意外触发生命周期切换。
@@ -232,6 +237,78 @@ async function enterSearchPlugin(host: SearchHost, plugin: SearchPlugin): Promis
       body: 'apple, banana'
     })
 }
+
+test('自动分离时保留插件在标题栏加载前发出的搜索框聚焦请求', async () => {
+  const host = await createSearchHost()
+  try {
+    const plugin = await host.addPlugin('search-detached')
+    await host.page.evaluate(
+      (name) => window.ztools.dbPut('auto-detach-plugin', [name]),
+      plugin.name
+    )
+
+    // 让插件的进入回调先执行，稳定覆盖新标题栏尚未接收 IPC 的竞态。
+    const probe = await host.app.evaluateHandle(({ app }) => {
+      const focusCalls: number[] = []
+      const state = { focusCalls, releaseTitlebar: (): void => {} }
+      app.on('web-contents-created', (_event, contents) => {
+        const focus = contents.focus.bind(contents)
+        contents.focus = () => {
+          focusCalls.push(contents.id)
+          focus()
+        }
+      })
+      app.once('browser-window-created', (_event, window) => {
+        const loadURL = window.loadURL.bind(window)
+        window.loadURL = (url, options) =>
+          new Promise<void>((resolve, reject) => {
+            state.releaseTitlebar = () => {
+              loadURL(url, options).then(resolve, reject)
+            }
+          })
+      })
+      return state
+    })
+
+    await enterSearchPlugin(host, plugin)
+    await expect.poll(() => readSearchState(host, plugin)).toMatchObject({ focusRequests: 1 })
+    await probe.evaluate((state) => state.releaseTitlebar())
+    await expect
+      .poll(() => host.app.windows().some((page) => page.url().includes('/detached-titlebar.html')))
+      .toBe(true)
+    const titlebar = host.app
+      .windows()
+      .find((page) => page.url().includes('/detached-titlebar.html'))!
+    const detached = await host.app.browserWindow(titlebar)
+    const titlebarId = await detached.evaluate((win) => win.webContents.id)
+    const input = titlebar.locator('.search-input')
+    await expect.poll(() => detached.evaluate((win) => win.isVisible())).toBe(true)
+    await expect(input).toBeFocused()
+
+    const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
+    if (displayName) {
+      const bounds = await detached.evaluate((win) => win.getBounds())
+      const display = await host.app.evaluate(
+        ({ screen }, rect) => screen.getDisplayMatching(rect),
+        bounds
+      )
+      expect(display.label).toBe(displayName)
+      expect(bounds.x).toBeGreaterThanOrEqual(display.bounds.x)
+      expect(bounds.y).toBeGreaterThanOrEqual(display.bounds.y)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(display.bounds.x + display.bounds.width)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(display.bounds.y + display.bounds.height)
+      expect(await detached.evaluate((win) => win.isFocused())).toBe(false)
+    }
+
+    // 输入不经过点击或 locator 自动聚焦，确保宿主已经把搜索框设为输入目标。
+    await titlebar.keyboard.type('apple')
+    await expect(input).toHaveValue('apple')
+    await expect.poll(() => readSearchState(host, plugin)).toMatchObject({ body: 'apple' })
+    expect(await probe.evaluate((state) => state.focusCalls.at(-1))).toBe(titlebarId)
+  } finally {
+    await host.close()
+  }
+})
 
 test('快捷键从隐藏状态重入时同步清空搜索并刷新列表，保持同一插件实例', async () => {
   const host = await createSearchHost()

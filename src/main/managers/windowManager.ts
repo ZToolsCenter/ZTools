@@ -33,6 +33,7 @@ import {
 import { isWindows11 } from '../utils/windowUtils'
 import pluginManager from './pluginManager'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
+import { installWindowHoverReset } from '../utils/windowHover'
 import {
   normalizeCompactMainWindowHeader,
   resolveMainWindowHeaderHeight
@@ -582,6 +583,8 @@ class WindowManager {
 
     // 生命周期以原生可见性为准，覆盖快捷键、失焦、插件和直接 hide()。
     const host = this.mainWindow
+    // macOS Space 迁移会临时显示和隐藏窗口，只在实际退出时清除悬停。
+    installWindowHoverReset(host, () => !this.isPreparingMacSpace)
     host.on('hide', () => {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.cancelWindowsHotkeyFocus()
@@ -591,18 +594,13 @@ class WindowManager {
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
     })
     /**
-     * 在主窗口正式显示时恢复休眠计时，并清理光标已离开窗口的悬停状态。
+     * 在主窗口正式显示时重置休眠计时并记录显示时间。
      * @returns 无返回值。
      */
     host.on('show', () => {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.sleep.reset()
       this.lastShownAt = Date.now()
-
-      // 隐藏时 Chromium 可能收不到鼠标离开事件，唤出后按实际窗口位置补发。
-      if (!this.isPointInsideMainWindow(screen.getCursorScreenPoint())) {
-        host.webContents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 })
-      }
     })
     host.once('ready-to-show', () => {
       if (host.isDestroyed() || host.isVisible() || this.restoring) return

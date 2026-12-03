@@ -24,6 +24,7 @@ class MockBrowserWindow extends EventEmitter {
     focus: vi.fn(),
     send: vi.fn(),
     sendInputEvent: vi.fn(),
+    isDestroyed: vi.fn(() => false),
     setZoomFactor: vi.fn(),
     setVisualZoomLevelLimits: vi.fn()
   })
@@ -32,6 +33,7 @@ class MockBrowserWindow extends EventEmitter {
   readonly setVisibleOnAllWorkspaces = vi.fn()
   readonly setBounds = vi.fn()
   readonly getBounds = vi.fn(() => ({ x: 100, y: 100, width: 800, height: 600 }))
+  readonly contentView = { children: [] }
   readonly moveTop = vi.fn()
   readonly loadFile = vi.fn()
   readonly getChildWindows = vi.fn(() => [])

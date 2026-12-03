@@ -277,12 +277,18 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 将焦点交给当前插件所在宿主的搜索框。
+   * @param event 发起请求的插件 IPC 事件。
+   * @returns 请求是否已被宿主接收。
+   */
   private subInputFocus(event?: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
     try {
-      // 判断插件是在主窗口还是分离窗口
-      const targetWindow = event
-        ? detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
-        : this.mainWindow
+      // 自动分离时插件可以先于标题栏就绪，分离窗口负责保留这次焦点请求。
+      if (event && detachedWindowManager.requestFocus(event.sender.id, 'focus-sub-input')) {
+        return true
+      }
+      const targetWindow = this.mainWindow
 
       if (!targetWindow) {
         console.warn('[PluginUI] 无法找到目标窗口')
@@ -303,13 +309,19 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 将焦点从搜索框交还插件页面，并覆盖尚未执行的搜索框聚焦请求。
+   * @param event 发起请求的插件 IPC 事件。
+   * @returns 请求是否已被宿主接收。
+   */
   private subInputBlur(event?: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
     try {
+      if (event && detachedWindowManager.requestFocus(event.sender.id, 'plugin')) return true
       // 让插件应用获得焦点（子输入框会自动失去焦点）
       if (event) {
         // 直接让调用者（插件 webContents）获得焦点
         event.sender.focus()
-        console.log('[PluginUI] 插件应用获取焦点（分离窗口）')
+        console.log('[PluginUI] 调用方插件页面获取焦点')
         return true
       } else {
         const currentPluginView = this.pluginManager?.getCurrentPluginView()
@@ -328,11 +340,17 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 聚焦当前插件宿主的搜索框并选中输入内容。
+   * @param event 发起请求的插件 IPC 事件。
+   * @returns 请求是否已被宿主接收。
+   */
   private subInputSelect(event?: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean {
     try {
-      const targetWindow = event
-        ? detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
-        : this.mainWindow
+      if (event && detachedWindowManager.requestFocus(event.sender.id, 'select-sub-input')) {
+        return true
+      }
+      const targetWindow = this.mainWindow
 
       if (!targetWindow) {
         console.warn('[PluginUI] 无法找到目标窗口')

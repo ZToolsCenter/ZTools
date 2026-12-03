@@ -19,6 +19,7 @@ import {
   isLegacyImportWindowActive
 } from './core/firstRunStorageImport'
 import floatingBallManager from './core/floatingBallManager'
+import detachedWindowManager from './core/detachedWindowManager'
 import dndManager from './core/dndManager.js'
 import httpServer from './core/httpServer'
 import mcpServer from './core/mcpServer'
@@ -378,6 +379,7 @@ app.on('will-quit', () => {
  */
 app.on('before-quit', (event) => {
   // 系统退出沿用 Electron 的窗口关闭流程，悬浮球需要先解除关闭拦截。
+  if (platform.isMacOS) detachedWindowManager.prepareForQuit()
   if (platform.isMacOS && !windowManager.getQuitting()) {
     windowManager.setQuitting(true)
     floatingBallManager.cleanup()

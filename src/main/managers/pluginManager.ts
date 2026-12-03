@@ -40,6 +40,7 @@ import {
   type PluginViewReadiness
 } from '../core/pluginViewReadiness'
 import devToolsShortcut, { getDevToolsMode } from '../utils/devToolsShortcut'
+import { clearWebContentsHover } from '../utils/windowHover'
 import windowManager from './windowManager'
 import {
   getDetachedWindowSizeKey,
@@ -870,7 +871,8 @@ export class PluginManager extends MainWindowClient {
       const cached = this.pluginViews.find((v) => v.path === currentPath)
       const pluginName = cached?.name
 
-      // 仅移除视图以达到隐藏效果，但保留实例以便复用
+      // 先清除悬停，再移除并缓存视图，防止重新挂载后出现旧高亮。
+      clearWebContentsHover(pluginView.webContents)
       this.mainWindow.contentView.removeChildView(pluginView)
       // 隐藏时按策略决定是否启用节流
       this.applyBackgroundThrottlingByPolicy(pluginView, currentPath, true)
@@ -918,6 +920,8 @@ export class PluginManager extends MainWindowClient {
     if (!this.pluginView || !this.mainWindow) return
     const pluginView = this.pluginView
     console.log('[Plugin] 检测到主渲染进程刷新，移除当前插件视图以防叠层:', this.currentPluginPath)
+    // 宿主刷新会保留插件实例，移除前清除它的悬停。
+    clearWebContentsHover(pluginView.webContents)
     this.mainWindow.contentView.removeChildView(pluginView)
     this.pluginView = null
     this.currentPluginPath = null
@@ -2109,6 +2113,9 @@ export class PluginManager extends MainWindowClient {
       }
       sendPluginLifecycle(cached.view, 'PluginDetach')
 
+      // macOS 会在新窗口首帧前迁移页面，先清除原宿主留下的悬停。
+      clearWebContentsHover(cached.view.webContents)
+
       // 使用新的分离窗口管理器创建窗口（使用缓存的搜索框状态）
       const detachedWindow = detachedWindowManager.createDetachedWindow(
         cached.path,
@@ -2134,8 +2141,8 @@ export class PluginManager extends MainWindowClient {
         return { success: false, error: '创建独立窗口失败' }
       }
 
-      // 从主窗口中移除插件视图
-      this.mainWindow.contentView.removeChildView(this.pluginView)
+      // macOS 已迁移页面，其余平台仍在标题栏加载完成后挂载正文。
+      if (process.platform !== 'darwin') this.mainWindow.contentView.removeChildView(cached.view)
 
       // 从缓存中移除
       const index = this.pluginViews.findIndex((v) => v.path === this.currentPluginPath)

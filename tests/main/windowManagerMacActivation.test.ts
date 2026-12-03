@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
       }
     }
 
+    const nativeHide = vi.fn()
     const win = {
       webContents: {
         setZoomFactor: vi.fn(),
@@ -37,8 +38,10 @@ const mocks = vi.hoisted(() => {
         focus: vi.fn(),
         send: vi.fn(),
         sendInputEvent: vi.fn(),
+        isDestroyed: vi.fn(() => false),
         getURL: vi.fn(() => 'app://ztools')
       },
+      contentView: { children: [] },
       setVisibleOnAllWorkspaces: vi.fn(),
       setParentWindow: vi.fn(),
       getParentWindow: vi.fn(() => null),
@@ -55,7 +58,8 @@ const mocks = vi.hoisted(() => {
       show: vi.fn(() => emit('show')),
       showInactive: vi.fn(() => emit('show')),
       emit,
-      hide: vi.fn(),
+      hide: nativeHide,
+      nativeHide,
       destroy: vi.fn(),
       minimize: vi.fn(),
       blur: vi.fn(),
@@ -250,13 +254,13 @@ describe('windowManager macOS activation', () => {
     expect((mainWindow as any).setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'modal-panel', 1)
     expect(mocks.appFocus).not.toHaveBeenCalled()
     expect((mainWindow as any).focus).not.toHaveBeenCalled()
-    ;(mainWindow as any).hide.mockClear()
+    ;(mainWindow as any).nativeHide.mockClear()
     ;(mainWindow as any).emit('blur')
-    expect((mainWindow as any).hide).not.toHaveBeenCalled()
+    expect((mainWindow as any).nativeHide).not.toHaveBeenCalled()
 
     vi.advanceTimersByTime(201)
     ;(mainWindow as any).emit('blur')
-    expect((mainWindow as any).hide).toHaveBeenCalledTimes(1)
+    expect((mainWindow as any).nativeHide).toHaveBeenCalledTimes(1)
   })
 
   it('migrates into a fullscreen Space without activating the app', async () => {
@@ -289,7 +293,7 @@ describe('windowManager macOS activation', () => {
     expect(mainWindow.setParentWindow).toHaveBeenLastCalledWith(null)
     expect(mainWindow.setOpacity.mock.calls).toEqual([[0], [1]])
     expect(mainWindow.showInactive).toHaveBeenCalledTimes(1)
-    expect(mainWindow.hide).toHaveBeenCalledTimes(1)
+    expect(mainWindow.nativeHide).toHaveBeenCalledTimes(1)
     expect(
       mainWindow.webContents.send.mock.calls.filter(
         ([channel]: [string]) => channel === 'focus-search'
@@ -395,7 +399,13 @@ describe('windowManager macOS activation', () => {
 
     windowManager.toggleWindowVisibility()
 
-    expect(mainWindow.hide).toHaveBeenCalledTimes(1)
+    expect(mainWindow.nativeHide).toHaveBeenCalledTimes(1)
+    expect(mainWindow.webContents.sendInputEvent).toHaveBeenCalledExactlyOnceWith({
+      type: 'mouseLeave',
+      x: -1,
+      y: -1
+    })
+    expect(mainWindow.webContents.sendInputEvent).toHaveBeenCalledBefore(mainWindow.nativeHide)
     expect(mainWindow.show).not.toHaveBeenCalled()
     expect(mocks.clipboardActivateApp).not.toHaveBeenCalled()
   })
