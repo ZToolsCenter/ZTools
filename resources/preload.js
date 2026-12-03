@@ -1,4 +1,6 @@
 const electron = require('electron')
+// 在 preload 上下文中解析模块，避免页面通过 contextBridge 取值时触发文件访问。
+const { ZBrowserClient } = require('./zbrowser/client')
 const pluginWindowCreationChannel = 'plugin-window:creation-complete'
 
 // ── plugin.api 统一 IPC 公共方法（与 utools 写法一致）──
@@ -302,13 +304,11 @@ const osType = electron.ipcRenderer.sendSync('get-os-type')
 /**
  * 创建 zbrowser 客户端实例
  *
- * 加载 client.js 并注入 run() 方法（client.js 本身不包含 run）。
- * run() 将操作队列通过 ipcInvoke 发送到主进程的 ZBrowserExecutor。
+ * 为每个实例注入 run()，通过 IPC 将操作队列交给主进程执行。
  *
  * @returns {object} ZBrowserClient 实例（带 run 方法）
  */
 function createZBrowserClient() {
-  const { ZBrowserClient } = require('./zbrowser/client')
   const client = new ZBrowserClient()
   client.run = async function (ubrowserIdOrOptions, options) {
     if (this._queue.length === 0) throw new Error('no actions run')
