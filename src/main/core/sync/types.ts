@@ -46,8 +46,30 @@ export interface FullChangeEntry extends ChangeEntry {
 }
 
 export interface SyncFeatures {
+  pagedPull?: boolean
   revisionRetention?: boolean
   snapshotPull?: boolean
+}
+
+export interface PullCursor {
+  through: number
+  after: number
+  epoch: number
+  snapshot?: boolean
+  doc?: string
+  rev?: string
+  digest?: string
+  offset?: number
+}
+
+export interface PullPage {
+  type: 'pull_page'
+  seq: number
+  epoch: number
+  snapshot: boolean
+  next?: PullCursor
+  changes?: FullChangeEntry[]
+  fragment?: { digest: string; offset: number; data: string; final: boolean }
 }
 
 export interface RemoteCheckpointPayload {
@@ -72,9 +94,11 @@ export type ClientMessage =
       token: string
       deviceId: string
       deviceName?: string
+      pagedPull?: boolean
       protocolVersion?: number
     }
   | { type: 'pull'; since: number; snapshot?: boolean; protocolVersion?: number }
+  | { type: 'pull_page'; since: number; snapshot: boolean; cursor?: PullCursor }
   | { type: 'get_checkpoint'; checkpointId: string }
   | { type: 'put_checkpoint'; checkpoint: RemoteCheckpointPayload }
   | { type: 'push'; changes: FullChangeEntry[]; protocolVersion?: number }
@@ -84,6 +108,8 @@ export type ClientMessage =
  * 服务端 → 客户端消息
  */
 export type ServerMessage =
+  | PullPage
+  | { type: 'pull_available'; seq: number }
   | {
       type: 'auth_ok'
       serverSeq: number

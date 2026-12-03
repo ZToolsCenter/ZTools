@@ -12,6 +12,8 @@ import {
   RemoteCheckpointPayload
 } from './types'
 import { SyncCheckpoint, SyncCheckpointStore } from './syncCheckpointStore'
+import { applyPullPage, clearPullFragments } from './pullPage'
+import type { PullPage } from './types'
 import { SyncRetryScheduler } from './syncRetryScheduler'
 import {
   DownloadBlobTaskPayload,
@@ -42,6 +44,8 @@ export const SYNC_PREFIXES = ACCOUNT_SYNC_PREFIXES
 export class SyncClient extends EventEmitter {
   private ws: WebSocket | null = null
   private remotePullSeq: number = 0
+  private pagedPull = false
+  private notifiedSeq = 0
   private localPushSeq: number = 0
   private state: SyncState = 'disconnected'
   private reconnectDelay: number = 1000
@@ -243,6 +247,7 @@ export class SyncClient extends EventEmitter {
     this.checkpointLoadedFromRemote = false
 
     const tasksCleared = this.taskStore.clear()
+    if (activeConfig) clearPullFragments(this.db, this.buildCheckpointIdFor(activeConfig))
 
     this.checkpoint = this.checkpointStore.reset(
       activeConfig?.username,
@@ -309,7 +314,6 @@ export class SyncClient extends EventEmitter {
       if (this.ws !== ws) return
       console.log('[SyncClient] 连接已建立')
       console.log(`[SyncClient][Trace] websocket open +${Date.now() - this.startTraceAt}ms`)
-      this.reconnectDelay = 1000
       this.setState('authenticating')
       console.log(`[SyncClient][Trace] state authenticating +${Date.now() - this.startTraceAt}ms`)
       void this.authenticateSocket(ws).catch((error) => {
@@ -350,6 +354,11 @@ export class SyncClient extends EventEmitter {
     })
   }
 
+  /**
+   * 根据本次连接协商的能力分发同步消息。
+   * @param msg 服务端消息。
+   * @returns 无返回值。
+   */
   private handleMessage(msg: ServerMessage): void {
     switch (msg.type) {
       case 'auth_ok': {
@@ -371,6 +380,16 @@ export class SyncClient extends EventEmitter {
         this.localPushSeq = this.checkpoint.localPushSeq
         this.checkpointLoadedFromRemote = false
         this.checkpointId = this.buildCheckpointId()
+        this.pagedPull = !!msg.features?.pagedPull
+        this.notifiedSeq = msg.serverSeq
+        if (
+          this.checkpoint.page &&
+          (!this.pagedPull || this.checkpoint.page.epoch !== serverEpoch)
+        ) {
+          clearPullFragments(this.db, this.checkpointId)
+          this.checkpoint = { ...this.checkpoint, page: undefined }
+          this.checkpointStore.save(this.checkpoint)
+        }
         this.startHeartbeat()
         if (this.shouldResetRemoteCheckpoint) {
           this.putRemoteCheckpoint()
@@ -391,6 +410,19 @@ export class SyncClient extends EventEmitter {
         })
         break
 
+      case 'pull_page':
+        if (this.pagedPull && this.state === 'pulling') this.receivePage(msg)
+        break
+      case 'pull_available':
+        this.notifiedSeq = Math.max(this.notifiedSeq, msg.seq)
+        if (
+          this.pagedPull &&
+          this.state === 'live' &&
+          !this.pushMode &&
+          this.notifiedSeq > this.remotePullSeq
+        )
+          this.startPull()
+        break
       case 'change':
         this.handleRemoteChange(msg.change)
         break
@@ -444,6 +476,7 @@ export class SyncClient extends EventEmitter {
         token: this.config.token,
         deviceId: this.config.deviceId,
         deviceName: os.hostname(),
+        pagedPull: true,
         protocolVersion: SYNC_PROTOCOL_VERSION
       } satisfies ClientMessage)
     )
@@ -572,6 +605,10 @@ export class SyncClient extends EventEmitter {
 
   // ==================== 阶段一：拉取 ====================
 
+  /**
+   * 从本地持久化的页或增量进度发起拉取。
+   * @returns 无返回值。
+   */
   private startPull(): void {
     this.setState('pulling')
     console.log('[SyncClient] 开始拉取, since:', this.remotePullSeq)
@@ -579,12 +616,56 @@ export class SyncClient extends EventEmitter {
       `[SyncClient][Trace] pull start since=${this.remotePullSeq} +${Date.now() - this.startTraceAt}ms`
     )
 
+    if (this.pagedPull) {
+      this.send({
+        type: 'pull_page',
+        since: this.remotePullSeq,
+        snapshot: this.shouldRequestSnapshot,
+        cursor: this.checkpoint.page
+      })
+      return
+    }
     this.send({
       type: 'pull',
       since: this.remotePullSeq,
       snapshot: this.shouldRequestSnapshot,
       protocolVersion: SYNC_PROTOCOL_VERSION
     })
+  }
+
+  /**
+   * 原子应用一页，再决定继续追数据或切换到推送阶段。
+   * @param page 当前拉取响应。
+   * @returns 无返回值。
+   */
+  private receivePage(page: PullPage): void {
+    try {
+      const result = applyPullPage(
+        this.db,
+        this.checkpointStore,
+        this.checkpoint,
+        this.checkpointId,
+        page
+      )
+      this.checkpoint = result.checkpoint
+      this.remotePullSeq = this.checkpoint.remotePullSeq
+      this.reconnectDelay = 1000
+      this.putRemoteCheckpoint()
+      if (result.changes.length) {
+        this.emit(
+          'pull',
+          result.changes.filter((c) => c.doc).map((c) => c.doc)
+        )
+        this.downloadMissingDocumentAttachments(result.changes)
+      }
+      if (!page.next) this.shouldRequestSnapshot = false
+      // 新写入只唤醒下一轮拉取，不能跳过固定水位内尚未收到的页。
+      if (page.next || page.snapshot) this.startPull()
+      else this.startPush()
+    } catch (error) {
+      this.emit('sync-error', error instanceof Error ? error.message : String(error))
+      this.ws?.close()
+    }
   }
 
   private handlePullResponse(
@@ -637,6 +718,14 @@ export class SyncClient extends EventEmitter {
     processNextBatch()
   }
 
+  /**
+   * 应用完整旧协议响应后保存进度并恢复重连等待时间。
+   * @param downloaded 已应用的变更数。
+   * @param changes 本次响应中的文档变更。
+   * @param seq 已消费的服务端序号。
+   * @param options 快照与同步世代信息。
+   * @returns 无返回值。
+   */
   private finishPull(
     downloaded: number,
     changes: FullChangeEntry[],
@@ -649,6 +738,7 @@ export class SyncClient extends EventEmitter {
     })
     this.remotePullSeq = this.checkpoint.remotePullSeq
     this.putRemoteCheckpoint()
+    this.reconnectDelay = 1000
     if (options.snapshot || options.reset) {
       this.shouldRequestSnapshot = false
     }
@@ -872,6 +962,11 @@ export class SyncClient extends EventEmitter {
     this.send({ type: 'push', changes: batch, protocolVersion: SYNC_PROTOCOL_VERSION })
   }
 
+  /**
+   * 确认本地上传，分页模式通过增量拉取覆盖并发写入。
+   * @param seq 已提交的服务端序号。
+   * @returns 无返回值。
+   */
   private handlePushOk(seq: number): void {
     console.log('[SyncClient][Trace] push_ok received', {
       seq,
@@ -892,7 +987,9 @@ export class SyncClient extends EventEmitter {
     // 推进游标到下一批
     this.pushOffset += PUSH_BATCH_SIZE
 
-    if (seq > this.remotePullSeq) {
+    if (this.pagedPull) {
+      this.notifiedSeq = Math.max(this.notifiedSeq, seq)
+    } else if (seq > this.remotePullSeq) {
       this.remotePullSeq = seq
       this.checkpoint = this.checkpointStore.commitPull(this.checkpoint, seq)
       this.putRemoteCheckpoint()
@@ -961,12 +1058,22 @@ export class SyncClient extends EventEmitter {
 
     if (this.state === 'pushing') {
       this.enterLiveMode()
+    } else if (this.state === 'live' && this.pagedPull && this.notifiedSeq > this.remotePullSeq) {
+      this.startPull()
     }
   }
 
   // ==================== 阶段三：实时同步 ====================
 
+  /**
+   * 追平推送期间的新变更后开始监听本地编辑。
+   * @returns 无返回值。
+   */
   private enterLiveMode(): void {
+    if (this.pagedPull && this.notifiedSeq > this.remotePullSeq) {
+      this.startPull()
+      return
+    }
     this.setState('live')
     console.log('[SyncClient] 进入实时同步模式')
     console.log(`[SyncClient][Trace] state live +${Date.now() - this.startTraceAt}ms`)
@@ -1046,6 +1153,12 @@ export class SyncClient extends EventEmitter {
     return `push_batch:${fromSeq}:${toSeq}:${crypto.createHash('sha1').update(revs).digest('hex')}`
   }
 
+  /**
+   * 在对应的同步阶段重试持久化任务。
+   * @param task 待重试的任务。
+   * @returns 请求已发送或附件任务已完成的 Promise。
+   * @throws 服务暂不可用、传输失败或推送尚未就绪时交回调度器。
+   */
   private async runSyncTask(task: SyncTask): Promise<void> {
     if (task.type === 'upload_blob') {
       const payload = task.payload as UploadBlobTaskPayload
@@ -1064,6 +1177,8 @@ export class SyncClient extends EventEmitter {
       return
     }
     if (task.type === 'push_batch') {
+      if (this.state !== 'live' || this.pushMode)
+        throw new Error('Waiting for live sync before retrying push')
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
         throw new Error('WebSocket is not connected')
       }
@@ -1284,6 +1399,11 @@ export class SyncClient extends EventEmitter {
     this.send({ type: 'get_checkpoint', checkpointId: this.checkpointId })
   }
 
+  /**
+   * 合并远端进度，优先续传本机已经持久化的分页会话。
+   * @param remote 当前设备在服务端保存的进度。
+   * @returns 无返回值。
+   */
   private handleRemoteCheckpoint(remote?: RemoteCheckpointPayload): void {
     if (this.checkpointLoadedFromRemote) return
     this.checkpointLoadedFromRemote = true
@@ -1291,7 +1411,11 @@ export class SyncClient extends EventEmitter {
     if (remote?.id) {
       const remotePullSeq = this.safeSeq(remote.remotePullSeq ?? remote.lastSeq)
       const remotePushSeq = this.safeSeq(remote.localPushSeq)
-      if (remotePullSeq > 0 && remotePullSeq < this.checkpoint.remotePullSeq) {
+      if (
+        !this.checkpoint.page &&
+        remotePullSeq > 0 &&
+        remotePullSeq < this.checkpoint.remotePullSeq
+      ) {
         this.checkpoint = { ...this.checkpoint, remotePullSeq }
       }
       if (remotePushSeq > 0 && remotePushSeq < this.checkpoint.localPushSeq) {
@@ -1390,17 +1514,16 @@ export class SyncClient extends EventEmitter {
   private scheduleReconnect(): void {
     if (!this.config?.enabled || this.authReconnectBlocked) return
 
-    this.reconnectTimer = setTimeout(() => {
-      console.log(`[SyncClient] 重连中 (delay: ${this.reconnectDelay}ms)`)
-      this.connect()
-    }, this.reconnectDelay)
+    this.reconnectTimer = setTimeout(
+      () => {
+        console.log(`[SyncClient] 重连中 (delay: ${this.reconnectDelay}ms)`)
+        this.connect()
+      },
+      this.reconnectDelay + Math.floor((Math.random() * this.reconnectDelay) / 4)
+    )
 
     // 指数退避
-    if (this.reconnectDelay < 60000) {
-      this.reconnectDelay *= 2
-    } else {
-      this.reconnectDelay = 60000 + Math.floor(60000 * Math.random())
-    }
+    this.reconnectDelay = Math.min(60000, this.reconnectDelay * 2)
   }
 
   private clearTimers(): void {
