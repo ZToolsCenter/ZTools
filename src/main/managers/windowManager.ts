@@ -199,15 +199,21 @@ class WindowManager {
     return Number(button) === 1
   }
 
+  /**
+   * 判断屏幕坐标是否落在主窗口的像素范围内。
+   * @param point 待检查的屏幕坐标（DIP）。
+   * @returns 坐标在窗口范围内时返回 true。
+   */
   private isPointInsideMainWindow(point: { x: number; y: number }): boolean {
     if (!this.mainWindow) return false
 
+    // 右边界和下边界是窗口外的第一个坐标。
     const bounds = this.mainWindow.getBounds()
     return (
       point.x >= bounds.x &&
-      point.x <= bounds.x + bounds.width &&
+      point.x < bounds.x + bounds.width &&
       point.y >= bounds.y &&
-      point.y <= bounds.y + bounds.height
+      point.y < bounds.y + bounds.height
     )
   }
 
@@ -584,10 +590,19 @@ class WindowManager {
     host.once('closed', () => {
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
     })
+    /**
+     * 在主窗口正式显示时恢复休眠计时，并清理光标已离开窗口的悬停状态。
+     * @returns 无返回值。
+     */
     host.on('show', () => {
-      if (this.isPreparingMacSpace) return
+      if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.sleep.reset()
       this.lastShownAt = Date.now()
+
+      // 隐藏时 Chromium 可能收不到鼠标离开事件，唤出后按实际窗口位置补发。
+      if (!this.isPointInsideMainWindow(screen.getCursorScreenPoint())) {
+        host.webContents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 })
+      }
     })
     host.once('ready-to-show', () => {
       if (host.isDestroyed() || host.isVisible() || this.restoring) return

@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
         }),
         focus: vi.fn(),
         send: vi.fn(),
+        sendInputEvent: vi.fn(),
         getURL: vi.fn(() => 'app://ztools')
       },
       setVisibleOnAllWorkspaces: vi.fn(),
