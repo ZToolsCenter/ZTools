@@ -33,6 +33,7 @@ import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
 import type { PluginEnterPayload, PluginMainWindowLaunchState } from '../../shared/pluginLaunch'
+import type { ScheduledTaskAction } from '../../shared/scheduledTasks'
 import { sendPluginLifecycle } from '../core/pluginLifecycle'
 import {
   createPluginViewReadiness,
@@ -56,6 +57,7 @@ const PLUGIN_OUT_GRACE_MS = 200
 const PLUGIN_LAUNCH_READY_TIMEOUT_MS = 15000
 // 搜索结果不能被慢插件长时间阻塞，mainPush 查询使用更短的等待。
 const PLUGIN_MAIN_PUSH_READY_TIMEOUT_MS = 5000
+const HEADLESS_FEATURE_TIMEOUT_MS = 30000
 
 /**
  * 为插件视图注册外部链接拦截器
@@ -426,6 +428,7 @@ export class PluginManager extends MainWindowClient {
   // 跟踪每个插件上次进入的状态（用于单例重入判断）
   private pluginLastEnterState: Map<string, PluginLastEnterState> = new Map()
   private preloadTasks = new Map<string, Promise<void>>()
+  private activeScheduledCalls = new Set<string>()
 
   /**
    * 获取插件默认高度
@@ -1688,17 +1691,19 @@ export class PluginManager extends MainWindowClient {
    * 获取目标功能的运行模式。
    * @param webContents 插件实例
    * @param featureCode 功能代码
+   * @param requireHeadlessHandler 是否要求无界面执行函数已注册
    * @returns 模式或超时后的 undefined
    */
   private getPluginMode(
     webContents: WebContents,
-    featureCode: string
+    featureCode: string,
+    requireHeadlessHandler = false
   ): Promise<string | undefined> {
     return this.requestPluginReply(
       webContents,
       'get-plugin-mode',
       'plugin-mode-result-',
-      { featureCode },
+      { featureCode, requireHeadlessHandler },
       undefined,
       1000
     )
@@ -1744,7 +1749,70 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 调用无界面插件方法
+   * 校验指定页面是否已注册无界面功能及其执行函数。
+   * @param contents 插件页面
+   * @param featureCode 功能代码
+   * @returns 功能可在后台调用时为 true
+   */
+  public async hasScheduledFeature(contents: WebContents, featureCode: string): Promise<boolean> {
+    return (await this.getPluginMode(contents, featureCode, true)) === 'none'
+  }
+
+  /**
+   * 后台加载插件并运行定时功能，避免改变宿主界面状态。
+   * @param pluginPath 当前安装路径
+   * @param action 定时功能的执行参数
+   * @param isAvailable 等待完成后重新校验安装状态
+   * @returns 已完成为 true，前一次调用仍未结束时为 false
+   * @throws 目标不可用、加载失败、功能异常或超时
+   */
+  public async runScheduledFeature(
+    pluginPath: string,
+    action: ScheduledTaskAction,
+    isAvailable: () => boolean
+  ): Promise<boolean> {
+    if (this.activeScheduledCalls.has(action.taskId)) return false
+    const detached = detachedWindowManager
+      .getAllWindows()
+      .find(
+        (item) =>
+          item.pluginPath === pluginPath &&
+          !item.view.webContents.isDestroyed() &&
+          !item.view.webContents.isLoadingMainFrame()
+      )
+    if (!detached) await this.preloadPlugin(pluginPath)
+    const plugin = detached ? undefined : this.pluginViews.find((item) => item.path === pluginPath)
+    const contents = detached?.view.webContents ?? plugin?.view.webContents
+    const document = plugin?.loading.ready
+    if (
+      !contents ||
+      (document && !(await waitForPluginViewReady(document, PLUGIN_LAUNCH_READY_TIMEOUT_MS)))
+    ) {
+      throw new Error('插件后台页面未就绪')
+    }
+    if (!(await this.hasScheduledFeature(contents, action.code))) {
+      throw new Error('插件未注册该无界面功能')
+    }
+    // 等待期间可能发生页面导航、插件更新或禁用，不向过期页面发送任务。
+    if (
+      !isAvailable() ||
+      contents.isDestroyed() ||
+      (plugin && (plugin.loading.ready !== document || !this.pluginViews.includes(plugin)))
+    ) {
+      throw new Error('插件已变化，无法执行定时任务')
+    }
+    if (this.activeScheduledCalls.has(action.taskId)) return false
+    await this.invokeHeadlessFeature(contents, action.code, action, action.taskId)
+    return true
+  }
+
+  /**
+   * 调用现有插件视图的无界面功能。
+   * @param pluginPath 插件路径
+   * @param featureCode 功能代码
+   * @param action 功能参数
+   * @returns 插件执行结果
+   * @throws 插件不存在、执行失败或超时
    */
   public callHeadlessPluginMethod(
     pluginPath: string,
@@ -1756,39 +1824,67 @@ export class PluginManager extends MainWindowClient {
       throw new Error('Plugin not found')
     }
 
-    if (plugin.view.webContents.isDestroyed()) {
+    return this.invokeHeadlessFeature(plugin.view.webContents, featureCode, action)
+  }
+
+  /**
+   * 发送无界面调用并清理回复监听。定时调用超时后，保留运行标记直到函数结束或文档离开。
+   * @param contents 执行功能的插件页面
+   * @param featureCode 功能代码
+   * @param action 调用参数
+   * @param taskId 定时任务的运行标识
+   * @returns 插件函数执行的结果
+   * @throws 执行异常、超时或页面离开
+   */
+  private invokeHeadlessFeature(
+    contents: WebContents,
+    featureCode: string,
+    action: any,
+    taskId?: string
+  ): Promise<any> {
+    if (contents.isDestroyed()) {
       throw new Error('Plugin view is destroyed')
     }
-
-    console.log('[Plugin] 调用无界面插件方法:', { pluginPath, featureCode, action })
-
-    // 生成唯一的调用 ID
-    const callId = `${Date.now()}_${Math.random().toString(36).substring(2, 11)}`
-
-    // 创建 Promise 等待结果
+    const callId = `${Date.now()}_${Math.random().toString(36).slice(2)}`
+    const channel = `plugin-method-result-${callId}`
+    if (taskId) this.activeScheduledCalls.add(taskId)
     return new Promise((resolve, reject) => {
-      // 设置超时
-      const timeout = setTimeout(() => {
-        reject(new Error('Plugin method call timeout (30s)'))
-      }, 30000) // 30秒超时
-
-      // 监听一次性返回结果
-      plugin.view.webContents.ipc.once(`plugin-method-result-${callId}`, (_event, result) => {
+      /**
+       * 释放该调用关联的监听和运行标记。
+       * @returns 无返回值
+       */
+      const cleanup = (): void => {
         clearTimeout(timeout)
-
-        if (result.success) {
-          resolve(result.result)
-        } else {
-          reject(new Error(result.error))
-        }
-      })
-
-      // 发送调用请求
-      plugin.view.webContents.send('call-plugin-method', {
-        featureCode,
-        action,
-        callId
-      })
+        contents.ipc.removeListener(channel, reply)
+        contents.removeListener('did-navigate', closed)
+        contents.removeListener('destroyed', closed)
+        if (taskId) this.activeScheduledCalls.delete(taskId)
+      }
+      const reply = (
+        _event: Electron.IpcMainEvent,
+        result: { success: boolean; result?: unknown; error?: string }
+      ): void => {
+        cleanup()
+        if (result?.success) resolve(result.result)
+        else reject(new Error(result?.error || '插件功能执行失败'))
+      }
+      const closed = (): void => {
+        cleanup()
+        reject(new Error('插件页面已关闭或重载'))
+      }
+      const timeout = setTimeout(() => {
+        if (!taskId) cleanup()
+        reject(new Error('插件功能执行超时（30 秒）'))
+      }, HEADLESS_FEATURE_TIMEOUT_MS)
+      contents.ipc.once(channel, reply)
+      contents.once('did-navigate', closed)
+      contents.once('destroyed', closed)
+      try {
+        contents.send('call-plugin-method', { featureCode, action, callId })
+      } catch (error) {
+        cleanup()
+        reject(error)
+      }
     })
   }
 

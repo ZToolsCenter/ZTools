@@ -55,6 +55,8 @@ function createService(
       storage = tasks
     }),
     execute: vi.fn(async () => ({ success: true })),
+    executePlugin: vi.fn(async () => ({ success: true })),
+    pluginUnavailable: vi.fn(() => undefined),
     isPowerTarget: vi.fn(async (target: string) => power.includes(target)),
     notifyFailure: vi.fn(),
     changed: vi.fn()
@@ -399,7 +401,7 @@ describe('scheduled task service', () => {
     service.stop()
   })
 
-  it('refuses a repeating interval or catch-up on a power command', async () => {
+  it('refuses an interval, Cron or catch-up on a power command', async () => {
     vi.setSystemTime(at(3, 9))
     const { service } = createService([], ['system/关机'])
     service.start()
@@ -408,9 +410,13 @@ describe('scheduled task service', () => {
       draft({ target: 'system/关机', schedule: { kind: 'interval', minutes: 60 } })
     )
     const catchUp = await service.save(draft({ target: 'system/关机', catchUp: true }))
+    const cron = await service.save(
+      draft({ target: 'system/关机', schedule: { kind: 'cron', expression: '* * * * *' } })
+    )
     const daily = await service.save(draft({ target: 'system/关机' }))
 
     expect(interval.success).toBe(false)
+    expect(cron.success).toBe(false)
     expect(catchUp.success).toBe(false)
     expect(daily.success).toBe(true)
     service.stop()
@@ -469,6 +475,157 @@ describe('scheduled task service', () => {
     await running
 
     expect(stored()).toEqual([])
+    service.stop()
+  })
+})
+
+describe('Cron schedules', () => {
+  it('uses Unix day matching, explicit timezones and an exclusive end time', () => {
+    const schedule = {
+      kind: 'cron' as const,
+      expression: '0 9 31 * MON',
+      timezone: 'Asia/Shanghai',
+      startAt: Date.parse('2026-08-31T01:00:00Z'),
+      endAt: Date.parse('2026-09-07T01:00:00Z')
+    }
+    const before = schedule.startAt - MINUTE
+    expect(nextRunAfter(schedule, before, before)).toBe(schedule.startAt)
+    expect(latestDueRun(schedule, before, schedule.startAt)).toBe(schedule.startAt)
+    expect(nextRunAfter(schedule, before, schedule.startAt)).toBeNull()
+    expect(latestDueRun(schedule, before, schedule.endAt)).toBeNull()
+    expect(
+      nextRunAfter(
+        { ...schedule, expression: '0 9 31 * *', endAt: undefined },
+        before,
+        schedule.startAt
+      )
+    ).toBe(Date.parse('2026-10-31T01:00:00Z'))
+    expect(validateSchedule({ ...schedule, expression: '0 0 9 * * 1' })).toBeTruthy()
+    expect(validateSchedule({ ...schedule, timezone: 'Invalid/Timezone' })).toBeTruthy()
+    expect(validateSchedule({ ...schedule, endAt: schedule.startAt })).toBeTruthy()
+  })
+
+  it('skips a missing local minute and uses only the first copy of a repeated minute', () => {
+    const beforeSpring = Date.parse('2026-03-08T05:00:00Z')
+    const spring = { kind: 'cron' as const, expression: '30 2 * * *', timezone: 'America/New_York' }
+    expect(nextRunAfter(spring, beforeSpring, beforeSpring)).toBe(
+      Date.parse('2026-03-09T06:30:00Z')
+    )
+    const first = Date.parse('2026-11-01T05:30:00Z')
+    const repeated = Date.parse('2026-11-01T06:30:00Z')
+    const fall = { ...spring, expression: '30 * * * *' }
+    expect(latestDueRun(fall, first - MINUTE, repeated)).toBe(first)
+    expect(nextRunAfter(fall, first, first)).toBe(Date.parse('2026-11-01T07:30:00Z'))
+  })
+
+  it('finds the correct neighbours on a half-hour timezone transition', () => {
+    const now = Date.parse('2026-10-03T15:35:00Z')
+    const schedule = {
+      kind: 'cron' as const,
+      expression: '*/13 * * * *',
+      timezone: 'Australia/Lord_Howe'
+    }
+    expect(latestDueRun(schedule, now - HOUR, now)).toBe(Date.parse('2026-10-03T15:22:00Z'))
+    expect(nextRunAfter(schedule, now - HOUR, now)).toBe(Date.parse('2026-10-03T15:39:00Z'))
+  })
+})
+
+describe('plugin scheduled tasks', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  const plugin = {
+    pluginName: 'reports',
+    pluginTitle: 'Reports',
+    key: 'daily',
+    featureCode: 'report',
+    featureTitle: 'Generate report'
+  }
+
+  it('requires approval, isolates ownership and leaves an edited task untouched', async () => {
+    vi.setSystemTime(at(3, 8))
+    const { service } = createService()
+    service.start()
+    const options = {
+      key: plugin.key,
+      name: '日报',
+      featureCode: plugin.featureCode,
+      schedule: { kind: 'daily' as const, time: '09:00' }
+    }
+    expect(await service.createPluginTask(plugin, options, async () => false)).toMatchObject({
+      reason: 'cancelled'
+    })
+    const approve = vi.fn(async () => true)
+    const created = await service.createPluginTask(plugin, options, approve)
+    expect(created.success).toBe(true)
+    if (!created.success) throw new Error('任务创建失败')
+    expect(await service.createPluginTask(plugin, options, approve)).toEqual(created)
+    expect(approve).toHaveBeenCalledTimes(1)
+    expect(service.listPluginTasks('other')).toEqual([])
+    expect(service.removePluginTask('other', created.taskId).success).toBe(false)
+    const updated = await service.save(
+      draft({ id: created.taskId, name: '已编辑', target: 'other/run' })
+    )
+    expect(updated.task?.plugin).toEqual(plugin)
+    expect(updated.task?.target).toBe('Reports / Generate report')
+    expect(await service.createPluginTask(plugin, options, approve)).toMatchObject({
+      reason: 'key_conflict'
+    })
+    expect(service.removePluginTask(plugin.pluginName, created.taskId).success).toBe(true)
+    service.stop()
+  })
+
+  it('catches up the latest Cron run without overlapping or replaying it after a clock rollback', async () => {
+    vi.setSystemTime(at(3, 9, 3))
+    const { service, dependencies } = createService([
+      task({
+        plugin,
+        schedule: { kind: 'cron', expression: '* * * * *' },
+        catchUp: true,
+        anchorAt: at(3, 8)
+      })
+    ])
+    let complete: ((result: { success: boolean }) => void) | undefined
+    dependencies.executePlugin.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve
+        })
+    )
+    service.start()
+    await vi.advanceTimersByTimeAsync(SCHEDULER_STARTUP_DELAY_MS)
+    expect(dependencies.executePlugin).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ plugin }),
+      at(3, 9, 3)
+    )
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(dependencies.executePlugin).toHaveBeenCalledTimes(1)
+    complete?.({ success: true })
+    await vi.advanceTimersByTimeAsync(0)
+    vi.setSystemTime(at(3, 9, 3))
+    service.check()
+    await vi.advanceTimersByTimeAsync(MINUTE)
+    expect(dependencies.executePlugin).toHaveBeenCalledTimes(1)
+    dependencies.pluginUnavailable.mockReturnValue('插件已禁用')
+    service.refreshPluginTasks()
+    expect(service.list()[0]).toMatchObject({ enabled: false, pausedReason: '插件已禁用' })
+    service.stop()
+  })
+
+  it('stops expired Cron tasks without replaying before-end runs', async () => {
+    vi.setSystemTime(at(3, 12))
+    const { service, dependencies } = createService([
+      task({
+        plugin,
+        catchUp: true,
+        anchorAt: at(3),
+        schedule: { kind: 'cron', expression: '* * * * *', endAt: at(3, 11) }
+      })
+    ])
+    service.start()
+    await vi.advanceTimersByTimeAsync(SCHEDULER_STARTUP_DELAY_MS)
+    expect(dependencies.executePlugin).not.toHaveBeenCalled()
+    expect(service.list()[0]).toMatchObject({ enabled: false, pausedReason: '任务已到期' })
     service.stop()
   })
 })

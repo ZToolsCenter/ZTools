@@ -25,9 +25,17 @@ export function toDateTimeLocal(timestamp: number): string {
 /**
  * 将时间戳格式化为列表展示的本地时间。
  * @param timestamp 时间戳
+ * @param timezone 可选的任务时区，默认设备时区
  * @returns YYYY-MM-DD HH:mm 格式的本地时间
  */
-export function formatDateTime(timestamp: number): string {
+export function formatDateTime(timestamp: number, timezone?: string): string {
+  if (timezone) {
+    return new Date(timestamp).toLocaleString('sv-SE', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: timezone
+    })
+  }
   return toDateTimeLocal(timestamp).replace('T', ' ')
 }
 
@@ -48,5 +56,7 @@ export function describeSchedule(schedule: ScheduledTaskSchedule): string {
     }
     case 'interval':
       return `每 ${schedule.minutes} 分钟`
+    case 'cron':
+      return `Cron ${schedule.expression} · ${schedule.timezone || '设备时区'}`
   }
 }

@@ -485,6 +485,9 @@ declare global {
 
         // 定时任务
         getScheduledTasks: () => Promise<import('@shared/scheduledTasks').ScheduledTaskView[]>
+        previewScheduledTask: (
+          schedule: import('@shared/scheduledTasks').ScheduledTaskSchedule
+        ) => Promise<{ times: number[]; error?: string }>
         saveScheduledTask: (
           draft: import('@shared/scheduledTasks').ScheduledTaskDraft
         ) => Promise<{ success: boolean; error?: string }>

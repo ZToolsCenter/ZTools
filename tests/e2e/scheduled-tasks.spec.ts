@@ -1,4 +1,10 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import {
+  expect,
+  test,
+  _electron as electron,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,7 +44,27 @@ async function settingsText(app: ElectronApplication): Promise<string> {
   )
 }
 
-test('runs a scheduled command in the background at its time', async ({}, testInfo) => {
+/**
+ * 等待真实定时任务确认窗出现，并确保正文和操作按钮已经绘制。
+ * @param host 搜索窗口或发起调用的插件页面
+ * @returns 可操作的定时任务确认窗
+ * @throws 弹窗没有出现时由 Playwright 抛出超时错误
+ */
+async function waitForScheduledTaskRequest(host: Page): Promise<Page> {
+  const find = (): Page | undefined =>
+    host
+      .context()
+      .pages()
+      .find((view) => view.url().includes('ztools-scheduled-task-request'))
+  await expect.poll(() => Boolean(find()), { timeout: 15_000 }).toBe(true)
+  const popup = find()!
+  await expect(popup.getByRole('button', { name: '创建任务' })).toBeVisible()
+  return popup
+}
+
+test('runs a scheduled command in the background at its time', async ({
+  browserName: _browserName
+}, testInfo) => {
   test.setTimeout(90_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-scheduled-tasks-'))
   const pluginRoot = path.join(dataRoot, 'schedule-fixture')
@@ -121,10 +147,10 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
       .poll(() => transitions.evaluate((panels) => [...panels].sort()))
       .toEqual(['editor', 'list'])
 
-    // 默认窗口应能一行展示四种频率，两栏都要在内容与滚动条之间留白。
+    // 默认窗口应能一行展示五种频率，两栏都要在内容与滚动条之间留白。
     await expect(editor.locator('.plugin-selector-item').first()).toBeVisible()
     const kinds = editor.locator('.kind-group button')
-    await expect(kinds).toHaveCount(4)
+    await expect(kinds).toHaveCount(5)
     expect(
       await kinds.evaluateAll(
         (items) => new Set(items.map((item) => item.getBoundingClientRect().top)).size
@@ -141,6 +167,10 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
       testInfo.outputPath('scheduled-task-editor.png'),
       Buffer.from(screenshot, 'base64')
     )
+    await editor.getByRole('button', { name: 'Cron' }).click()
+    await editor.getByLabel('Cron 表达式').fill('0 9 * * 1-5')
+    await editor.getByLabel('时区', { exact: true }).fill('Asia/Shanghai')
+    await expect(editor.locator('.cron-preview li')).toHaveCount(3)
     await editor.getByRole('button', { name: '每周' }).click()
     await expect(editor.locator('.weekday-group button')).toHaveCount(7)
     await expect(editor.locator('.weekday-group')).toBeInViewport({ ratio: 1 })
@@ -206,6 +236,9 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
     )
     expect(saved).toMatchObject({ success: true })
     await expect.poll(() => settingsText(app!)).toContain('定时 Ping')
+    await expect(list.locator('.task-item').filter({ hasText: '定时 Ping' })).toContainText(
+      '手动添加'
+    )
     await expect(fs.readFile(payloadFile, 'utf8')).rejects.toThrow()
 
     await expect
@@ -247,6 +280,193 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
     await expect(form).toHaveCSS('transition-duration', '0s')
     await reopenedSettings.keyboard.press('Escape')
     await expect(form).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('插件请求 Cron 后由用户确认，设置页显示来源，试运行可后台冷启动', async ({
+  browserName: _browserName
+}, testInfo) => {
+  test.setTimeout(60_000)
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-plugin-scheduled-'))
+  const pluginPath = path.join(dataRoot, 'schedule-source')
+  const payloadFile = path.join(dataRoot, 'scheduled-action.json')
+  const manifest = {
+    name: 'schedule-source',
+    title: '报表插件',
+    version: '1.0.0',
+    main: 'index.html',
+    preload: 'preload.js',
+    features: [
+      { code: 'open', cmds: ['打开报表插件'] },
+      { code: 'report', explain: '生成报告', cmds: ['生成报告'] }
+    ]
+  }
+  let app: ElectronApplication | undefined
+  try {
+    // 真实插件视图通过公开 preload API 请求，测试直接操作确认窗。
+    await fs.mkdir(pluginPath)
+    await fs.mkdir(path.join(dataRoot, 'legacy'))
+    await fs.writeFile(path.join(pluginPath, 'plugin.json'), JSON.stringify(manifest))
+    await fs.writeFile(path.join(pluginPath, 'index.html'), '<main>报表任务测试插件</main>')
+    await fs.writeFile(
+      path.join(pluginPath, 'preload.js'),
+      `window.exports = { report: { mode: 'none', args: { enter: action => {
+        require('node:fs').writeFileSync(${JSON.stringify(payloadFile)}, JSON.stringify(action))
+      } } } }`
+    )
+    app = await electron.launch({
+      args: [projectRoot],
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        ZTOOLS_DATA_ROOT: dataRoot,
+        ZTOOLS_LEGACY_USER_DATA_PATH: path.join(dataRoot, 'legacy'),
+        ZTOOLS_E2E: '1',
+        ZTOOLS_SETTING_DEV_SERVER_URL: SETTINGS_ORIGIN
+      }
+    })
+    const page = await app.firstWindow()
+    await page.evaluate(
+      async (record) => {
+        const installed = (await window.ztools.dbGet('plugins')) || []
+        await window.ztools.dbPut('plugins', [...installed, record])
+      },
+      { ...manifest, path: pluginPath }
+    )
+    const search = page.locator('.search-input')
+    await search.fill('打开报表插件')
+    await page.locator('.app-item, .list-item').filter({ hasText: '打开报表插件' }).first().click()
+    await expect
+      .poll(() =>
+        page
+          .context()
+          .pages()
+          .some((view) => view.url().includes('/schedule-source/index.html'))
+      )
+      .toBe(true)
+    const plugin = page
+      .context()
+      .pages()
+      .find((view) => view.url().includes('/schedule-source/index.html'))!
+    await expect(plugin.getByText('报表任务测试插件')).toBeVisible()
+
+    const options = {
+      key: 'daily-report',
+      name: '定时报表',
+      featureCode: 'report',
+      schedule: { kind: 'cron' as const, expression: '0 9 * * 1-5', timezone: 'Asia/Shanghai' }
+    }
+    const create = (
+      value: typeof options
+    ): Promise<{ success: boolean; taskId?: string; reason?: string }> =>
+      plugin.evaluate((options) => (window.ztools as any).scheduledTasks.create(options), value)
+    const rejected = create(options)
+    const rejectedPopup = await waitForScheduledTaskRequest(page)
+    await expect(rejectedPopup.getByRole('button', { name: '取消' })).toBeFocused()
+    // Escape 在按下时关闭窗口，已关闭的页面无需接收抬键事件。
+    await rejectedPopup.keyboard.down('Escape')
+    expect(await rejected).toMatchObject({ success: false, reason: 'cancelled' })
+    expect(await plugin.evaluate(() => (window.ztools as any).scheduledTasks.list())).toEqual([])
+
+    const creation = create(options)
+    const popup = await waitForScheduledTaskRequest(page)
+    await expect(popup.getByText('报表插件', { exact: true })).toBeVisible()
+    await expect(popup.getByText('定时报表', { exact: true })).toBeVisible()
+    await expect(popup.getByText('生成报告', { exact: true })).toBeVisible()
+    await expect(popup.getByText('Cron 0 9 * * 1-5', { exact: true })).toBeVisible()
+    await expect(popup.getByText(/（Asia\/Shanghai）$/)).toBeVisible()
+    await expect(popup.getByText('错过后补执行')).toBeVisible()
+    const screenshot = await app.evaluate(async ({ webContents }, url) => {
+      const contents = webContents.getAllWebContents().find((view) => view.getURL() === url)!
+      return (await contents.capturePage()).toPNG().toString('base64')
+    }, popup.url())
+    await fs.writeFile(
+      testInfo.outputPath('scheduled-task-request.png'),
+      Buffer.from(screenshot, 'base64')
+    )
+    await popup.getByRole('button', { name: '创建任务' }).click()
+    const created = await creation
+    expect(created).toMatchObject({ success: true, taskId: expect.any(String) })
+    expect(await create(options)).toEqual(created)
+    expect(await create({ ...options, name: '其他计划' })).toMatchObject({ reason: 'key_conflict' })
+    expect(
+      page
+        .context()
+        .pages()
+        .some((view) => view.url().includes('ztools-scheduled-task-request'))
+    ).toBe(false)
+
+    // 保持设置页可见，结束插件实例后试运行，验证后台加载不切换视图。
+    await page.locator('.plugin-tag-close').click()
+    await search.fill('定时任务')
+    await page.locator('.app-item, .list-item').filter({ hasText: '定时任务' }).first().click()
+    await expect.poll(() => settingsText(app!)).toContain('插件：报表插件')
+    const settings = page
+      .context()
+      .pages()
+      .find((view) => view.url().startsWith(SETTINGS_ORIGIN))!
+    const task = settings.locator('.task-item').filter({ hasText: '定时报表' })
+    await expect(task.getByText('Cron 0 9 * * 1-5 · Asia/Shanghai')).toBeVisible()
+    await executeInSettings(app, `window.ztools.internal.killPlugin(${JSON.stringify(pluginPath)})`)
+    await expect.poll(() => plugin.isClosed()).toBe(true)
+    await task.getByTitle('立即运行').click()
+    await expect
+      .poll(
+        () =>
+          fs
+            .readFile(payloadFile, 'utf8')
+            .then(JSON.parse)
+            .catch(() => null),
+        { timeout: 20_000 }
+      )
+      .toMatchObject({
+        code: 'report',
+        source: 'scheduled-task',
+        taskId: created.taskId,
+        taskKey: 'daily-report'
+      })
+    await expect(task.getByText(/上次.*成功/)).toBeVisible()
+    await expect(task).toBeVisible()
+
+    // 再验证插件 API 创建的一次性计划能到点后台执行，回传准确的计划时间。
+    const onceAt = Date.now() + 8000
+    const onceCreation = app.evaluate(({ webContents }, at) => {
+      const contents = webContents
+        .getAllWebContents()
+        .find((view) => view.getURL().includes('/schedule-source/index.html'))!
+      return contents.executeJavaScript(`window.ztools.scheduledTasks.create({
+        key: 'once-report', name: '一次性报表', featureCode: 'report',
+        schedule: { kind: 'once', at: ${at} }
+      })`)
+    }, onceAt)
+    const oncePopup = await waitForScheduledTaskRequest(page)
+    await expect(oncePopup.getByText('仅运行一次', { exact: true })).toBeVisible()
+    await oncePopup.getByRole('button', { name: '创建任务' }).click()
+    const once = await onceCreation
+    expect(once).toMatchObject({ success: true, taskId: expect.any(String) })
+    await executeInSettings(app, `window.ztools.internal.killPlugin(${JSON.stringify(pluginPath)})`)
+    await expect
+      .poll(
+        () =>
+          fs
+            .readFile(payloadFile, 'utf8')
+            .then(JSON.parse)
+            .catch(() => null),
+        { timeout: 20_000 }
+      )
+      .toMatchObject({ taskId: once.taskId, taskKey: 'once-report', scheduledAt: onceAt })
+    const onceTask = settings.locator('.task-item').filter({ hasText: '一次性报表' })
+    await expect(onceTask.getByText(/上次.*成功/)).toBeVisible()
+    await expect(onceTask.getByRole('checkbox')).not.toBeChecked()
+    await executeInSettings(
+      app,
+      `window.ztools.internal.setPluginDisabled(${JSON.stringify(pluginPath)}, true)`
+    )
+    await expect(task).toContainText('插件已禁用')
+    await expect(task.getByRole('checkbox')).not.toBeChecked()
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

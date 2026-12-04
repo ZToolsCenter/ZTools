@@ -402,6 +402,12 @@ async function requestPluginPayment(input, callback) {
 }
 
 window.ztools = {
+  scheduledTasks: {
+    create: (options) =>
+      electron.ipcRenderer.invoke('plugin:scheduled-tasks:create', toIpcCloneable(options)),
+    list: () => electron.ipcRenderer.invoke('plugin:scheduled-tasks:list'),
+    remove: (taskId) => electron.ipcRenderer.invoke('plugin:scheduled-tasks:remove', taskId)
+  },
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
   getAppName: () => 'ZTools',
@@ -1543,6 +1549,8 @@ window.ztools = {
     // ==================== 定时任务 API ====================
     getScheduledTasks: async () =>
       await electron.ipcRenderer.invoke('internal:get-scheduled-tasks'),
+    previewScheduledTask: (schedule) =>
+      electron.ipcRenderer.invoke('internal:preview-scheduled-task', toIpcCloneable(schedule)),
     saveScheduledTask: async (draft) =>
       await electron.ipcRenderer.invoke('internal:save-scheduled-task', draft),
     deleteScheduledTask: async (id) =>
@@ -2065,12 +2073,18 @@ function handlePluginEscape(event) {
 window.addEventListener('keydown', handlePluginEscape, false)
 
 // 监听主进程获取插件模式的请求
-electron.ipcRenderer.on('get-plugin-mode', (event, { featureCode, callId }) => {
-  // console.log('收到获取插件模式请求:', featureCode)
-  const mode =
-    window.exports && window.exports[featureCode] ? window.exports[featureCode].mode : undefined
-  electron.ipcRenderer.send(`plugin-mode-result-${callId}`, mode)
-})
+electron.ipcRenderer.on(
+  'get-plugin-mode',
+  (event, { featureCode, callId, requireHeadlessHandler }) => {
+    // console.log('收到获取插件模式请求:', featureCode)
+    const feature = window.exports?.[featureCode]
+    const mode =
+      requireHeadlessHandler && typeof feature?.args?.enter !== 'function'
+        ? undefined
+        : feature?.mode
+    electron.ipcRenderer.send(`plugin-mode-result-${callId}`, mode)
+  }
+)
 
 // ==================== 列表模式 (mode: 'list') ====================
 ;(function () {

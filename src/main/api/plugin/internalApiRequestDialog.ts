@@ -1,5 +1,10 @@
-import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
+import { ipcMain, nativeTheme, type BrowserWindow } from 'electron'
 import windowManager from '../../managers/windowManager.js'
+import {
+  createPluginRequestWindow,
+  escapeDialogHTML,
+  renderPluginRequestDialog
+} from './pluginRequestDialog'
 
 /** 弹窗动作通道：弹窗页面将用户选择发回主进程（仅接受弹窗自身 webContents 的消息） */
 const DIALOG_RESOLVE_CHANNEL = 'internal-api-request-dialog:resolve'
@@ -175,33 +180,10 @@ class InternalApiRequestDialogManager {
    * @returns 无返回值
    */
   private createDialogWindow(item: DialogQueueItem): void {
-    const width = 460
-    const height = 420
-
-    // 优先在主窗口可视区域中心弹出，主窗口不可见时退回主屏工作区中心。
-    const mainWindow = this.resolveMainWindow()
-    const anchorBounds =
-      mainWindow && mainWindow.isVisible() && !mainWindow.isDestroyed()
-        ? mainWindow.getBounds()
-        : screen.getPrimaryDisplay().workArea
-    const x = Math.round(anchorBounds.x + (anchorBounds.width - width) / 2)
-    const y = Math.round(anchorBounds.y + (anchorBounds.height - height) / 2)
-
-    const isDark = nativeTheme.shouldUseDarkColors
-    const window = new BrowserWindow({
-      width,
-      height,
-      x,
-      y,
-      frame: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      alwaysOnTop: true,
-      skipTaskbar: true,
-      show: false,
-      backgroundColor: isDark ? '#303133' : '#f4f4f4',
+    // 授权申请与插件任务使用相同的窗口尺寸基准、主题和居中规则。
+    const window = createPluginRequestWindow({
+      anchor: this.resolveMainWindow(),
+      height: 420,
       webPreferences: {
         nodeIntegration: true,
         contextIsolation: false
@@ -220,7 +202,7 @@ class InternalApiRequestDialogManager {
       }, 120)
     })
 
-    const html = this.generateDialogHTML(item, isDark)
+    const html = this.generateDialogHTML(item, nativeTheme.shouldUseDarkColors)
     window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
     window.once('ready-to-show', () => {
       if (!window.isDestroyed()) window.show()
@@ -266,11 +248,11 @@ class InternalApiRequestDialogManager {
    */
   private generateDialogHTML(item: DialogQueueItem, isDark: boolean): string {
     const { pluginName, entry } = item
-    const safePluginName = this.escapeHTML(pluginName)
-    const safeReason = entry.reason ? this.escapeHTML(entry.reason) : ''
+    const safePluginName = escapeDialogHTML(pluginName)
+    const safeReason = entry.reason ? escapeDialogHTML(entry.reason) : ''
     const apiChips = entry.apis
       .map((api) => {
-        const safeApi = this.escapeHTML(api)
+        const safeApi = escapeDialogHTML(api)
         return `
           <label class="api-chip" data-testid="popup-api-option">
             <input type="checkbox" value="${safeApi}" checked />
@@ -279,58 +261,20 @@ class InternalApiRequestDialogManager {
       })
       .join('')
 
-    const bg = isDark ? '#303133' : '#f4f4f4'
-    const cardBg = isDark ? 'rgba(255,255,255,0.05)' : '#ffffff'
-    const text = isDark ? '#f3f4f6' : '#333333'
-    const textSecondary = isDark ? '#bfc0c3' : '#616161'
-    const border = isDark ? '#374151' : '#e5e7eb'
-    const primary = isDark ? '#34d399' : '#059669'
-    const primaryHover = isDark ? '#10b981' : '#047857'
-    const danger = isDark ? '#f87171' : '#ef4444'
-    const controlBg = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)'
-
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8" />
-        <meta name="ztools-internal-api-request-dialog" content="1" />
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          html, body { width: 100%; height: 100%; overflow: hidden; }
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
-            background: ${bg};
-            color: ${text};
-            display: flex;
-            flex-direction: column;
-            border-radius: 12px;
-            -webkit-app-region: no-drag;
-          }
-          .dialog-header {
-            padding: 20px 24px 14px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-          }
-          .shield-badge {
-            width: 38px; height: 38px;
-            border-radius: 10px;
-            background: ${isDark ? 'rgba(248,113,113,0.15)' : '#fee2e2'};
-            display: flex; align-items: center; justify-content: center;
-            flex-shrink: 0;
-          }
-          .dialog-titles { flex: 1; min-width: 0; }
-          .dialog-title { font-size: 15px; font-weight: 600; }
-          .dialog-subtitle { font-size: 12px; color: ${textSecondary}; margin-top: 2px; }
-          .plugin-name { font-weight: 600; color: ${text}; }
-          .dialog-body { flex: 1; overflow-y: auto; padding: 0 24px; }
+    return renderPluginRequestDialog(
+      {
+        marker: 'ztools-internal-api-request-dialog',
+        testId: 'permission-popup',
+        title: '高级 API 授权申请',
+        subtitle: `插件 <span class="plugin-name">${safePluginName}</span> 请求以下权限`,
+        badge: 'shield',
+        styles: `
           .reason-block {
-            background: ${controlBg};
+            background: var(--control-bg);
             border-radius: 8px;
             padding: 10px 12px;
             font-size: 12px;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             line-height: 1.6;
             margin-bottom: 12px;
           }
@@ -338,18 +282,18 @@ class InternalApiRequestDialogManager {
           .api-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
           .api-chip {
             display: flex; align-items: center; gap: 9px;
-            background: ${cardBg};
-            border: 1px solid ${border};
+            background: var(--card-bg);
+            border: 1px solid var(--border);
             border-radius: 8px;
             padding: 9px 12px;
             cursor: pointer;
             user-select: none;
             transition: border-color 0.15s;
           }
-          .api-chip:hover { border-color: ${primary}; }
+          .api-chip:hover { border-color: var(--primary); }
           .api-chip input[type='checkbox'] {
             width: 15px; height: 15px;
-            accent-color: ${primary};
+            accent-color: var(--primary);
             cursor: pointer;
             flex-shrink: 0;
           }
@@ -361,74 +305,39 @@ class InternalApiRequestDialogManager {
           .risk-note {
             margin-top: 12px;
             font-size: 11px;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             line-height: 1.6;
             padding-bottom: 4px;
-          }
-          .dialog-footer {
-            padding: 14px 24px 18px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            border-top: 1px solid ${border};
           }
           .btn-later {
             margin-right: auto;
             background: none; border: none;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             font-size: 12px;
             cursor: pointer;
             padding: 6px 8px;
             border-radius: 6px;
           }
-          .btn-later:hover { color: ${text}; background: ${controlBg}; }
-          .btn {
-            border-radius: 8px;
-            font-size: 13px;
-            padding: 8px 18px;
-            cursor: pointer;
-            border: 1px solid transparent;
-            transition: background 0.15s;
-          }
+          .btn-later:hover { color: var(--text); background: var(--control-bg); }
           .btn-reject {
             background: none;
-            border-color: ${border};
-            color: ${danger};
+            border-color: var(--border);
+            color: var(--danger);
           }
-          .btn-reject:hover { background: ${isDark ? 'rgba(248,113,113,0.12)' : '#fee2e2'}; }
-          .btn-approve {
-            background: ${primary};
-            color: #fff;
-            font-weight: 600;
-          }
-          .btn-approve:hover { background: ${primaryHover}; }
-          .btn-approve:disabled { opacity: 0.5; cursor: not-allowed; }
-        </style>
-      </head>
-      <body data-testid="permission-popup">
-        <div class="dialog-header">
-          <div class="shield-badge">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${danger}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <div class="dialog-titles">
-            <div class="dialog-title">高级 API 授权申请</div>
-            <div class="dialog-subtitle">插件 <span class="plugin-name">${safePluginName}</span> 请求以下权限</div>
-          </div>
-        </div>
-        <div class="dialog-body">
+          .btn-reject:hover { background: var(--danger-hover); }
+      `,
+        body: `
           ${safeReason ? `<div class="reason-block">申请说明：${safeReason}</div>` : ''}
           <div class="section-label">申请的 API（${entry.apis.length} 项）</div>
           <div class="api-list">${apiChips}</div>
           <div class="risk-note">高级 API 可读写 ZTools 设置、管理插件或执行其他高权限操作，请仅授权你信任的插件。授权立即生效，可随时在设置的「高级权限」页移除。</div>
-        </div>
-        <div class="dialog-footer">
+      `,
+        footer: `
           <button class="btn-later" data-testid="popup-later">稍后处理</button>
           <button class="btn btn-reject" data-testid="popup-reject">拒绝</button>
           <button class="btn btn-approve" data-testid="popup-approve" disabled>批准所选</button>
-        </div>
-        <script>
+      `,
+        script: `
           const { ipcRenderer } = require('electron')
           const approveBtn = document.querySelector('[data-testid="popup-approve"]')
           const checkboxes = () => Array.from(document.querySelectorAll('.api-chip input[type="checkbox"]'))
@@ -454,24 +363,10 @@ class InternalApiRequestDialogManager {
           document.querySelector('[data-testid="popup-later"]').addEventListener('click', () => {
             ipcRenderer.send('${DIALOG_RESOLVE_CHANNEL}', { action: 'later' })
           })
-        </script>
-      </body>
-      </html>
-    `
-  }
-
-  /**
-   * 转义 HTML 特殊字符，防止插件名 / 说明注入页面结构。
-   * @param text 原始文本
-   * @returns 转义后的安全文本
-   */
-  private escapeHTML(text: string): string {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;')
+      `
+      },
+      isDark
+    )
   }
 }
 

@@ -33,7 +33,8 @@ const { value: searchQuery } = useZtoolsSubInput('', '搜索定时任务...')
 const filteredTasks = computed(() =>
   weightedSearch(tasks.value, searchQuery.value || '', [
     { value: (task) => task.name || '', weight: 10 },
-    { value: (task) => task.target || '', weight: 5 }
+    { value: (task) => task.target || '', weight: 5 },
+    { value: (task) => task.plugin?.pluginTitle || '手动添加', weight: 4 }
   ])
 )
 
@@ -65,11 +66,15 @@ function taskTitle(task: ScheduledTaskView): string {
  * @returns 下次运行与最近一次结果的说明
  */
 function taskStatus(task: ScheduledTaskView): string {
-  const parts = [task.nextRunAt ? `下次 ${formatDateTime(task.nextRunAt)}` : '未计划']
+  const timezone = task.schedule.kind === 'cron' ? task.schedule.timezone : undefined
+  const parts = [task.nextRunAt ? `下次 ${formatDateTime(task.nextRunAt, timezone)}` : '未计划']
+  if (task.pausedReason) parts.push(task.pausedReason)
   const last = task.lastRun
   if (last?.status === 'success') parts.push(`上次 ${formatDateTime(last.at)} 成功`)
   if (last?.status === 'missed') parts.push(`${formatDateTime(last.at)} 已错过`)
-  if (last?.status === 'failed') parts.push(`上次 ${formatDateTime(last.at)} 失败：${last.error}`)
+  if (last?.status === 'failed' && last.error !== task.pausedReason) {
+    parts.push(`上次 ${formatDateTime(last.at)} 失败：${last.error}`)
+  }
   return parts.join(' · ')
 }
 
@@ -215,10 +220,18 @@ onUnmounted(() => unsubscribe?.())
         <div v-if="filteredTasks.length > 0" class="task-list">
           <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
             <div class="task-info">
-              <div class="task-title">{{ taskTitle(task) }}</div>
+              <div class="task-heading">
+                <div class="task-title">{{ taskTitle(task) }}</div>
+                <span class="task-source">{{
+                  task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加'
+                }}</span>
+              </div>
               <div class="task-schedule">
                 {{ describeSchedule(task.schedule) }}
-                <span v-if="!findTarget(task.target) && !loading" class="task-invalid">
+                <span
+                  v-if="!task.plugin && !findTarget(task.target) && !loading"
+                  class="task-invalid"
+                >
                   目标指令不可用
                 </span>
               </div>
@@ -318,6 +331,19 @@ onUnmounted(() => unsubscribe?.())
 .task-info {
   flex: 1;
   min-width: 0;
+}
+
+.task-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.task-source {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .task-title {

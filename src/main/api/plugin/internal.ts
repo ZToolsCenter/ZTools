@@ -38,7 +38,11 @@ import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@sha
 import type { MacWindowBackground } from '@shared/macWindowBackground'
 import { registerInternalApiChannel } from '../../core/internalPlugins'
 import { getScheduledTaskService } from '../../core/scheduledTasks/runtime'
-import type { ScheduledTaskDraft } from '@shared/scheduledTasks'
+import {
+  previewScheduledTask,
+  type ScheduledTaskDraft,
+  type ScheduledTaskSchedule
+} from '@shared/scheduledTasks'
 import { getMarketInstallHistory } from '../../core/storage/marketInstallHistory'
 
 /**
@@ -832,6 +836,14 @@ export class InternalPluginAPI extends MainWindowClient {
       this.requireApi(event, 'internal:get-scheduled-tasks')
       return getScheduledTaskService().list()
     })
+
+    this.handleInternal(
+      'internal:preview-scheduled-task',
+      (event, schedule: ScheduledTaskSchedule) => {
+        this.requireApi(event, 'internal:preview-scheduled-task')
+        return previewScheduledTask(schedule)
+      }
+    )
 
     this.handleInternal(
       'internal:save-scheduled-task',

@@ -56,7 +56,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          'afdian-payment': resolve(__dirname, 'src/preload/afdian-payment.ts')
+          'afdian-payment': resolve(__dirname, 'src/preload/afdian-payment.ts'),
+          'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts')
         }
       }
     }
