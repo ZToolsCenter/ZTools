@@ -21,7 +21,9 @@ const selected = ref<string[]>([])
 const loading = ref(true)
 const loadError = ref('')
 const queueRunning = ref(false)
-const busy = computed(() => queueRunning.value || !!installingPlugin.value)
+const merging = ref(false)
+const mergeNotice = ref<{ message: string; error: boolean }>()
+const busy = computed(() => queueRunning.value || merging.value || !!installingPlugin.value)
 let stopSyncListener: (() => void) | undefined
 let disposed = false
 let loadVersion = 0
@@ -38,6 +40,39 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeS
 function openMarketDetail(row: HistoryRow): void {
   // 历史快照可能仍存在，但下架或当前平台无市场条目时没有可跳转的详情。
   if (row.market) jumpFunctionPluginMarketSetting({ type: 'detail', payload: row.market.name })
+}
+
+/**
+ * 将本机插件直接合并到当前账号，并刷新已保存的安装记录。
+ * @returns 合并及列表刷新完成后结束的 Promise。
+ */
+async function mergeLocalPlugins(): Promise<void> {
+  if (busy.value || !account.loggedIn) return
+  const owner = account.uid
+  merging.value = true
+  mergeNotice.value = undefined
+  try {
+    const result = await api.mergeLocalMarketInstallHistory(owner)
+    // 切换账号或离开页面后，旧任务的结果不会出现在新页面。
+    if (disposed || account.uid !== owner) return
+    const message = result.added ? `已合并 ${result.added} 个插件` : ''
+    const issue = result.error || (result.failed ? `${result.failed} 个插件合并失败，可重试` : '')
+    mergeNotice.value = {
+      message: [message, issue].filter(Boolean).join('，') || '没有可合并的插件',
+      error: Boolean(issue)
+    }
+  } catch (err) {
+    if (!disposed && account.uid === owner) {
+      mergeNotice.value = {
+        message: err instanceof Error ? err.message : '合并失败，请重试',
+        error: true
+      }
+    }
+  } finally {
+    // 即使部分写入失败，也刷新这次已经保存的记录。
+    if (!disposed && account.uid === owner) await load()
+    merging.value = false
+  }
 }
 
 /**
@@ -159,8 +194,8 @@ onUnmounted(() => {
       <template v-else>
         <p v-if="loadError" role="alert">{{ loadError }} <button @click="load">重试</button></p>
         <p v-if="!rows.length && !loadError" class="state">暂无适用于当前平台的插件安装记录</p>
-        <div v-if="downloadable.length" class="toolbar">
-          <label>
+        <div class="toolbar">
+          <label v-if="downloadable.length">
             <input
               type="checkbox"
               :checked="selected.length === downloadable.length"
@@ -173,10 +208,24 @@ onUnmounted(() => {
             />
             全选可下载插件
           </label>
-          <button :disabled="!selected.length || busy" @click="install(selected)">
-            安装所选{{ selected.length ? '（' + selected.length + '）' : '' }}
-          </button>
+          <div class="toolbar-actions">
+            <button type="button" class="merge-button" :disabled="busy" @click="mergeLocalPlugins">
+              {{ merging ? '合并中…' : '合并本机插件' }}
+            </button>
+            <button
+              v-if="downloadable.length"
+              type="button"
+              class="install-selected-button"
+              :disabled="!selected.length || busy"
+              @click="install(selected)"
+            >
+              安装所选{{ selected.length ? '（' + selected.length + '）' : '' }}
+            </button>
+          </div>
         </div>
+        <p v-if="mergeNotice" :role="mergeNotice.error ? 'alert' : 'status'" class="merge-notice">
+          {{ mergeNotice.message }}
+        </p>
         <ul>
           <li v-for="row in rows" :key="row.name" @click.self="openMarketDetail(row)">
             <input
@@ -205,9 +254,11 @@ onUnmounted(() => {
               </span>
               <span class="info">
                 <strong>{{ row.title }}</strong>
-                <time :datetime="row.installedAt"
-                  >首次安装于 {{ dateFormat.format(new Date(row.installedAt)) }}</time
-                >
+                <span v-if="row.source === 'local-merge'" class="record-origin">从本机合并</span>
+                <time v-if="!row.localInstallTimeUnknown" :datetime="row.installedAt">
+                  {{ row.source === 'local-merge' ? '本机安装于' : '首次安装于' }}
+                  {{ dateFormat.format(new Date(row.installedAt)) }}
+                </time>
                 <span v-if="failures[row.name]" role="alert">{{ failures[row.name] }}</span>
               </span>
             </button>
@@ -237,6 +288,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 .toolbar,
+.toolbar-actions,
 li,
 label {
   display: flex;
@@ -244,9 +296,16 @@ label {
   gap: 12px;
 }
 .toolbar {
-  justify-content: space-between;
+  flex-wrap: wrap;
   padding: 4px 0 12px;
   border-bottom: 1px solid var(--divider-color);
+}
+.toolbar-actions {
+  margin-inline-start: auto;
+  gap: 8px;
+}
+.merge-notice {
+  margin: 8px 0 0;
 }
 label {
   gap: 6px;
@@ -316,6 +375,7 @@ li {
   overflow-wrap: anywhere;
 }
 .state,
+.record-origin,
 time {
   color: var(--text-secondary);
 }

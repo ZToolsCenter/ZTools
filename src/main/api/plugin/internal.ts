@@ -387,6 +387,18 @@ export class InternalPluginAPI extends MainWindowClient {
       return getMarketInstallHistory()
     })
 
+    this.handleInternal(
+      'internal:merge-local-market-install-history',
+      (event, username: string) => {
+        // 仅设置插件接受用户的合并操作，账号和候选记录交由主进程校验。
+        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
+        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
+          throw new PermissionDeniedError('internal:merge-local-market-install-history')
+        }
+        return pluginsAPI.mergeLocalMarketInstallHistory(username)
+      }
+    )
+
     this.handleInternal('internal:fetch-plugin-market', async (event) => {
       this.requireApi(event, 'internal:fetch-plugin-market')
       return await pluginsAPI.market.fetchPluginMarket()

@@ -3,7 +3,10 @@
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { MacWindowBackground } from '@shared/macWindowBackground'
-import type { MarketInstallRecord } from '@shared/marketInstallHistory'
+import type {
+  MarketInstallRecord,
+  MergeLocalMarketInstallResult
+} from '@shared/marketInstallHistory'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
@@ -139,6 +142,7 @@ declare global {
 
         // 插件市场
         getMarketInstallHistory: () => Promise<MarketInstallRecord[]>
+        mergeLocalMarketInstallHistory: (username: string) => Promise<MergeLocalMarketInstallResult>
         fetchPluginMarket: () => Promise<{
           success: boolean
           data?: any

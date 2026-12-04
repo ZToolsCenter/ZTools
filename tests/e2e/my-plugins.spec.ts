@@ -26,12 +26,12 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
 }, testInfo) => {
   const root = path.resolve(__dirname, '../..')
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-history-'))
-  const items = ['甲', '乙', '丙', '异平台'].map((title, i) => ({
+  const items = ['甲', '乙', '丙', '异平台', '旧版', '本地包', '待重试'].map((title, i) => ({
     name: 'history-' + i,
     title: '历史插件' + title,
     logo:
       'http://127.0.0.1:15177/src/assets/market/' +
-      ['text', 'media', 'system', 'network'][i] +
+      ['text', 'media', 'system', 'network'][i % 4] +
       '.png',
     version: '1.0.0',
     platform: [i === 3 ? (process.platform === 'win32' ? 'darwin' : 'win32') : process.platform]
@@ -54,7 +54,25 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
   }
   // 仅替换商店目录和账号资料响应，下载、安装、卸载和账号库均走真实代码。
   let pauseDownload = false
+  let failLatestLookup = true
+  const checkedNames: string[] = []
   const server = createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://localhost')
+    if (url.pathname === '/api/market/plugins/latest') {
+      const name = url.searchParams.get('name') || ''
+      checkedNames.push(name)
+      if (name === 'history-6' && failLatestLookup) {
+        res.writeHead(503).end()
+        return
+      }
+      const plugin = items.find(
+        (item) =>
+          item.name === name && item.platform.includes(url.searchParams.get('platform') || '')
+      )
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(plugin ? { available: true, plugin } : { available: false }))
+      return
+    }
     const body = packages.get(req.url || '')
     // 暂停在可测量的中间进度，直到测试通过界面取消下载。
     if (pauseDownload && req.url === '/history-2' && body) {
@@ -143,9 +161,8 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
     expect(await settings(app, actions)).toEqual(['下载', '下载', '打开'])
     // 勾选框独立操作；点击同一行的插件图标才进入对应的市场详情。
     await settings(app, 'document.querySelector(".history li input").click()')
-    expect(await settings(app, 'document.querySelector(".toolbar button").innerText')).toContain(
-      '1'
-    )
+    const batchInstallButton = 'document.querySelector(".install-selected-button")'
+    expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await settings(app, 'document.querySelector(".history li .logo").click()')
     await expect
       .poll(() =>
@@ -169,9 +186,7 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
       )
       .toBe(3)
     await settings(app, 'document.querySelector(".toolbar input").click()')
-    await expect
-      .poll(() => settings(app!, 'document.querySelector(".toolbar button").innerText'))
-      .toContain('2')
+    await expect.poll(() => settings(app!, batchInstallButton + '.innerText')).toContain('2')
     const screenshot = await app.evaluate(async ({ webContents }) => {
       const view = webContents
         .getAllWebContents()
@@ -194,7 +209,7 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
     // 损坏一个夹具包，验证部分失败时仍处理后续插件，并能独立重试。
     const goodPackage = packages.get('/history-2')!
     packages.set('/history-2', Buffer.from('invalid package'))
-    await settings(app, 'document.querySelector(".toolbar button").click()')
+    await settings(app, batchInstallButton + '.click()')
     await expect.poll(() => settings(app!, actions)).toEqual(['下载', '打开', '打开'])
     await expect
       .poll(() => settings(app!, 'document.querySelector(".history li [role=alert]")?.innerText'))
@@ -248,8 +263,91 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
     await settings(app, api + '.accountSaveSession({username:"history-user",token:"fixture"})')
     expect(await settings(app, api + '.getMarketInstallHistory()')).toHaveLength(4)
 
+    // 真实安装本机包，并模拟升级前注册表缺少来源字段的旧数据。
+    for (const item of catalog.slice(4)) {
+      const filename = path.join(dataRoot, item.name + '.zip')
+      await fs.writeFile(filename, packages.get('/' + item.name)!)
+      expect(
+        await settings(app, api + '.installPluginFromPath(' + JSON.stringify(filename) + ')')
+      ).toMatchObject({ success: true })
+    }
+    await settings(
+      app,
+      `(async () => {
+        const registry = await ${api}.dbGet('plugins');
+        const legacy = registry.find(p => p.name === 'history-4');
+        const unknownTime = registry.find(p => p.name === 'history-6');
+        delete legacy.installedFrom;
+        legacy.installedAt = '2021-05-01T12:00:00.000Z';
+        delete unknownTime.installedFrom;
+        delete unknownTime.installedAt;
+        await ${api}.dbPut('plugins', registry);
+      })()`
+    )
+    await app.evaluate(
+      ({ session }, stub) => {
+        session.defaultSession.webRequest.onBeforeRequest(
+          { urls: [stub.official + '/api/market/plugins/latest*'] },
+          (details, callback) => {
+            const query = new URL(details.url).search
+            callback({ redirectURL: stub.local + '/api/market/plugins/latest' + query })
+          }
+        )
+      },
+      {
+        official: (
+          process.env.ZTOOLS_OFFICIAL_SYNC_SERVER_URL?.trim() || 'https://z-tools.top'
+        ).replace(/\/$/, ''),
+        local: base
+      }
+    )
+
+    // 点击后直接写入，网络失败项可重试，已有记录和明确的本地包均被跳过。
+    const mergeButton = 'document.querySelector(".history .merge-button")'
+    const mergeNotice = 'document.querySelector(".history .merge-notice")?.textContent'
+    await settings(app, mergeButton + '.click()')
+    await expect
+      .poll(() => settings(app!, mergeNotice))
+      .toContain('已合并 1 个插件，1 个插件合并失败')
+    await expect.poll(() => settings(app!, mergeButton + '.disabled')).toBe(false)
+    expect(checkedNames.sort()).toEqual(['history-4', 'history-6'])
+    expect(await settings(app, 'document.querySelector(".history").innerText')).toContain(
+      '本机安装于'
+    )
+    expect(await settings(app, 'document.querySelector(".history").innerText')).not.toContain(
+      '历史插件本地包'
+    )
+    expect(await settings(app, api + '.getMarketInstallHistory()')).toContainEqual(
+      expect.objectContaining({
+        name: 'history-4',
+        installedAt: '2021-05-01T12:00:00.000Z',
+        source: 'local-merge'
+      })
+    )
+    failLatestLookup = false
+    await settings(app, mergeButton + '.click()')
+    await expect.poll(() => settings(app!, mergeButton + '.disabled')).toBe(false)
+    await expect
+      .poll(() => settings(app!, 'document.querySelectorAll(".record-origin").length'))
+      .toBe(2)
+    expect(await settings(app, 'document.querySelectorAll(".history li time").length')).toBe(4)
+    await settings(app, mergeButton + '.click()')
+    await expect.poll(() => settings(app!, mergeNotice)).toContain('没有可合并的插件')
+    const confirmed = await settings(
+      app,
+      api + '.installPluginFromMarket(' + JSON.stringify(catalog[4]) + ')'
+    )
+    expect(confirmed).toMatchObject({ success: true })
+    const mergedHistory = await settings(app, api + '.getMarketInstallHistory()')
+    expect(mergedHistory.filter((record: { name: string }) => record.name === 'history-4')).toEqual(
+      [expect.objectContaining({ installedAt: confirmed.plugin.installedAt })]
+    )
+
     // 点击已安装项并检查真正启动的插件正文。
-    await settings(app, 'document.querySelector(".history .open-btn").click()')
+    await settings(
+      app,
+      'document.querySelector(".history li:not(:has(.record-origin)) .open-btn").click()'
+    )
     await expect
       .poll(() =>
         app!.evaluate(async ({ webContents }) => {

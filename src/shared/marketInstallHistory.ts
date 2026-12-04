@@ -8,4 +8,13 @@ export interface MarketInstallRecord {
   installedAt: string
   installedOn: string
   platform?: string[]
+  source?: 'local-merge'
+  /** 本机安装时间缺失时，installedAt 仅用于记录合并时间和排序。 */
+  localInstallTimeUnknown?: true
+}
+
+export interface MergeLocalMarketInstallResult {
+  added: number
+  failed: number
+  error?: string
 }

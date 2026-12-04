@@ -1152,6 +1152,13 @@ window.ztools = {
      */
     getMarketInstallHistory: () =>
       electron.ipcRenderer.invoke('internal:get-market-install-history'),
+    /**
+     * 将本机兼容的市场插件合并到当前账号记录。
+     * @param {string} username 设置页显示的账号。
+     * @returns {Promise<{added: number, failed: number, error?: string}>} 合并结果。
+     */
+    mergeLocalMarketInstallHistory: (username) =>
+      electron.ipcRenderer.invoke('internal:merge-local-market-install-history', username),
     fetchPluginMarket: async () =>
       await electron.ipcRenderer.invoke('internal:fetch-plugin-market'),
     fetchPluginMarketRecommendations: async (limit) =>
