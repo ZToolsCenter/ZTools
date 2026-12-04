@@ -48,7 +48,6 @@ const onceAt = ref(
 const catchUp = ref(props.task?.catchUp ?? false)
 const target = ref<ShortcutsSettingShortcutTargetOption | null>(props.taskTarget ?? null)
 const expression = ref(schedule?.kind === 'cron' ? schedule.expression : '')
-const timezone = ref(schedule?.kind === 'cron' ? (schedule.timezone ?? '') : '')
 const originalStart = schedule?.kind === 'cron' ? schedule.startAt : undefined
 const originalEnd = schedule?.kind === 'cron' ? schedule.endAt : undefined
 const initialStartText = originalStart === undefined ? '' : toDateTimeLocal(originalStart)
@@ -100,12 +99,12 @@ watch(
 )
 
 /**
- * 按 Cron 的有效时区显示预览结果。
+ * 按系统本地时间显示 Cron 运行时间。
  * @param at 运行时间戳
  * @returns 可读时间
  */
 function formatPreview(at: number): string {
-  return new Date(at).toLocaleString('zh-CN', { timeZone: timezone.value.trim() || undefined })
+  return new Date(at).toLocaleString('zh-CN')
 }
 
 /**
@@ -129,7 +128,6 @@ function buildSchedule(): ScheduledTaskSchedule {
       return {
         kind: 'cron',
         expression: expression.value.trim(),
-        timezone: timezone.value.trim() || undefined,
         // 只改任务名称等其他字段时，保留原始毫秒及夏令时重复时刻的实际偏移。
         startAt:
           startAt.value === initialStartText
@@ -234,14 +232,6 @@ function handleSave(): void {
           maxlength="256"
           placeholder="分 时 日 月 周，例如 0 9 * * 1-5"
         />
-        <label for="scheduled-task-timezone">时区</label>
-        <input
-          id="scheduled-task-timezone"
-          v-model="timezone"
-          class="input"
-          type="text"
-          placeholder="跟随设备时区"
-        />
         <label for="scheduled-task-start">开始时间（本机时间，可选）</label>
         <input id="scheduled-task-start" v-model="startAt" class="input" type="datetime-local" />
         <label for="scheduled-task-end">结束时间（本机时间，可选）</label>
@@ -292,8 +282,8 @@ function handleSave(): void {
 
     <template #target>
       <div v-if="task?.plugin" class="form-item">
-        <div class="form-label">插件功能</div>
-        <div>{{ task.plugin.pluginTitle }} / {{ task.plugin.featureTitle }}</div>
+        <div class="form-label">插件 / 任务标识</div>
+        <div>{{ task.plugin.pluginTitle }} / {{ task.plugin.key }}</div>
       </div>
       <CommandTargetSelector
         v-else

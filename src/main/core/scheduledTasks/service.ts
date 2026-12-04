@@ -52,7 +52,7 @@ function isStoredTask(value: any): value is ScheduledTask {
     typeof value?.id === 'string' &&
     typeof value.target === 'string' &&
     (value.plugin === undefined ||
-      ['pluginName', 'pluginTitle', 'key', 'featureCode', 'featureTitle'].every(
+      ['pluginName', 'pluginTitle', 'key'].every(
         (key) => typeof value.plugin?.[key] === 'string'
       )) &&
     Number.isFinite(value.anchorAt) &&
@@ -199,10 +199,10 @@ export class ScheduledTaskService {
       case 'interval':
         return { kind: 'interval', minutes: schedule.minutes }
       case 'cron':
+        // 只保留 Cron 表达式和生效时间。
         return {
           kind: 'cron',
           expression: schedule.expression.trim().replace(/\s+/g, ' ').toUpperCase(),
-          ...(schedule.timezone !== undefined ? { timezone: schedule.timezone } : {}),
           ...(schedule.startAt !== undefined ? { startAt: schedule.startAt } : {}),
           ...(schedule.endAt !== undefined ? { endAt: schedule.endAt } : {})
         }
@@ -211,36 +211,35 @@ export class ScheduledTaskService {
 
   /**
    * 创建归属于指定插件的任务，重复请求复用现有记录。
-   * @param plugin 主进程解析的插件和功能
+   * @param plugin 主进程解析的插件归属
    * @param options 插件请求的任务配置
    * @param approve 宿主确认流程，关闭插件后应取消请求
    * @returns 创建结果或拒绝原因
    */
   async createPluginTask(
-    plugin: ScheduledTaskPluginTarget,
+    plugin: Pick<ScheduledTaskPluginTarget, 'pluginName' | 'pluginTitle'>,
     options: CreatePluginScheduledTask,
     approve: (task: ScheduledTask, nextRunAt: number) => Promise<boolean>
   ): Promise<CreatePluginScheduledTaskResult> {
-    const name = typeof options?.name === 'string' ? options.name.trim() : ''
-    if (!name || name.length > 120 || !plugin.key || plugin.key.length > 120) {
-      return { success: false, reason: 'invalid', error: '请输入有效的任务名称及标识' }
+    // 校验对外参数，保存时映射到已有的任务存储字段。
+    const title = typeof options?.title === 'string' ? options.title.trim() : ''
+    const code = typeof options?.code === 'string' ? options.code.trim() : ''
+    if (!title || title.length > 120 || !code || code.length > 120) {
+      return { success: false, reason: 'invalid', error: '请输入有效的任务标题及标识' }
     }
     const invalid = validateSchedule(options.schedule)
     if (invalid) return { success: false, reason: 'invalid', error: invalid }
     const schedule = this.normalizeSchedule(options.schedule)
     const catchUp = options.catchUp === true
     const existing = this.tasks.find(
-      (task) => task.plugin?.pluginName === plugin.pluginName && task.plugin.key === plugin.key
+      (task) => task.plugin?.pluginName === plugin.pluginName && task.plugin.key === code
     )
     if (existing) {
       const same =
-        existing.name === name &&
+        existing.name === title &&
         existing.catchUp === catchUp &&
-        existing.plugin?.featureCode === plugin.featureCode &&
         isDeepStrictEqual(existing.schedule, schedule)
-      return same
-        ? { success: true, taskId: existing.id }
-        : { success: false, reason: 'key_conflict' }
+      return same ? { success: true } : { success: false, reason: 'key_conflict' }
     }
     const now = Date.now()
     const next = nextRunAfter(schedule, now, now)
@@ -249,11 +248,12 @@ export class ScheduledTaskService {
       return { success: false, reason: 'unavailable', error: '已有待确认的定时任务' }
     }
 
+    const targetPlugin: ScheduledTaskPluginTarget = { ...plugin, key: code }
     const task: ScheduledTask = {
       id: randomUUID(),
-      name,
-      target: `${plugin.pluginTitle} / ${plugin.featureTitle}`,
-      plugin,
+      name: title,
+      target: `${plugin.pluginTitle} / ${code}`,
+      plugin: targetPlugin,
       schedule,
       catchUp,
       enabled: true,
@@ -263,14 +263,14 @@ export class ScheduledTaskService {
     this.pendingPluginApproval.add(plugin.pluginName)
     try {
       if (!(await approve(task, next))) return { success: false, reason: 'cancelled' }
-      const error = this.dependencies.pluginUnavailable(plugin)
+      const error = this.dependencies.pluginUnavailable(targetPlugin)
       if (error) return { success: false, reason: 'unavailable', error }
       task.anchorAt = Date.now()
       if (nextRunAfter(schedule, task.anchorAt, task.anchorAt) === null) {
         return { success: false, reason: 'invalid', error: '运行时间已过，请重新选择' }
       }
       this.commit([...this.tasks, task])
-      return { success: true, taskId: task.id }
+      return { success: true }
     } catch (error) {
       return {
         success: false,
@@ -285,28 +285,36 @@ export class ScheduledTaskService {
   /**
    * 返回插件自己的任务，不暴露宿主或其他插件的记录。
    * @param pluginName 调用插件的运行时标识
-   * @returns 可供插件展示的任务
+   * @returns 使用 code 标识的插件任务
    */
   listPluginTasks(pluginName: string): PluginScheduledTaskView[] {
+    // 只向插件公开其任务信息，调度器内部标识和状态留在宿主。
     return this.list().flatMap(
-      ({ plugin, target: _target, anchorAt: _anchor, lastTriggeredAt: _last, ...task }) =>
-        plugin?.pluginName === pluginName
-          ? [{ ...task, key: plugin.key, featureCode: plugin.featureCode }]
-          : []
+      ({
+        plugin,
+        name,
+        id: _id,
+        target: _target,
+        anchorAt: _anchor,
+        lastTriggeredAt: _last,
+        ...task
+      }) => (plugin?.pluginName === pluginName ? [{ ...task, title: name, code: plugin.key }] : [])
     )
   }
 
   /**
-   * 删除调用插件自己的任务；外部任务与不存在的任务返回相同结果。
+   * 在调用插件自己的任务中按 code 查找并删除。
    * @param pluginName 调用插件的运行时标识
-   * @param id 任务标识
+   * @param code 插件自定义的任务标识
    * @returns 删除结果
    */
-  removePluginTask(pluginName: string, id: string): { success: boolean; error?: string } {
-    if (!this.tasks.some((task) => task.id === id && task.plugin?.pluginName === pluginName)) {
-      return { success: false, error: '任务不存在' }
-    }
-    return this.remove(id)
+  removePluginTask(pluginName: string, code: string): { success: boolean; error?: string } {
+    // 与创建时使用同样的标识格式，其他插件即使使用同一个 code 也不受影响。
+    const trimmedCode = typeof code === 'string' ? code.trim() : ''
+    const task = this.tasks.find(
+      (item) => item.plugin?.pluginName === pluginName && item.plugin.key === trimmedCode
+    )
+    return task ? this.remove(task.id) : { success: false, error: '任务不存在' }
   }
 
   /**

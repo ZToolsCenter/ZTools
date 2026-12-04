@@ -1,15 +1,14 @@
 import { nextCronRun, previousCronRun, validateCronSchedule } from './scheduledTaskCron'
 
-/** Cron 的执行区间为 [startAt, endAt)，时间使用毫秒时间戳。 */
+/** Cron 表达式按本地时间解释，执行区间 [startAt, endAt) 使用毫秒时间戳。 */
 export interface ScheduledTaskCron {
   kind: 'cron'
   expression: string
-  timezone?: string
   startAt?: number
   endAt?: number
 }
 
-/** 定时任务的触发规则；Cron 可单独指定时区。 */
+/** 定时任务的触发规则。 */
 export type ScheduledTaskSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'daily'; time: string }
@@ -17,38 +16,32 @@ export type ScheduledTaskSchedule =
   | { kind: 'interval'; minutes: number }
   | ScheduledTaskCron
 
-/** 主进程确定的任务归属与功能；显示名称可在插件卸载后继续展示。 */
+/** 主进程确定的任务归属；显示名称可在插件卸载后继续展示。 */
 export interface ScheduledTaskPluginTarget {
   pluginName: string
   pluginTitle: string
   key: string
-  featureCode: string
-  featureTitle: string
 }
 
 export interface CreatePluginScheduledTask {
-  key: string
-  name: string
-  featureCode: string
+  code: string
+  title: string
   schedule: ScheduledTaskSchedule
   catchUp?: boolean
 }
 
 export type CreatePluginScheduledTaskResult =
-  | { success: true; taskId: string }
+  | { success: true }
   | {
       success: false
       reason: 'cancelled' | 'invalid' | 'key_conflict' | 'unavailable' | 'failed'
       error?: string
     }
 
-export interface ScheduledTaskAction {
+/** 投递给插件定时任务回调的触发信息。 */
+export interface ScheduledTaskTrigger {
   code: string
-  type: 'text'
-  payload: ''
-  source: 'scheduled-task'
-  taskId: string
-  taskKey: string
+  title: string
   scheduledAt: number
 }
 
@@ -93,9 +86,9 @@ export interface ScheduledTaskView extends ScheduledTask {
 
 export type PluginScheduledTaskView = Pick<
   ScheduledTaskView,
-  'id' | 'name' | 'enabled' | 'schedule' | 'catchUp' | 'nextRunAt' | 'lastRun' | 'pausedReason'
+  'enabled' | 'schedule' | 'catchUp' | 'nextRunAt' | 'lastRun' | 'pausedReason'
 > &
-  Pick<ScheduledTaskPluginTarget, 'key' | 'featureCode'>
+  Pick<CreatePluginScheduledTask, 'code' | 'title'>
 
 /** 系统插件名称，电源指令只在该插件下生效。 */
 export const SYSTEM_PLUGIN_NAME = 'system'

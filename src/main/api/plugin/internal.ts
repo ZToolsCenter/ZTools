@@ -167,20 +167,11 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // ==================== 指令管理 API ====================
-    this.handleInternal('internal:get-commands', async (event) => {
+    this.handleInternal('internal:get-commands', (event) => {
       this.requireApi(event, 'internal:get-commands')
 
-      // 设置页使用这份 canonical commands 构建 alias 目标列表，不在这里展开 alias 搜索字段。
-      // 强制刷新缓存，确保获取最新的指令列表（包括本地启动项）
-      console.log('[Internal] 收到获取指令列表请求（设置页 alias 目标），强制刷新缓存')
-      commandsAPI.invalidateCommandsCache(false)
-      const result = await commandsAPI.getCommands()
-      console.log('[Internal] 返回指令列表摘要:', {
-        commands: result.commands?.length || 0,
-        regexCommands: result.regexCommands?.length || 0,
-        plugins: result.plugins?.length || 0
-      })
-      return result
+      // 读取设置页目标所用的原始指令目录，由数据变更通知触发目录更新。
+      return commandsAPI.getCommands()
     })
 
     this.handleInternal(

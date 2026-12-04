@@ -1,10 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager'
-import {
-  getScheduledTaskService,
-  resolveScheduledPluginFeature
-} from '../../core/scheduledTasks/runtime'
+import { getScheduledTaskService, resolveScheduledPlugin } from '../../core/scheduledTasks/runtime'
 import type {
   CreatePluginScheduledTask,
   CreatePluginScheduledTaskResult
@@ -45,39 +42,32 @@ export function registerPluginScheduledTasks(
     async (event, options: CreatePluginScheduledTask): Promise<CreatePluginScheduledTaskResult> => {
       const plugin = caller(event)
       if (!plugin) return { success: false, reason: 'unavailable', error: '无法识别调用插件' }
-      const key = typeof options?.key === 'string' ? options.key.trim() : ''
-      const featureCode = typeof options?.featureCode === 'string' ? options.featureCode.trim() : ''
-      if (!key || !featureCode)
-        return { success: false, reason: 'invalid', error: '缺少任务标识或功能代码' }
-      const feature = resolveScheduledPluginFeature(plugin.name, featureCode)
-      if ('error' in feature || feature.path !== plugin.path) {
-        return { success: false, reason: 'unavailable', error: '该插件功能不可用' }
+      const installed = resolveScheduledPlugin(plugin.name)
+      if ('error' in installed || installed.path !== plugin.path) {
+        return { success: false, reason: 'unavailable', error: '该插件不可用' }
       }
       return getScheduledTaskService().createPluginTask(
         {
           pluginName: plugin.name,
-          pluginTitle: feature.pluginTitle,
-          featureTitle: feature.featureTitle,
-          key,
-          featureCode
+          pluginTitle: installed.pluginTitle
         },
         options,
         async (task, nextRunAt) => {
-          // 在弹窗前确认功能已注册，防止把普通界面或失效调用写入调度器。
-          if (!(await manager.hasScheduledFeature(event.sender, featureCode))) {
-            throw new Error('定时任务需要注册无界面功能（mode: none）')
+          // 在弹窗前确认当前插件页面可以接收定时任务。
+          if (!(await manager.hasScheduledTaskHandler(event.sender))) {
+            throw new Error('请先通过 ztools.scheduledTasks.on 注册定时任务回调')
           }
           if (!caller(event)) return false
-          const timezone = task.schedule.kind === 'cron' ? task.schedule.timezone : undefined
-          const time = new Date(nextRunAt).toLocaleString('zh-CN', { timeZone: timezone })
+          // 确认窗按系统本地时间展示计划。
+          const time = new Date(nextRunAt).toLocaleString('zh-CN')
           const anchor = getPluginHostWindow(event.sender, getMainWindow())
           const confirmed = await windowManager.withBlurHideSuppressed(() =>
             showScheduledTaskRequest(anchor, event.sender, {
-              pluginTitle: feature.pluginTitle,
-              taskName: task.name,
-              featureTitle: feature.featureTitle,
+              pluginTitle: installed.pluginTitle,
+              taskTitle: task.name,
+              taskCode: task.plugin!.key,
               rule: describeRequestedSchedule(task.schedule),
-              nextRun: `${time}（${timezone || '设备时区'}）`,
+              nextRun: time,
               catchUp: task.catchUp
             })
           )
@@ -92,10 +82,10 @@ export function registerPluginScheduledTasks(
     const plugin = caller(event)
     return plugin ? getScheduledTaskService().listPluginTasks(plugin.name) : []
   })
-  ipcMain.handle('plugin:scheduled-tasks:remove', (event, taskId: string) => {
+  ipcMain.handle('plugin:scheduled-tasks:remove', (event, code: string) => {
     const plugin = caller(event)
     return plugin
-      ? getScheduledTaskService().removePluginTask(plugin.name, taskId)
+      ? getScheduledTaskService().removePluginTask(plugin.name, code)
       : { success: false, error: '任务不存在' }
   })
 }
@@ -116,15 +106,10 @@ function describeRequestedSchedule(schedule: CreatePluginScheduledTask['schedule
     case 'interval':
       return `每 ${schedule.minutes} 分钟`
     case 'cron': {
-      const { expression, timezone, startAt, endAt } = schedule
+      const { expression, startAt, endAt } = schedule
       const start =
-        startAt === undefined
-          ? ''
-          : `，开始 ${new Date(startAt).toLocaleString('zh-CN', { timeZone: timezone })}`
-      const end =
-        endAt === undefined
-          ? ''
-          : `，结束 ${new Date(endAt).toLocaleString('zh-CN', { timeZone: timezone })}`
+        startAt === undefined ? '' : `，开始 ${new Date(startAt).toLocaleString('zh-CN')}`
+      const end = endAt === undefined ? '' : `，结束 ${new Date(endAt).toLocaleString('zh-CN')}`
       return `Cron ${expression}${start}${end}`
     }
   }

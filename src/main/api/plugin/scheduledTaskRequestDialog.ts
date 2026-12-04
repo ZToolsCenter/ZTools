@@ -8,8 +8,8 @@ import {
 
 interface ScheduledTaskRequestDetails {
   pluginTitle: string
-  taskName: string
-  featureTitle: string
+  taskTitle: string
+  taskCode: string
   rule: string
   nextRun: string
   catchUp: boolean
@@ -103,10 +103,10 @@ export function showScheduledTaskRequest(
  * @returns 完整的确认窗页面
  */
 function renderScheduledTaskRequest(details: ScheduledTaskRequestDetails): string {
-  const { pluginTitle, taskName, featureTitle, rule, nextRun, catchUp } = details
+  const { pluginTitle, taskTitle, taskCode, rule, nextRun, catchUp } = details
   const rows = [
-    ['任务名称', taskName],
-    ['执行功能', featureTitle],
+    ['任务标题', taskTitle],
+    ['任务标识', taskCode],
     ['触发规则', rule],
     ['下次执行', nextRun],
     ['错过后补执行', catchUp ? '是' : '否']

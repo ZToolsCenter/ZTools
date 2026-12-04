@@ -87,8 +87,13 @@ electron.ipcRenderer.on('__ipc_sendto_relay__', (_event, payload) => {
   const { senderId, channel, args } = payload
   if (typeof senderId !== 'number') return
   if (typeof channel !== 'string' || !channel) return
-  // 中继消息不能递归分发或冒充主进程的窗口创建通知。
-  if (channel === '__ipc_sendto_relay__' || channel === pluginWindowCreationChannel) return
+  // 禁止中继递归分发或冒充宿主的窗口创建通知和定时任务。
+  if (
+    channel === '__ipc_sendto_relay__' ||
+    channel === pluginWindowCreationChannel ||
+    channel.startsWith('plugin:scheduled-tasks:')
+  )
+    return
   if (!Array.isArray(args)) return
 
   // 兼容边界：只补 senderId，不模拟完整 IpcRendererEvent
@@ -109,6 +114,7 @@ let themeChangeCallback = null
 let logEntriesCallback = null
 let foundInPageCallback = null
 let internalApiPermissionsChangedCallback = null
+let scheduledTaskSubscription = null
 // 插件侧注册的 MCP 工具处理器，实际执行时由主进程回调到这里。
 const registeredTools = new Map()
 // 插件侧注册的 provider 处理器，按 type 存放，由主进程聚合后调用。
@@ -401,12 +407,53 @@ async function requestPluginPayment(input, callback) {
   }
 }
 
+/**
+ * 注册当前插件文档接收定时任务的回调，新注册会替换旧回调。
+ * @param {Function} callback 接收任务触发信息，可返回 Promise。
+ * @returns {() => void} 注销本次注册的函数。
+ * @throws {TypeError} 回调不是函数时抛出。
+ */
+function onScheduledTask(callback) {
+  if (typeof callback !== 'function') throw new TypeError('定时任务回调必须是函数')
+  // 用独立的注册对象标记订阅，旧的注销函数不会清掉后续注册。
+  const subscription = { callback }
+  scheduledTaskSubscription = subscription
+  return () => {
+    if (scheduledTaskSubscription === subscription) scheduledTaskSubscription = null
+  }
+}
+
+electron.ipcRenderer.on('plugin:scheduled-tasks:has-handler', (_event, { callId }) => {
+  electron.ipcRenderer.send(`plugin:scheduled-tasks:handler-${callId}`, !!scheduledTaskSubscription)
+})
+
+electron.ipcRenderer.on('plugin:scheduled-tasks:run', async (_event, { callId, trigger }) => {
+  const channel = `plugin:scheduled-tasks:result-${callId}`
+  const callback = scheduledTaskSubscription?.callback
+  if (!callback) {
+    electron.ipcRenderer.send(channel, { success: false, error: '插件未注册定时任务回调' })
+    return
+  }
+
+  // 等回调完成后报告结果，避免把仍在运行的任务提前记为成功。
+  try {
+    await callback(trigger)
+    electron.ipcRenderer.send(channel, { success: true })
+  } catch (error) {
+    electron.ipcRenderer.send(channel, {
+      success: false,
+      error: error instanceof Error ? error.message : String(error)
+    })
+  }
+})
+
 window.ztools = {
   scheduledTasks: {
     create: (options) =>
       electron.ipcRenderer.invoke('plugin:scheduled-tasks:create', toIpcCloneable(options)),
     list: () => electron.ipcRenderer.invoke('plugin:scheduled-tasks:list'),
-    remove: (taskId) => electron.ipcRenderer.invoke('plugin:scheduled-tasks:remove', taskId)
+    remove: (code) => electron.ipcRenderer.invoke('plugin:scheduled-tasks:remove', code),
+    on: onScheduledTask
   },
   requestPayment: requestPluginPayment,
   getPaymentRecords: (query = {}) => ipcInvoke('getPaymentRecords', toIpcCloneable(query)),
@@ -2073,18 +2120,9 @@ function handlePluginEscape(event) {
 window.addEventListener('keydown', handlePluginEscape, false)
 
 // 监听主进程获取插件模式的请求
-electron.ipcRenderer.on(
-  'get-plugin-mode',
-  (event, { featureCode, callId, requireHeadlessHandler }) => {
-    // console.log('收到获取插件模式请求:', featureCode)
-    const feature = window.exports?.[featureCode]
-    const mode =
-      requireHeadlessHandler && typeof feature?.args?.enter !== 'function'
-        ? undefined
-        : feature?.mode
-    electron.ipcRenderer.send(`plugin-mode-result-${callId}`, mode)
-  }
-)
+electron.ipcRenderer.on('get-plugin-mode', (_event, { featureCode, callId }) => {
+  electron.ipcRenderer.send(`plugin-mode-result-${callId}`, window.exports?.[featureCode]?.mode)
+})
 
 // ==================== 列表模式 (mode: 'list') ====================
 ;(function () {

@@ -66,8 +66,7 @@ function taskTitle(task: ScheduledTaskView): string {
  * @returns 下次运行与最近一次结果的说明
  */
 function taskStatus(task: ScheduledTaskView): string {
-  const timezone = task.schedule.kind === 'cron' ? task.schedule.timezone : undefined
-  const parts = [task.nextRunAt ? `下次 ${formatDateTime(task.nextRunAt, timezone)}` : '未计划']
+  const parts = [task.nextRunAt ? `下次 ${formatDateTime(task.nextRunAt)}` : '未计划']
   if (task.pausedReason) parts.push(task.pausedReason)
   const last = task.lastRun
   if (last?.status === 'success') parts.push(`上次 ${formatDateTime(last.at)} 成功`)

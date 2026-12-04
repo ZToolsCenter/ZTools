@@ -11,6 +11,31 @@ import path from 'node:path'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const SETTINGS_ORIGIN = 'http://127.0.0.1:15177'
+const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
+const launchArgs = displayName
+  ? ['-r', path.join(__dirname, 'fixtures/background-display.cjs'), projectRoot]
+  : [projectRoot]
+
+/**
+ * 核对后台测试窗口的实际位置和系统焦点。
+ * @param app 当前 Electron 实例。
+ * @param page 窗口承载的页面。
+ * @returns 断言结束后完成的 Promise。
+ */
+async function expectBackgroundWindow(app: ElectronApplication, page: Page): Promise<void> {
+  if (!displayName) return
+
+  // 根据实际窗口边界确定归属，并检查整扇窗口都位于目标显示器。
+  const window = await app.browserWindow(page)
+  const bounds = await window.evaluate((win) => win.getBounds())
+  const display = await app.evaluate(({ screen }, rect) => screen.getDisplayMatching(rect), bounds)
+  expect(display.label).toBe(displayName)
+  expect(bounds.x).toBeGreaterThanOrEqual(display.bounds.x)
+  expect(bounds.y).toBeGreaterThanOrEqual(display.bounds.y)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(display.bounds.x + display.bounds.width)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(display.bounds.y + display.bounds.height)
+  expect(await window.evaluate((win) => win.isFocused())).toBe(false)
+}
 
 /**
  * 在设置插件 WebContentsView 内执行一段页面脚本。
@@ -62,6 +87,100 @@ async function waitForScheduledTaskRequest(host: Page): Promise<Page> {
   return popup
 }
 
+test('指令目录按变更刷新，本地启动项立即出现在定时任务目标列表', async () => {
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-scheduled-targets-'))
+  const legacyRoot = path.join(dataRoot, 'legacy')
+  const targetPath = path.join(dataRoot, 'E2E Local Target.txt')
+  let app: ElectronApplication | undefined
+  try {
+    await fs.mkdir(legacyRoot)
+    await fs.writeFile(targetPath, 'local shortcut fixture')
+    app = await electron.launch({
+      args: launchArgs,
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        ZTOOLS_DATA_ROOT: dataRoot,
+        ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
+        ZTOOLS_E2E: '1',
+        ZTOOLS_SETTING_DEV_SERVER_URL: SETTINGS_ORIGIN
+      }
+    })
+    const host = await app.firstWindow()
+    await expect(host.locator('.search-input')).toBeVisible()
+    await host.locator('.search-input').fill('定时任务')
+    await host.locator('.app-item, .list-item').filter({ hasText: '定时任务' }).first().click()
+    await expect.poll(() => settingsText(app!)).toContain('暂无定时任务')
+
+    await expectBackgroundWindow(app, host)
+
+    const settings = host
+      .context()
+      .pages()
+      .find((view) => view.url().startsWith(SETTINGS_ORIGIN))!
+    const editor = settings.locator('.detail-panel')
+    const localTargets = editor.locator('.plugin-selector-item').filter({
+      has: settings.getByText('本地启动项', { exact: true })
+    })
+    await settings.getByRole('button', { name: '添加任务' }).click()
+    await expect(editor.locator('.plugin-selector-item').first()).toBeVisible()
+    await expect(localTargets).toHaveCount(0)
+
+    // 目录已预热，仅观察两次读取期间发送给搜索线程的重建请求。
+    const rebuilds = await app.evaluate(async ({ webContents }, origin) => {
+      const settings = webContents
+        .getAllWebContents()
+        .find((view) => view.getURL().startsWith(origin))!
+      const { Worker } = process.getBuiltinModule('node:worker_threads')!
+      const postMessage = Worker.prototype.postMessage
+      let count = 0
+      Worker.prototype.postMessage = function (...args: Parameters<typeof postMessage>): void {
+        if (args[0]?.type === 'catalog') count++
+        return postMessage.apply(this, args)
+      }
+      try {
+        await settings.executeJavaScript(
+          '(async () => { await window.ztools.internal.getCommands(); await window.ztools.internal.getCommands() })()'
+        )
+        return count
+      } finally {
+        Worker.prototype.postMessage = postMessage
+      }
+    }, SETTINGS_ORIGIN)
+    expect(rebuilds).toBe(0)
+
+    // 通过本地启动页使用的 IPC 写入真实文件路径，检查成功后的第一次读取。
+    const menu = settings.locator('.setting-hone-menu')
+    await menu.getByText('本地启动', { exact: true }).click()
+    await expect(editor).toHaveCount(0)
+    expect(
+      await executeInSettings(
+        app,
+        `window.ztools.internal.localShortcuts.addByPath(${JSON.stringify(targetPath)})`
+      )
+    ).toMatchObject({ success: true })
+    expect(
+      await executeInSettings(
+        app,
+        `window.ztools.internal.getCommands().then(({ commands }) =>
+      commands.find((command) => command.subType === 'local-shortcut' && command.path === ${JSON.stringify(targetPath)}))`
+      )
+    ).toMatchObject({ name: 'E2E Local Target', path: targetPath })
+
+    await menu.getByText('定时任务', { exact: true }).click()
+    await expect(settings.getByText('暂无定时任务')).toBeVisible()
+    await settings.getByRole('button', { name: '添加任务' }).click()
+    await localTargets.click()
+    const target = editor.locator('.command-selector-item').filter({ hasText: 'E2E Local Target' })
+    await expect(target).toContainText(targetPath)
+    await target.click()
+    await expect(editor.getByRole('button', { name: '确定' })).toBeEnabled()
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
 test('runs a scheduled command in the background at its time', async ({
   browserName: _browserName
 }, testInfo) => {
@@ -90,7 +209,7 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
 
   try {
     app = await electron.launch({
-      args: [projectRoot],
+      args: launchArgs,
       cwd: projectRoot,
       env: {
         ...Object.fromEntries(
@@ -117,6 +236,7 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
     await searchInput.fill('定时任务')
     await page.locator('.app-item, .list-item').filter({ hasText: '定时任务' }).first().click()
     await expect.poll(() => settingsText(app!), { timeout: 30_000 }).toContain('暂无定时任务')
+    await expectBackgroundWindow(app, page)
 
     const settings = page
       .context()
@@ -169,7 +289,7 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
     )
     await editor.getByRole('button', { name: 'Cron' }).click()
     await editor.getByLabel('Cron 表达式').fill('0 9 * * 1-5')
-    await editor.getByLabel('时区', { exact: true }).fill('Asia/Shanghai')
+    await expect(editor.getByLabel('时区', { exact: true })).toHaveCount(0)
     await expect(editor.locator('.cron-preview li')).toHaveCount(3)
     await editor.getByRole('button', { name: '每周' }).click()
     await expect(editor.locator('.weekday-group button')).toHaveCount(7)
@@ -286,7 +406,7 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
   }
 })
 
-test('插件请求 Cron 后由用户确认，设置页显示来源，试运行可后台冷启动', async ({
+test('插件通过 scheduledTasks.on 接收试运行和到期任务，支持后台冷启动', async ({
   browserName: _browserName
 }, testInfo) => {
   test.setTimeout(60_000)
@@ -299,10 +419,7 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
     version: '1.0.0',
     main: 'index.html',
     preload: 'preload.js',
-    features: [
-      { code: 'open', cmds: ['打开报表插件'] },
-      { code: 'report', explain: '生成报告', cmds: ['生成报告'] }
-    ]
+    features: [{ code: 'open', cmds: ['打开报表插件'] }]
   }
   let app: ElectronApplication | undefined
   try {
@@ -313,12 +430,15 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
     await fs.writeFile(path.join(pluginPath, 'index.html'), '<main>报表任务测试插件</main>')
     await fs.writeFile(
       path.join(pluginPath, 'preload.js'),
-      `window.exports = { report: { mode: 'none', args: { enter: action => {
-        require('node:fs').writeFileSync(${JSON.stringify(payloadFile)}, JSON.stringify(action))
-      } } } }`
+      `window.registerScheduledHandler = () => {
+        window.unregisterScheduledHandler = ztools.scheduledTasks.on(async trigger => {
+          await require('node:fs/promises').writeFile(${JSON.stringify(payloadFile)}, JSON.stringify(trigger))
+        })
+      }
+      window.registerScheduledHandler()`
     )
     app = await electron.launch({
-      args: [projectRoot],
+      args: launchArgs,
       cwd: projectRoot,
       env: {
         ...process.env,
@@ -352,19 +472,25 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
       .pages()
       .find((view) => view.url().includes('/schedule-source/index.html'))!
     await expect(plugin.getByText('报表任务测试插件')).toBeVisible()
+    await expectBackgroundWindow(app, page)
 
     const options = {
-      key: 'daily-report',
-      name: '定时报表',
-      featureCode: 'report',
-      schedule: { kind: 'cron' as const, expression: '0 9 * * 1-5', timezone: 'Asia/Shanghai' }
+      code: 'daily-report',
+      title: '定时报表',
+      schedule: { kind: 'cron' as const, expression: '0 9 * * 1-5' }
     }
-    const create = (
-      value: typeof options
-    ): Promise<{ success: boolean; taskId?: string; reason?: string }> =>
+    const create = (value: typeof options): Promise<{ success: boolean; reason?: string }> =>
       plugin.evaluate((options) => (window.ztools as any).scheduledTasks.create(options), value)
+    // 未订阅时创建应失败。重新注册后才能弹出宿主确认窗。
+    await plugin.evaluate('window.unregisterScheduledHandler()')
+    expect(await create(options)).toMatchObject({
+      success: false,
+      error: expect.stringContaining('scheduledTasks.on')
+    })
+    await plugin.evaluate('window.registerScheduledHandler()')
     const rejected = create(options)
     const rejectedPopup = await waitForScheduledTaskRequest(page)
+    await expectBackgroundWindow(app, rejectedPopup)
     await expect(rejectedPopup.getByRole('button', { name: '取消' })).toBeFocused()
     // Escape 在按下时关闭窗口，已关闭的页面无需接收抬键事件。
     await rejectedPopup.keyboard.down('Escape')
@@ -373,11 +499,14 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
 
     const creation = create(options)
     const popup = await waitForScheduledTaskRequest(page)
+    await expectBackgroundWindow(app, popup)
     await expect(popup.getByText('报表插件', { exact: true })).toBeVisible()
     await expect(popup.getByText('定时报表', { exact: true })).toBeVisible()
-    await expect(popup.getByText('生成报告', { exact: true })).toBeVisible()
+    await expect(popup.getByText('daily-report', { exact: true })).toBeVisible()
     await expect(popup.getByText('Cron 0 9 * * 1-5', { exact: true })).toBeVisible()
-    await expect(popup.getByText(/（Asia\/Shanghai）$/)).toBeVisible()
+    await expect(
+      popup.locator('.task-details > div').filter({ hasText: '下次执行' }).locator('dd')
+    ).toHaveText(/09:00:00$/)
     await expect(popup.getByText('错过后补执行')).toBeVisible()
     const screenshot = await app.evaluate(async ({ webContents }, url) => {
       const contents = webContents.getAllWebContents().find((view) => view.getURL() === url)!
@@ -389,9 +518,22 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
     )
     await popup.getByRole('button', { name: '创建任务' }).click()
     const created = await creation
-    expect(created).toMatchObject({ success: true, taskId: expect.any(String) })
+    expect(created).toEqual({ success: true })
+    const tasks = await plugin.evaluate(() => (window.ztools as any).scheduledTasks.list())
+    expect(tasks).toEqual([
+      {
+        code: options.code,
+        title: options.title,
+        enabled: true,
+        schedule: options.schedule,
+        catchUp: false,
+        nextRunAt: expect.any(Number)
+      }
+    ])
     expect(await create(options)).toEqual(created)
-    expect(await create({ ...options, name: '其他计划' })).toMatchObject({ reason: 'key_conflict' })
+    expect(await create({ ...options, title: '其他计划' })).toMatchObject({
+      reason: 'key_conflict'
+    })
     expect(
       page
         .context()
@@ -409,7 +551,7 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
       .pages()
       .find((view) => view.url().startsWith(SETTINGS_ORIGIN))!
     const task = settings.locator('.task-item').filter({ hasText: '定时报表' })
-    await expect(task.getByText('Cron 0 9 * * 1-5 · Asia/Shanghai')).toBeVisible()
+    await expect(task.getByText('Cron 0 9 * * 1-5', { exact: true })).toBeVisible()
     await executeInSettings(app, `window.ztools.internal.killPlugin(${JSON.stringify(pluginPath)})`)
     await expect.poll(() => plugin.isClosed()).toBe(true)
     await task.getByTitle('立即运行').click()
@@ -422,11 +564,10 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
             .catch(() => null),
         { timeout: 20_000 }
       )
-      .toMatchObject({
-        code: 'report',
-        source: 'scheduled-task',
-        taskId: created.taskId,
-        taskKey: 'daily-report'
+      .toEqual({
+        code: 'daily-report',
+        title: '定时报表',
+        scheduledAt: expect.any(Number)
       })
     await expect(task.getByText(/上次.*成功/)).toBeVisible()
     await expect(task).toBeVisible()
@@ -438,15 +579,16 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
         .getAllWebContents()
         .find((view) => view.getURL().includes('/schedule-source/index.html'))!
       return contents.executeJavaScript(`window.ztools.scheduledTasks.create({
-        key: 'once-report', name: '一次性报表', featureCode: 'report',
+        code: 'once-report', title: '一次性报表',
         schedule: { kind: 'once', at: ${at} }
       })`)
     }, onceAt)
     const oncePopup = await waitForScheduledTaskRequest(page)
+    await expectBackgroundWindow(app, oncePopup)
     await expect(oncePopup.getByText('仅运行一次', { exact: true })).toBeVisible()
     await oncePopup.getByRole('button', { name: '创建任务' }).click()
     const once = await onceCreation
-    expect(once).toMatchObject({ success: true, taskId: expect.any(String) })
+    expect(once).toEqual({ success: true })
     await executeInSettings(app, `window.ztools.internal.killPlugin(${JSON.stringify(pluginPath)})`)
     await expect
       .poll(
@@ -457,10 +599,19 @@ test('插件请求 Cron 后由用户确认，设置页显示来源，试运行�
             .catch(() => null),
         { timeout: 20_000 }
       )
-      .toMatchObject({ taskId: once.taskId, taskKey: 'once-report', scheduledAt: onceAt })
+      .toEqual({ code: 'once-report', title: '一次性报表', scheduledAt: onceAt })
     const onceTask = settings.locator('.task-item').filter({ hasText: '一次性报表' })
     await expect(onceTask.getByText(/上次.*成功/)).toBeVisible()
     await expect(onceTask.getByRole('checkbox')).not.toBeChecked()
+    const removed = await app.evaluate(({ webContents }) => {
+      const contents = webContents
+        .getAllWebContents()
+        .find((view) => view.getURL().includes('/schedule-source/index.html'))!
+      return contents.executeJavaScript("window.ztools.scheduledTasks.remove('once-report')")
+    })
+    expect(removed).toEqual({ success: true })
+    await expect(onceTask).toHaveCount(0)
+    await expect(task).toBeVisible()
     await executeInSettings(
       app,
       `window.ztools.internal.setPluginDisabled(${JSON.stringify(pluginPath)}, true)`

@@ -480,13 +480,14 @@ describe('scheduled task service', () => {
 })
 
 describe('Cron schedules', () => {
-  it('uses Unix day matching, explicit timezones and an exclusive end time', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('uses local time, Unix day matching and an exclusive end time', () => {
     const schedule = {
       kind: 'cron' as const,
       expression: '0 9 31 * MON',
-      timezone: 'Asia/Shanghai',
-      startAt: Date.parse('2026-08-31T01:00:00Z'),
-      endAt: Date.parse('2026-09-07T01:00:00Z')
+      startAt: new Date(2026, 7, 31, 9).getTime(),
+      endAt: new Date(2026, 8, 7, 9).getTime()
     }
     const before = schedule.startAt - MINUTE
     expect(nextRunAfter(schedule, before, before)).toBe(schedule.startAt)
@@ -499,15 +500,15 @@ describe('Cron schedules', () => {
         before,
         schedule.startAt
       )
-    ).toBe(Date.parse('2026-10-31T01:00:00Z'))
+    ).toBe(new Date(2026, 9, 31, 9).getTime())
     expect(validateSchedule({ ...schedule, expression: '0 0 9 * * 1' })).toBeTruthy()
-    expect(validateSchedule({ ...schedule, timezone: 'Invalid/Timezone' })).toBeTruthy()
     expect(validateSchedule({ ...schedule, endAt: schedule.startAt })).toBeTruthy()
   })
 
   it('skips a missing local minute and uses only the first copy of a repeated minute', () => {
+    vi.stubEnv('TZ', 'America/New_York')
     const beforeSpring = Date.parse('2026-03-08T05:00:00Z')
-    const spring = { kind: 'cron' as const, expression: '30 2 * * *', timezone: 'America/New_York' }
+    const spring = { kind: 'cron' as const, expression: '30 2 * * *' }
     expect(nextRunAfter(spring, beforeSpring, beforeSpring)).toBe(
       Date.parse('2026-03-09T06:30:00Z')
     )
@@ -519,11 +520,11 @@ describe('Cron schedules', () => {
   })
 
   it('finds the correct neighbours on a half-hour timezone transition', () => {
+    vi.stubEnv('TZ', 'Australia/Lord_Howe')
     const now = Date.parse('2026-10-03T15:35:00Z')
     const schedule = {
       kind: 'cron' as const,
-      expression: '*/13 * * * *',
-      timezone: 'Australia/Lord_Howe'
+      expression: '*/13 * * * *'
     }
     expect(latestDueRun(schedule, now - HOUR, now)).toBe(Date.parse('2026-10-03T15:22:00Z'))
     expect(nextRunAfter(schedule, now - HOUR, now)).toBe(Date.parse('2026-10-03T15:39:00Z'))
@@ -534,44 +535,59 @@ describe('plugin scheduled tasks', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  const plugin = {
+  const owner = {
     pluginName: 'reports',
-    pluginTitle: 'Reports',
-    key: 'daily',
-    featureCode: 'report',
-    featureTitle: 'Generate report'
+    pluginTitle: 'Reports'
   }
+  const plugin = { ...owner, key: 'daily' }
 
   it('requires approval, isolates ownership and leaves an edited task untouched', async () => {
     vi.setSystemTime(at(3, 8))
     const { service } = createService()
     service.start()
     const options = {
-      key: plugin.key,
-      name: '日报',
-      featureCode: plugin.featureCode,
+      code: ' daily ',
+      title: ' 日报 ',
       schedule: { kind: 'daily' as const, time: '09:00' }
     }
-    expect(await service.createPluginTask(plugin, options, async () => false)).toMatchObject({
+    expect(await service.createPluginTask(owner, options, async () => false)).toMatchObject({
       reason: 'cancelled'
     })
     const approve = vi.fn(async () => true)
-    const created = await service.createPluginTask(plugin, options, approve)
-    expect(created.success).toBe(true)
-    if (!created.success) throw new Error('任务创建失败')
-    expect(await service.createPluginTask(plugin, options, approve)).toEqual(created)
-    expect(approve).toHaveBeenCalledTimes(1)
-    expect(service.listPluginTasks('other')).toEqual([])
-    expect(service.removePluginTask('other', created.taskId).success).toBe(false)
-    const updated = await service.save(
-      draft({ id: created.taskId, name: '已编辑', target: 'other/run' })
+    const created = await service.createPluginTask(owner, options, approve)
+    expect(created).toEqual({ success: true })
+    expect(await service.createPluginTask(owner, { ...options, code: 'daily' }, approve)).toEqual(
+      created
     )
+    expect(approve).toHaveBeenCalledTimes(1)
+    expect(service.listPluginTasks(plugin.pluginName)).toEqual([
+      {
+        code: 'daily',
+        title: '日报',
+        enabled: true,
+        schedule: options.schedule,
+        catchUp: false,
+        nextRunAt: at(3, 9)
+      }
+    ])
+    expect(service.listPluginTasks('other')).toEqual([])
+    expect(service.removePluginTask('other', 'daily').success).toBe(false)
+    const [{ id }] = service.list()
+    expect(service.removePluginTask(plugin.pluginName, id).success).toBe(false)
+    const updated = await service.save(draft({ id, name: '已编辑', target: 'other/run' }))
     expect(updated.task?.plugin).toEqual(plugin)
-    expect(updated.task?.target).toBe('Reports / Generate report')
-    expect(await service.createPluginTask(plugin, options, approve)).toMatchObject({
+    expect(updated.task?.target).toBe('Reports / daily')
+    expect(await service.createPluginTask(owner, options, approve)).toMatchObject({
       reason: 'key_conflict'
     })
-    expect(service.removePluginTask(plugin.pluginName, created.taskId).success).toBe(true)
+    // 相同 code 在不同插件下是两条独立任务。
+    const other = { pluginName: 'other', pluginTitle: 'Other' }
+    expect(await service.createPluginTask(other, options, approve)).toEqual({ success: true })
+    expect(service.removePluginTask(plugin.pluginName, ' daily ')).toEqual({ success: true })
+    expect(service.listPluginTasks(plugin.pluginName)).toEqual([])
+    expect(service.listPluginTasks(other.pluginName)).toEqual([
+      expect.objectContaining({ code: 'daily' })
+    ])
     service.stop()
   })
 

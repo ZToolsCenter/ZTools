@@ -33,7 +33,7 @@ import lmdbInstance from '../core/lmdb/lmdbInstance'
 import databaseAPI from '../api/shared/database'
 import proxyManager from './proxyManager'
 import type { PluginEnterPayload, PluginMainWindowLaunchState } from '../../shared/pluginLaunch'
-import type { ScheduledTaskAction } from '../../shared/scheduledTasks'
+import type { ScheduledTaskTrigger } from '../../shared/scheduledTasks'
 import { sendPluginLifecycle } from '../core/pluginLifecycle'
 import {
   createPluginViewReadiness,
@@ -1691,19 +1691,17 @@ export class PluginManager extends MainWindowClient {
    * 获取目标功能的运行模式。
    * @param webContents 插件实例
    * @param featureCode 功能代码
-   * @param requireHeadlessHandler 是否要求无界面执行函数已注册
    * @returns 模式或超时后的 undefined
    */
   private getPluginMode(
     webContents: WebContents,
-    featureCode: string,
-    requireHeadlessHandler = false
+    featureCode: string
   ): Promise<string | undefined> {
     return this.requestPluginReply(
       webContents,
       'get-plugin-mode',
       'plugin-mode-result-',
-      { featureCode, requireHeadlessHandler },
+      { featureCode },
       undefined,
       1000
     )
@@ -1749,29 +1747,38 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 校验指定页面是否已注册无界面功能及其执行函数。
+   * 检查发起创建的插件页面是否已注册定时任务回调。
    * @param contents 插件页面
-   * @param featureCode 功能代码
-   * @returns 功能可在后台调用时为 true
+   * @returns 已注册定时任务回调时为 true
    */
-  public async hasScheduledFeature(contents: WebContents, featureCode: string): Promise<boolean> {
-    return (await this.getPluginMode(contents, featureCode, true)) === 'none'
+  public hasScheduledTaskHandler(contents: WebContents): Promise<boolean> {
+    return this.requestPluginReply(
+      contents,
+      'plugin:scheduled-tasks:has-handler',
+      'plugin:scheduled-tasks:handler-',
+      {},
+      false,
+      1000
+    )
   }
 
   /**
-   * 后台加载插件并运行定时功能，避免改变宿主界面状态。
+   * 后台加载或复用插件实例，投递定时任务回调。
    * @param pluginPath 当前安装路径
-   * @param action 定时功能的执行参数
+   * @param taskId 宿主用来避免任务重叠运行的内部标识
+   * @param trigger 定时任务的触发信息
    * @param isAvailable 等待完成后重新校验安装状态
    * @returns 已完成为 true，前一次调用仍未结束时为 false
-   * @throws 目标不可用、加载失败、功能异常或超时
+   * @throws 目标不可用、加载失败、回调缺失、执行异常或超时
    */
-  public async runScheduledFeature(
+  public async runScheduledTask(
     pluginPath: string,
-    action: ScheduledTaskAction,
+    taskId: string,
+    trigger: ScheduledTaskTrigger,
     isAvailable: () => boolean
   ): Promise<boolean> {
-    if (this.activeScheduledCalls.has(action.taskId)) return false
+    if (this.activeScheduledCalls.has(taskId)) return false
+    // 优先复用现有文档，冷启动时等待后台页面及 preload 就绪。
     const detached = detachedWindowManager
       .getAllWindows()
       .find(
@@ -1790,9 +1797,6 @@ export class PluginManager extends MainWindowClient {
     ) {
       throw new Error('插件后台页面未就绪')
     }
-    if (!(await this.hasScheduledFeature(contents, action.code))) {
-      throw new Error('插件未注册该无界面功能')
-    }
     // 等待期间可能发生页面导航、插件更新或禁用，不向过期页面发送任务。
     if (
       !isAvailable() ||
@@ -1801,8 +1805,8 @@ export class PluginManager extends MainWindowClient {
     ) {
       throw new Error('插件已变化，无法执行定时任务')
     }
-    if (this.activeScheduledCalls.has(action.taskId)) return false
-    await this.invokeHeadlessFeature(contents, action.code, action, action.taskId)
+    if (this.activeScheduledCalls.has(taskId)) return false
+    await this.invokePluginCallback(contents, 'plugin:scheduled-tasks:run', { trigger }, taskId)
     return true
   }
 
@@ -1824,29 +1828,36 @@ export class PluginManager extends MainWindowClient {
       throw new Error('Plugin not found')
     }
 
-    return this.invokeHeadlessFeature(plugin.view.webContents, featureCode, action)
+    return this.invokePluginCallback(plugin.view.webContents, 'call-plugin-method', {
+      featureCode,
+      action
+    })
   }
 
   /**
-   * 发送无界面调用并清理回复监听。定时调用超时后，保留运行标记直到函数结束或文档离开。
+   * 调用插件回调并等待回复。定时任务超时后保留运行标记，直到回调结束或文档离开。
    * @param contents 执行功能的插件页面
-   * @param featureCode 功能代码
-   * @param action 调用参数
+   * @param requestChannel 回调请求通道
+   * @param data 调用参数
    * @param taskId 定时任务的运行标识
    * @returns 插件函数执行的结果
    * @throws 执行异常、超时或页面离开
    */
-  private invokeHeadlessFeature(
+  private invokePluginCallback(
     contents: WebContents,
-    featureCode: string,
-    action: any,
+    requestChannel: 'call-plugin-method' | 'plugin:scheduled-tasks:run',
+    data: object,
     taskId?: string
   ): Promise<any> {
     if (contents.isDestroyed()) {
       throw new Error('Plugin view is destroyed')
     }
     const callId = `${Date.now()}_${Math.random().toString(36).slice(2)}`
-    const channel = `plugin-method-result-${callId}`
+    const channel = taskId
+      ? `plugin:scheduled-tasks:result-${callId}`
+      : `plugin-method-result-${callId}`
+    // 定时任务只接收本次投递所用主文档的回复。
+    const ipc = taskId ? contents.mainFrame.ipc : contents.ipc
     if (taskId) this.activeScheduledCalls.add(taskId)
     return new Promise((resolve, reject) => {
       /**
@@ -1855,9 +1866,10 @@ export class PluginManager extends MainWindowClient {
        */
       const cleanup = (): void => {
         clearTimeout(timeout)
-        contents.ipc.removeListener(channel, reply)
+        ipc.removeListener(channel, reply)
         contents.removeListener('did-navigate', closed)
         contents.removeListener('destroyed', closed)
+        contents.removeListener('render-process-gone', closed)
         if (taskId) this.activeScheduledCalls.delete(taskId)
       }
       const reply = (
@@ -1876,11 +1888,12 @@ export class PluginManager extends MainWindowClient {
         if (!taskId) cleanup()
         reject(new Error('插件功能执行超时（30 秒）'))
       }, HEADLESS_FEATURE_TIMEOUT_MS)
-      contents.ipc.once(channel, reply)
+      ipc.once(channel, reply)
       contents.once('did-navigate', closed)
       contents.once('destroyed', closed)
+      contents.once('render-process-gone', closed)
       try {
-        contents.send('call-plugin-method', { featureCode, action, callId })
+        contents.send(requestChannel, { ...data, callId })
       } catch (error) {
         cleanup()
         reject(error)
