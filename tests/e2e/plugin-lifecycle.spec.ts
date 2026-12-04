@@ -6,6 +6,9 @@ import {
   type Page
 } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -221,6 +224,94 @@ test('生命周期直接通知在切换、缓存重入、分离和终止时保�
   } finally {
     // 只销毁本次测试实例及其临时文件。
     await electronApp?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('macOS 在分离窗口加载后立即终止插件仍可正常退出', async () => {
+  test.skip(process.platform !== 'darwin', '使用 macOS 原生退出请求')
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-detach-quit-'))
+  let child: ReturnType<ElectronApplication['process']> | undefined
+  try {
+    const eventFile = path.join(dataRoot, 'events.jsonl')
+    const plugin = await createLifecyclePlugin(
+      path.join(dataRoot, 'plugin'),
+      'Detach Quit',
+      eventFile
+    )
+    const application = await launchLifecycleHost(dataRoot)
+    child = application.process()
+    const page = await application.firstWindow()
+    await expect(page.locator('.search-input')).toBeVisible()
+    await page.evaluate((plugin) => window.ztools.dbPut('plugins', [plugin]), plugin)
+    await launchLifecyclePlugin(page, plugin.path, 'detach')
+    await expect.poll(() => readLifecycleEvents(eventFile)).toHaveLength(1)
+
+    // 在标题栏加载的同一轮事件后销毁窗口，固定“已安排聚焦、插件先终止”的顺序。
+    const outcome = await application.evaluate(
+      async ({ app, webContents }, { hostUrl, pluginUrl }) => {
+        const host = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL() === hostUrl)!
+        const contents = webContents.getAllWebContents().find((item) => item.getURL() === pluginUrl)
+        if (!contents) throw new Error('找不到待分离的插件页面')
+        const failures: string[] = []
+        /**
+         * 记录异步异常，避免 Electron 的原生错误弹窗阻塞失败报告。
+         * @param error 隔离主进程抛出的异常。
+         * @returns 无返回值。
+         */
+        const capture = (error: Error): void => {
+          failures.push(error.message)
+        }
+        process.on('uncaughtException', capture)
+        try {
+          const closed = new Promise<void>((resolve) => {
+            app.once('browser-window-created', (_event, win) => {
+              win.once('closed', resolve)
+              win.webContents.once('did-finish-load', () => setImmediate(() => win.destroy()))
+            })
+          })
+          const result = await host.executeJavaScript('window.ztools.detachPlugin()')
+          if (!result.success) throw new Error('分离插件失败')
+          await closed
+          // 覆盖 v3.3.0 的 100ms 延时回调，断言主进程没有被销毁后的聚焦操作抛错。
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return { failures, destroyed: contents.isDestroyed() }
+        } finally {
+          process.removeListener('uncaughtException', capture)
+        }
+      },
+      { hostUrl: page.url(), pluginUrl: pathToFileURL(path.join(plugin.path, 'index.html')).href }
+    )
+    expect(outcome).toEqual({ failures: [], destroyed: true })
+
+    // 从测试进程请求 macOS 退出此 PID，验证正常模式下的退出码。
+    await application.evaluate(() => {
+      delete process.env.ZTOOLS_E2E
+    })
+    expect(
+      execFileSync(
+        '/usr/bin/osascript',
+        [
+          '-l',
+          'JavaScript',
+          '-e',
+          'function run(args) { ObjC.import("AppKit"); return $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(args[0])).terminate }',
+          String(child.pid)
+        ],
+        { encoding: 'utf8', timeout: 5000 }
+      ).trim()
+    ).toBe('true')
+    await expect.poll(() => child?.exitCode).toBe(0)
+    expect(child.signalCode).toBeNull()
+  } finally {
+    // 仅在失败时回收本用例的进程，避免错误对话框阻塞后续测试。
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await exited
+    }
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
