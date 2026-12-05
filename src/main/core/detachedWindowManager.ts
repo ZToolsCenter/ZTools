@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, screen, WebContentsView } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, WebContentsView } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { v4 as uuidv4 } from 'uuid'
 import databaseAPI from '../api/shared/database'
@@ -72,6 +72,7 @@ export interface DetachedPluginUpgradeSnapshot {
 class DetachedWindowManager {
   private detachedWindowMap: Map<string, DetachedWindowInfo> = new Map()
   private resizeSaveTimers: Map<string, NodeJS.Timeout> = new Map()
+  private viewBoundsSyncTimers: Map<string, NodeJS.Timeout> = new Map()
   private lastSavedSizeByPlugin: Map<string, { width: number; height: number }> = new Map()
   private suppressedSizePersistenceWindows = new Set<string>()
   private compactWindowHeader = false
@@ -280,6 +281,56 @@ class DetachedWindowManager {
   }
 
   /**
+   * 依据窗口当前内容尺寸同步插件视图，并在尺寸落定后再校正一次。
+   *
+   * Linux 下窗口管理器触发的 resize 回调可能先于新尺寸生效，此时
+   * `getContentBounds()` 仍返回旧尺寸；若只依赖该次回调，插件视图会停留在旧大小，
+   * 最大化后就会出现正文只占窗口一角、其余区域空白的“显示不全”。
+   * 因此这里先按当前值同步，再延迟一次读取落定后的尺寸兜底。
+   * @param windowId 分离窗口标识
+   * @returns 无返回值
+   */
+  private syncPluginViewBounds(windowId: string): void {
+    const info = this.detachedWindowMap.get(windowId)
+    if (!info) return
+
+    const { window: win, view, pluginName } = info
+
+    const applyBounds = (): void => {
+      if (win.isDestroyed() || view.webContents.isDestroyed()) return
+
+      const bounds = win.getContentBounds()
+      const titlebarHeight = this.getTitlebarHeight()
+      const viewHeight = Math.max(0, bounds.height - titlebarHeight)
+      view.setBounds({ x: 0, y: titlebarHeight, width: bounds.width, height: viewHeight })
+
+      // 最大化/最小化/全屏不是用户选定的正文尺寸，不得覆盖已保存的窗口尺寸。
+      if (
+        !win.isMaximized() &&
+        !win.isMinimized() &&
+        !win.isFullScreen() &&
+        !this.suppressedSizePersistenceWindows.has(windowId)
+      ) {
+        this.schedulePersistWindowSize(windowId, pluginName, bounds.width, viewHeight)
+      }
+    }
+
+    // 立即同步保证拖动缩放时视图跟手。
+    applyBounds()
+
+    // 覆盖 Linux 下回调读到旧尺寸、且之后不再触发 resize 的情况。
+    const existingTimer = this.viewBoundsSyncTimers.get(windowId)
+    if (existingTimer) {
+      clearTimeout(existingTimer)
+    }
+    const timer = setTimeout(() => {
+      this.viewBoundsSyncTimers.delete(windowId)
+      applyBounds()
+    }, 120)
+    this.viewBoundsSyncTimers.set(windowId, timer)
+  }
+
+  /**
    * 在鼠标所在显示器创建独立窗口，承载插件视图并初始化自定义标题栏。
    * @param pluginPath 插件物理路径
    * @param pluginName 插件运行时名称
@@ -370,6 +421,11 @@ class DetachedWindowManager {
           }
         }
       }
+      // Linux 没有系统窗口材质：给出与明暗主题一致的实色底，
+      // 否则透明正文会透出默认白底，暗色主题下白字看不清。
+      else {
+        windowConfig.backgroundColor = nativeTheme.shouldUseDarkColors ? '#303133' : '#f4f4f4'
+      }
 
       const win = new BrowserWindow(windowConfig)
       installWindowHoverReset(win)
@@ -384,6 +440,22 @@ class DetachedWindowManager {
         // 设置插件窗口ID，避免任务栏窗口合并
         win.setAppDetails({
           appId: 'ZTools.' + pluginName
+        })
+      }
+
+      // Linux 宿主底色要跟随系统明暗切换，否则切到另一主题后正文与底色不匹配。
+      if (!isMac && !isWindows) {
+        /**
+         * 按当前系统明暗主题刷新窗口实色底。
+         * @returns 无返回值。
+         */
+        const syncHostBackgroundColor = (): void => {
+          if (win.isDestroyed()) return
+          win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#303133' : '#f4f4f4')
+        }
+        nativeTheme.on('updated', syncHostBackgroundColor)
+        win.on('closed', () => {
+          nativeTheme.removeListener('updated', syncHostBackgroundColor)
         })
       }
 
@@ -434,29 +506,26 @@ class DetachedWindowManager {
         this.applyPendingFocus(windowInfo)
       })
 
-      // 监听窗口大小变化
+      // 监听窗口大小变化：统一走 syncPluginViewBounds，兼容 Linux 上 resize 回调的先发行为。
       win.on('resize', () => {
-        if (!win.isDestroyed()) {
-          const newBounds = win.getContentBounds()
-          const currentTitlebarHeight = this.getTitlebarHeight()
-          // 只需要更新插件视图大小（标题栏由窗口自动处理）
-          pluginView.setBounds({
-            x: 0,
-            y: currentTitlebarHeight,
-            width: newBounds.width,
-            height: newBounds.height - currentTitlebarHeight
-          })
+        this.syncPluginViewBounds(windowId)
+      })
 
-          // 升级期间的 0 高度是临时状态，不得覆盖用户保存的窗口尺寸。
-          if (!this.suppressedSizePersistenceWindows.has(windowId)) {
-            this.schedulePersistWindowSize(
-              windowId,
-              pluginName,
-              newBounds.width,
-              newBounds.height - currentTitlebarHeight
-            )
-          }
-        }
+      // 最大化/还原/全屏切换在部分窗口管理器上不保证补发 resize，需主动同步。
+      win.on('maximize', () => {
+        this.syncPluginViewBounds(windowId)
+      })
+      win.on('unmaximize', () => {
+        this.syncPluginViewBounds(windowId)
+      })
+      win.on('restore', () => {
+        this.syncPluginViewBounds(windowId)
+      })
+      win.on('enter-full-screen', () => {
+        this.syncPluginViewBounds(windowId)
+      })
+      win.on('leave-full-screen', () => {
+        this.syncPluginViewBounds(windowId)
       })
 
       // 保存窗口信息
@@ -485,6 +554,11 @@ class DetachedWindowManager {
         if (timer) {
           clearTimeout(timer)
           this.resizeSaveTimers.delete(windowId)
+        }
+        const viewSyncTimer = this.viewBoundsSyncTimers.get(windowId)
+        if (viewSyncTimer) {
+          clearTimeout(viewSyncTimer)
+          this.viewBoundsSyncTimers.delete(windowId)
         }
         // 关闭该插件通过 createBrowserWindow 创建的所有独立窗口
         pluginWindowManager.closeByPlugin(pluginPath)
