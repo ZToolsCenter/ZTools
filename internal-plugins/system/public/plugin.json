@@ -91,7 +91,7 @@
           "label": "复制路径",
           "match": {
             "app": ["Finder.app", "explorer.exe"],
-            "className": ["", "CabinetWClass"]
+            "className": ["", "CabinetWClass", "Progman", "WorkerW"]
           }
         },
         {
@@ -112,7 +112,7 @@
           "label": "在终端打开",
           "match": {
             "app": ["Finder.app", "explorer.exe"],
-            "className": ["", "CabinetWClass"]
+            "className": ["", "CabinetWClass", "Progman", "WorkerW"]
           }
         },
         {

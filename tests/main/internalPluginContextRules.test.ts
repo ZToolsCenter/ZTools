@@ -60,6 +60,34 @@ describe('内置插件的内容匹配规则', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { app: 'explorer.exe', className: 'Progman', expected: true },
+    { app: 'explorer.exe', className: 'WorkerW', expected: true },
+    { app: 'explorer.exe', className: 'CabinetWClass', expected: true },
+    { app: 'explorer.exe', className: 'Shell_TrayWnd', expected: false },
+    { app: 'Finder.app', className: '', expected: true }
+  ])('复制路径和在终端打开匹配 $app 窗口 $className', ({ app, className, expected }) => {
+    const registry = createDefaultContextMatcherRegistry()
+    const config = readPluginConfig(INTERNAL_PLUGIN_CONFIGS[1])
+    const context: CommandMatchContext = {
+      searchQuery: '',
+      pastedImage: false,
+      pastedFiles: null,
+      pastedText: null,
+      windowInfo: { app, className }
+    }
+
+    // 使用实际内置规则，验证两条命令都识别桌面，同时排除任务栏。
+    for (const code of ['copy-path', 'open-terminal']) {
+      const feature = config.features.find((item) => item.code === code)
+      const rule = feature?.cmds.find(
+        (cmd) => typeof cmd === 'object' && cmd !== null && (cmd as any).type === 'window'
+      ) as { type: string } | undefined
+      expect(rule, `未找到 ${code} 的 window 规则`).toBeDefined()
+      expect(registry.prepare(rule!).matches(context), code).toBe(expected)
+    }
+  })
+
   it.each(['function.local-launch-add?router=LocalLaunch', 'function.pin-to-search'])(
     '%s 同时匹配文件和目录',
     (code) => {
