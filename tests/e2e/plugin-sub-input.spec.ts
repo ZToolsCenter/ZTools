@@ -354,6 +354,39 @@ test('快捷键从隐藏状态重入时同步清空搜索并刷新列表，保�
   }
 })
 
+test('首次进入插件时可从空搜索框的占位文字处拖动主窗口', async () => {
+  const host = await createSearchHost()
+  try {
+    const { app, page } = host
+    const plugin = await host.addPlugin('search-drag')
+    await enterSearchPlugin(host, plugin)
+    const input = page.locator('.search-input')
+    const placeholder = page.locator('.placeholder-text')
+    await expect(input).toBeFocused()
+    await expect(placeholder).toHaveText('搜索记录...')
+
+    // 从占位文字中间按下，确认空输入框未拦截窗口拖拽。
+    const box = (await placeholder.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const mainWindow = await app.browserWindow(page)
+    const beforeX = await mainWindow.evaluate((win) => win.getBounds().x)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.evaluate(() => window.ztools.getWindowPosition())
+    await page.mouse.move(x + 32, y, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => mainWindow.evaluate((win) => win.getBounds().x)).not.toBe(beforeX)
+
+    // 拖拽结束后仍能直接输入，并将搜索词送达插件。
+    await expect(input).toBeFocused()
+    await page.keyboard.type('apple')
+    await expect.poll(() => readSearchState(host, plugin)).toMatchObject({ body: 'apple' })
+  } finally {
+    await host.close()
+  }
+})
+
 test('前台重复快捷键保留搜索状态，切换插件不向旧插件发送空搜索', async () => {
   const host = await createSearchHost()
   try {

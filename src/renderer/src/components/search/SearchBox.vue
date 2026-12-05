@@ -1020,6 +1020,9 @@ function updateInputWidth(): void {
   })
 }
 
+// 子输入框显示时可能重新挂载，但搜索词仍为空，需按新输入框重新计算宽度。
+watch(inputRef, updateInputWidth, { flush: 'post' })
+
 // 监听 modelValue 变化
 watch(
   () => props.modelValue,
@@ -1043,9 +1046,6 @@ let cleanupContextMenuListener: (() => void) | null = null
 let cleanupPluginUpdateProgressListener: (() => void) | null = null
 
 onMounted(() => {
-  // 初始化输入框宽度（updateInputWidth 内部会根据是否有内容来决定宽度）
-  updateInputWidth()
-
   inputRef.value?.focus()
 
   // 监听窗口大小变化，重新计算输入框最大宽度
