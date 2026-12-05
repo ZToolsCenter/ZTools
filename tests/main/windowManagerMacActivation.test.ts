@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { globalShortcut } from 'electron'
+import { globalShortcut, screen } from 'electron'
 
 type MockHandler = (...args: any[]) => void
 
@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
   const globalInputAcquire = vi.fn()
   const globalInputRelease = vi.fn()
   const nativeGetActiveWindow = vi.fn()
+  const pluginViewIsFocused = vi.fn(() => false)
   const latestWindow = { current: null as any }
 
   const createMockWindow = (): any => {
@@ -90,6 +91,7 @@ const mocks = vi.hoisted(() => {
     globalInputAcquire,
     globalInputRelease,
     nativeGetActiveWindow,
+    pluginViewIsFocused,
     latestWindow,
     createMockWindow
   }
@@ -211,7 +213,7 @@ vi.mock('../../src/main/managers/pluginManager', () => ({
   default: {
     getCurrentPluginPath: vi.fn(() => null),
     restoreCurrentPluginViewHeightOnWindowShow: vi.fn(),
-    isPluginViewFocused: vi.fn(() => false),
+    isPluginViewFocused: mocks.pluginViewIsFocused,
     isCurrentPluginSubInputVisible: vi.fn(() => false),
     focusPluginView: vi.fn(),
     forceRepaintCurrentView: vi.fn(),
@@ -231,6 +233,7 @@ describe('windowManager macOS activation', () => {
     mocks.clipboardActivateApp.mockReturnValue(true)
     mocks.appIsHidden.mockReturnValue(false)
     mocks.nativeGetActiveWindow.mockReturnValue(null)
+    mocks.pluginViewIsFocused.mockReturnValue(false)
     mocks.latestWindow.current = null
   })
 
@@ -254,13 +257,109 @@ describe('windowManager macOS activation', () => {
     expect((mainWindow as any).setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'modal-panel', 1)
     expect(mocks.appFocus).not.toHaveBeenCalled()
     expect((mainWindow as any).focus).not.toHaveBeenCalled()
-    ;(mainWindow as any).nativeHide.mockClear()
-    ;(mainWindow as any).emit('blur')
-    expect((mainWindow as any).nativeHide).not.toHaveBeenCalled()
+  })
 
-    vi.advanceTimersByTime(201)
-    ;(mainWindow as any).emit('blur')
-    expect((mainWindow as any).nativeHide).toHaveBeenCalledTimes(1)
+  it.each([
+    { doubleTap: false, delay: 200 },
+    { doubleTap: true, delay: 350 }
+  ])(
+    'hides after a single blur during the $delay ms summon guard',
+    async ({ doubleTap, delay }) => {
+      const { default: windowManager } = await import('../../src/main/managers/windowManager')
+      windowManager.createWindow()
+      const mainWindow = mocks.latestWindow.current
+      windowManager.showWindow({ doubleTap })
+      mainWindow.isVisible.mockReturnValue(true)
+      mainWindow.nativeHide.mockClear()
+
+      mainWindow.emit('blur')
+      vi.advanceTimersByTime(delay - 1)
+      expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(1)
+      expect(mainWindow.nativeHide).toHaveBeenCalledTimes(1)
+      expect(mocks.clipboardActivateApp).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['main window', 'plugin'])(
+    'keeps the panel open if the %s regains focus',
+    async (target) => {
+      const { default: windowManager } = await import('../../src/main/managers/windowManager')
+      windowManager.createWindow()
+      const mainWindow = mocks.latestWindow.current
+      windowManager.showWindow()
+      mainWindow.isVisible.mockReturnValue(true)
+      mainWindow.nativeHide.mockClear()
+
+      mainWindow.emit('blur')
+      mainWindow.isFocused.mockReturnValue(target === 'main window')
+      mocks.pluginViewIsFocused.mockReturnValue(target === 'plugin')
+      vi.advanceTimersByTime(200)
+
+      expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+    }
+  )
+
+  it('discards the previous pending blur when summoning again', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    windowManager.createWindow()
+    const mainWindow = mocks.latestWindow.current
+    windowManager.showWindow()
+    mainWindow.isVisible.mockReturnValue(true)
+    mainWindow.nativeHide.mockClear()
+
+    mainWindow.emit('blur')
+    vi.advanceTimersByTime(50)
+    windowManager.showWindow()
+    vi.advanceTimersByTime(200)
+
+    expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'outside click without a blur', release: { x: 0, y: 0 }, delay: 50, hides: true },
+    {
+      name: 'outside click while a dialog is open',
+      release: { x: 0, y: 0 },
+      delay: 50,
+      hides: false,
+      dialog: true
+    },
+    {
+      name: 'drop inside before the guard expires',
+      release: { x: 150, y: 150 },
+      delay: 50,
+      hides: false
+    },
+    {
+      name: 'drop inside after the guard expires',
+      release: { x: 150, y: 150 },
+      delay: 250,
+      hides: false
+    }
+  ])('handles $name during a summon', async ({ release, delay, hides, dialog }) => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    windowManager.createWindow()
+    const mainWindow = mocks.latestWindow.current
+    const mouseDown = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mousedown')![2]
+    const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+    windowManager.showWindow()
+    mainWindow.isVisible.mockReturnValue(true)
+    mainWindow.nativeHide.mockClear()
+
+    vi.mocked(screen.getCursorScreenPoint).mockReturnValueOnce({ x: 0, y: 0 })
+    mouseDown({ button: 1 })
+    if (dialog) windowManager.withBlurHideSuppressedSync(() => mainWindow.emit('blur'))
+    vi.advanceTimersByTime(delay)
+    expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+
+    vi.mocked(screen.getCursorScreenPoint).mockReturnValueOnce(release)
+    mouseUp({ button: 1 })
+    expect(mainWindow.nativeHide).toHaveBeenCalledTimes(hides ? 1 : 0)
+    vi.advanceTimersByTime(200)
+    expect(mainWindow.nativeHide).toHaveBeenCalledTimes(hides ? 1 : 0)
+    expect(mocks.clipboardActivateApp).not.toHaveBeenCalled()
   })
 
   it('migrates into a fullscreen Space without activating the app', async () => {

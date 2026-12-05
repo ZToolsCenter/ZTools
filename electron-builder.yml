@@ -17,6 +17,7 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,tsconfig.*.tsbuildinfo,vitest.config.*}'
   - '!{.claude/**,.githooks/**,.github/**}'
   - '!AGENTS.md'
+  - '!THIRD-PARTY-NOTICES.txt'
   - '!docs/**'
   - '!tests/**'
   - '!updater/**'
@@ -28,6 +29,9 @@ files:
   - '!**/node_modules/@mixmark-io/domino/.yarn/**'
   - '!**/node_modules/lmdb/{dependencies,src}/**'
   - '!**/node_modules/uiohook-napi/{libuiohook,src}/**'
+extraResources:
+  - from: THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
 asarUnpack:
   - resources/**
   - '**/node_modules/sharp/**/*'

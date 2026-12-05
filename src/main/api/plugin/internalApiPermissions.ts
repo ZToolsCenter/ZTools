@@ -1,5 +1,5 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
-import { ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import databaseAPI from '../shared/database'
 import {
@@ -25,6 +25,17 @@ import internalApiRequestDialog from './internalApiRequestDialog'
 /** 权限数据变化时向主窗口广播的通道名（设置页据此实时刷新） */
 const PERMISSIONS_CHANGED_CHANNEL = 'internal-api-permissions-changed'
 
+type ReviewDecision = 'approved' | 'rejected' | 'pending' | 'cancelled'
+type PermissionRequestResult =
+  | { success: false; error: string }
+  | { success: true; pluginName: string; status: 'pending'; requestedApis: string[] }
+  | {
+      success: true
+      pluginName: string
+      status: 'granted' | 'partial' | 'rejected' | 'pending'
+      grantedApis: string[]
+    }
+
 /**
  * 插件高级 API 权限管理模块。
  * 一侧面向所有插件：提交授权申请、查询自身授权状态；
@@ -33,6 +44,7 @@ const PERMISSIONS_CHANGED_CHANNEL = 'internal-api-permissions-changed'
  */
 class PluginInternalApiPermissionsAPI extends MainWindowClient {
   private pluginManager: PluginManager | null = null
+  private reviewWaiters = new Map<string, Set<(decision: ReviewDecision) => void>>()
 
   /**
    * 初始化模块并注册 IPC 通道。
@@ -47,7 +59,8 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
     internalApiRequestDialog.init({
       isPending: (pluginName) => Boolean(this.readRequests()[pluginName]),
       onApprove: (pluginName, apis) => this.applyApproval(pluginName, apis),
-      onReject: (pluginName) => this.applyRejection(pluginName)
+      onReject: (pluginName) => this.applyRejection(pluginName),
+      onDismiss: (pluginName) => this.finishReview(pluginName, 'pending')
     })
     this.setupIPC()
   }
@@ -66,6 +79,152 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
   }
 
   /**
+   * 提交插件的权限申请，按所用接口立即返回或等待审批结果。
+   * @param event 发起申请的插件 IPC 事件
+   * @param apis 申请的内部 API 通道
+   * @param reason 申请用途
+   * @param waitForDecision 是否等到用户处理申请
+   * @returns 申请状态或本次申请中已经生效的权限
+   */
+  private async requestPermissions(
+    event: IpcMainInvokeEvent,
+    apis: unknown,
+    reason: unknown,
+    waitForDecision: boolean
+  ): Promise<PermissionRequestResult> {
+    try {
+      // 由宿主识别申请方，等待审批的调用绑定到当前插件主文档。
+      const source = event.sender
+      const pluginInfo = this.pluginManager?.getPluginInfoByWebContents(source)
+      if (!pluginInfo || (waitForDecision && event.senderFrame !== source.mainFrame)) {
+        return { success: false, error: '仅插件可提交高级 API 授权申请' }
+      }
+
+      const requestedApis = normalizeInternalApiChannelList(apis)
+      if (requestedApis.length === 0) {
+        return { success: false, error: '申请的 API 列表为空或均不存在' }
+      }
+      const reasonText =
+        typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : undefined
+
+      const pluginName = pluginInfo.name
+      const granted = pluginInfo.internalApiPermissions
+      const missingApis = requestedApis.filter((api) => !granted.includes(api))
+      if (pluginInfo.canUseInternalApi || missingApis.length === 0) {
+        return {
+          success: true,
+          status: 'granted',
+          pluginName,
+          grantedApis: waitForDecision || pluginInfo.canUseInternalApi ? requestedApis : granted
+        }
+      }
+
+      // 同一插件共享一份待审申请，审批后的权限按各次调用请求的通道分别返回。
+      const requests = this.readRequests()
+      const previous = requests[pluginName]
+      const entry = {
+        apis: Array.from(new Set([...(previous?.apis ?? []), ...missingApis])).slice(0, 64),
+        reason: reasonText ?? previous?.reason,
+        requestedAt: Date.now()
+      }
+      requests[pluginName] = entry
+      this.writeRequests(requests)
+      internalApiRequestDialog.enqueue(pluginName, entry, source)
+      console.log('[InternalApiPermissions] 收到插件高级 API 申请:', {
+        plugin: pluginName,
+        apis: missingApis
+      })
+
+      if (!waitForDecision) {
+        return { success: true, status: 'pending', pluginName, requestedApis: missingApis }
+      }
+
+      const decision = await this.waitForReview(pluginName, source)
+      if (decision === 'cancelled')
+        return { success: false, error: '发起申请的插件页面已关闭或跳转' }
+
+      // 在宿主保存审批后重新读取实际权限，避免以勾选结果替代鉴权。
+      const current = this.pluginManager?.getPluginInfoByWebContents(source)
+      if (current?.name !== pluginName || current.path !== pluginInfo.path) {
+        return { success: false, error: '发起申请的插件页面已变化' }
+      }
+      const grantedApis = requestedApis.filter(
+        (api) => current.canUseInternalApi || current.internalApiPermissions.includes(api)
+      )
+      let status: 'granted' | 'partial' | 'rejected' | 'pending' = 'rejected'
+      if (grantedApis.length === requestedApis.length) status = 'granted'
+      else if (decision === 'pending') status = 'pending'
+      else if (decision === 'approved' && grantedApis.length > 0) status = 'partial'
+      return { success: true, status, pluginName, grantedApis }
+    } catch (error: unknown) {
+      console.error('[InternalApiPermissions] 处理授权申请失败:', error)
+      return { success: false, error: error instanceof Error ? error.message : '未知错误' }
+    }
+  }
+
+  /**
+   * 等待插件的审批动作，并在请求页面离开时取消该调用的等待。
+   * @param pluginName 已认证的插件名
+   * @param source 发起调用的插件页面
+   * @returns 用户处理结果或页面离开状态
+   */
+  private waitForReview(pluginName: string, source: WebContents): Promise<ReviewDecision> {
+    if (source.isDestroyed()) return Promise.resolve('cancelled')
+
+    return new Promise((resolve) => {
+      const waiters = this.reviewWaiters.get(pluginName) ?? new Set()
+      this.reviewWaiters.set(pluginName, waiters)
+
+      /**
+       * 结束本次调用并释放页面监听。
+       * @param decision 宿主的审批结果
+       * @returns 无返回值
+       */
+      const finish = (decision: ReviewDecision): void => {
+        waiters.delete(finish)
+        if (waiters.size === 0) this.reviewWaiters.delete(pluginName)
+        source.removeListener('destroyed', cancel)
+        source.removeListener('render-process-gone', cancel)
+        source.removeListener('did-start-navigation', onNavigation)
+        resolve(decision)
+      }
+
+      /**
+       * 取消已失效页面的等待。
+       * @returns 无返回值
+       */
+      const cancel = (): void => finish('cancelled')
+
+      /**
+       * 页面主文档更换时释放旧页面的等待。
+       * @param event 导航事件详情
+       * @returns 无返回值
+       */
+      const onNavigation = (
+        event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>
+      ): void => {
+        if (event.isMainFrame && !event.isSameDocument) cancel()
+      }
+
+      // 等待与文档绑定，已保存的申请仍可在授权管理中处理。
+      waiters.add(finish)
+      source.once('destroyed', cancel)
+      source.once('render-process-gone', cancel)
+      source.on('did-start-navigation', onNavigation)
+    })
+  }
+
+  /**
+   * 派发当前插件申请的处理结果。
+   * @param pluginName 获得审批结果的插件
+   * @param decision 宿主的审批结果
+   * @returns 无返回值
+   */
+  private finishReview(pluginName: string, decision: ReviewDecision): void {
+    for (const finish of this.reviewWaiters.get(pluginName) ?? []) finish(decision)
+  }
+
+  /**
    * 注册插件侧申请 / 查询通道与设置页管理通道。
    * @returns 无返回值
    */
@@ -73,72 +232,12 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
     // ==================== 插件侧：提交高级 API 授权申请 ====================
     ipcMain.handle(
       'plugin:request-internal-api-permissions',
-      async (event, apis: unknown, reason?: unknown) => {
-        try {
-          // 申请入口面向所有插件开放，但必须是插件运行时调用。
-          const pluginInfo = this.pluginManager?.getPluginInfoByWebContents(event.sender)
-          if (!pluginInfo) {
-            return { success: false, error: '仅插件可提交高级 API 授权申请' }
-          }
-
-          // 仅接受主进程真实存在的通道名，过滤非法输入。
-          const requestedApis = normalizeInternalApiChannelList(apis)
-          if (requestedApis.length === 0) {
-            return { success: false, error: '申请的 API 列表为空或均不存在' }
-          }
-          const reasonText =
-            typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : undefined
-
-          // 完全授权插件无需申请；已全部授权的 API 也直接返回 granted。
-          // 停用插件的授权被整体挂起，按无授权处理，让其重新走申请流程。
-          const isSuspended = this.readDisabledPluginNames().includes(pluginInfo.name)
-          const granted = isSuspended ? [] : (this.readPermissions()[pluginInfo.name] ?? [])
-          if (pluginInfo.canUseInternalApi) {
-            return {
-              success: true,
-              status: 'granted' as const,
-              pluginName: pluginInfo.name,
-              grantedApis: requestedApis
-            }
-          }
-          const missingApis = requestedApis.filter((api) => !granted.includes(api))
-          if (missingApis.length === 0) {
-            return {
-              success: true,
-              status: 'granted' as const,
-              pluginName: pluginInfo.name,
-              grantedApis: granted
-            }
-          }
-
-          // 合并写入待审申请：同插件多次申请取通道并集并刷新时间。
-          const requests = this.readRequests()
-          const previous = requests[pluginInfo.name]
-          requests[pluginInfo.name] = {
-            apis: Array.from(new Set([...(previous?.apis ?? []), ...missingApis])).slice(0, 64),
-            reason: reasonText ?? previous?.reason,
-            requestedAt: Date.now()
-          }
-          this.writeRequests(requests)
-
-          // 新申请落库后立即弹出授权弹窗，方便用户当场处理。
-          internalApiRequestDialog.enqueue(pluginInfo.name, requests[pluginInfo.name])
-
-          console.log('[InternalApiPermissions] 收到插件高级 API 申请:', {
-            plugin: pluginInfo.name,
-            apis: missingApis
-          })
-          return {
-            success: true,
-            status: 'pending' as const,
-            pluginName: pluginInfo.name,
-            requestedApis: missingApis
-          }
-        } catch (error: unknown) {
-          console.error('[InternalApiPermissions] 处理授权申请失败:', error)
-          return { success: false, error: error instanceof Error ? error.message : '未知错误' }
-        }
-      }
+      (event, apis: unknown, reason?: unknown) =>
+        this.requestPermissions(event, apis, reason, false)
+    )
+    ipcMain.handle(
+      'plugin:request-internal-api-permissions-and-wait',
+      (event, apis: unknown, reason?: unknown) => this.requestPermissions(event, apis, reason, true)
     )
 
     // ==================== 插件侧：查询自身授权状态 ====================
@@ -348,6 +447,7 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
 
     this.writePermissions(permissions)
     this.writeRequests(requests)
+    this.finishReview(pluginName, 'approved')
     this.notifyPermissionsChanged()
   }
 
@@ -360,6 +460,7 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
     const requests = this.readRequests()
     delete requests[pluginName]
     this.writeRequests(requests)
+    this.finishReview(pluginName, 'rejected')
     this.notifyPermissionsChanged()
   }
 

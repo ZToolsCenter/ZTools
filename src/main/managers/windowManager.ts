@@ -145,7 +145,7 @@ class WindowManager {
   private isPreparingMacSpace = false // 透明迁移阶段不恢复输入焦点，正式显示时再恢复
   private windowsHotkeyFocus: WindowsHotkeyFocus | null = null
   private transientBlurSuppressTimer: ReturnType<typeof setTimeout> | null = null
-  private transientBlurSuppressUntil: number = 0 // 瞬时 blur 抑制截止时间戳，取最长值避免提前释放
+  private pendingMacSummonBlur = false // macOS 唤出期间未由鼠标操作处理的失焦
   // 全局左键状态用于区分“点击外部关闭”和“从外部拖文件进窗口”。拖拽时 blur 先挂起，等 mouseup 再判断。
   private leftMouseDown: boolean = false // 全局左键是否按下，用于拖拽时延迟 blur 隐藏
   private pendingBlurHideOnMouseUp: boolean = false // blur 时左键按下，等待 mouseup 再决定是否隐藏
@@ -226,39 +226,76 @@ class WindowManager {
   }
 
   /**
-   * 判断当前是否应阻止失焦自动隐藏，E2E 模式始终保持窗口可见。
-   *
-   * @returns 需要阻止失焦隐藏时返回 true。
+   * 检查文件关联、模态对话框和 E2E 是否要求保留主窗口。
+   * @returns 需要忽略失焦和窗外点击时返回 true。
    */
   private isBlurHideSuppressed(): boolean {
     return (
-      process.env.ZTOOLS_E2E === '1' ||
-      this.suppressBlurHide ||
-      this.modalDialogBlurHideSuppressed ||
-      this.transientBlurSuppressTimer !== null
+      process.env.ZTOOLS_E2E === '1' || this.suppressBlurHide || this.modalDialogBlurHideSuppressed
     )
   }
 
   /**
-   * 短暂抑制 blur 自动隐藏窗口。
-   *
-   * 窗口激活/呼出瞬间（尤其在其它应用处于全屏时抢焦点）系统可能补发一次瞬时 blur，
-   * 若不抑制会立刻触发 hideWindow 造成"一闪而过"。多次调用取最长的抑制时长，
-   * 避免后一次较短抑制把先前更长的抑制提前释放。
+   * 为本次窗口唤出保留短暂的焦点稳定时间。
+   * @param window 本次唤出的宿主窗口。
+   * @param durationMs 保护时长，单位为毫秒。
+   * @returns 无返回值。
    */
-  private suppressBlurHideTransiently(durationMs: number): void {
-    const until = Date.now() + durationMs
-    if (this.transientBlurSuppressTimer && this.transientBlurSuppressUntil >= until) {
-      return
-    }
+  private suppressBlurHideTransiently(window: BrowserWindow, durationMs: number): void {
     if (this.transientBlurSuppressTimer) {
       clearTimeout(this.transientBlurSuppressTimer)
     }
-    this.transientBlurSuppressUntil = until
     this.transientBlurSuppressTimer = setTimeout(() => {
       this.transientBlurSuppressTimer = null
-      this.transientBlurSuppressUntil = 0
+      const pendingBlur = this.pendingMacSummonBlur
+      this.pendingMacSummonBlur = false
+
+      // 忽略过期窗口的事件，以及系统已经恢复焦点的瞬时失焦。
+      if (
+        !pendingBlur ||
+        this.isQuitting ||
+        this.mainWindow !== window ||
+        window.isDestroyed() ||
+        !window.isVisible() ||
+        this.isBlurHideSuppressed() ||
+        window.isFocused() ||
+        pluginManager.isPluginViewFocused()
+      ) {
+        return
+      }
+
+      // 按住左键时仍可能拖文件进窗口，由鼠标松开的位置决定。
+      if (this.leftMouseDown) {
+        this.deferBlurHideUntilMouseUp()
+      } else {
+        this.hideWindowAfterBlur()
+      }
     }, durationMs)
+  }
+
+  /**
+   * 清理 macOS 本轮唤出的失焦保护和未完成的外部鼠标操作。
+   * @returns 无返回值。
+   */
+  private cancelMacSummonBlur(): void {
+    if (!platform.isMacOS) return
+
+    // 新一轮窗口显示不得继承上一轮的失焦或鼠标松开处理。
+    if (this.transientBlurSuppressTimer) clearTimeout(this.transientBlurSuppressTimer)
+    this.transientBlurSuppressTimer = null
+    this.pendingMacSummonBlur = false
+    this.pendingBlurHideOnMouseUp = false
+    this.clearPendingBlurHideTimer()
+  }
+
+  /**
+   * 失焦后隐藏主窗口，让用户刚切换到的应用保留焦点。
+   * @returns 无返回值。
+   */
+  private hideWindowAfterBlur(): void {
+    // 记录自动隐藏时刻以避免同一次托盘点击又唤出窗口。
+    this.lastBlurHideTime = Date.now()
+    this.hideWindow(false)
   }
 
   private beginModalDialogBlurHideSuppression(): void {
@@ -296,6 +333,10 @@ class WindowManager {
     )
   }
 
+  /**
+   * 将本次外部鼠标操作留到松开时处理。
+   * @returns 无返回值。
+   */
   private deferBlurHideUntilMouseUp(): void {
     this.pendingBlurHideOnMouseUp = true
     this.clearPendingBlurHideTimer()
@@ -306,25 +347,27 @@ class WindowManager {
       if (!this.pendingBlurHideOnMouseUp) return
 
       this.pendingBlurHideOnMouseUp = false
-      if (this.isBlurHideSuppressed()) return
+      if (this.isBlurHideSuppressed() || this.transientBlurSuppressTimer) return
       if (this.mainWindow?.isFocused()) return
       if (pluginManager.isPluginViewFocused()) return
 
-      this.lastBlurHideTime = Date.now()
-      this.hideWindow(false)
+      this.hideWindowAfterBlur()
     }, 15000)
   }
 
+  /**
+   * 按外部鼠标操作的落点决定保留主窗口或隐藏。
+   * @returns 无返回值。
+   */
   private resolveDeferredBlurHideOnMouseUp(): void {
+    // 本次鼠标操作已经决定窗口去留，清除保护期内的待处理失焦。
     this.pendingBlurHideOnMouseUp = false
+    this.pendingMacSummonBlur = false
     this.clearPendingBlurHideTimer()
 
-    this.resolveMouseUpVisibility()
-  }
-
-  private resolveMouseUpVisibility(): void {
     if (!this.mainWindow?.isVisible()) return
     if (this.isBlurHideSuppressed()) return
+    if (!platform.isMacOS && this.transientBlurSuppressTimer) return
 
     // 拖拽最终落在窗口内时保持窗口；落在窗口外时按普通外部点击处理并关闭。
     const cursorPoint = screen.getCursorScreenPoint()
@@ -335,18 +378,32 @@ class WindowManager {
       return
     }
 
-    this.lastBlurHideTime = Date.now()
-    this.hideWindow(false)
+    this.hideWindowAfterBlur()
   }
 
+  /**
+   * 跟踪全局左键，兼顾窗外点击和从其他应用拖入文件。
+   * @returns 无返回值。
+   */
   private startMouseStateTracking(): void {
     if (this.mouseStateTrackingStarted) return
     this.mouseStateTrackingStarted = true
 
     // 使用主进程的全局鼠标事件，而不是渲染层 drag 事件，因为 blur 会早于文件进入渲染层发生。
     globalInputManager.on(WINDOW_BLUR_DRAG_INPUT_CONSUMER, 'mousedown', (event) => {
-      if (this.isLeftMouseButton(event.button)) {
-        this.leftMouseDown = true
+      if (!this.isLeftMouseButton(event.button)) return
+      this.leftMouseDown = true
+
+      // 面板可能尚未获得焦点。保护期内从窗外开始的鼠标操作即使没有 blur 也要处理。
+      if (
+        platform.isMacOS &&
+        this.transientBlurSuppressTimer &&
+        !this.isPreparingMacSpace &&
+        this.mainWindow?.isVisible() &&
+        !this.isBlurHideSuppressed() &&
+        !this.isPointInsideMainWindow(screen.getCursorScreenPoint())
+      ) {
+        this.deferBlurHideUntilMouseUp()
       }
     })
 
@@ -588,10 +645,12 @@ class WindowManager {
     host.on('hide', () => {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.cancelWindowsHotkeyFocus()
+      this.cancelMacSummonBlur()
       this.sleep.hide()
     })
     host.once('closed', () => {
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
+      if (this.mainWindow === host) this.cancelMacSummonBlur()
     })
     /**
      * 在主窗口正式显示时重置休眠计时并记录显示时间。
@@ -715,12 +774,22 @@ class WindowManager {
     })
 
     host.on('blur', () => {
-      if (this.mainWindow !== host || this.isBlurHideSuppressed()) return
+      if (this.mainWindow !== host || this.isPreparingMacSpace || this.isBlurHideSuppressed())
+        return
       const activation = this.windowsHotkeyFocus
       if (activation?.window === host) {
         // 原生补激活可能收到排队的 blur；真正切到其它窗口时仍按原规则隐藏。
         if (Date.now() < activation.blurUntil && this.isWindowsForeground(host)) return
         this.cancelWindowsHotkeyFocus()
+      }
+
+      if (this.transientBlurSuppressTimer) {
+        // macOS 在保护期内保留失焦，有鼠标操作时优先按最终落点处理。
+        if (platform.isMacOS) {
+          if (this.leftMouseDown) this.deferBlurHideUntilMouseUp()
+          else this.pendingMacSummonBlur = true
+        }
+        return
       }
 
       // 左键仍按下时可能是从外部拖文件进窗口，先等 mouseup 再决定是否隐藏。
@@ -738,19 +807,16 @@ class WindowManager {
         }
         this.blurHideTimer = setTimeout(() => {
           this.blurHideTimer = null
-          if (this.isBlurHideSuppressed()) return
+          if (this.isBlurHideSuppressed() || this.transientBlurSuppressTimer) return
           // 主窗口重新获焦 → 不隐藏
           if (this.mainWindow?.isFocused()) return
           // 插件视图持有焦点（应用内部切换）→ 不隐藏
           if (pluginManager.isPluginViewFocused()) return
           // 确认是点击了其他窗口，隐藏
-          this.lastBlurHideTime = Date.now()
-          this.hideWindow(false)
+          this.hideWindowAfterBlur()
         }, 150)
       } else {
-        // macOS / Windows：原有行为不变
-        this.lastBlurHideTime = Date.now()
-        this.hideWindow(false)
+        this.hideWindowAfterBlur()
       }
     })
 
@@ -1136,15 +1202,18 @@ class WindowManager {
 
   /**
    * 显示并聚焦主窗口，macOS 在每次呼出前登记当前 Space 且不激活应用。
+   * @param doubleTap 是否由双击修饰键触发唤出。
    * @returns 无返回值。
    * @throws Electron 设置窗口层级或显示窗口失败时抛出原始错误。
    */
-  private forceActivateWindow(): void {
+  private forceActivateWindow(doubleTap = false): void {
     if (!this.mainWindow) return
 
     if (platform.isMacOS) {
+      // 每次唤出重新开始保护，避免上一轮的失焦关闭当前窗口。
+      this.cancelMacSummonBlur()
+      this.suppressBlurHideTransiently(this.mainWindow, doubleTap ? HOTKEY_TRANSIENT_BLUR_MS : 200)
       // 全屏状态可能因 AX 权限或前台窗口缺失而未知，所有 Space 都走迁移流程。
-      this.suppressBlurHideTransiently(200)
       this.mainWindow.setAlwaysOnTop(true, 'modal-panel', 1)
       this.isPreparingMacSpace = true
       try {
@@ -1415,13 +1484,13 @@ class WindowManager {
     // mainHide feature 启动时可能把插件视图高度压成 0，窗口重新显示时按需恢复
     pluginManager.restoreCurrentPluginViewHeightOnWindowShow()
 
-    // 保留非 Windows 双击路径原有的失焦保护。
-    if (!platform.isWindows && options.doubleTap) {
-      this.suppressBlurHideTransiently(HOTKEY_TRANSIENT_BLUR_MS)
+    // Linux 的双击唤出仍忽略保护期内的瞬时失焦。
+    if (platform.isLinux && options.doubleTap) {
+      this.suppressBlurHideTransiently(window, HOTKEY_TRANSIENT_BLUR_MS)
     }
 
     // 使用强制激活逻辑（注意：show 事件会清除 isRestoringFocus 标志）。
-    this.forceActivateWindow()
+    this.forceActivateWindow(options.doubleTap)
     if (
       options.windowsHotkey &&
       request === this.wakeRequest &&
@@ -1443,6 +1512,7 @@ class WindowManager {
 
     this.wakeRequest++
     this.cancelWindowsHotkeyFocus()
+    this.cancelMacSummonBlur()
     const wasMainWindowVisible = this.mainWindow?.isVisible() === true
 
     // 只有主窗口实际显示过，才记录并恢复其隐藏前的焦点状态。

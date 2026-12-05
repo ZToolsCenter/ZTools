@@ -26,7 +26,15 @@ function configureBackgroundDisplay() {
    */
   app.on('browser-window-created', (_event, window) => {
     window.setFocusable(false)
-    window.show = window.showInactive.bind(window)
+    const show = window.show.bind(window)
+    window.show = () => {
+      // macOS 的模态子窗由 show() 挂到父窗口，父子窗口均已禁止系统聚焦。
+      if (process.platform === 'darwin' && window.isModal() && window.getParentWindow()) {
+        show()
+        return
+      }
+      window.showInactive()
+    }
   })
 }
 

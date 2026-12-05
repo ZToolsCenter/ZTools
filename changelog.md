@@ -1,3 +1,21 @@
+# 未发布
+
+## 新功能 (Feat)
+
+- 新增 `ztools.requestInternalApiPermissionsAndWait(apis, reason)`，插件可等待用户处理高级 API 授权申请，并读取本次申请中已生效的权限列表 `grantedApis`
+
+## 修复 (Fix)
+
+- 高级 API 授权弹窗显示在发起申请的插件窗口上方，申请时保持已打开的主窗口可见
+- 移除原生菜单的刷新与强制刷新快捷键，避免在搜索页或内嵌插件中按 `⌘R` 或 `Ctrl+R` 时重载主界面
+- 修复 macOS 主窗口唤出动画期间点击其他应用后未自动隐藏的问题，并保留从窗外拖入文件的行为
+
+## 优化 (Optimize)
+
+- 移除安装包中与应用代码重复打包的依赖，并保留静态第三方许可证声明 `THIRD-PARTY-NOTICES.txt`
+
+---
+
 # 3.3.0
 
 ## 新功能 (Feat)

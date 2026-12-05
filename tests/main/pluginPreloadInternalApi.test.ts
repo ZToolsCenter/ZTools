@@ -127,15 +127,22 @@ describe('plugin preload internal api bridge', () => {
     const ztools = (globalThis as any).window.ztools
 
     expect(ztools?.requestInternalApiPermissions).toBeTypeOf('function')
+    expect(ztools?.requestInternalApiPermissionsAndWait).toBeTypeOf('function')
     expect(ztools?.getInternalApiPermissions).toBeTypeOf('function')
 
     await ztools.requestInternalApiPermissions(['internal:db-get'], '同步登记')
+    await ztools.requestInternalApiPermissionsAndWait(['internal:db-get'], '等待登记')
     await ztools.getInternalApiPermissions()
 
     expect(ipcInvoke).toHaveBeenCalledWith(
       'plugin:request-internal-api-permissions',
       ['internal:db-get'],
       '同步登记'
+    )
+    expect(ipcInvoke).toHaveBeenCalledWith(
+      'plugin:request-internal-api-permissions-and-wait',
+      ['internal:db-get'],
+      '等待登记'
     )
     expect(ipcInvoke).toHaveBeenCalledWith('plugin:get-internal-api-permissions')
   })

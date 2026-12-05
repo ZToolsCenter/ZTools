@@ -863,6 +863,9 @@ window.ztools = {
   // 申请宿主高级 API（internal）使用权限，附带要申请的 API 通道名列表与用途说明
   requestInternalApiPermissions: (apis, reason) =>
     electron.ipcRenderer.invoke('plugin:request-internal-api-permissions', apis, reason),
+  // 等待用户处理本次申请，再返回本次申请中已生效的通道。
+  requestInternalApiPermissionsAndWait: (apis, reason) =>
+    electron.ipcRenderer.invoke('plugin:request-internal-api-permissions-and-wait', apis, reason),
   // 查询当前插件自身的高级 API 授权状态（fullAccess / granted / pending）
   getInternalApiPermissions: () =>
     electron.ipcRenderer.invoke('plugin:get-internal-api-permissions'),

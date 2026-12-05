@@ -1,5 +1,6 @@
-import { ipcMain, nativeTheme, type BrowserWindow } from 'electron'
+import { ipcMain, nativeTheme, type BrowserWindow, type WebContents } from 'electron'
 import windowManager from '../../managers/windowManager.js'
+import { getPluginHostWindow } from './pluginHostWindow'
 import {
   createPluginRequestWindow,
   escapeDialogHTML,
@@ -25,11 +26,12 @@ export type InternalApiRequestDialogAction =
 interface DialogQueueItem {
   pluginName: string
   entry: InternalApiRequestDialogEntry
+  source: WebContents
 }
 
 /**
  * 高级 API 授权申请弹窗管理器。
- * 插件提交授权申请时立即弹出独立置顶小窗，供用户当场批准 / 拒绝 / 稍后处理；
+ * 插件提交授权申请时，在可见宿主上打开模态窗口，供用户批准、拒绝或稍后处理。
  * 同一时刻只展示一条申请，其余排队依次展示。
  */
 class InternalApiRequestDialogManager {
@@ -44,6 +46,7 @@ class InternalApiRequestDialogManager {
     isPending: (pluginName: string) => boolean
     onApprove: (pluginName: string, apis: string[]) => Promise<void> | void
     onReject: (pluginName: string) => Promise<void> | void
+    onDismiss: (pluginName: string) => void
   } | null = null
 
   /**
@@ -55,6 +58,7 @@ class InternalApiRequestDialogManager {
     isPending: (pluginName: string) => boolean
     onApprove: (pluginName: string, apis: string[]) => Promise<void> | void
     onReject: (pluginName: string) => Promise<void> | void
+    onDismiss: (pluginName: string) => void
   }): void {
     this.handlers = handlers
 
@@ -69,23 +73,29 @@ class InternalApiRequestDialogManager {
    * 将一条新申请加入弹窗队列；空闲时立即弹出。
    * @param pluginName 申请插件名
    * @param entry 申请内容（通道列表与说明）
+   * @param source 发起授权申请的插件页面
    * @returns 无返回值
    */
-  public enqueue(pluginName: string, entry: InternalApiRequestDialogEntry): void {
+  public enqueue(
+    pluginName: string,
+    entry: InternalApiRequestDialogEntry,
+    source: WebContents
+  ): void {
     // 同一插件的弹窗正在展示时不重复入队；申请已在存储里合并，弹窗内容要刷新成合并后的版本，
     // 否则用户批准的是旧内容，而批准会清空整条申请，追加的通道会被静默丢弃。
     if (this.currentPluginName === pluginName) {
-      this.refreshCurrentDialog({ pluginName, entry })
+      this.loadDialogContent({ pluginName, entry, source })
       return
     }
     // 排队中的申请同样以最新合并结果为准。
     const queued = this.queue.find((item) => item.pluginName === pluginName)
     if (queued) {
       queued.entry = entry
+      queued.source = source
       return
     }
 
-    this.queue.push({ pluginName, entry })
+    this.queue.push({ pluginName, entry, source })
     // 无弹窗在展示时立即弹出，否则等待当前弹窗处理完毕后依次展示。
     if (!this.dialogWindow) this.showNext()
   }
@@ -153,11 +163,15 @@ class InternalApiRequestDialogManager {
   }
 
   /**
-   * 取出队首申请并创建弹窗展示。
+   * 略过已在设置中处理的申请，再打开下一条待审申请的弹窗。
    * @returns 无返回值
    */
   private showNext(): void {
-    const next = this.queue.shift()
+    let next = this.queue.shift()
+    while (next && !this.isPendingSafe(next.pluginName)) {
+      this.handlers?.onDismiss(next.pluginName)
+      next = this.queue.shift()
+    }
     if (!next) {
       this.currentPluginName = null
       return
@@ -167,23 +181,29 @@ class InternalApiRequestDialogManager {
   }
 
   /**
-   * 关闭当前弹窗；窗口销毁事件中再推进下一条，避免重入。
+   * 结束当前授权窗口，避免调用方收到结果后复用正在关闭的弹窗。
    * @returns 无返回值
    */
   private closeCurrentDialog(): void {
-    this.dialogWindow?.close()
+    this.dialogWindow?.destroy()
   }
 
   /**
-   * 创建授权申请弹窗窗口。
+   * 在插件宿主上显示授权申请弹窗，并保护当前可见的主窗口直到弹窗关闭。
    * @param item 待展示的申请条目
    * @returns 无返回值
    */
   private createDialogWindow(item: DialogQueueItem): void {
-    // 授权申请与插件任务使用相同的窗口尺寸基准、主题和居中规则。
+    // 出队时再定位宿主，插件可能已分离到独立窗口，或在等待期间被关闭。
+    const mainWindow = this.resolveMainWindow()
+    const anchor = item.source.isDestroyed()
+      ? mainWindow
+      : getPluginHostWindow(item.source, mainWindow)
+    // 使用和定时任务一样的原生模态关系，由系统将弹窗留在可见宿主之上。
     const window = createPluginRequestWindow({
-      anchor: this.resolveMainWindow(),
+      anchor,
       height: 420,
+      modal: true,
       webPreferences: {
         nodeIntegration: true,
         contextIsolation: false
@@ -196,25 +216,37 @@ class InternalApiRequestDialogManager {
     window.on('closed', () => {
       if (this.dialogWindow === window) this.dialogWindow = null
       this.currentPluginName = null
+      // 已批准或拒绝的调用已由权限模块结算，剩余调用表示窗口关闭但申请尚未审批。
+      this.handlers?.onDismiss(item.pluginName)
       // 延迟一帧再弹出下一条，让用户感知到上一条已处理完成。
       setTimeout(() => {
         if (!this.dialogWindow) this.showNext()
       }, 120)
     })
 
-    const html = this.generateDialogHTML(item, nativeTheme.shouldUseDarkColors)
-    window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-    window.once('ready-to-show', () => {
-      if (!window.isDestroyed()) window.show()
+    window.webContents.once('render-process-gone', () => {
+      if (!window.isDestroyed()) window.destroy()
     })
+    window.once('ready-to-show', () => {
+      if (window.isDestroyed()) return
+      const mainWindow = this.resolveMainWindow()
+      // 弹窗获取焦点前暂停主窗口的失焦隐藏。后台请求仍可单独展示弹窗。
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+        void windowManager.withBlurHideSuppressed(
+          () => new Promise<void>((resolve) => window.once('closed', resolve))
+        )
+      }
+      window.show()
+    })
+    this.loadDialogContent(item)
   }
 
   /**
-   * 用最新的申请内容重新渲染当前正在展示的弹窗。
+   * 加载授权弹窗，追加权限申请时重新渲染最新的待审通道。
    * @param item 合并后的申请条目
    * @returns 无返回值
    */
-  private refreshCurrentDialog(item: DialogQueueItem): void {
+  private loadDialogContent(item: DialogQueueItem): void {
     const window = this.dialogWindow
     if (!window || window.isDestroyed()) return
 
@@ -223,8 +255,12 @@ class InternalApiRequestDialogManager {
     window
       .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
       .catch((error: unknown) => {
-        // 连续追加申请会让前一次加载被中止，属于预期情况，只记录不抛出。
-        console.warn('[InternalApiRequestDialog] 刷新弹窗内容失败:', error)
+        // 追加申请会中断旧加载，只有实际加载失败才关闭弹窗并结束等待。
+        if (window.isDestroyed() || (error as NodeJS.ErrnoException)?.code === 'ERR_ABORTED') {
+          return
+        }
+        console.warn('[InternalApiRequestDialog] 加载授权弹窗失败:', error)
+        window.destroy()
       })
   }
 

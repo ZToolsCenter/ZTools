@@ -29,9 +29,6 @@ importers:
       cron-parser:
         specifier: 5.10.7
         version: 5.10.7
-      dompurify:
-        specifier: ^3.5.0
-        version: 3.5.0
       electron-log:
         specifier: ^5.4.3
         version: 5.4.3
@@ -41,9 +38,6 @@ importers:
       lmdb:
         specifier: ^3.4.4
         version: 3.4.4
-      marked:
-        specifier: ^17.0.1
-        version: 17.0.1
       minimatch:
         specifier: 10.1.1
         version: 10.1.1
@@ -53,9 +47,6 @@ importers:
       openai:
         specifier: ^6.25.0
         version: 6.25.0(ws@8.20.0)(zod@4.3.6)
-      pinia:
-        specifier: ^3.0.4
-        version: 3.0.4(typescript@5.9.3)(vue@3.5.26(typescript@5.9.3))
       pinyin-pro:
         specifier: ^3.24.2
         version: 3.27.0
@@ -71,12 +62,6 @@ importers:
       uiohook-napi:
         specifier: ^1.5.4
         version: 1.5.4
-      uuid:
-        specifier: ^13.0.0
-        version: 13.0.0
-      vuedraggable:
-        specifier: ^4.1.0
-        version: 4.1.0(vue@3.5.26(typescript@5.9.3))
       winreg:
         specifier: ^1.2.5
         version: 1.2.5
@@ -129,6 +114,9 @@ importers:
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
+      dompurify:
+        specifier: ^3.5.0
+        version: 3.5.0
       electron:
         specifier: 35.0.0-alpha.2
         version: 35.0.0-alpha.2
@@ -147,15 +135,24 @@ importers:
       fs-extra:
         specifier: ^11.3.4
         version: 11.3.4
+      marked:
+        specifier: ^17.0.1
+        version: 17.0.1
       node-gyp:
         specifier: ^12.1.0
         version: 12.1.0
+      pinia:
+        specifier: ^3.0.4
+        version: 3.0.4(typescript@5.9.3)(vue@3.5.26(typescript@5.9.3))
       prettier:
         specifier: ^3.6.2
         version: 3.7.4
       typescript:
         specifier: ^5.9.2
         version: 5.9.3
+      uuid:
+        specifier: ^13.0.0
+        version: 13.0.0
       vite:
         specifier: ^7.1.6
         version: 7.3.0(@types/node@22.19.3)(jiti@2.7.0)(yaml@2.8.2)
@@ -174,6 +171,9 @@ importers:
       vue-tsc:
         specifier: ^3.0.7
         version: 3.1.8(typescript@5.9.3)
+      vuedraggable:
+        specifier: ^4.1.0
+        version: 4.1.0(vue@3.5.26(typescript@5.9.3))
 
 packages:
 

@@ -10,6 +10,9 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/managers/windowManager.js', () => ({
   default: { getMainWindow: vi.fn() }
 }))
+vi.mock('../../src/main/api/plugin/pluginHostWindow', () => ({
+  getPluginHostWindow: vi.fn()
+}))
 
 import internalApiRequestDialog from '../../src/main/api/plugin/internalApiRequestDialog'
 

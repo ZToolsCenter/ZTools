@@ -234,6 +234,47 @@ export function getShortcutRegistrationError(): string | null {
 }
 
 /**
+ * 移除宿主页面的刷新菜单项，并保留 macOS 的退出快捷键设置。
+ * @returns 无返回值。
+ */
+function configureApplicationMenu(): void {
+  const menus = Menu.getApplicationMenu()?.items
+  if (!menus) return
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menus.map((menu, index) => {
+        if (!menu.submenu) return menu
+        const items = menu.submenu.items
+
+        // 移除会重载宿主页面的菜单项，让搜索页和插件继续接收对应按键。
+        if (menu.role?.toLowerCase() === 'viewmenu') {
+          return {
+            label: menu.label,
+            role: menu.role,
+            submenu: Menu.buildFromTemplate(
+              items.filter(({ role }) => role !== 'reload' && role?.toLowerCase() !== 'forcereload')
+            )
+          }
+        }
+
+        // 保留原生退出菜单，将 ⌘Q 留给窗口和插件的快捷键处理。
+        if (platform.isMacOS && index === 0) {
+          return {
+            label: menu.label,
+            submenu: Menu.buildFromTemplate(
+              items.map((item) => (item.role === 'quit' ? { role: 'quit', accelerator: '' } : item))
+            )
+          }
+        }
+
+        return menu
+      })
+    )
+  )
+}
+
+/**
  * 在 Electron 就绪后初始化原生窗口、插件和应用服务。
  * @returns 应用初始化完成后结束的 Promise。
  */
@@ -241,20 +282,7 @@ app.whenReady().then(async () => {
   // 在权限提示和首次运行引导创建窗口前切换原生圆角实现。
   useAppKitWindowCornerMask()
 
-  if (platform.isMacOS) {
-    // 保留原生退出菜单，将 ⌘Q 留给窗口和插件的快捷键处理。
-    const [appMenu, ...otherMenus] = Menu.getApplicationMenu()?.items ?? []
-    if (appMenu?.submenu) {
-      const submenu = Menu.buildFromTemplate(
-        appMenu.submenu.items.map((item) =>
-          item.role === 'quit' ? { role: 'quit', accelerator: '' } : item
-        )
-      )
-      Menu.setApplicationMenu(
-        Menu.buildFromTemplate([{ label: appMenu.label, submenu }, ...otherMenus])
-      )
-    }
-  }
+  configureApplicationMenu()
 
   // macOS 辅助功能权限检查和请求（如果未授权则弹窗提示）
   await ensureMacAccessibilityPermission()
