@@ -114,7 +114,7 @@ export function getHostWindowMaterial(window: BrowserWindow | null): WindowMater
  * @returns 是否向 Electron 应用了不透明度。
  */
 export function applyHostWindowOpacity(window: BrowserWindow | null, opacity: number): boolean {
-  // Electron 即使收到 1 也会启用 WS_EX_LAYERED，破坏窗口材质合成。
+  // 用户保存的整窗透明度只应用于实色窗口，亚克力的可见状态保持全不透明。
   if (!window || window.isDestroyed() || getHostWindowMaterial(window) === 'acrylic') return false
 
   window.setOpacity(Math.max(0.3, Math.min(1, opacity)))

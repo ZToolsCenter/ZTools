@@ -122,9 +122,12 @@ interface NativeAddon {
   stopWindowMonitor: () => void
   getActiveWindow: () => ActiveWindowResult | null
   activateWindow: (identifier: string | number) => boolean
+  activateOwnWindow: (hwnd: Buffer, show?: () => void) => boolean
+  restoreForegroundWindow: (hwnd: number, pid: number) => boolean
   setNativeWindowAcrylic?: (hwnd: Buffer, dark: boolean) => boolean
   setNativeWindowFrameChanged?: (hwnd: Buffer) => boolean
   setNativeWindowRoundedCorners?: (hwnd: Buffer) => boolean
+  setNativeWindowRevealMask?: (hwnd: Buffer, masked: boolean) => boolean
   useAppKitWindowCornerMask?: () => boolean
   simulatePaste: () => boolean
   simulateKeyboardTap: (key: string, ...modifiers: string[]) => boolean
@@ -515,6 +518,16 @@ export class WindowManager {
   }
 
   /**
+   * 临时遮住 Windows 搜索宿主，解除时恢复普通窗口样式。
+   * @param hwnd Electron 返回的宿主窗口句柄。
+   * @param masked 是否遮住画面。
+   * @returns 原生窗口样式切换成功时为 true。
+   */
+  static setNativeWindowRevealMask(hwnd: Buffer, masked: boolean): boolean {
+    return (addon as NativeAddon | null)?.setNativeWindowRevealMask?.(hwnd, masked) === true
+  }
+
+  /**
    * 获取当前激活的窗口信息
    * @returns 窗口信息对象
    * - macOS: { app, bundleId, pid, x, y, width, height, isFullscreen }
@@ -582,6 +595,26 @@ export class WindowManager {
       }
     }
     return (addon as NativeAddon).activateWindow(identifier)
+  }
+
+  /**
+   * 激活 Windows 本进程的指定窗口，首次激活可在附加输入队列后同步显示。
+   * @param hwnd Electron 返回的窗口句柄。
+   * @param show 首次显示时要同步执行的回调，补激活时省略。
+   * @returns 该窗口成为 Win32 前台窗口时为 true。
+   */
+  static activateOwnWindow(hwnd: Buffer, show?: () => void): boolean {
+    return (addon as NativeAddon).activateOwnWindow(hwnd, show)
+  }
+
+  /**
+   * 将 Windows 前台交还给原窗口，让应用恢复自己的控件焦点。
+   * @param hwnd 原窗口句柄。
+   * @param pid 捕获时拥有该窗口的进程 ID。
+   * @returns 原窗口已在前台或 Windows 接受切换请求时为 true。
+   */
+  static restoreForegroundWindow(hwnd: number, pid: number): boolean {
+    return (addon as NativeAddon).restoreForegroundWindow(hwnd, pid)
   }
 
   /**

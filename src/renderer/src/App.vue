@@ -515,7 +515,11 @@ onMounted(async () => {
 
   console.log('监听聚焦事件')
 
-  // 监听窗口显示事件,聚焦搜索框，并接收窗口信息
+  /**
+   * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
+   * @param windowInfo 唤出前的活动窗口信息。
+   * @returns 本次搜索布局请求完成后结束的 Promise。
+   */
   window.ztools.onFocusSearch(async (windowInfo) => {
     console.log('窗口聚焦事件:', windowInfo)
     // 更新窗口信息
@@ -584,7 +588,8 @@ onMounted(async () => {
       return
     }
 
-    updateWindowHeight()
+    // 唤出回执等测量和高度请求完成后，再给 Chromium 留出呈现画面的时间。
+    await updateWindowHeight()
   })
 
   // 监听插件按 ESC 返回搜索页面事件
