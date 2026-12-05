@@ -3,35 +3,37 @@ import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
+import type { WindowBackground } from '@shared/windowBackground'
 
 /**
- * 为宿主文档应用两种主题各自设定的 macOS RGBA 背景色。
- * @param background 主进程校验后的浅色和深色配置
+ * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
+ * @param background 主进程校验后的浅色和深色覆盖值
  * @returns 无返回值
  */
-function applyMacWindowBackground(background: MacWindowBackground): void {
+function applyWindowBackground(background: Partial<WindowBackground>): void {
   const { style } = document.documentElement
-  style.setProperty('--mac-window-background-light', background.light)
-  style.setProperty('--mac-window-background-dark', background.dark)
+  // 移除未配置的覆盖值，让窗口恢复当前材质的默认颜色。
+  for (const mode of ['light', 'dark'] as const) {
+    style.setProperty(`--window-background-${mode}`, background[mode] ?? '')
+  }
 }
 
-if (process.platform === 'darwin' && process.isMainFrame) {
+if ((process.platform === 'darwin' || process.platform === 'win32') && process.isMainFrame) {
   window.addEventListener(
     'DOMContentLoaded',
     () => {
       // 先订阅实时更新，避免延迟返回的初始化配置覆盖刚保存的颜色。
       let updated = false
-      ipcRenderer.on('update-mac-window-background', (_event, background) => {
+      ipcRenderer.on('update-window-background', (_event, background) => {
         updated = true
-        applyMacWindowBackground(background)
+        applyWindowBackground(background)
       })
       void ipcRenderer
-        .invoke('get-mac-window-background')
+        .invoke('get-window-background')
         .then((background) => {
-          if (!updated) applyMacWindowBackground(background)
+          if (!updated) applyWindowBackground(background)
         })
-        .catch((error) => console.error('读取 macOS 窗口背景色失败:', error))
+        .catch((error) => console.error('读取窗口背景色失败:', error))
     },
     { once: true }
   )

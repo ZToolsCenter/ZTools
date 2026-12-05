@@ -27,10 +27,10 @@ import {
   normalizeMainWindowSleepSeconds
 } from '@shared/mainWindowSleep'
 import {
-  DEFAULT_MAC_WINDOW_BACKGROUND,
-  normalizeMacWindowBackground,
-  type MacWindowBackground
-} from '@shared/macWindowBackground'
+  getDefaultWindowBackground,
+  normalizeWindowBackground,
+  type WindowBackground
+} from '@shared/windowBackground'
 
 const { success, error, info } = useToast()
 
@@ -300,12 +300,13 @@ const savingGpuAcceleration = ref(false)
 const proxyEnabled = ref(false)
 const proxyUrl = ref('')
 
-const macWindowBackground = ref({ ...DEFAULT_MAC_WINDOW_BACKGROUND })
-const macWindowBackgroundOptions = [
+let windowBackgroundDefaults = getDefaultWindowBackground(platform.value)
+const windowBackground = ref({ ...windowBackgroundDefaults })
+const windowBackgroundOptions = [
   { mode: 'light', label: '明亮模式窗口背景色' },
   { mode: 'dark', label: '暗黑模式窗口背景色' }
 ] as const
-let previewedMacWindowBackgroundMode: keyof MacWindowBackground | null = null
+let previewedWindowBackgroundMode: keyof WindowBackground | null = null
 
 // 主搜索窗口壁纸保存宿主管理的本地副本，用户原始文件保持不变
 const searchWallpaper = ref<SearchWallpaperConfig | null>(null)
@@ -1060,8 +1061,8 @@ async function handleCustomColorChange(event: Event): Promise<void> {
  * @param mode 正在编辑的主题
  * @returns 0 至 255 的不透明度字节
  */
-function getMacWindowBackgroundAlpha(mode: keyof MacWindowBackground): number {
-  return Number.parseInt(macWindowBackground.value[mode].slice(7), 16)
+function getWindowBackgroundAlpha(mode: keyof WindowBackground): number {
+  return Number.parseInt(windowBackground.value[mode].slice(7), 16)
 }
 
 /**
@@ -1070,37 +1071,37 @@ function getMacWindowBackgroundAlpha(mode: keyof MacWindowBackground): number {
  * @param event RGB 色盘或不透明度滑块的输入事件
  * @returns 无返回值
  */
-function updateMacWindowBackground(mode: keyof MacWindowBackground, event: Event): void {
+function updateWindowBackground(mode: keyof WindowBackground, event: Event): void {
   const field = event.target as HTMLInputElement
-  const current = macWindowBackground.value[mode]
+  const current = windowBackground.value[mode]
 
   // 修改一个通道时沿用同一主题的其余通道。
-  macWindowBackground.value[mode] =
+  windowBackground.value[mode] =
     field.type === 'color'
       ? field.value + current.slice(7)
       : current.slice(0, 7) + field.valueAsNumber.toString(16).padStart(2, '0')
 
   // 输入事件只更新窗口，等控件确认后再保存设备配置。
-  previewedMacWindowBackgroundMode = mode
+  previewedWindowBackgroundMode = mode
   void window.ztools.internal
-    .updateMacWindowBackground(mode, macWindowBackground.value[mode], true)
+    .updateWindowBackground(mode, windowBackground.value[mode], true)
     .catch((error) => console.error('预览窗口背景色失败:', error))
 }
 
 /**
  * 保存指定主题的窗口背景色和不透明度。
  * @param mode 已确认编辑的主题
+ * @param color 要保存的颜色，传入 null 可恢复宿主默认色
  * @returns 设置保存完成后结束的 Promise
  */
-async function saveMacWindowBackground(mode: keyof MacWindowBackground): Promise<void> {
+async function saveWindowBackground(
+  mode: keyof WindowBackground,
+  color: string | null = windowBackground.value[mode]
+): Promise<void> {
   // 结束此次预览，后续输入可以开始新的预览。
-  previewedMacWindowBackgroundMode = null
+  previewedWindowBackgroundMode = null
   try {
-    await window.ztools.internal.updateMacWindowBackground(
-      mode,
-      macWindowBackground.value[mode],
-      false
-    )
+    await window.ztools.internal.updateWindowBackground(mode, color, false)
   } catch (error) {
     console.error('保存窗口背景色失败:', error)
   }
@@ -1111,10 +1112,10 @@ async function saveMacWindowBackground(mode: keyof MacWindowBackground): Promise
  * @param mode 要重置的主题
  * @returns 设置保存完成后结束的 Promise
  */
-async function resetMacWindowBackground(mode: keyof MacWindowBackground): Promise<void> {
-  // 按行恢复默认的完整 RGBA 色值。
-  macWindowBackground.value[mode] = DEFAULT_MAC_WINDOW_BACKGROUND[mode]
-  await saveMacWindowBackground(mode)
+async function resetWindowBackground(mode: keyof WindowBackground): Promise<void> {
+  // 移除这一项的覆盖值，恢复宿主材质的默认叠色。
+  windowBackground.value[mode] = windowBackgroundDefaults[mode]
+  await saveWindowBackground(mode, null)
 }
 
 // 处理托盘图标显示变化
@@ -1352,6 +1353,15 @@ async function loadSettings(): Promise<void> {
     const data = await window.ztools.internal.dbGet('settings-general')
     console.log('加载到的设置:', data)
 
+    // 未设置的颜色随当前窗口材质使用默认值，已有颜色继续读原来的设备字段。
+    const material =
+      platform.value === 'win32' ? await window.ztools.internal.getWindowMaterial() : 'none'
+    windowBackgroundDefaults = getDefaultWindowBackground(platform.value, material)
+    windowBackground.value = {
+      ...windowBackgroundDefaults,
+      ...normalizeWindowBackground(data?.macWindowBackground)
+    }
+
     if (data) {
       opacity.value = data.opacity ?? 1
       mainWindowSleepEnabled.value = data.mainWindowSleepEnabled === true
@@ -1395,7 +1405,6 @@ async function loadSettings(): Promise<void> {
       wakeupBlacklist.value = data.wakeupBlacklist ?? []
       ignoreHotkeysOnFullscreen.value = data.ignoreHotkeysOnFullscreen ?? false
       superPanelTranslateEnabled.value = data.superPanelTranslateEnabled ?? false
-      macWindowBackground.value = normalizeMacWindowBackground(data.macWindowBackground)
       searchWallpaper.value = normalizeSearchWallpaperConfig(data.searchWallpaper)
       // 开发者工具位置
       devToolsMode.value = data.devToolsMode ?? 'detach'
@@ -1518,9 +1527,9 @@ onUnmounted(() => {
   document.removeEventListener('click', handleQuickActionsClickOutside)
 
   // 离开设置时取消尚未确认的窗口预览。
-  if (previewedMacWindowBackgroundMode) {
+  if (previewedWindowBackgroundMode) {
     void window.ztools.internal
-      .updateMacWindowBackground(previewedMacWindowBackgroundMode, null, true)
+      .updateWindowBackground(previewedWindowBackgroundMode, null, true)
       .catch((error) => console.error('取消窗口背景色预览失败:', error))
   }
 })
@@ -1733,43 +1742,43 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <template v-if="platform === 'darwin'">
-        <div v-for="{ mode, label } in macWindowBackgroundOptions" :key="mode" class="setting-item">
-          <label class="setting-label" :for="`mac-window-background-${mode}`">
+      <template v-if="platform === 'darwin' || platform === 'win32'">
+        <div v-for="{ mode, label } in windowBackgroundOptions" :key="mode" class="setting-item">
+          <label class="setting-label" :for="`window-background-${mode}`">
             <span>{{ label }}</span>
           </label>
-          <div class="setting-control mac-background-color-control">
-            <span aria-hidden="true">{{ macWindowBackground[mode] }}</span>
+          <div class="setting-control window-background-color-control">
+            <span aria-hidden="true">{{ windowBackground[mode] }}</span>
             <input
-              :id="`mac-window-background-${mode}`"
-              :value="macWindowBackground[mode].slice(0, 7)"
-              :style="{ '--mac-background-alpha': getMacWindowBackgroundAlpha(mode) / 255 }"
+              :id="`window-background-${mode}`"
+              :value="windowBackground[mode].slice(0, 7)"
+              :style="{ '--window-background-alpha': getWindowBackgroundAlpha(mode) / 255 }"
               type="color"
-              @input="updateMacWindowBackground(mode, $event)"
-              @change="saveMacWindowBackground(mode)"
+              @input="updateWindowBackground(mode, $event)"
+              @change="saveWindowBackground(mode)"
             />
-            <label class="mac-background-opacity">
+            <label class="window-background-opacity">
               <span>不透明度</span>
               <input
-                :id="`mac-window-background-${mode}-alpha`"
-                :value="getMacWindowBackgroundAlpha(mode)"
+                :id="`window-background-${mode}-alpha`"
+                :value="getWindowBackgroundAlpha(mode)"
                 :aria-label="`${label}不透明度`"
                 type="range"
                 min="0"
                 max="255"
-                @input="updateMacWindowBackground(mode, $event)"
-                @change="saveMacWindowBackground(mode)"
+                @input="updateWindowBackground(mode, $event)"
+                @change="saveWindowBackground(mode)"
               />
               <span aria-hidden="true">
-                {{ Math.round(getMacWindowBackgroundAlpha(mode) / 2.55) }}%
+                {{ Math.round(getWindowBackgroundAlpha(mode) / 2.55) }}%
               </span>
             </label>
             <button
               type="button"
-              class="icon-btn mac-background-reset"
+              class="icon-btn window-background-reset"
               title="恢复默认背景色"
               :aria-label="`恢复${label}默认值`"
-              @click="resetMacWindowBackground(mode)"
+              @click="resetWindowBackground(mode)"
             >
               <span class="i-z-reset font-size-20px" aria-hidden="true" />
             </button>
@@ -2700,12 +2709,12 @@ onUnmounted(() => {
   align-items: flex-start;
 }
 
-.mac-background-color-control {
+.window-background-color-control {
   gap: 10px;
   font-variant-numeric: tabular-nums;
 }
 
-.mac-background-color-control input[type='color'] {
+.window-background-color-control input[type='color'] {
   width: 40px;
   height: 28px;
   padding: 2px;
@@ -2715,29 +2724,29 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.mac-background-color-control input[type='color']::-webkit-color-swatch {
-  opacity: var(--mac-background-alpha);
+.window-background-color-control input[type='color']::-webkit-color-swatch {
+  opacity: var(--window-background-alpha);
 }
 
-.mac-background-opacity {
+.window-background-opacity {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.mac-background-opacity input {
+.window-background-opacity input {
   width: 86px;
   accent-color: var(--primary-color);
   cursor: pointer;
 }
 
-.mac-background-opacity span:last-child {
+.window-background-opacity span:last-child {
   min-width: 4ch;
   text-align: right;
 }
 
-.mac-background-reset:hover,
-.mac-background-reset:focus-visible {
+.window-background-reset:hover,
+.window-background-reset:focus-visible {
   color: var(--primary-color);
 }
 

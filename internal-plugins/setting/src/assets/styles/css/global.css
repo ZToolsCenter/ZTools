@@ -74,14 +74,12 @@ body::-webkit-scrollbar {
   --highlight-color: rgba(234, 88, 12, 0.9);
 }
 
-/* 正文复用宿主的亚克力和叠色，不再绘制第二层背景。 */
-.os-windows[data-material='acrylic']:root {
+/* 正文透出宿主叠色，无亚克力时仍保留实色控件。 */
+.os-windows:is([data-material='acrylic'], [data-material='none']):root {
   --bg-color: transparent;
 }
 
-/* 宿主无窗口材质时才为设置页和控件使用实色底。 */
 .os-windows:not([data-material='mica'], [data-material='acrylic']):root {
-  --bg-color: #f4f4f4;
   --card-bg: white;
   --control-bg: white;
 }
@@ -164,7 +162,6 @@ body::-webkit-scrollbar {
   }
 
   .os-windows:not([data-material='mica'], [data-material='acrylic']):root {
-    --bg-color: #303133;
     --card-bg: #3a3a3c;
     --control-bg: #48484a;
   }

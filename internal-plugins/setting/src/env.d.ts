@@ -2,7 +2,7 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
+import type { WindowBackground } from '@shared/windowBackground'
 import type {
   MarketInstallRecord,
   MergeLocalMarketInstallResult
@@ -380,8 +380,8 @@ declare global {
 
         // 窗口和设置
         setWindowOpacity: (opacity: number) => Promise<void>
-        updateMacWindowBackground: (
-          mode: keyof MacWindowBackground,
+        updateWindowBackground: (
+          mode: keyof WindowBackground,
           color: string | null,
           preview: boolean
         ) => Promise<void>

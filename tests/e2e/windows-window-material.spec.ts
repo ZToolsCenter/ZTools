@@ -42,45 +42,32 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
 
     /**
      * 从设置 WebContentsView 读取实际样式和两个材质查询结果。
-     * @param simulateAcrylic 仅模拟页面样式分支，不请求系统材质。
      * @returns 设置正文加载后返回实际宿主状态和计算样式，尚未就绪时返回 undefined。
      */
-    const readSettingsMaterial = (simulateAcrylic = false) =>
-      app.evaluate(
-        async ({ webContents }, { url, simulate }) => {
-          const view = webContents.getAllWebContents().find((wc) => wc.getURL().startsWith(url))
-          return view?.executeJavaScript(`(async () => {
+    const readSettingsMaterial = (): Promise<unknown> =>
+      app.evaluate(async ({ webContents }, url) => {
+        const view = webContents.getAllWebContents().find((wc) => wc.getURL().startsWith(url))
+        return view?.executeJavaScript(`(async () => {
           if (!document.body?.innerText.includes('开机自动启动')) return undefined
-          const dataset = document.documentElement.dataset
-          const material = dataset.material
           const panel = document.querySelector('.content-panel')
-          const internal = await window.ztools.internal.getWindowMaterial()
-          if (${simulate}) dataset.material = 'acrylic'
-          const background = getComputedStyle(document.body).backgroundColor
-          const panelBackground = getComputedStyle(panel).backgroundColor
-          if (${simulate}) dataset.material = material
           return {
-            material,
-            internal,
+            material: document.documentElement.dataset.material,
+            internal: await window.ztools.internal.getWindowMaterial(),
             theme: window.ztools.getThemeInfo().windowMaterial,
             showWindowOpacity: getComputedStyle(document.querySelector('.window-opacity-setting')).display !== 'none',
-            background,
-            panelBackground
+            background: getComputedStyle(document.body).backgroundColor,
+            panelBackground: getComputedStyle(panel).backgroundColor
           }
         })()`)
-        },
-        { url: settingsUrl, simulate: simulateAcrylic }
-      )
+      }, settingsUrl)
 
-    const expectedBackground =
-      expectedMaterial === 'acrylic' ? transparent : expect.stringMatching(solid)
     const expectedSettings = {
       material: expectedMaterial,
       internal: expectedMaterial,
       theme: expectedMaterial,
       showWindowOpacity: expectedMaterial !== 'acrylic',
-      background: expectedBackground,
-      panelBackground: expectedBackground
+      background: transparent,
+      panelBackground: transparent
     }
 
     const page = await app.firstWindow()
@@ -117,7 +104,11 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
        * 读取窗口边界、渲染视口和顶部栏内容边界，避免仅检查 DOM 元素是否存在。
        * @returns 主窗口当前的位置和尺寸，以及顶部栏是否能完整显示所需的高度。
        */
-      const readGeometry = async () => ({
+      const readGeometry = async (): Promise<{
+        bounds: Electron.Rectangle
+        viewportHeight: number
+        headerBottom: number
+      }> => ({
         bounds: await mainWindow.evaluate((host) => host.getBounds()),
         viewportHeight: await page.evaluate(() => innerHeight),
         headerBottom: await header.evaluate((element) => element.getBoundingClientRect().bottom)
@@ -240,15 +231,6 @@ test('Windows 主窗口、分离标题栏及插件页面使用实际宿主材质
       expectedMaterial === 'acrylic' ? acrylicTint : solid
     )
     await expect.poll(readSettingsMaterial).toEqual(expectedSettings)
-
-    if (expectedMaterial === 'none') {
-      // 旧系统不走原生 Accent，但仍可校验透明样式没有被正文容器覆盖。
-      expect(await readSettingsMaterial(true)).toMatchObject({
-        material: 'none',
-        background: transparent,
-        panelBackground: transparent
-      })
-    }
 
     // 用实际标题栏按钮关闭，确保保留宿主和迁移视图的销毁行为，而不是仅隐藏窗口。
     const detachedHost = await app.browserWindow(detached)

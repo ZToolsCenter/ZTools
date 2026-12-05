@@ -1,6 +1,6 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
-import { updateMacWindowBackground } from '../../appMain.js'
+import { updateWindowBackground } from '../../appMain.js'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
 import dndManager from '../../core/dndManager.js'
@@ -35,7 +35,7 @@ import {
   type CommandAliasStore
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
+import type { WindowBackground } from '@shared/windowBackground'
 import { registerInternalApiChannel } from '../../core/internalPlugins'
 import { getScheduledTaskService } from '../../core/scheduledTasks/runtime'
 import {
@@ -861,11 +861,11 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     this.handleInternal(
-      'internal:update-mac-window-background',
-      (event, mode: keyof MacWindowBackground, color: string | null, preview: boolean) => {
+      'internal:update-window-background',
+      (event, mode: keyof WindowBackground, color: string | null, preview: boolean) => {
         // 使用内置设置通道的现有鉴权，避免普通插件修改宿主外观。
-        this.requireApi(event, 'internal:update-mac-window-background')
-        updateMacWindowBackground(mode, color, preview)
+        this.requireApi(event, 'internal:update-window-background')
+        updateWindowBackground(mode, color, preview)
       }
     )
 
