@@ -166,9 +166,15 @@ jobs:
             dist/*.blockmap
           if-no-files-found: warn
 
+  build_linux:
+    name: Build Linux
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      version: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+
   release:
     name: Release
-    needs: build
+    needs: [build, build_linux]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release }}
     runs-on: ubuntu-latest
     outputs:
@@ -245,6 +251,18 @@ jobs:
           name: artifact-windows-latest-x64
           path: dist/windows
 
+      - name: Download Linux x64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: artifact-linux-x64
+          path: dist/linux-x64
+
+      - name: Download Linux ARM64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: artifact-linux-arm64
+          path: dist/linux-arm64
+
       # 合并 macOS 双架构元数据，并规范化 Windows 与 macOS 的更新清单。
       - name: Generate update info
         env:
@@ -276,6 +294,10 @@ jobs:
             dist/mac-arm64/*.dmg
             dist/mac-arm64/*.zip
             dist/mac-arm64/*.blockmap
+            dist/linux-x64/*.deb
+            dist/linux-x64/*.tar.gz
+            dist/linux-arm64/*.deb
+            dist/linux-arm64/*.tar.gz
             dist/release/*.yml
 
       - name: Sync release metadata to ZTools server

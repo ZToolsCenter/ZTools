@@ -1,0 +1,95 @@
+name: Build Linux
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: '正式发布使用的版本号'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x64
+            deb_arch: amd64
+          - os: ubuntu-22.04-arm
+            arch: arm64
+            deb_arch: arm64
+
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v4
+
+      - name: Set package version
+        if: inputs.version != ''
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          node -e "const fs=require('fs'); const pkg=JSON.parse(fs.readFileSync('package.json','utf8')); pkg.version=process.env.RELEASE_VERSION.replace(/^v/,''); fs.writeFileSync('package.json', JSON.stringify(pkg,null,2)+'\n');"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 10.33.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install plugin dependencies
+        working-directory: internal-plugins/setting
+        run: pnpm install --frozen-lockfile --ignore-workspace
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and package
+        env:
+          LINUX_ARCH: ${{ matrix.arch }}
+        run: pnpm run build:linux deb tar.gz --"$LINUX_ARCH" --publish never
+
+      - name: Verify Linux packages
+        shell: bash
+        env:
+          DEB_ARCH: ${{ matrix.deb_arch }}
+        run: |
+          shopt -s nullglob
+          deb_packages=(dist/*.deb)
+          tar_packages=(dist/*.tar.gz)
+          if (( ${#deb_packages[@]} != 1 || ${#tar_packages[@]} != 1 )); then
+            echo 'Expected one .deb installer and one .tar.gz archive in dist/' >&2
+            exit 1
+          fi
+
+          if [[ "$(dpkg-deb --field "${deb_packages[0]}" Architecture)" != "$DEB_ARCH" ]]; then
+            echo "Expected .deb package architecture $DEB_ARCH" >&2
+            exit 1
+          fi
+          tar -tzf "${tar_packages[0]}" > /dev/null
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+          if-no-files-found: error
