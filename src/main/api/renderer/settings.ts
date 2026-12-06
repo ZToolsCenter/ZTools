@@ -1,6 +1,7 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { app, globalShortcut, ipcMain, nativeTheme } from 'electron'
 import fs from 'fs'
+import path from 'path'
 import type { PluginManager } from '../../managers/pluginManager'
 
 // 共享API（主程序和插件都能用）
@@ -409,8 +410,77 @@ export class SettingsAPI extends MainWindowClient {
     console.log('[Settings] 设置主题:', theme)
   }
 
-  // 设置开机启动
+  /**
+   * 返回 Linux 开机自启 desktop 文件的绝对路径。
+   *
+   * @returns `$XDG_CONFIG_HOME/autostart/ztools.desktop`，未设置时回退到 `~/.config`。
+   */
+  private getLinuxAutostartPath(): string {
+    const configHome =
+      process.env.XDG_CONFIG_HOME?.trim() || path.join(app.getPath('home'), '.config')
+    return path.join(configHome, 'autostart', 'ztools.desktop')
+  }
+
+  /**
+   * 返回写入自启项时应使用的可执行文件路径。
+   *
+   * @returns AppImage 运行时使用原始镜像路径，其余情况使用当前可执行文件路径。
+   */
+  private getLinuxAutostartExec(): string {
+    // AppImage 运行时 process.execPath 指向临时挂载点，重启后失效，必须使用镜像路径。
+    const appImagePath = process.env.APPIMAGE?.trim()
+    return appImagePath || process.execPath
+  }
+
+  /**
+   * 通过 XDG autostart 写入或移除 Linux 开机自启项。
+   *
+   * @param enable 是否启用开机自启。
+   * @returns 无返回值；写入失败时记录错误并保留原有自启项状态。
+   */
+  private setLinuxAutostart(enable: boolean): void {
+    const autostartPath = this.getLinuxAutostartPath()
+    try {
+      if (!enable) {
+        fs.rmSync(autostartPath, { force: true })
+        console.log('[Settings] 已移除 Linux 开机自启项')
+        return
+      }
+
+      fs.mkdirSync(path.dirname(autostartPath), { recursive: true })
+      const execPath = this.getLinuxAutostartExec().replace(/"/g, '\\"')
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=ZTools',
+        'Comment=ZTools',
+        // ZTools 启动后默认隐藏主窗口，自启时保持同样的后台行为。
+        `Exec="${execPath}" --hidden`,
+        'Terminal=false',
+        'X-GNOME-Autostart-enabled=true',
+        ''
+      ].join('\n')
+      fs.writeFileSync(autostartPath, desktopEntry, { mode: 0o644 })
+      console.log('[Settings] 已写入 Linux 开机自启项:', autostartPath)
+    } catch (error) {
+      console.error('[Settings] 设置 Linux 开机自启失败:', error)
+    }
+  }
+
+  /**
+   * 设置开机启动。Linux 使用 XDG autostart，macOS/Windows 使用 Electron 登录项。
+   *
+   * @param enable 是否启用开机启动。
+   * @returns 无返回值。
+   */
   public setLaunchAtLogin(enable: boolean): void {
+    // Electron 的登录项 API 在 Linux 上是空实现，需要自行维护 autostart 文件。
+    if (process.platform === 'linux') {
+      this.setLinuxAutostart(enable)
+      console.log('[Settings] 设置开机启动:', enable)
+      return
+    }
+
     app.setLoginItemSettings({
       openAtLogin: enable,
       openAsHidden: true
@@ -418,8 +488,16 @@ export class SettingsAPI extends MainWindowClient {
     console.log('[Settings] 设置开机启动:', enable)
   }
 
-  // 获取开机启动状态
+  /**
+   * 获取开机启动状态。
+   *
+   * @returns Linux 下返回 autostart 文件是否存在，其余平台返回 Electron 登录项状态。
+   */
   public getLaunchAtLogin(): boolean {
+    if (process.platform === 'linux') {
+      return fs.existsSync(this.getLinuxAutostartPath())
+    }
+
     const settings = app.getLoginItemSettings()
     return settings.openAtLogin
   }

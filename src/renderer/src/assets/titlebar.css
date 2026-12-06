@@ -40,6 +40,11 @@
   background-color: #f4f4f4;
 }
 
+/* Linux 没有系统窗口材质：使用与主题一致的实色，避免 36% 透明色叠在默认白底上导致文字发灰 */
+.os-linux {
+  --titlebar-bg: #f4f4f4;
+}
+
 /* 暗色模式 */
 @media (prefers-color-scheme: dark) {
   :root {
@@ -76,6 +81,11 @@
   .os-windows[data-material='none']:root {
     --titlebar-bg: var(--window-background-dark, #303133);
     background-color: #303133;
+  }
+
+  /* Linux 暗色模式同样使用实色，避免透明色叠在白色窗口底上让文字发灰。 */
+  .os-linux {
+    --titlebar-bg: #303133;
   }
 }
 

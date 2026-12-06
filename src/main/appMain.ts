@@ -419,7 +419,14 @@ app.on('before-quit', (event) => {
   if (isE2ETest) return
 
   if (!windowManager.getQuitting()) {
-    // 非 macOS 保留原有的快捷键退出拦截。
+    // Linux 的系统注销、软件包升级和 kill 都通过退出请求传达，
+    // 必须放行，否则进程会一直驻留并阻塞注销/卸载流程。
+    if (platform.isLinux) {
+      windowManager.setQuitting(true)
+      return
+    }
+
+    // Windows 保留原有的快捷键退出拦截。
     event.preventDefault()
     console.log('[Main] 阻止了 Command+Q 退出，请使用托盘菜单退出')
     const hasActivePlugin = pluginManager.getCurrentPluginPath() !== null
