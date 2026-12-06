@@ -86,8 +86,14 @@ export function getDownloadUrl(isDev, version) {
   }
 }
 
-// 生成下载链接的 Markdown
-export function generateDownloadLinksMarkdown(downloadUrl, version) {
+/**
+ * 生成 GitHub Release 的快捷下载链接。
+ * @param {string} downloadUrl 当前版本的下载基地址。
+ * @param {string} version 当前发布版本。
+ * @param {{ arch: string, installer: string, archive: string }[]} linuxDownloads 已构建的 Linux 产物名称。
+ * @returns {string} 下载区 Markdown。
+ */
+export function generateDownloadLinksMarkdown(downloadUrl, version, linuxDownloads = []) {
   let links = '\n\n---\n\n### 下载地址：\n\n'
 
   links += '#### Windows 10/11 (x64)：\n\n'
@@ -101,6 +107,13 @@ export function generateDownloadLinksMarkdown(downloadUrl, version) {
   links += '#### macOS 10.13+ (Intel)：\n\n'
   links += `- DMG：[ZTools-${version}-mac-x64.dmg](${downloadUrl}/ZTools-${version}-mac-x64.dmg)\n`
   links += `- ZIP：[ZTools-${version}-mac-x64.zip](${downloadUrl}/ZTools-${version}-mac-x64.zip)\n`
+
+  // 从每个架构的发布产物生成对应的安装包和便携包链接。
+  for (const { arch, installer, archive } of linuxDownloads) {
+    links += `\n#### Linux (${arch})：\n\n`
+    links += `- 安装版：[${installer}](${downloadUrl}/${encodeURIComponent(installer)})\n`
+    links += `- 便携版：[${archive}](${downloadUrl}/${encodeURIComponent(archive)})\n`
+  }
 
   return links
 }

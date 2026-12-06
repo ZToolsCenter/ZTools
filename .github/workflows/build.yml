@@ -270,6 +270,8 @@ jobs:
           WINDOWS_UPDATE_METADATA: dist/windows/latest.yml
           MAC_X64_UPDATE_METADATA: dist/mac-x64/latest-mac.yml
           MAC_ARM64_UPDATE_METADATA: dist/mac-arm64/latest-mac.yml
+          LINUX_X64_ARTIFACT_DIR: dist/linux-x64
+          LINUX_ARM64_ARTIFACT_DIR: dist/linux-arm64
           UPDATE_METADATA_OUTPUT_DIR: dist/release
           REQUIRE_UPDATE_METADATA: 'true'
         run: pnpm updater
