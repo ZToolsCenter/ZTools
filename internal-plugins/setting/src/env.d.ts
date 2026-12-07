@@ -4,6 +4,7 @@
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { WindowBackground } from '@shared/windowBackground'
 import type {
+  DeleteMarketInstallHistoryResult,
   MarketInstallRecord,
   MergeLocalMarketInstallResult
 } from '@shared/marketInstallHistory'
@@ -142,6 +143,10 @@ declare global {
 
         // 插件市场
         getMarketInstallHistory: () => Promise<MarketInstallRecord[]>
+        deleteMarketInstallHistory: (
+          username: string,
+          names: string[]
+        ) => Promise<DeleteMarketInstallHistoryResult>
         mergeLocalMarketInstallHistory: (username: string) => Promise<MergeLocalMarketInstallResult>
         fetchPluginMarket: () => Promise<{
           success: boolean

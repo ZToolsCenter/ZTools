@@ -18,3 +18,10 @@ export interface MergeLocalMarketInstallResult {
   failed: number
   error?: string
 }
+
+export interface DeleteMarketInstallHistoryResult {
+  removed: number
+  installed: number
+  failed: number
+  error?: string
+}

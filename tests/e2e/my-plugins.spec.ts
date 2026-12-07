@@ -21,7 +21,7 @@ function settings(app: ElectronApplication, script: string): Promise<any> {
   }, script)
 }
 
-test('个人中心保留市场安装历史，过滤平台并批量重装', async ({
+test('个人中心保留市场安装历史，支持批量重装以及删除未安装插件记录', async ({
   browserName: _browserName
 }, testInfo) => {
   const root = path.resolve(__dirname, '../..')
@@ -343,10 +343,111 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
       [expect.objectContaining({ installedAt: confirmed.plugin.installedAt })]
     )
 
+    // 准备可下载和已下架的历史，本机仍安装的插件应保留记录。
+    for (const item of [catalog[1], catalog[2]]) {
+      const registry = await settings(app, api + '.getPlugins()')
+      const plugin = registry.find((record: { name: string }) => record.name === item.name)
+      expect(
+        await settings(app, api + '.deletePlugin(' + JSON.stringify(plugin.path) + ')')
+      ).toMatchObject({ success: true })
+    }
+    const removedFromStore = {
+      ...items[1],
+      name: 'unlisted',
+      title: '已下架插件',
+      installedOn: process.platform,
+      installedAt: oldTime
+    }
+    await settings(
+      app,
+      api + '.dbPut("market-install-history/unlisted",' + JSON.stringify(removedFromStore) + ')'
+    )
+    /**
+     * 通过账号入口重新读取插件历史。
+     * @returns 列表加载完成后结束的 Promise。
+     */
+    async function reopenHistory(): Promise<void> {
+      await settings(app!, 'document.querySelector(".detail-panel .back-btn").click()')
+      await expect
+        .poll(() => settings(app!, '!!document.querySelector(".plugins-entry")'))
+        .toBe(true)
+      await settings(app!, 'document.querySelector(".plugins-entry").click()')
+      await expect
+        .poll(() => settings(app!, '!!document.querySelector(".history .toolbar")'))
+        .toBe(true)
+    }
+    await reopenHistory()
+    expect(
+      await settings(app, api + '.deleteMarketInstallHistory("other-history-user", ["history-1"])')
+    ).toMatchObject({ removed: 0, error: expect.stringContaining('账号已变化') })
+    expect(
+      await settings(app, api + '.deleteMarketInstallHistory("history-user", ["history-0"])')
+    ).toMatchObject({ removed: 0, installed: 1 })
+    const deleteSingle = `document.querySelector('[aria-label="删除历史插件乙的安装记录"]')`
+    const prompt = 'document.querySelector("[role=dialog] .dialog-message")?.textContent'
+    const confirmButton = 'document.querySelector("[role=dialog] .btn-danger")'
+    await settings(app, deleteSingle + '.click()')
+    await expect.poll(() => settings(app!, prompt)).toContain('历史插件乙')
+    await settings(app, 'document.querySelector("[role=dialog] .btn-secondary").click()')
+    await expect.poll(() => settings(app!, deleteSingle + '.disabled')).toBe(false)
+    expect(await settings(app, api + '.getMarketInstallHistory()')).toContainEqual(
+      expect.objectContaining({ name: 'history-1' })
+    )
+    await settings(app, deleteSingle + '.click()')
+    await expect.poll(() => settings(app!, prompt)).toContain('历史插件乙')
+    await settings(app, confirmButton + '.click()')
+    await expect.poll(() => settings(app!, 'Boolean(' + deleteSingle + ')')).toBe(false)
+
+    await settings(app, 'document.querySelector(".toolbar input").click()')
+    const batchDeleteButton = 'document.querySelector(".delete-selected-button")'
+    await expect.poll(() => settings(app!, batchDeleteButton + '.innerText')).toContain('2')
+    expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
+    await expect
+      .poll(() =>
+        settings(app!, 'Boolean(document.querySelector("[role=dialog], .toast-content"))')
+      )
+      .toBe(false)
+    const deletionScreenshot = await app.evaluate(async ({ webContents }) => {
+      const view = webContents
+        .getAllWebContents()
+        .find((wc) => wc.getURL().startsWith('http://127.0.0.1:15177'))!
+      return (await view.capturePage()).toPNG().toString('base64')
+    })
+    await fs.writeFile(
+      testInfo.outputPath('my-plugins-delete.png'),
+      Buffer.from(deletionScreenshot, 'base64')
+    )
+    await settings(app, batchDeleteButton + '.click()')
+    await expect.poll(() => settings(app!, prompt)).toContain('2 个插件')
+    await settings(app, confirmButton + '.click()')
+    await expect
+      .poll(() =>
+        settings(
+          app!,
+          api + '.getMarketInstallHistory().then(rows => rows.map(row => row.name).sort())'
+        )
+      )
+      .toEqual(['history-0', 'history-3', 'history-4', 'history-6'])
+    expect(await settings(app, api + '.dbGet("market-install-history/unlisted")')).toBeFalsy()
+
+    // 重新打开列表后仍看不到已删除项，重新安装则生成新记录。
+    await reopenHistory()
+    expect(await settings(app, 'document.querySelector(".history").innerText')).not.toContain(
+      '历史插件丙'
+    )
+    const reinstalled = await settings(
+      app,
+      api + '.installPluginFromMarket(' + JSON.stringify(catalog[2]) + ')'
+    )
+    expect(reinstalled).toMatchObject({ success: true })
+    expect(await settings(app, api + '.getMarketInstallHistory()')).toContainEqual(
+      expect.objectContaining({ name: 'history-2', installedAt: reinstalled.plugin.installedAt })
+    )
+
     // 点击已安装项并检查真正启动的插件正文。
     await settings(
       app,
-      'document.querySelector(".history li:not(:has(.record-origin)) .open-btn").click()'
+      `document.querySelector('[aria-label="查看历史插件甲的市场详情"]').closest('li').querySelector('.open-btn').click()`
     )
     await expect
       .poll(() =>
@@ -359,7 +460,7 @@ test('个人中心保留市场安装历史，过滤平台并批量重装', async
             : null
         })
       )
-      .toMatch(/^history-[012]$/)
+      .toBe('history-0')
   } finally {
     await app?.close()
     server.close()

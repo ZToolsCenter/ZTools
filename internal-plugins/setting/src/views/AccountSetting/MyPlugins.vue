@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { AdaptiveIcon, DetailPanel } from '@/components'
+import { AdaptiveIcon, DetailPanel, useToast } from '@/components'
 import type { MarketInstallRecord } from '@shared/marketInstallHistory'
 import type { Plugin } from '@/views/PluginMarketSetting/components/types'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
@@ -14,6 +14,7 @@ type HistoryRow = MarketInstallRecord & { path?: string; market?: MarketItem }
 
 const api = window.ztools.internal
 const { state: account } = useAccountProfile()
+const { confirm, success, error } = useToast()
 const { installingPlugin, downloadStates, installPlugin, cancelDownload, openPlugin } =
   useMarketPluginActions()
 const rows = ref<HistoryRow[]>([])
@@ -22,14 +23,21 @@ const loading = ref(true)
 const loadError = ref('')
 const queueRunning = ref(false)
 const merging = ref(false)
+const deleting = ref(false)
 const mergeNotice = ref<{ message: string; error: boolean }>()
-const busy = computed(() => queueRunning.value || merging.value || !!installingPlugin.value)
+const busy = computed(
+  () => queueRunning.value || merging.value || deleting.value || !!installingPlugin.value
+)
 let stopSyncListener: (() => void) | undefined
 let disposed = false
 let loadVersion = 0
 let catalogRequest: ReturnType<typeof api.fetchPluginMarket> | undefined
 const failures = ref<Record<string, string>>({})
-const downloadable = computed(() => rows.value.filter((row) => !row.path && row.market))
+const removable = computed(() => rows.value.filter((row) => !row.path))
+const downloadable = computed(() => removable.value.filter((row) => row.market))
+const selectedDownloadable = computed(() =>
+  downloadable.value.filter((row) => selected.value.includes(row.name))
+)
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 
 /**
@@ -76,6 +84,58 @@ async function mergeLocalPlugins(): Promise<void> {
 }
 
 /**
+ * 确认后删除单条或选中的安装历史，并刷新当前账号的列表。
+ * @param names 要删除记录的插件名称。
+ * @returns 删除和刷新完成后结束的 Promise。
+ */
+async function deleteRecords(names: string[]): Promise<void> {
+  if (busy.value || !account.loggedIn) return
+  const targets = removable.value.filter((row) => names.includes(row.name))
+  if (!targets.length) return
+  const owner = account.uid
+  deleting.value = true
+  try {
+    const subject = targets.length === 1 ? `「${targets[0].title}」` : `这 ${targets.length} 个插件`
+    const confirmed = await confirm({
+      title: '删除安装记录',
+      message: `确定删除${subject}的安装记录吗？记录会随账号同步，插件数据会保留。`,
+      type: 'danger',
+      confirmText: '删除'
+    })
+    // 确认期间切换账号或离开页面时，丢弃原页面的删除操作。
+    if (!confirmed || disposed || !account.loggedIn || account.uid !== owner) return
+
+    loadVersion++
+    mergeNotice.value = undefined
+    try {
+      const result = await api.deleteMarketInstallHistory(
+        owner,
+        targets.map((row) => row.name)
+      )
+      if (disposed || account.uid !== owner) return
+      const messages = [
+        result.removed ? `已删除 ${result.removed} 条记录` : '',
+        result.installed ? `${result.installed} 个插件已安装，保留记录` : '',
+        result.failed ? `${result.failed} 条记录删除失败，请重试` : '',
+        result.error
+      ]
+      const message = messages.filter(Boolean).join('，') || '安装记录已更新'
+      if (result.error || result.failed || result.installed) error(message)
+      else success(message)
+    } catch (err) {
+      if (!disposed && account.uid === owner) {
+        error(err instanceof Error ? err.message : '删除安装记录失败，请重试')
+      }
+    } finally {
+      // 即使部分写入失败，也刷新已成功删除的记录和本机安装状态。
+      if (!disposed && account.uid === owner) await load()
+    }
+  } finally {
+    deleting.value = false
+  }
+}
+
+/**
  * 将账号安装记录与当前设备的插件路径、当前平台的商店目录对应起来。
  * @returns 列表加载完成后结束的 Promise。
  */
@@ -91,6 +151,7 @@ async function load(): Promise<void> {
     if (version !== loadVersion) return
     if (!history.length) {
       rows.value = []
+      selected.value = []
       return
     }
     // 商店目录已按宿主平台查询；离线时仍可打开有兼容性依据的历史插件。
@@ -128,7 +189,7 @@ async function load(): Promise<void> {
       ]
     })
     selected.value = selected.value.filter((name) =>
-      downloadable.value.some((row) => row.name === name)
+      removable.value.some((row) => row.name === name)
     )
   } catch (err) {
     if (version !== loadVersion) return
@@ -195,18 +256,18 @@ onUnmounted(() => {
         <p v-if="loadError" role="alert">{{ loadError }} <button @click="load">重试</button></p>
         <p v-if="!rows.length && !loadError" class="state">暂无适用于当前平台的插件安装记录</p>
         <div class="toolbar">
-          <label v-if="downloadable.length">
+          <label v-if="removable.length">
             <input
               type="checkbox"
-              :checked="selected.length === downloadable.length"
-              :indeterminate="selected.length > 0 && selected.length < downloadable.length"
+              :checked="selected.length === removable.length"
+              :indeterminate="selected.length > 0 && selected.length < removable.length"
               :disabled="busy"
               @change="
                 selected =
-                  selected.length === downloadable.length ? [] : downloadable.map((row) => row.name)
+                  selected.length === removable.length ? [] : removable.map((row) => row.name)
               "
             />
-            全选可下载插件
+            全选未安装插件
           </label>
           <div class="toolbar-actions">
             <button type="button" class="merge-button" :disabled="busy" @click="mergeLocalPlugins">
@@ -216,10 +277,21 @@ onUnmounted(() => {
               v-if="downloadable.length"
               type="button"
               class="install-selected-button"
-              :disabled="!selected.length || busy"
-              @click="install(selected)"
+              :disabled="!selectedDownloadable.length || busy"
+              @click="install(selectedDownloadable.map((row) => row.name))"
             >
-              安装所选{{ selected.length ? '（' + selected.length + '）' : '' }}
+              安装所选{{
+                selectedDownloadable.length ? '（' + selectedDownloadable.length + '）' : ''
+              }}
+            </button>
+            <button
+              v-if="removable.length"
+              type="button"
+              class="delete-selected-button"
+              :disabled="!selected.length || busy"
+              @click="deleteRecords(selected)"
+            >
+              删除所选{{ selected.length ? '（' + selected.length + '）' : '' }}
             </button>
           </div>
         </div>
@@ -229,12 +301,12 @@ onUnmounted(() => {
         <ul>
           <li v-for="row in rows" :key="row.name" @click.self="openMarketDetail(row)">
             <input
-              v-if="downloadable.length"
+              v-if="removable.length"
               v-model="selected"
               type="checkbox"
               :value="row.name"
               :aria-label="'选择' + row.title"
-              :disabled="busy || !!row.path || !row.market"
+              :disabled="busy || !!row.path"
             />
             <button
               class="history-detail"
@@ -274,6 +346,17 @@ onUnmounted(() => {
                   : install([row.name])
               "
             />
+            <button
+              v-if="!row.path"
+              type="button"
+              class="icon-btn delete-record-button"
+              title="删除安装记录"
+              :aria-label="'删除' + row.title + '的安装记录'"
+              :disabled="busy"
+              @click.stop="deleteRecords([row.name])"
+            >
+              <span class="i-z-trash" aria-hidden="true"></span>
+            </button>
           </li>
         </ul>
       </template>
@@ -399,6 +482,14 @@ time {
 .toolbar button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+.toolbar .delete-selected-button,
+.delete-record-button:hover:not(:disabled),
+.delete-record-button:focus-visible {
+  color: var(--danger-color);
+}
+.delete-record-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger-color) 10%, transparent);
 }
 [role='alert'] {
   color: var(--danger-color, #b04444);

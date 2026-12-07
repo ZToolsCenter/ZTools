@@ -383,6 +383,18 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     this.handleInternal(
+      'internal:delete-market-install-history',
+      (event, username: string, names: string[]) => {
+        // 只有内置设置页可以删除账号的安装记录。
+        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
+        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
+          throw new PermissionDeniedError('internal:delete-market-install-history')
+        }
+        return pluginsAPI.deleteMarketInstallHistory(username, names)
+      }
+    )
+
+    this.handleInternal(
       'internal:merge-local-market-install-history',
       (event, username: string) => {
         // 仅设置插件接受用户的合并操作，账号和候选记录交由主进程校验。

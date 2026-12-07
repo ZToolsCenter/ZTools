@@ -9,6 +9,7 @@ import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import providerManager from '../../core/provider/providerManager'
 import {
+  deleteMarketInstallRecords,
   getMarketInstallHistory,
   saveFirstMarketInstall
 } from '../../core/storage/marketInstallHistory'
@@ -30,7 +31,10 @@ import {
   removePluginNameFromSettingList
 } from '../../../shared/pluginSettings'
 import { comparePluginVersions } from '../../../shared/pluginVersion'
-import type { MergeLocalMarketInstallResult } from '../../../shared/marketInstallHistory'
+import type {
+  DeleteMarketInstallHistoryResult,
+  MergeLocalMarketInstallResult
+} from '../../../shared/marketInstallHistory'
 
 // 插件目录
 const DISABLED_PLUGINS_KEY = 'disabled-plugins'
@@ -313,6 +317,46 @@ export class PluginsAPI extends MainWindowClient {
     const allPlugins = await this.getAllPlugins()
     // 过滤掉所有内置插件（system、setting 等）
     return allPlugins.filter((plugin: any) => !isBundledInternalPlugin(plugin.name))
+  }
+
+  /**
+   * 从当前账号删除所选的未安装插件记录。
+   * @param username 操作发起时设置页显示的账号。
+   * @param names 要删除记录的插件名称。
+   * @returns 已删除、仍安装和失败的数量。
+   */
+  public deleteMarketInstallHistory(
+    username: string,
+    names: string[]
+  ): DeleteMarketInstallHistoryResult {
+    const result = { removed: 0, installed: 0, failed: 0 }
+    if (!username || storageManager.getCurrentAccountUid() !== username) {
+      return { ...result, error: '账号已变化，请确认登录后重试' }
+    }
+    if (!Array.isArray(names) || names.some((name) => typeof name !== 'string' || !name.trim())) {
+      return { ...result, error: '请选择有效的插件记录' }
+    }
+
+    // 同步核对本机注册表并写入账号库，避免界面过期时删除已安装项。
+    const account = storageManager.getAccountDb()
+    const installed = new Set(
+      this.readInstalledPlugins()
+        .filter((plugin) => plugin?.path && !plugin.isDevelopment)
+        .map((plugin) => plugin.name)
+    )
+    for (const name of new Set(names)) {
+      if (installed.has(name)) {
+        result.installed++
+        continue
+      }
+      try {
+        if (deleteMarketInstallRecords(account, name)) result.removed++
+      } catch (error) {
+        console.warn('[Plugins] 删除安装记录失败:', name, error)
+        result.failed++
+      }
+    }
+    return result
   }
 
   /**

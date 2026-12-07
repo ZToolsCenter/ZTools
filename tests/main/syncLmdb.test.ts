@@ -19,6 +19,7 @@ import { SyncCheckpointStore } from '../../src/main/core/sync/syncCheckpointStor
 import { SyncClient, SYNC_PREFIXES } from '../../src/main/core/sync/syncClient'
 import { classifySyncError, SyncTaskStore } from '../../src/main/core/sync/syncTaskStore'
 import {
+  deleteMarketInstallRecords,
   getMarketInstallHistory,
   saveFirstMarketInstall
 } from '../../src/main/core/storage/marketInstallHistory'
@@ -1944,7 +1945,7 @@ describe('同步系统集成测试（真实 LMDB）', () => {
     })
   })
 
-  it('两台离线设备同步我的插件后均保留首次安装时间', async () => {
+  it('两台离线设备同步安装、删除和重新安装记录', async () => {
     const earlier = {
       name: 'history-sync',
       title: '历史同步测试',
@@ -1989,6 +1990,27 @@ describe('同步系统集成测试（真实 LMDB）', () => {
       saveFirstMarketInstall(a, { ...later, installedAt: new Date().toISOString() })
       expect(a.getLastSeq()).toBe(seq)
       expect(getMarketInstallHistory(a).filter((r) => r.name === earlier.name)).toEqual([earlier])
+
+      // 一台设备删除后，多设备留下的旧记录同步消失，其他插件历史照常保留。
+      expect(deleteMarketInstallRecords(a, earlier.name)).toBe(true)
+      const deletionChanges = a.getChangesSince(seq)
+      expect(deletionChanges).toHaveLength(2)
+      expect(deletionChanges.every((change) => change.deleted)).toBe(true)
+      await waitUntil(
+        () => !getMarketInstallHistory(b).some((record) => record.name === earlier.name)
+      )
+      expect(getMarketInstallHistory(a)).toEqual([legacy])
+      expect(getMarketInstallHistory(b)).toEqual([legacy])
+
+      const reinstalled = { ...later, installedAt: new Date().toISOString() }
+      expect(saveFirstMarketInstall(b, reinstalled)).toBe(true)
+      await waitUntil(() =>
+        getMarketInstallHistory(a).some(
+          (record) =>
+            record.name === reinstalled.name && record.installedAt === reinstalled.installedAt
+        )
+      )
+      expect(getMarketInstallHistory(a)).toEqual([reinstalled, legacy])
     } finally {
       clientA.stop()
       clientB.stop()

@@ -4,6 +4,21 @@ import {
 } from '../../../shared/marketInstallHistory'
 import { storageManager } from './storageManager'
 import type LmdbDatabase from '../lmdb'
+import type { DbDoc } from '../lmdb/types'
+
+/**
+ * 读取一个插件的旧格式和跨设备历史文档。
+ * @param account 当前账号数据库。
+ * @param name 插件名称。
+ * @returns 与该插件对应的安装记录。
+ */
+function getPluginHistoryDocs(account: LmdbDatabase, name: string): DbDoc[] {
+  const key = MARKET_INSTALL_HISTORY_PREFIX + name
+  return [account.get(key), ...account.allDocs(key + '/')].filter(
+    (doc): doc is DbDoc =>
+      doc?.data?.name === name && Number.isFinite(Date.parse(doc.data.installedAt))
+  )
+}
 
 /**
  * 为插件保存首次市场安装或手动合并的快照。
@@ -19,8 +34,8 @@ export function saveFirstMarketInstall(
   const key = MARKET_INSTALL_HISTORY_PREFIX + record.name
   const merging = record.source === 'local-merge'
   // 兼容旧键；合并只补缺失项，真实市场安装可以为只有合并记录的插件建立首次安装历史。
-  const existing = [account.get(key), ...account.allDocs(key + '/')].some(
-    (doc) => doc?.data?.name === record.name && (merging || doc.data.source !== 'local-merge')
+  const existing = getPluginHistoryDocs(account, record.name).some(
+    ({ data }) => merging || data.source !== 'local-merge'
   )
   if (existing) return false
 
@@ -29,6 +44,23 @@ export function saveFirstMarketInstall(
   const result = account.put({ _id: id, data: record })
   if (!result.ok) throw new Error(result.message || '保存安装记录失败')
   return true
+}
+
+/**
+ * 删除当前账号中一个插件的所有安装记录。
+ * @param account 要删除记录的账号库。
+ * @param name 插件名称。
+ * @returns 有可删除的安装记录且已删除时为 true。
+ * @throws 删除文档失败时抛出错误。
+ */
+export function deleteMarketInstallRecords(account: LmdbDatabase, name: string): boolean {
+  const records = getPluginHistoryDocs(account, name)
+  // 每条历史都是独立文档，沿用数据库的删除和同步机制。
+  for (const doc of records) {
+    const result = account.removeAndResolve(doc)
+    if (!result.ok) throw new Error(result.message || '删除安装记录失败')
+  }
+  return records.length > 0
 }
 
 /**

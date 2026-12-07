@@ -1209,6 +1209,14 @@ window.ztools = {
     getMarketInstallHistory: () =>
       electron.ipcRenderer.invoke('internal:get-market-install-history'),
     /**
+     * 删除当前账号所选未安装插件的历史。
+     * @param {string} username 设置页显示的账号。
+     * @param {string[]} names 选中的插件名称。
+     * @returns {Promise<{removed: number, installed: number, failed: number, error?: string}>} 删除结果。
+     */
+    deleteMarketInstallHistory: (username, names) =>
+      electron.ipcRenderer.invoke('internal:delete-market-install-history', username, names),
+    /**
      * 将本机兼容的市场插件合并到当前账号记录。
      * @param {string} username 设置页显示的账号。
      * @returns {Promise<{added: number, failed: number, error?: string}>} 合并结果。
