@@ -31,6 +31,8 @@
         placeholder="搜索..."
         @input="handleSearchInput"
         @keydown="handleKeydown"
+        @keyup="handleKeyup"
+        @blur="modifierForwarder.clear"
       />
     </div>
 
@@ -176,6 +178,7 @@ import {
 } from '../../composables/useMainPushSetting'
 import AdaptiveIcon from '../common/AdaptiveIcon.vue'
 import { CommonKeyboardModifier, readModifiers } from '@renderer/utils/convertKeyboardEvent'
+import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
 import type { AiRequestStatus, AiRequestStatusChange } from '@shared/aiRequestStatus'
 
 const platform = ref<'darwin' | 'win32' | 'linux'>('darwin')
@@ -185,6 +188,13 @@ const pluginPath = ref('')
 const pluginLogo = ref<string | undefined>(undefined)
 const searchQuery = ref('')
 const subInputVisible = ref(true) // 子输入框是否可见
+
+// 分离窗口标题栏聚焦时，同步修饰键按下与抬起给插件。
+const modifierForwarder = createModifierForwarder(
+  (event) => window.electron.ipcRenderer.send('send-arrow-key', event),
+  () => subInputVisible.value
+)
+
 const isPinned = ref(false)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const aiRequestStatus = ref<AiRequestStatus>('idle') // AI 请求状态
@@ -551,6 +561,7 @@ onUnmounted(() => {
   cleanupCompactWindowHeaderListener?.()
   cleanupCompactWindowHeaderListener = null
   pluginUpdateRequestSequence += 1
+  modifierForwarder.clear()
 })
 
 // 窗口控制
@@ -681,6 +692,9 @@ function handleDblClick(): void {
  * @returns 无返回值。
  */
 function handleKeydown(event: KeyboardEvent): void {
+  // 先同步修饰键，保证插件能监听子输入框中的按下状态。
+  modifierForwarder.handleKeydown(event)
+
   // ESC 按原始长度判断待清空的内容，保证纯空白也同步通知插件。
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -719,6 +733,15 @@ function handleKeydown(event: KeyboardEvent): void {
     // 但仍然发送给插件（某些插件可能需要）
     sendArrowKeyToPlugin(event.key, modifiers)
   }
+}
+
+/**
+ * 处理子输入框的修饰键抬起，同步给插件以结束按下状态。
+ * @param event 键盘事件对象。
+ * @returns 无返回值。
+ */
+function handleKeyup(event: KeyboardEvent): void {
+  modifierForwarder.handleKeyup(event)
 }
 
 /**
