@@ -59,6 +59,7 @@ import {
   convertToElectronKeyboardEvent,
   readModifiers
 } from '@renderer/utils/convertKeyboardEvent'
+import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
 
 // FileItem 接口（从剪贴板管理器返回的格式）
 interface FileItem {
@@ -88,6 +89,22 @@ let removeAutoCheckUpdateChangedListener: (() => void) | null = null
 let removeSearchWallpaperListener: (() => void) | null = null
 let removeCompactMainWindowHeaderListener: (() => void) | null = null
 let removeHideMainWindowOnPluginEscListener: (() => void) | null = null
+
+// 子输入框持有焦点时，把修饰键按下与抬起同步给插件，使插件能监听 Shift/Ctrl/Alt/Meta。
+const modifierForwarder = createModifierForwarder(
+  (event) => window.ztools.sendInputEvent(event),
+  () => currentView.value === ViewMode.Plugin && Boolean(windowStore.currentPlugin)
+)
+
+/**
+ * 判断键盘事件是否来自子输入框。
+ * @param event 键盘事件对象。
+ * @returns 事件目标为子输入框时返回 true。
+ */
+function isSubInputEventTarget(event: KeyboardEvent): boolean {
+  return event.target instanceof HTMLInputElement && event.target.classList.contains('search-input')
+}
+
 // 粘贴的图片数据
 const pastedImageData = ref<string | null>(null)
 // 粘贴的文件数据
@@ -336,6 +353,8 @@ watch(currentView, (newView) => {
     return
   }
 
+  // 退出插件前清空宿主侧按键记录，避免状态残留。
+  modifierForwarder.clear()
   updateWindowHeight()
 })
 
@@ -348,6 +367,11 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
   // 如果正在输入法组合中,忽略所有键盘事件
   if (isComposing.value) {
     return
+  }
+
+  // 只转发子输入框收到的修饰键，避免插件自身持有焦点时重复发送。
+  if (isSubInputEventTarget(event)) {
+    modifierForwarder.handleKeydown(event)
   }
 
   // Cmd/Ctrl + D: 分离插件到独立窗口
@@ -489,6 +513,28 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
 
   // 其他键盘事件委托给 SearchResults 组件处理
   searchResultsRef.value?.handleKeydown(event)
+}
+
+/**
+ * 处理子输入框的修饰键抬起，同步给插件以结束按下状态。
+ * @param event 键盘事件对象。
+ * @returns 无返回值。
+ */
+function handleKeyup(event: KeyboardEvent): void {
+  if (isSubInputEventTarget(event)) {
+    modifierForwarder.handleKeyup(event)
+  }
+}
+
+/**
+ * 子输入框失焦时清空宿主侧按键记录，不合成 keyup 触发插件回焦。
+ * @param event 焦点事件。
+ * @returns 无返回值。
+ */
+function handleSubInputFocusout(event: FocusEvent): void {
+  if (event.target instanceof HTMLInputElement && event.target.classList.contains('search-input')) {
+    modifierForwarder.clear()
+  }
 }
 
 // 初始化
@@ -923,6 +969,10 @@ onMounted(async () => {
 
   // 全局键盘事件监听
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('keyup', handleKeyup)
+  // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
+  window.addEventListener('blur', modifierForwarder.clear)
+  window.addEventListener('focusout', handleSubInputFocusout)
   window.ztools.mainSearchReady()
 })
 
@@ -938,6 +988,10 @@ onUnmounted(() => {
   removeHideMainWindowOnPluginEscListener?.()
   removeHideMainWindowOnPluginEscListener = null
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keyup', handleKeyup)
+  window.removeEventListener('blur', modifierForwarder.clear)
+  window.removeEventListener('focusout', handleSubInputFocusout)
+  modifierForwarder.clear()
 })
 </script>
 
