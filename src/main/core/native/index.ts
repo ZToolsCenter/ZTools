@@ -196,11 +196,17 @@ interface NativeAddon {
    * - macOS: 使用模拟复制方法（Cmd+C）
    * 自动暂停 clipboardMonitor，防止误触发监听
    */
-  getSelectedContent: () => Array<
+  getSelectedContent: (
+    details?: SelectedContentDiagnostics
+  ) => Array<
     | { type: 'text'; data: string }
     | { type: 'file'; data: string[] }
     | { type: 'image'; data: string }
   >
+  getSelectedContentAsync?: (
+    details?: SelectedContentDiagnostics
+  ) => Promise<ReturnType<NativeAddon['getSelectedContent']>>
+  areModifierKeysPressed?: () => boolean
   launchCuiShell: (shell: string, workingDirectory: string) => boolean
   /** Provider 桥接：注册 JS 分发函数（原生线程经此反向调用 JS，如截图翻译的 OCR/翻译） */
   startProviderBridge?: (dispatcher: (type: string, inputJson: string, seq: number) => void) => void
@@ -268,6 +274,12 @@ interface ActiveWindowResult {
   hwnd?: number
   isFullscreen?: boolean
   error?: string
+}
+
+export interface SelectedContentDiagnostics {
+  status?: string
+  changeCountBefore?: number
+  changeCountAfter?: number
 }
 
 interface ClipboardFile {
@@ -474,6 +486,32 @@ export class WindowMonitor {
  * 窗口管理类
  */
 export class WindowManager {
+  /**
+   * 读取快捷键的选区，macOS 在后台等待剪贴板写入。
+   * @param details 可选的诊断信息接收对象。
+   * @returns 取得选区后解析为内容数组的 Promise。
+   */
+  static async captureSelectedContent(
+    details?: SelectedContentDiagnostics
+  ): Promise<ReturnType<NativeAddon['getSelectedContent']>> {
+    // 旧版原生模块以及其他平台沿用既有取词路径。
+    const native = addon as NativeAddon | null
+    if (platform === 'darwin' && native?.getSelectedContentAsync) {
+      return native.getSelectedContentAsync(details)
+    }
+    return WindowManager.getSelectedContent(details)
+  }
+
+  /**
+   * 读取 macOS 当前会话的修饰键状态，旧版原生模块由调用方回退。
+   * @returns 是否仍有修饰键按下，系统键态不可用时为 undefined。
+   */
+  static areModifierKeysPressed(): boolean | undefined {
+    // Windows 和 Linux 继续使用现有键盘监听。
+    if (platform !== 'darwin') return undefined
+    return (addon as NativeAddon | null)?.areModifierKeysPressed?.()
+  }
+
   /**
    * 为 Electron 窗口应用 Windows 原生亚克力。
    * @param hwnd Electron 返回的原生窗口句柄。
@@ -862,6 +900,7 @@ export class WindowManager {
    *
    * 在模拟复制时会自动暂停内部的 clipboardMonitor，防止误触发监听自身发起的事件
    *
+   * @param details macOS 可选的诊断对象，用于返回失败阶段和剪贴板计数。
    * @returns {Array<{type: string, data: any}>} 选中内容数组
    * - type: 'text' | 'file' | 'image'
    * - data: 根据类型不同：
@@ -885,7 +924,9 @@ export class WindowManager {
    *   }
    * });
    */
-  static getSelectedContent(): Array<
+  static getSelectedContent(
+    details?: SelectedContentDiagnostics
+  ): Array<
     | { type: 'text'; data: string }
     | { type: 'file'; data: string[] }
     | { type: 'image'; data: string }
@@ -893,7 +934,10 @@ export class WindowManager {
     if (platform === 'linux') {
       return []
     }
-    return (addon as NativeAddon).getSelectedContent()
+    // 诊断信息由 macOS 取词接口填充，Windows 继续沿用无参调用。
+    return platform === 'darwin'
+      ? (addon as NativeAddon).getSelectedContent(details)
+      : (addon as NativeAddon).getSelectedContent()
   }
 }
 

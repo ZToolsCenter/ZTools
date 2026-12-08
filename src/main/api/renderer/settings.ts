@@ -2,11 +2,13 @@ import { MainWindowClient, type MainWindowSource } from '../../common/mainWindow
 import { app, globalShortcut, ipcMain, nativeTheme } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { PluginManager } from '../../managers/pluginManager'
 
 // 共享API（主程序和插件都能用）
 import {
   OptimizedShortcutManager,
+  type SelectedContentDiagnostics,
   WindowManager as NativeWindowManager
 } from '../../core/native/index.js'
 import { getCurrentShortcut, getShortcutRegistrationError, updateShortcut } from '../../appMain.js'
@@ -746,6 +748,7 @@ export class SettingsAPI extends MainWindowClient {
       const config = this.globalShortcutConfigs.get(shortcut)
       const autoCopy = config?.autoCopy ?? false
       const preScreenshotOptimization = config?.preScreenshotOptimization ?? false
+      const shouldCapture = preparation.shouldCaptureSelectedText && autoCopy
 
       console.log(`[Settings] 快捷键触发: ${shortcut}`)
       console.log(`[Settings] 指令类型需要文本: ${preparation.shouldCaptureSelectedText}`)
@@ -755,9 +758,6 @@ export class SettingsAPI extends MainWindowClient {
       if (preScreenshotOptimization && !skipPrime) {
         primeScreenCaptureFrame()
       }
-
-      // 双重判断：指令类型需要文本 AND 用户启用自动复制
-      const shouldCapture = preparation.shouldCaptureSelectedText && autoCopy
 
       console.log(`[Settings] 最终是否执行取词: ${shouldCapture}`)
 
@@ -777,13 +777,30 @@ export class SettingsAPI extends MainWindowClient {
   }
 
   /**
-   * 获取当前选中内容并转换成快捷键启动上下文。
-   * 使用 native getSelectedContent() 方法，自动处理剪贴板暂停；调用前需等待修饰键释放。
+   * 等待快捷键修饰键释放，使模拟复制不会携带多余修饰键。
+   * @returns 修饰键在等待时限内释放时为 true。
+   */
+  private async waitForCopyModifiersReleased(): Promise<boolean> {
+    let pressed = NativeWindowManager.areModifierKeysPressed()
+    // macOS 直接查询系统键态，避免监听漏掉 keyup 后仍以为按键没有松开。
+    if (pressed === undefined) return doubleTapManager.waitForModifierKeysReleased()
+
+    const deadline = performance.now() + 1000
+    while (pressed && performance.now() < deadline) {
+      await delay(20)
+      pressed = NativeWindowManager.areModifierKeysPressed() ?? true
+    }
+    return !pressed
+  }
+
+  /**
+   * 等待修饰键释放，通过原生模块读取选区并转换为启动上下文。
+   * @returns 本次捕获的输入，取词失败时返回空上下文。
    */
   private async captureSelectedTextContext(): Promise<ShortcutLaunchContext> {
     console.log('[Settings] 开始捕获选中内容...')
     try {
-      const modifiersReleased = await doubleTapManager.waitForModifierKeysReleased()
+      const modifiersReleased = await this.waitForCopyModifiersReleased()
       if (!modifiersReleased) {
         console.warn('[Settings] 修饰键未在限定时间内抬起，跳过本次取词')
         return {
@@ -794,7 +811,16 @@ export class SettingsAPI extends MainWindowClient {
         }
       }
 
-      const contents = NativeWindowManager.getSelectedContent()
+      // 只记录阶段和耗时。剪贴板数据通过原启动上下文传给插件。
+      const diagnostics: SelectedContentDiagnostics = {}
+      const captureStart = performance.now()
+      const contents = await NativeWindowManager.captureSelectedContent(diagnostics)
+      if (Array.isArray(contents) && contents.length === 0 && diagnostics.status) {
+        console.warn('[Settings] macOS 本次未能取词', {
+          elapsedMs: Math.round(performance.now() - captureStart),
+          ...diagnostics
+        })
+      }
 
       // 防御性检查：确保 contents 是有效数组
       if (!Array.isArray(contents)) {
