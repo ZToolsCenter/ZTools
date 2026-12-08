@@ -29,6 +29,10 @@ export class PluginScreenAPI extends MainWindowClient {
     this.setupIPC()
   }
 
+  /**
+   * 注册插件的屏幕查询、坐标转换和截屏接口。
+   * @returns 无返回值。
+   */
   private setupIPC(): void {
     // 屏幕截图
     ipcMain.handle('screen-capture', () => screenCapture(this.mainWindow || undefined))
@@ -59,8 +63,8 @@ export class PluginScreenAPI extends MainWindowClient {
 
     // DIP 坐标转屏幕物理坐标
     ipcMain.on('dip-to-screen-point', (event, point: Electron.Point) => {
-      const p = screen.dipToScreenPoint(point)
-      event.returnValue = p
+      // macOS 等未提供转换方法的平台保留调用方的坐标。
+      event.returnValue = screen.dipToScreenPoint?.(point) ?? point
     })
 
     // DIP 区域转屏幕物理区域
@@ -85,8 +89,8 @@ export class PluginScreenAPI extends MainWindowClient {
 
     // 屏幕物理坐标转 DIP 坐标
     ipcMain.on('screen-to-dip-point', (event, point: Electron.Point) => {
-      const p = screen.screenToDipPoint(point)
-      event.returnValue = p
+      // 与反向转换保持一致，缺少原生方法时仍须同步回复。
+      event.returnValue = screen.screenToDipPoint?.(point) ?? point
     })
 
     // 获取桌面捕获源
