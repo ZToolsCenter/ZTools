@@ -27,6 +27,11 @@ import {
   normalizeMainWindowSleepSeconds
 } from '@shared/mainWindowSleep'
 import {
+  MAX_PLUGIN_CLOSE_DELAY_MS,
+  normalizePluginCloseDelay,
+  PLUGIN_CLOSE_DELAY_UNIT_MS
+} from '@shared/pluginCloseDelay'
+import {
   getDefaultWindowBackground,
   normalizeWindowBackground,
   type WindowBackground
@@ -258,6 +263,10 @@ const opacity = ref(1)
 const compactMainWindowHeader = ref(false)
 const mainWindowSleepEnabled = ref(false)
 const mainWindowSleepSeconds = ref(DEFAULT_MAIN_WINDOW_SLEEP_SECONDS)
+const pluginCloseDelay = ref(normalizePluginCloseDelay(undefined))
+const pluginCloseDelayMax = computed(() =>
+  Math.floor(MAX_PLUGIN_CLOSE_DELAY_MS / PLUGIN_CLOSE_DELAY_UNIT_MS[pluginCloseDelay.value.unit])
+)
 
 /**
  * 校验并保存用户提交的回收延时。
@@ -273,6 +282,33 @@ async function changeMainWindowSleepSeconds(event: Event): Promise<void> {
     return
   }
   mainWindowSleepSeconds.value = input.valueAsNumber
+  await saveSettings()
+}
+
+/**
+ * 保存输入的插件关闭时长，输入无效时恢复上次保存的数值。
+ * @param event 数值输入框提交的变更事件。
+ * @returns 保存完成后结束的 Promise。
+ */
+async function changePluginCloseDelayValue(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  // 使用同一时长上限，避免数值在主进程中被转换为无效定时器。
+  if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {
+    input.value = String(pluginCloseDelay.value.value)
+    error(`请输入 0 到 ${pluginCloseDelayMax.value} 之间的整数`)
+    return
+  }
+  pluginCloseDelay.value.value = input.valueAsNumber
+  await saveSettings()
+}
+
+/**
+ * 切换时长单位，并约束数值在该单位允许的范围内。
+ * @returns 保存完成后结束的 Promise。
+ */
+async function changePluginCloseDelayUnit(): Promise<void> {
+  // 更长的单位可能使当前数值超过可调度的最大时长。
+  pluginCloseDelay.value.value = Math.min(pluginCloseDelay.value.value, pluginCloseDelayMax.value)
   await saveSettings()
 }
 
@@ -1366,6 +1402,7 @@ async function loadSettings(): Promise<void> {
       opacity.value = data.opacity ?? 1
       mainWindowSleepEnabled.value = data.mainWindowSleepEnabled === true
       mainWindowSleepSeconds.value = normalizeMainWindowSleepSeconds(data.mainWindowSleepSeconds)
+      pluginCloseDelay.value = normalizePluginCloseDelay(data.pluginCloseDelay)
       compactMainWindowHeader.value = data.compactMainWindowHeader === true
       windowDefaultHeight.value = data.windowDefaultHeight ?? 541
       hotkey.value = data.hotkey ?? defaultHotkey.value
@@ -1460,6 +1497,7 @@ async function saveSettings(): Promise<void> {
       compactMainWindowHeader: compactMainWindowHeader.value,
       mainWindowSleepEnabled: mainWindowSleepEnabled.value,
       mainWindowSleepSeconds: mainWindowSleepSeconds.value,
+      pluginCloseDelay: { ...pluginCloseDelay.value },
       windowDefaultHeight: windowDefaultHeight.value,
       hotkey: hotkey.value,
       placeholder: placeholder.value,
@@ -2128,7 +2166,7 @@ onUnmounted(() => {
         <div class="setting-label">
           <span>隐藏主窗口后节省模式</span>
           <span class="setting-desc">
-            搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。主窗口内打开的插件会保留。
+            搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。搜索窗口会等待其中的插件退出。
           </span>
         </div>
         <div class="setting-control">
@@ -2204,6 +2242,37 @@ onUnmounted(() => {
             :options="availableAutoBackToSearchOptions"
             @change="handleAutoBackToSearchChange"
           />
+        </div>
+      </div>
+
+      <div class="setting-item">
+        <div class="setting-label">
+          <span>插件延时关闭时间</span>
+          <span class="setting-desc">
+            退出插件或隐藏主窗口后开始计时，继续使用时取消计时。设为 0 可停用。
+          </span>
+        </div>
+        <div class="setting-control plugin-close-delay-control">
+          <input
+            :value="pluginCloseDelay.value"
+            type="number"
+            class="input"
+            min="0"
+            :max="pluginCloseDelayMax"
+            step="1"
+            required
+            aria-label="插件延时关闭时间"
+            @change="changePluginCloseDelayValue"
+          />
+          <select
+            v-model="pluginCloseDelay.unit"
+            class="select"
+            aria-label="插件延时关闭单位"
+            @change="changePluginCloseDelayUnit"
+          >
+            <option value="seconds">秒</option>
+            <option value="minutes">分钟</option>
+          </select>
         </div>
       </div>
 
@@ -2597,6 +2666,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.plugin-close-delay-control {
+  flex-shrink: 0;
+  margin-inline-start: 12px;
+}
+
+.plugin-close-delay-control > .input,
+.plugin-close-delay-control > .select {
+  width: 90px;
+  min-width: 0;
 }
 
 .quick-actions-wrapper {

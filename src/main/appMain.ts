@@ -311,6 +311,7 @@ app.whenReady().then(async () => {
     // 通用设置是设备文档，隐藏期间修改或关闭模式也要立即调整定时器。
     storageManager.getDeviceDb().on('local-change', ({ docId }) => {
       if (docId !== 'ZTOOLS/settings-general') return
+      pluginManager.refreshPluginCloseTimers()
       windowManager.scheduleMainWindowSleep()
       superPanelManager.refreshSleepSettings()
       if (supportsWindowBackground) broadcastWindowBackground(readWindowBackground())

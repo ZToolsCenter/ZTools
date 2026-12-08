@@ -49,6 +49,10 @@ import {
   getPluginSessionPartition
 } from '../../shared/pluginRuntimeNamespace'
 import aiRequestStatusTracker from '../core/aiRequestStatusTracker'
+import {
+  normalizePluginCloseDelay,
+  PLUGIN_CLOSE_DELAY_UNIT_MS
+} from '../../shared/pluginCloseDelay'
 
 console.log('[Plugin] mainPreload', mainPreload)
 
@@ -58,6 +62,7 @@ const PLUGIN_LAUNCH_READY_TIMEOUT_MS = 15000
 // 搜索结果不能被慢插件长时间阻塞，mainPush 查询使用更短的等待。
 const PLUGIN_MAIN_PUSH_READY_TIMEOUT_MS = 5000
 const HEADLESS_FEATURE_TIMEOUT_MS = 30000
+const IDLE_CLOSE_RETRY_MS = 1000
 
 /**
  * 为插件视图注册外部链接拦截器
@@ -114,6 +119,7 @@ interface PluginViewInfo {
   isDevelopment?: boolean
   backgroundRunning?: boolean // plugin.json pluginSetting.backgroundRunning，后台不节流
   single?: boolean // plugin.json pluginSetting.single, true/默认 = 单例不可多开, false = 允许多开
+  idleClose?: { since: number; timer?: NodeJS.Timeout }
 }
 
 interface PluginLaunchRequest {
@@ -429,6 +435,7 @@ export class PluginManager extends MainWindowClient {
   private pluginLastEnterState: Map<string, PluginLastEnterState> = new Map()
   private preloadTasks = new Map<string, Promise<void>>()
   private activeScheduledCalls = new Set<string>()
+  private activePluginCalls = new WeakMap<WebContents, number>()
 
   /**
    * 获取插件默认高度
@@ -733,6 +740,7 @@ export class PluginManager extends MainWindowClient {
     )
       return
 
+    this.cancelPluginClose(plugin)
     this.mainWindow.contentView.addChildView(view)
     this.pluginView = view
     this.currentPluginPath = plugin.path
@@ -740,6 +748,8 @@ export class PluginManager extends MainWindowClient {
     this.applyBackgroundThrottlingByPolicy(view, plugin.path, false)
     // 提交后到事件发送之间没有异步让步，避免其它请求插入共享状态修改。
     this.processPluginMode(plugin, request, mode)
+    // 启动过程中隐藏了主窗口时，原生 hide 事件可能早于视图挂载。
+    if (!this.mainWindow.isVisible()) this.startPluginClose(plugin)
     this.sendPluginLoadedEvent(plugin.name, plugin.path)
     this.forceRepaintView(view)
     console.log('[Plugin] 已进入:', { requestId: request.id, pluginPath: plugin.path })
@@ -816,6 +826,7 @@ export class PluginManager extends MainWindowClient {
       // 只释放崩溃实例，后台旧实例退出不能向当前其它插件发送退出通知。
       const index = this.pluginViews.findIndex((v) => v.view === view)
       if (index !== -1) {
+        this.cancelPluginClose(this.pluginViews[index])
         this.pluginViews.splice(index, 1)
         this.pluginLastEnterState.delete(pluginPath)
         console.log('[Plugin] 已从缓存中移除崩溃的插件:', pluginPath)
@@ -856,7 +867,7 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 隐藏当前已挂载视图并保留缓存，不取消其它待完成的启动请求。
+   * 隐藏当前已挂载视图并处理退出后的回收，不取消其它待完成的启动请求。
    * @returns 无返回值
    */
   private hideCurrentPluginView(): void {
@@ -870,9 +881,7 @@ export class PluginManager extends MainWindowClient {
         sendPluginLifecycle(pluginView, 'PluginOut', false)
       }
 
-      // 获取插件名称
-      const cached = this.pluginViews.find((v) => v.path === currentPath)
-      const pluginName = cached?.name
+      const cached = this.pluginViews.find((v) => v.view === pluginView)
 
       // 先清除悬停，再移除并缓存视图，防止重新挂载后出现旧高亮。
       clearWebContentsHover(pluginView.webContents)
@@ -888,28 +897,127 @@ export class PluginManager extends MainWindowClient {
       // 通知渲染进程插件已关闭
       this.mainWindow.webContents.send('plugin-closed')
 
-      // 检查是否需要终止插件
-      if (pluginName && currentPath) {
-        if (pluginWindowManager.hasWindowsByPlugin(currentPath)) {
-          console.log(`[Plugin] 插件 ${pluginName} 还有打开的子窗口，暂不终止进程`)
-        } else {
-          this.checkAndKillPlugin(pluginName, currentPath)
-        }
-      }
+      if (cached) this.handlePluginViewExit(cached)
     }
   }
 
-  // 检查并终止插件
-  private checkAndKillPlugin(pluginName: string, pluginPath: string): void {
+  /**
+   * 优先应用该插件的退出即终止设置，否则安排延时关闭。
+   * @param plugin 已退出主窗口的视图实例。
+   * @returns 无返回值。
+   */
+  private handlePluginViewExit(plugin: PluginViewInfo): void {
     try {
       const data = api.dbGet('out-kill-plugin')
-      if (Array.isArray(data) && data.includes(pluginName)) {
-        console.log(`插件 ${pluginName} 配置为退出后立即结束，销毁 view`)
-        this.killPlugin(pluginPath)
+      if (
+        Array.isArray(data) &&
+        data.includes(plugin.name) &&
+        !pluginWindowManager.hasWindowsByPlugin(plugin.path)
+      ) {
+        this.killPlugin(plugin.path)
+        return
       }
     } catch (error) {
       console.log('[Plugin] 读取 outKillPlugin 配置失败:', error)
     }
+    this.startPluginClose(plugin)
+  }
+
+  /**
+   * 依据主窗口的实际可见状态开始或取消当前插件的关闭计时。
+   * @param visible 主窗口当前是否显示。
+   * @returns 无返回值。
+   */
+  public onMainWindowVisibilityChanged(visible: boolean): void {
+    const plugin = this.pluginViews.find((item) => item.view === this.pluginView)
+    if (!plugin) return
+    // 呼出搜索页时没有附着的插件，已经退出的其它实例继续各自计时。
+    if (visible) this.cancelPluginClose(plugin)
+    else this.startPluginClose(plugin)
+  }
+
+  /**
+   * 保存设置后，按插件原本退出或隐藏的时间重新计算期限。
+   * @returns 无返回值。
+   */
+  public refreshPluginCloseTimers(): void {
+    const delay = this.getPluginCloseDelayMs()
+    for (const plugin of this.pluginViews) this.schedulePluginClose(plugin, delay)
+  }
+
+  /**
+   * 读取当前设备的插件关闭延时。
+   * @returns 毫秒数，零表示停用。
+   */
+  private getPluginCloseDelayMs(): number {
+    const delay = normalizePluginCloseDelay(databaseAPI.dbGet('settings-general')?.pluginCloseDelay)
+    return delay.value * PLUGIN_CLOSE_DELAY_UNIT_MS[delay.unit]
+  }
+
+  /**
+   * 开始计算该实例的连续闲置时间。
+   * @param plugin 已退出或随宿主隐藏的插件实例。
+   * @returns 无返回值。
+   */
+  private startPluginClose(plugin: PluginViewInfo): void {
+    // 隐藏后触发自动返回搜索时，沿用第一次隐藏的时间。
+    if (plugin.idleClose || plugin.view.webContents.isDestroyed()) return
+    plugin.idleClose = { since: Date.now() }
+    this.schedulePluginClose(plugin, this.getPluginCloseDelayMs())
+  }
+
+  /**
+   * 设置或更新一个闲置实例的关闭期限。
+   * @param plugin 插件实例。
+   * @param delay 当前配置的延时毫秒数。
+   * @returns 无返回值。
+   */
+  private schedulePluginClose(plugin: PluginViewInfo, delay: number): void {
+    const idle = plugin.idleClose
+    if (!idle) return
+    clearTimeout(idle.timer)
+    idle.timer = undefined
+    if (!delay) return
+
+    const remaining = Math.max(0, idle.since + delay - Date.now())
+    idle.timer = setTimeout(() => this.closeIdlePlugin(plugin), remaining)
+    idle.timer.unref()
+  }
+
+  /**
+   * 清理不再闲置或已离开缓存的插件实例的关闭计时。
+   * @param plugin 插件实例。
+   * @returns 无返回值。
+   */
+  private cancelPluginClose(plugin: PluginViewInfo): void {
+    clearTimeout(plugin.idleClose?.timer)
+    plugin.idleClose = undefined
+  }
+
+  /**
+   * 关闭已到期且没有正在执行功能或打开子窗口的缓存实例。
+   * @param plugin 计时器对应的原实例。
+   * @returns 无返回值。
+   */
+  private closeIdlePlugin(plugin: PluginViewInfo): void {
+    const idle = plugin.idleClose
+    if (!idle || !this.pluginViews.includes(plugin)) return
+    const isCurrent = this.pluginView === plugin.view
+    if (plugin.view.webContents.isDestroyed() || (isCurrent && this.mainWindow?.isVisible())) {
+      this.cancelPluginClose(plugin)
+      return
+    }
+    if (
+      (!isCurrent && this.activeLaunch?.pluginPath === plugin.path) ||
+      this.activePluginCalls.has(plugin.view.webContents) ||
+      pluginWindowManager.hasWindowsByPlugin(plugin.path)
+    ) {
+      // 已经开始的打开请求、后台调用和子窗口继续使用原实例，空闲后再检查。
+      idle.timer = setTimeout(() => this.closeIdlePlugin(plugin), IDLE_CLOSE_RETRY_MS)
+      idle.timer.unref()
+      return
+    }
+    if (this.killPlugin(plugin.path) && isCurrent) windowManager.notifyBackToSearch()
   }
 
   /**
@@ -1271,7 +1379,9 @@ export class PluginManager extends MainWindowClient {
 
       if (index !== -1) {
         // 插件在主窗口中运行
-        const { view } = this.pluginViews[index]
+        const plugin = this.pluginViews[index]
+        const { view } = plugin
+        this.cancelPluginClose(plugin)
 
         // 发送插件退出事件（isKill=true 表示进程结束），并给 renderer 一个短暂处理窗口。
         this.dispatchPluginOutBeforeClose(view, true)
@@ -1350,7 +1460,9 @@ export class PluginManager extends MainWindowClient {
     this.releaseMainWindowLaunch()
     this.preloadTasks.clear()
     console.log('[Plugin] killAllPlugins 开始:', { total: this.pluginViews.length })
-    for (const { view, path } of this.pluginViews) {
+    for (const plugin of this.pluginViews) {
+      const { view, path } = plugin
+      this.cancelPluginClose(plugin)
       try {
         // 发送插件退出事件（isKill=true 表示进程结束）
         this.dispatchPluginOutBeforeClose(view, true)
@@ -1662,6 +1774,7 @@ export class PluginManager extends MainWindowClient {
     if (contents.isDestroyed()) return Promise.resolve(fallback)
     const callId = Date.now() + '_' + Math.random().toString(36).slice(2)
     const channel = resultPrefix + callId
+    const release = this.retainPluginCall(contents)
     return new Promise((resolve) => {
       /**
        * 清理所有终止路径的资源并交付结果。
@@ -1672,6 +1785,7 @@ export class PluginManager extends MainWindowClient {
         clearTimeout(timer)
         contents.ipc.removeListener(channel, handler)
         contents.removeListener('destroyed', destroyed)
+        release()
         resolve(value)
       }
       const handler = (_event: Electron.IpcMainEvent, value: T): void => finish(value)
@@ -1685,6 +1799,20 @@ export class PluginManager extends MainWindowClient {
         finish(fallback)
       }
     })
+  }
+
+  /**
+   * 将宿主投递的调用记为正在使用该插件实例。
+   * @param contents 执行调用的插件页面。
+   * @returns 调用结束时释放计数的回调。
+   */
+  private retainPluginCall(contents: WebContents): () => void {
+    this.activePluginCalls.set(contents, (this.activePluginCalls.get(contents) ?? 0) + 1)
+    return () => {
+      const remaining = (this.activePluginCalls.get(contents) ?? 0) - 1
+      if (remaining > 0) this.activePluginCalls.set(contents, remaining)
+      else this.activePluginCalls.delete(contents)
+    }
   }
 
   /**
@@ -1859,6 +1987,7 @@ export class PluginManager extends MainWindowClient {
     // 定时任务只接收本次投递所用主文档的回复。
     const ipc = taskId ? contents.mainFrame.ipc : contents.ipc
     if (taskId) this.activeScheduledCalls.add(taskId)
+    const release = this.retainPluginCall(contents)
     return new Promise((resolve, reject) => {
       /**
        * 释放该调用关联的监听和运行标记。
@@ -1871,6 +2000,7 @@ export class PluginManager extends MainWindowClient {
         contents.removeListener('destroyed', closed)
         contents.removeListener('render-process-gone', closed)
         if (taskId) this.activeScheduledCalls.delete(taskId)
+        release()
       }
       const reply = (
         _event: Electron.IpcMainEvent,
@@ -2253,7 +2383,8 @@ export class PluginManager extends MainWindowClient {
       // macOS 已迁移页面，其余平台仍在标题栏加载完成后挂载正文。
       if (process.platform !== 'darwin') this.mainWindow.contentView.removeChildView(cached.view)
 
-      // 从缓存中移除
+      // 分离窗口有自己的生命周期，原主窗口的延时关闭不再适用。
+      this.cancelPluginClose(cached)
       const index = this.pluginViews.findIndex((v) => v.path === this.currentPluginPath)
       if (index !== -1) {
         this.pluginViews.splice(index, 1)

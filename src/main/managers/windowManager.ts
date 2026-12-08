@@ -668,6 +668,7 @@ class WindowManager {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.cancelWindowsHotkeyFocus()
       this.cancelSummonBlur()
+      pluginManager.onMainWindowVisibilityChanged(false)
       this.sleep.hide()
     })
     host.once('closed', () => {
@@ -675,11 +676,12 @@ class WindowManager {
       if (this.mainWindow === host) this.cancelSummonBlur()
     })
     /**
-     * 在主窗口正式显示时重置休眠计时并记录显示时间。
+     * 在主窗口正式显示时取消回收计时并记录显示时间。
      * @returns 无返回值。
      */
     host.on('show', () => {
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
+      pluginManager.onMainWindowVisibilityChanged(true)
       this.sleep.reset()
       this.lastShownAt = Date.now()
     })
