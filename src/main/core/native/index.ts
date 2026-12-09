@@ -1,9 +1,10 @@
 import os from 'os'
 import path from 'path'
 import { execSync, fork, spawnSync } from 'child_process'
-import { app, clipboard } from 'electron'
+import { app, clipboard, screen } from 'electron'
 import macZToolsNative from '../../../../resources/lib/mac/ztools_native.node?asset'
 import winZToolsNative from '../../../../resources/lib/win/ztools_native.node?asset'
+import globalInputManager from '../globalInputManager.js'
 
 // 原生日志默认关闭：只有设置里的调试控制台开启时才向临时目录写入日志
 // （NativeLogger.setEnabled 联动）。必须在下方 require 原生模块之前设置——
@@ -902,9 +903,27 @@ export class WindowManager {
  */
 export type MouseMonitorResult = { shouldBlock?: boolean } | void
 
+// uiohook 鼠标按键编号：1=左，2=右，3=中，4=后退，5=前进。
+const UIOHOOK_MOUSE_BUTTONS: Record<MouseButtonType, number> = {
+  middle: 3,
+  right: 2,
+  back: 4,
+  forward: 5
+}
+
+// 超级面板在 Linux 下通过该消费者身份共享 uiohook 全局鼠标监听。
+const MOUSE_MONITOR_CONSUMER = 'super-panel-mouse-monitor'
+
 export class MouseMonitor {
-  private static _callback: (() => MouseMonitorResult) | null = null
+  private static _callback: ((cursor?: { x: number; y: number }) => MouseMonitorResult) | null =
+    null
   private static _isMonitoring = false
+  private static _linuxButtonNumber = 0
+  private static _linuxLongPressMs = 0
+  private static _linuxTimer: NodeJS.Timeout | null = null
+  private static _linuxPressActive = false
+  // Linux 下记录按压位置，供触发时定位面板（screen.getCursorScreenPoint 可能失真）。
+  private static _linuxPoint: { x: number; y: number } | null = null
 
   /**
    * 启动鼠标监控
@@ -913,14 +932,14 @@ export class MouseMonitor {
    *   - 0: 监听点击（mouseUp 时触发）
    *   - >0: 监听长按（按住达到该时长后触发）
    *   - 注意：'right' 只支持长按（longPressMs 必须 > 0）
-   * @param callback - 鼠标事件回调函数
+   * @param callback - 鼠标事件回调函数；Linux 下会收到触发位置坐标
    * - 返回值: 无返回值或 { shouldBlock?: boolean }
    *   - shouldBlock: true 时 C++ 侧拦截原始鼠标事件，不传递给目标窗口
    */
   static start(
     buttonType: MouseButtonType,
     longPressMs: number,
-    callback: () => MouseMonitorResult
+    callback: (cursor?: { x: number; y: number }) => MouseMonitorResult
   ): void {
     if (MouseMonitor._isMonitoring) {
       throw new Error('Mouse monitor is already running')
@@ -946,6 +965,8 @@ export class MouseMonitor {
     MouseMonitor._callback = callback
     MouseMonitor._isMonitoring = true
     if (platform === 'linux') {
+      // Linux 无原生 addon，改用 uiohook 全局鼠标事件实现按压/长按触发。
+      MouseMonitor.startLinuxMonitor(buttonType, longPressMs)
       return
     }
     ;(addon as NativeAddon).startMouseMonitor(buttonType, longPressMs, () => {
@@ -956,6 +977,118 @@ export class MouseMonitor {
   }
 
   /**
+   * 在 Linux 下用 uiohook 全局鼠标事件实现触发。
+   * 长按模式到达阈值即触发；点击模式在抬起时触发一次。
+   * @param buttonType 触发按钮类型。
+   * @param longPressMs 长按阈值，0 表示点击触发。
+   * @returns 无返回值。
+   */
+  private static startLinuxMonitor(buttonType: MouseButtonType, longPressMs: number): void {
+    MouseMonitor._linuxButtonNumber = UIOHOOK_MOUSE_BUTTONS[buttonType]
+    MouseMonitor._linuxLongPressMs = longPressMs
+    MouseMonitor._linuxPressActive = false
+
+    globalInputManager.on(MOUSE_MONITOR_CONSUMER, 'mousedown', (event) => {
+      if (Number(event.button) !== MouseMonitor._linuxButtonNumber) return
+      // 记录按压位置：uiohook 坐标为屏幕像素，与 Electron 在 scale=1 时一致。
+      MouseMonitor._linuxPoint = { x: event.x, y: event.y }
+      // 上一次抬起事件可能丢失：清理残留长按计时后按新的按压处理。
+      if (MouseMonitor._linuxPressActive && MouseMonitor._linuxTimer) {
+        clearTimeout(MouseMonitor._linuxTimer)
+        MouseMonitor._linuxTimer = null
+      }
+      MouseMonitor._linuxPressActive = true
+
+      if (MouseMonitor._linuxLongPressMs > 0) {
+        MouseMonitor._linuxTimer = setTimeout(() => {
+          MouseMonitor._linuxTimer = null
+          MouseMonitor.fireLinuxTrigger()
+        }, MouseMonitor._linuxLongPressMs)
+      }
+    })
+
+    globalInputManager.on(MOUSE_MONITOR_CONSUMER, 'mouseup', (event) => {
+      if (Number(event.button) !== MouseMonitor._linuxButtonNumber) return
+      const pressed = MouseMonitor._linuxPressActive
+      MouseMonitor._linuxPressActive = false
+
+      // 长按未达阈值就松开：取消本次触发。
+      if (MouseMonitor._linuxTimer) {
+        clearTimeout(MouseMonitor._linuxTimer)
+        MouseMonitor._linuxTimer = null
+        return
+      }
+
+      // 点击模式：抬起时触发一次。
+      if (MouseMonitor._linuxLongPressMs <= 0 && pressed) {
+        MouseMonitor.fireLinuxTrigger()
+      }
+    })
+
+    globalInputManager.acquire(MOUSE_MONITOR_CONSUMER)
+    console.log(`[MouseMonitor] Linux 全局鼠标监听已启动: ${buttonType}, ${longPressMs}ms`)
+  }
+
+  /**
+   * 释放 Linux 全局鼠标监听并清理按压状态。
+   * @returns 无返回值。
+   */
+  private static stopLinuxMonitor(): void {
+    if (MouseMonitor._linuxTimer) {
+      clearTimeout(MouseMonitor._linuxTimer)
+      MouseMonitor._linuxTimer = null
+    }
+    MouseMonitor._linuxPressActive = false
+    MouseMonitor._linuxPoint = null
+    globalInputManager.release(MOUSE_MONITOR_CONSUMER)
+  }
+
+  /**
+   * 将 uiohook 的物理像素坐标换算为 Electron 的 DIP 坐标。
+   * @param point uiohook 提供的 X11 屏幕物理像素坐标。
+   * @returns 与窗口 setPosition 坐标系一致的 DIP 坐标。
+   */
+  private static toDipPoint(point: { x: number; y: number }): { x: number; y: number } {
+    // 按物理矩形匹配所在显示器，再用其缩放因子还原 DIP。
+    for (const display of screen.getAllDisplays()) {
+      const scale = display.scaleFactor || 1
+      const originX = display.bounds.x * scale
+      const originY = display.bounds.y * scale
+      const width = display.bounds.width * scale
+      const height = display.bounds.height * scale
+      if (
+        point.x >= originX &&
+        point.x < originX + width &&
+        point.y >= originY &&
+        point.y < originY + height
+      ) {
+        return {
+          x: display.bounds.x + Math.round((point.x - originX) / scale),
+          y: display.bounds.y + Math.round((point.y - originY) / scale)
+        }
+      }
+    }
+
+    // 未命中任何显示器时按主屏缩放换算，保证仍落在可视范围。
+    const scale = screen.getPrimaryDisplay().scaleFactor || 1
+    return { x: Math.round(point.x / scale), y: Math.round(point.y / scale) }
+  }
+
+  /**
+   * 触发已注册的鼠标回调。Linux 无法拦截原始事件，故忽略 shouldBlock 返回值。
+   * @returns 无返回值。
+   */
+  private static fireLinuxTrigger(): void {
+    try {
+      // 携带换算为 DIP 的按压坐标，主进程据此把面板放到光标处。
+      const point = MouseMonitor._linuxPoint
+      MouseMonitor._callback?.(point ? MouseMonitor.toDipPoint(point) : undefined)
+    } catch (error) {
+      console.error('[MouseMonitor] Linux 鼠标回调执行失败:', error)
+    }
+  }
+
+  /**
    * 停止鼠标监控
    */
   static stop(): void {
@@ -963,7 +1096,9 @@ export class MouseMonitor {
       return
     }
 
-    if (platform !== 'linux') {
+    if (platform === 'linux') {
+      MouseMonitor.stopLinuxMonitor()
+    } else {
       ;(addon as NativeAddon).stopMouseMonitor()
     }
     MouseMonitor._isMonitoring = false

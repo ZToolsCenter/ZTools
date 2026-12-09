@@ -64,6 +64,7 @@ class SuperPanelManager extends MainWindowClient {
   private readonly sleep = new HiddenWindowSleep(() => this.destroyHiddenPanel())
   private pendingMouseTrigger: number | null = null
   private windowReady = false
+  private initialized = false
   private isPreparingMacSpace = false
   private pendingMessages: Array<{ channel: string; data: any }> = []
   private windowCommandRequestId = 0
@@ -90,6 +91,8 @@ class SuperPanelManager extends MainWindowClient {
     this.mainWindow = mainWindow
     this.setupIPC()
     this.loadConfig()
+    // 指令服务与 IPC 就绪后才允许手动触发创建面板。
+    this.initialized = true
   }
 
   /**
@@ -216,8 +219,8 @@ class SuperPanelManager extends MainWindowClient {
     }
 
     try {
-      MouseMonitor.start(this.config.mouseButton, this.config.longPressMs, () => {
-        return this.onMouseTrigger()
+      MouseMonitor.start(this.config.mouseButton, this.config.longPressMs, (cursor) => {
+        return this.onMouseTrigger(cursor)
       })
       console.log(
         `[SuperPanel] 超级面板鼠标监听已启动: ${this.config.mouseButton}, ${this.config.longPressMs}ms`
@@ -276,12 +279,13 @@ class SuperPanelManager extends MainWindowClient {
 
   /**
    * 捕获触发位置与窗口，并异步读取选区生成独立面板会话。
+   * @param cursorOverride 全局鼠标事件提供的真实屏幕坐标（Linux 下优先使用）
    * @returns 供原生鼠标监听器使用的触发结果
    */
-  private onMouseTrigger(): MouseMonitorResult {
+  private onMouseTrigger(cursorOverride?: { x: number; y: number }): MouseMonitorResult {
     try {
-      // 1. 记录鼠标位置
-      const cursorPoint = screen.getCursorScreenPoint()
+      // 1. 记录鼠标位置：优先使用鼠标事件的真实坐标，避免 Linux 下取到固定值。
+      const cursorPoint = cursorOverride ?? screen.getCursorScreenPoint()
 
       // 1.5. 记录触发前的窗口信息
       // 优先使用 getActiveWindow() 实时获取前台窗口（更准确），回退到缓存的窗口信息
@@ -317,6 +321,28 @@ class SuperPanelManager extends MainWindowClient {
       console.error('[SuperPanel] 超级面板触发失败:', error)
       return { shouldBlock: false }
     }
+  }
+
+  /**
+   * 在光标位置直接弹出超级面板，供没有全局鼠标钩子的平台（如 Linux）
+   * 通过托盘菜单或系统快捷键触发。
+   * @returns 无返回值。
+   */
+  openAtCursor(): void {
+    // 未完成初始化时不处理，避免在指令服务就绪前创建面板。
+    if (!this.initialized) return
+
+    // 与鼠标触发一致：先记录触发前的窗口信息，再异步生成面板会话。
+    const cursorPoint = screen.getCursorScreenPoint()
+    const cachedWindow = clipboardManager.getCurrentWindow()
+    const activeWindow = WindowManager.getActiveWindow()
+    const windowInfo = activeWindow ? { ...cachedWindow, ...activeWindow } : cachedWindow
+    this.currentWindowInfo = this.enrichFileLocationWindowInfo(windowInfo ?? null)
+
+    const triggerId = ++this.panelRequestId
+    this.discardPendingMessages()
+    this.pendingMouseTrigger = triggerId
+    void this.onMouseTriggerAsync(cursorPoint, triggerId)
   }
 
   /**
