@@ -996,6 +996,15 @@ class WindowManager {
     const linuxShortcutItems: Electron.MenuItemConstructorOptions[] = platform.isLinux
       ? [
           {
+            label: '打开超级面板',
+            click: () => {
+              // 动态引入，避免与 superPanelManager 形成循环依赖。
+              void import('../core/superPanelManager')
+                .then((module) => module.default.openAtCursor())
+                .catch((error) => console.error('[Tray] 打开超级面板失败:', error))
+            }
+          },
+          {
             label: '安装系统唤出快捷键…',
             click: () => {
               void this.installLinuxShortcut()

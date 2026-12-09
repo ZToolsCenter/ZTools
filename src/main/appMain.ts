@@ -133,6 +133,18 @@ app.on('second-instance', (_event, argv) => {
 
   if (focusAccessibilityPermissionWindow()) return
 
+  // --super-panel：无全局鼠标钩子的平台（如 Linux）可通过系统快捷键再次启动本程序，
+  // 在光标位置直接弹出超级面板。
+  if (argv.includes('--super-panel')) {
+    if (applicationInitialized && !dndManager.shouldIgnoreHotkeys()) {
+      console.log('[Main] 收到 --super-panel，在光标处弹出超级面板')
+      superPanelManager.openAtCursor()
+    } else {
+      console.log('[Main] 收到 --super-panel，但应用尚未初始化或处于游戏模式，忽略')
+    }
+    return
+  }
+
   // --toggle：由系统级快捷键（Linux 下 GNOME 自定义快捷键）再次启动本程序时传入，
   // 语义是「显示/隐藏切换」而非「总是显示」
   if (argv.includes('--toggle')) {
