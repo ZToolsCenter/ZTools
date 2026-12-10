@@ -343,7 +343,6 @@ const windowBackgroundOptions = [
   { mode: 'dark', label: '暗黑模式窗口背景色' }
 ] as const
 let previewedWindowBackgroundMode: keyof WindowBackground | null = null
-
 // 主搜索窗口壁纸保存宿主管理的本地副本，用户原始文件保持不变
 const searchWallpaper = ref<SearchWallpaperConfig | null>(null)
 const searchWallpaperPreviewFailed = ref(false)
@@ -1763,7 +1762,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="setting-item window-opacity-setting">
+      <div v-if="platform !== 'linux'" class="setting-item window-opacity-setting">
         <div class="setting-label">
           <span>窗口不透明度</span>
           <span class="setting-desc">调整窗口的透明度</span>
@@ -1780,7 +1779,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <template v-if="platform === 'darwin' || platform === 'win32'">
+      <template v-if="platform === 'darwin' || platform === 'win32' || platform === 'linux'">
         <div v-for="{ mode, label } in windowBackgroundOptions" :key="mode" class="setting-item">
           <label class="setting-label" :for="`window-background-${mode}`">
             <span>{{ label }}</span>
@@ -1802,7 +1801,7 @@ onUnmounted(() => {
                 :value="getWindowBackgroundAlpha(mode)"
                 :aria-label="`${label}不透明度`"
                 type="range"
-                min="0"
+                :min="platform === 'linux' ? 77 : 0"
                 max="255"
                 @input="updateWindowBackground(mode, $event)"
                 @change="saveWindowBackground(mode)"
@@ -1823,6 +1822,10 @@ onUnmounted(() => {
           </div>
         </div>
       </template>
+
+      <p v-if="platform === 'linux'" class="setting-desc linux-blur-hint">
+        降低不透明度会为窗口加上毛玻璃模糊（X11 桌面），拖动时背景会跟着窗口移动。
+      </p>
 
       <div class="setting-item wallpaper-setting-item">
         <div class="setting-label">
@@ -2660,6 +2663,12 @@ onUnmounted(() => {
 .setting-desc {
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.linux-blur-hint {
+  margin: -4px 0 4px;
+  padding-inline-start: 2px;
+  line-height: 1.5;
 }
 
 .setting-control {

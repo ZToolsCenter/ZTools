@@ -63,6 +63,11 @@ body::-webkit-scrollbar {
   --bg-color: #f4f4f4;
 }
 
+/* Linux 宿主使用透明窗口，设置页正文透出宿主窗口的明暗叠色。 */
+.os-linux:root {
+  --bg-color: transparent;
+}
+
 /* Windows 下根据 data-material 属性应用不同材质样式 */
 .os-windows[data-material='mica'] {
   --bg-color: transparent;

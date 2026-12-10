@@ -5,6 +5,9 @@
     @keydown="handleKeydown"
     @click.capture="guardDragClick"
   >
+    <!-- Linux 毛玻璃：模糊层在最底、着色层其上，正文内容再其上层 -->
+    <div class="window-blur-layer" aria-hidden="true"></div>
+    <div class="window-tint-layer" aria-hidden="true"></div>
     <!-- 宫格模式：无剪贴板数据，显示固定指令 -->
     <template v-if="mode === 'pinned'">
       <!-- 头部：头像 + 超级面板标题 -->
@@ -1658,11 +1661,63 @@ onUnmounted(() => {
   height: 100vh;
   display: flex;
   flex-direction: column;
+  /* Linux 毛玻璃：背景由着色层承担，面板自身透明以便透出模糊层。 */
   background: var(--bg-color);
   border-radius: 10px;
   overflow: hidden;
   outline: none;
   user-select: none;
+  position: relative;
+  isolation: isolate;
+}
+
+/* Linux 下背景交给着色层，面板自身透明以便透出模糊层。 */
+.os-linux .super-panel {
+  background: transparent;
+}
+
+/* Linux 毛玻璃层：与主窗口一致，模糊层在最底、着色层其上。 */
+.window-blur-layer,
+.window-tint-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: -1;
+}
+
+.window-blur-layer {
+  left: calc(-1 * var(--window-blur-bleed, 0px));
+  top: calc(-1 * var(--window-blur-bleed, 0px));
+  right: calc(-1 * var(--window-blur-bleed, 0px));
+  bottom: calc(-1 * var(--window-blur-bleed, 0px));
+  background-image: var(--window-blur-image, none);
+  background-size: var(--window-blur-size, 100% 100%);
+  background-position: var(--window-blur-position, 0 0);
+  background-repeat: no-repeat;
+  filter: blur(var(--window-blur-radius, 0px));
+  -webkit-filter: blur(var(--window-blur-radius, 0px));
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  will-change: opacity;
+}
+
+/* 只在拿到快照时显示模糊层。 */
+.os-linux[data-window-blur='on'] .window-blur-layer {
+  opacity: 1;
+}
+
+/* 着色层承载用户设置的 RGBA 叠色，默认隐藏，仅 Linux 显示。 */
+.window-tint-layer {
+  display: none;
+  background-color: var(--bg-color);
+}
+
+.os-linux .window-tint-layer {
+  display: block;
 }
 
 /* ========== 头部 ========== */

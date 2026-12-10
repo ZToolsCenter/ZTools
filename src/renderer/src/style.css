@@ -43,6 +43,21 @@ body::-webkit-scrollbar {
   --bg-color: #f4f4f4;
 }
 
+/* Linux 使用透明窗口，正文叠色随用户设置的明暗背景色与不透明度变化。 */
+.os-linux:root {
+  --bg-color: var(--window-background-light, #f4f4f4ff);
+}
+
+/* Linux 透明窗口：body 让位给模糊层与着色层，着色层承载 RGBA 叠色。 */
+.os-linux body {
+  background-color: transparent;
+}
+
+/* 让模糊层/着色层的绝对定位以窗口为参照。 */
+.os-linux #app {
+  position: relative;
+}
+
 /* Windows 下根据 data-material 属性应用不同材质样式 */
 .os-windows[data-material='mica'] {
   --bg-color: transparent;
@@ -129,6 +144,11 @@ body::-webkit-scrollbar {
   /* Windows 暗色模式下默认使用普通背景色 */
   .os-windows:root {
     --bg-color: #303133;
+  }
+
+  /* Linux 暗色模式下正文叠色同样跟随用户设置。 */
+  .os-linux:root {
+    --bg-color: var(--window-background-dark, #303133ff);
   }
 
   /* Windows 暗色模式下根据 data-material 属性应用不同材质样式 */
@@ -247,6 +267,13 @@ html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acryl
 }
 
 .os-windows body {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Linux 透明窗口用同样的圆角，避免叠色露出直角。 */
+.os-linux #app,
+.os-linux body {
   border-radius: 8px;
   overflow: hidden;
 }

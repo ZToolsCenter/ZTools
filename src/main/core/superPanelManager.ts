@@ -2,7 +2,7 @@ import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
 import { MainWindowClient, type MainWindowSource } from '../common/mainWindowClient'
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
-import { is } from '@electron-toolkit/utils'
+import { is, platform } from '@electron-toolkit/utils'
 import {
   ClipboardMonitor,
   MouseMonitor,
@@ -26,6 +26,7 @@ import { getCommandService, registerCommandHost } from './commands/runtime'
 import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandService'
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
+import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
 
 // 超级面板窗口尺寸
 const SUPER_PANEL_WIDTH = 250
@@ -456,6 +457,10 @@ class SuperPanelManager extends MainWindowClient {
       windowConfig.vibrancy = 'fullscreen-ui'
     } else if (process.platform === 'win32') {
       Object.assign(windowConfig, getWindowsHostWindowOptions())
+    } else if (process.platform === 'linux') {
+      // Linux 默认窗口底色不透明，圆角外四角会露出白边；透明窗口让圆角干净。
+      windowConfig.transparent = true
+      windowConfig.backgroundColor = '#00000000'
     }
 
     const win = new BrowserWindow(windowConfig)
@@ -587,6 +592,27 @@ class SuperPanelManager extends MainWindowClient {
     } finally {
       // 显示前恢复正常失焦行为，避免面板永久保持显示。
       this.isPreparingMacSpace = false
+    }
+    if (win.isDestroyed()) return
+    // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
+    if (platform.isLinux) {
+      void this.showPanelWindowWithBlur(win)
+      return
+    }
+    win.show()
+    win.focus()
+  }
+
+  /**
+   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示超级面板。
+   * @param win 超级面板窗口
+   * @returns 显示流程结束后 resolve 的 Promise
+   */
+  private async showPanelWindowWithBlur(win: BrowserWindow): Promise<void> {
+    try {
+      await applyWindowBlurBeforeShow(win)
+    } catch (error) {
+      console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
     }
     if (win.isDestroyed()) return
     win.show()

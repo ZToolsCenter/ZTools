@@ -34,6 +34,7 @@ import {
 import { isWindows11 } from '../utils/windowUtils'
 import pluginManager from './pluginManager'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
+import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
 import { installWindowHoverReset } from '../utils/windowHover'
 import {
   normalizeCompactMainWindowHeader,
@@ -635,6 +636,9 @@ class WindowManager {
       // 会导致鼠标移出窗口时 blur 就被触发从而隐藏窗口。
       // Linux 下我们通过 setAlwaysOnTop 保持置顶层级，不需要 panel 类型。
       delete windowConfig.type
+      // Linux 没有原生亚克力/毛玻璃：改用透明窗口，正文叠色按用户设置的明暗 alpha 透出桌面。
+      windowConfig.transparent = true
+      windowConfig.backgroundColor = '#00000000'
     }
 
     this.mainWindow = new BrowserWindow(windowConfig)
@@ -797,6 +801,7 @@ class WindowManager {
       }
     })
 
+    // Linux 毛玻璃的定位跟随在渲染层用 rAF 完成，这里不再依赖 move 事件。
     host.on('blur', () => {
       if (this.mainWindow !== host || this.isPreparingMacSpace || this.isBlurHideSuppressed())
         return
@@ -1653,9 +1658,34 @@ class WindowManager {
     if (useWindowsHotkey) {
       // 首次 show 在原生激活过程中执行，show 事件仍负责恢复渲染页输入状态。
       this.showWindowsHotkeyWindow(window)
+    } else if (platform.isLinux && !window.isVisible()) {
+      // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
+      void this.showWindowWithBlur(window, options, request)
     } else {
       this.forceActivateWindow(options.doubleTap)
     }
+  }
+
+  /**
+   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示主窗口。
+   * @param window 主窗口
+   * @param options 本次唤出的前台及失焦处理选项
+   * @param request 本次唤出的请求序号，异步截屏返回后用于判断是否已被新请求取代
+   * @returns 显示流程结束后 resolve 的 Promise
+   */
+  private async showWindowWithBlur(
+    window: BrowserWindow,
+    options: WindowShowOptions,
+    request: number
+  ): Promise<void> {
+    try {
+      await applyWindowBlurBeforeShow(window)
+    } catch (error) {
+      console.warn('[Window] 应用毛玻璃模糊失败:', error)
+    }
+    // 截屏期间可能已被隐藏或再次唤出，旧请求不再显示窗口。
+    if (request !== this.wakeRequest || window.isDestroyed()) return
+    this.forceActivateWindow(options.doubleTap)
   }
 
   /**

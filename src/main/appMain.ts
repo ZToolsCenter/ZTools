@@ -33,7 +33,8 @@ import superPanelManager from './core/superPanelManager'
 import { normalizeWindowBackground, type WindowBackground } from '@shared/windowBackground'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
-const supportsWindowBackground = platform.isMacOS || platform.isWindows
+// Linux 使用透明窗口承载明暗叠色，因此与 macOS/Windows 一样支持窗口背景设置。
+const supportsWindowBackground = platform.isMacOS || platform.isWindows || platform.isLinux
 
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
 let pendingZpxFile: string | null = null
@@ -63,6 +64,31 @@ function broadcastWindowBackground(background: Partial<WindowBackground>): void 
 }
 
 /**
+ * 将 Linux 叠色的 Alpha 下限裁剪到 30%，与设置页 30–100% 的可调范围保持一致。
+ * @param background 已规范化的明暗叠色
+ * @returns 裁剪后的明暗叠色；非 Linux 平台原样返回
+ */
+function clampLinuxBackgroundAlpha(
+  background: Partial<WindowBackground>
+): Partial<WindowBackground> {
+  // 仅 Linux 的透明窗口用叠色 Alpha 表达不透明度，其它平台由原生材质或整窗透明度负责。
+  if (!platform.isLinux) return background
+
+  /**
+   * 将单个色值的 Alpha 抬到 30% 下限。
+   * @param value 八位十六进制 RGBA 色值
+   * @returns 不低于 30% Alpha 的色值
+   */
+  const clamp = (value: string): string =>
+    Number.parseInt(value.slice(7), 16) >= 0x4d ? value : value.slice(0, 7) + '4d'
+
+  return {
+    ...(background.light && { light: clamp(background.light) }),
+    ...(background.dark && { dark: clamp(background.dark) })
+  }
+}
+
+/**
  * 预览、保存或重置指定主题的背景叠加色。
  * @param mode 要更新的主题
  * @param color 新 RGBA 色值，null 在预览时恢复保存值，在保存时移除覆盖值
@@ -79,8 +105,10 @@ export function updateWindowBackground(
 
   // 继续读写已有的设备字段，只覆盖正在编辑的主题。
   const settings = api.dbGet('settings-general') ?? {}
-  const saved = normalizeWindowBackground(settings.macWindowBackground)
-  const background = normalizeWindowBackground({ ...saved, [mode]: color })
+  const saved = clampLinuxBackgroundAlpha(normalizeWindowBackground(settings.macWindowBackground))
+  const background = clampLinuxBackgroundAlpha(
+    normalizeWindowBackground({ ...saved, [mode]: color })
+  )
   if (preview) {
     broadcastWindowBackground(color === null ? saved : background)
     return

@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@electron-toolkit/utils', () => ({
   is: { dev: false },
-  platform: { isMacOS: true }
+  platform: { isMacOS: true, isLinux: false, isWindows: false }
 }))
 vi.mock('electron', () => ({
   BrowserWindow: vi.fn(function () {
@@ -46,7 +46,7 @@ vi.mock('../../src/main/core/dndManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/api/renderer/plugins.js', () => ({ default: {} }))
 vi.mock('../../src/main/managers/windowManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/managers/clipboardManager.js', () => ({ default: {} }))
-vi.mock('../../src/main/utils/windowUtils.js', () => ({}))
+vi.mock('../../src/main/utils/windowUtils.js', () => ({ isWindows11: () => false }))
 vi.mock('../../src/main/core/provider/providerManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/utils/common', () => ({}))
 vi.mock('../../src/main/core/commands/runtime', () => ({ registerCommandHost: vi.fn() }))
