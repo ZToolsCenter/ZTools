@@ -1,4 +1,6 @@
 <template>
+  <div class="window-blur-layer" aria-hidden="true"></div>
+  <div class="window-tint-layer" aria-hidden="true"></div>
   <div
     class="app-container"
     :class="{
@@ -996,6 +998,52 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* Linux 毛玻璃：模糊层在最底，着色层在其上，正文内容位于两者之上。 */
+.window-blur-layer,
+.window-tint-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.window-blur-layer {
+  z-index: -2;
+  /* 模糊出血，避免窗口边缘采样不足而透明。 */
+  left: calc(-1 * var(--window-blur-bleed, 0px));
+  top: calc(-1 * var(--window-blur-bleed, 0px));
+  right: calc(-1 * var(--window-blur-bleed, 0px));
+  bottom: calc(-1 * var(--window-blur-bleed, 0px));
+  background-image: var(--window-blur-image, none);
+  background-size: var(--window-blur-size, 100% 100%);
+  background-position: var(--window-blur-position, 0 0);
+  background-repeat: no-repeat;
+  filter: blur(var(--window-blur-radius, 0px));
+  -webkit-filter: blur(var(--window-blur-radius, 0px));
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  will-change: opacity;
+}
+
+/* 只在 Linux 且拿到快照时显示模糊层，其它平台/情况保持隐藏。 */
+.os-linux[data-window-blur='on'] .window-blur-layer {
+  opacity: 1;
+}
+
+/* 着色层：Linux 下承载用户设置的 RGBA 叠色，压在模糊层之上。 */
+.window-tint-layer {
+  z-index: -1;
+  display: none;
+  background-color: var(--bg-color);
+}
+
+.os-linux .window-tint-layer {
+  display: block;
+}
+
 .app-container {
   width: 100%;
   display: flex;

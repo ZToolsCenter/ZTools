@@ -114,6 +114,9 @@ export function getHostWindowMaterial(window: BrowserWindow | null): WindowMater
  * @returns 是否向 Electron 应用了不透明度。
  */
 export function applyHostWindowOpacity(window: BrowserWindow | null, opacity: number): boolean {
+  // Linux 通过透明窗口的背景 alpha 实现半透明，GNOME/Mutter 也不支持整窗 setOpacity，避免叠加两套透明度。
+  if (process.platform === 'linux') return false
+
   // 用户保存的整窗透明度只应用于实色窗口，亚克力的可见状态保持全不透明。
   if (!window || window.isDestroyed() || getHostWindowMaterial(window) === 'acrylic') return false
 

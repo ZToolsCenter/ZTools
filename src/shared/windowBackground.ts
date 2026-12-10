@@ -18,6 +18,12 @@ const WINDOWS_SOLID_BACKGROUND: Readonly<WindowBackground> = {
   dark: '#303133ff'
 }
 
+// Linux 没有系统窗口材质，默认给出不透明实色；用户降低不透明度后由透明窗口透出桌面。
+const LINUX_WINDOW_BACKGROUND: Readonly<WindowBackground> = {
+  light: '#f4f4f4ff',
+  dark: '#303133ff'
+}
+
 /**
  * 获取设置控件在没有自定义叠色时显示的原厂颜色。
  * @param platform 设置页面所在的平台
@@ -28,6 +34,8 @@ export function getDefaultWindowBackground(
   platform: string,
   material: 'acrylic' | 'none' = 'none'
 ): Readonly<WindowBackground> {
+  // Linux 使用透明窗口 + 正文叠色 alpha，不依赖系统材质。
+  if (platform === 'linux') return LINUX_WINDOW_BACKGROUND
   if (platform !== 'win32') return MAC_WINDOW_BACKGROUND
   return material === 'acrylic' ? WINDOWS_ACRYLIC_BACKGROUND : WINDOWS_SOLID_BACKGROUND
 }

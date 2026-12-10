@@ -4,6 +4,7 @@ import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
 import type { WindowBackground } from '@shared/windowBackground'
+import type { WindowBlurPayload } from '@shared/windowBlur'
 
 /**
  * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
@@ -18,7 +19,117 @@ function applyWindowBackground(background: Partial<WindowBackground>): void {
   }
 }
 
-if ((process.platform === 'darwin' || process.platform === 'win32') && process.isMainFrame) {
+// 拖动跟随：约 30fps 的定位更新间隔（毫秒）。
+const BLUR_FOLLOW_INTERVAL_MS = 1000 / 30
+
+// 拖动跟随基准：最近一次快照应用时的窗口屏幕坐标与背景定位。
+let blurFollowBase: {
+  screenX: number
+  screenY: number
+  positionX: number
+  positionY: number
+} | null = null
+// 拖动跟随的 requestAnimationFrame 句柄。
+let blurFollowRaf = 0
+// 上次实际更新背景定位的时间戳，用于 30fps 节流。
+let blurFollowLastApplied = 0
+
+// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出血模糊后的桌面。
+ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+  const root = document.documentElement
+  if (!payload) {
+    stopBlurFollow()
+    root.removeAttribute('data-window-blur')
+    root.style.removeProperty('--window-blur-image')
+    root.style.removeProperty('--window-blur-size')
+    root.style.removeProperty('--window-blur-position')
+    root.style.removeProperty('--window-blur-bleed')
+    root.style.removeProperty('--window-blur-radius')
+    ipcRenderer.send('window-blur-applied', token)
+    return
+  }
+
+  // 先解码图片，确保窗口显示那一帧就带上模糊背景。
+  const image = new Image()
+  image.src = payload.image
+  const apply = (): void => {
+    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
+    root.style.setProperty(
+      '--window-blur-size',
+      `${payload.backgroundWidth}px ${payload.backgroundHeight}px`
+    )
+    root.style.setProperty(
+      '--window-blur-position',
+      `${payload.positionX}px ${payload.positionY}px`
+    )
+    root.style.setProperty('--window-blur-bleed', `${payload.bleed}px`)
+    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
+    root.setAttribute('data-window-blur', 'on')
+    // 以当前快照定位为基准，拖动时据此增量更新背景位置。
+    blurFollowBase = {
+      screenX: Math.round(window.screenX),
+      screenY: Math.round(window.screenY),
+      positionX: payload.positionX,
+      positionY: payload.positionY
+    }
+    startBlurFollow()
+    ipcRenderer.send('window-blur-applied', token)
+  }
+
+  // 解码失败也照常应用（图片本身可能仍可显示），避免主进程一直等待超时。
+  image.decode().then(apply, apply)
+})
+
+/**
+ * 停止拖动跟随循环，并清空基准位置。
+ * @returns 无返回值
+ */
+function stopBlurFollow(): void {
+  blurFollowBase = null
+  if (blurFollowRaf) {
+    cancelAnimationFrame(blurFollowRaf)
+    blurFollowRaf = 0
+  }
+}
+
+/**
+ * 拖动跟随帧循环：按约 30fps 读取窗口在屏幕上的位置，增量更新背景定位。
+ * 不重新截屏，仅靠 CSS 变量移动背景图片，因此拖动时零闪烁。
+ * @returns 无返回值
+ */
+function blurFollowTick(): void {
+  blurFollowRaf = 0
+  if (!blurFollowBase) return
+  const now = performance.now()
+  if (now - blurFollowLastApplied >= BLUR_FOLLOW_INTERVAL_MS) {
+    const dx = Math.round(window.screenX) - blurFollowBase.screenX
+    const dy = Math.round(window.screenY) - blurFollowBase.screenY
+    if (dx !== 0 || dy !== 0) {
+      document.documentElement.style.setProperty(
+        '--window-blur-position',
+        `${blurFollowBase.positionX - dx}px ${blurFollowBase.positionY - dy}px`
+      )
+      blurFollowLastApplied = now
+    }
+  }
+  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+}
+
+/**
+ * 启动拖动跟随循环（已在运行时不重复启动）。
+ * @returns 无返回值
+ */
+function startBlurFollow(): void {
+  if (blurFollowRaf) return
+  blurFollowLastApplied = 0
+  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+}
+
+// Linux 同样由宿主透明窗口承载明暗叠色，需要把叠色变量应用到页面根节点。
+if (
+  (process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux') &&
+  process.isMainFrame
+) {
   window.addEventListener(
     'DOMContentLoaded',
     () => {
