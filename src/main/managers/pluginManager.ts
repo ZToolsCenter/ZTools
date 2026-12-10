@@ -2355,6 +2355,9 @@ export class PluginManager extends MainWindowClient {
       // macOS 会在新窗口首帧前迁移页面，先清除原宿主留下的悬停。
       clearWebContentsHover(cached.view.webContents)
 
+      // 先显式摘除，让旧窗口的移除流程复位自身状态，再交给分离窗口挂载。
+      this.mainWindow.contentView.removeChildView(cached.view)
+
       // 使用新的分离窗口管理器创建窗口（使用缓存的搜索框状态）
       const detachedWindow = detachedWindowManager.createDetachedWindow(
         cached.path,
