@@ -1,32 +1,17 @@
-import { app, BrowserWindow, net, session } from 'electron'
+import { BrowserWindow, session } from 'electron'
 import path from 'path'
-import { createWriteStream } from 'fs'
-import { promises as fs } from 'fs'
-import AdmZip from 'adm-zip'
+import { createWriteStream, promises as fs } from 'node:fs'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import ffmpegDownloadHtml from '../../../resources/ffmpeg.html?asset'
 import { getExtendsPath } from './appData/appDataPaths'
+import { getFFmpegPackage, unpackFFmpegPackage } from './ffmpegPackage'
+
+const DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 
 class FFmpegManager {
   private downloadWindow: BrowserWindow | null = null
   private downloadingPromise: Promise<string> | null = null
-
-  private readonly ACCELERATION_STATIONS = [
-    'https://gh-proxy.org/',
-    'https://hk.gh-proxy.org/',
-    'https://cdn.gh-proxy.org/',
-    'https://edgeone.gh-proxy.org/'
-  ]
-
-  private readonly DOWNLOAD_URLS = {
-    'win32-x64':
-      'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-15-14-01/ffmpeg-n8.1.2-22-g94138f6973-win64-gpl-8.1.zip',
-    'win32-arm64':
-      'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-07-15-14-01/ffmpeg-n8.1.2-22-g94138f6973-winarm64-gpl-8.1.zip',
-    'darwin-arm64':
-      'https://github.com/eko5624/mpv-mac/releases/download/2026-03-09/ffmpeg-arm64-248b481c33.zip',
-    'darwin-x64':
-      'https://github.com/eko5624/mpv-mac/releases/download/2026-03-09/ffmpeg-x86_64-248b481c33.zip'
-  }
 
   /**
    * FFmpeg 存储路径: {userData}/extends/ffmpeg{.exe}
@@ -34,31 +19,6 @@ class FFmpegManager {
   private resolveFFmpegPath(): string {
     const ext = process.platform === 'win32' ? '.exe' : ''
     return path.join(getExtendsPath(), `ffmpeg${ext}`)
-  }
-
-  private getDownloadUrl(): string {
-    const key = `${process.platform}-${process.arch}`
-    const url = this.DOWNLOAD_URLS[key as keyof typeof this.DOWNLOAD_URLS]
-    if (!url) throw new Error(`不支持的平台: ${key}`)
-    return url
-  }
-
-  /**
-   * ZIP 内查找 ffmpeg 二进制文件
-   * Windows: 路径含版本号，需动态查找 bin/ffmpeg.exe
-   * macOS: 固定路径 ffmpeg/ffmpeg
-   */
-  private findFFmpegEntry(zip: AdmZip): AdmZip.IZipEntry | null {
-    if (process.platform === 'darwin') {
-      return zip.getEntry('ffmpeg/ffmpeg')
-    }
-
-    for (const entry of zip.getEntries()) {
-      if (entry.entryName.includes('/bin/ffmpeg.exe')) {
-        return entry
-      }
-    }
-    return null
   }
 
   /**
@@ -85,77 +45,37 @@ class FFmpegManager {
   }
 
   /**
-   * 并发测试所有加速站 + 直连，返回响应最快的代理前缀（空字符串表示直连）
+   * 从 npmmirror 下载、校验并安装当前平台的 FFmpeg。
+   * @returns 已可执行的 FFmpeg 路径。
+   * @throws 用户取消、下载失败或安装验证失败时抛出错误。
    */
-  private async selectFastestStation(githubUrl: string): Promise<string> {
-    const testStation = (prefix: string): Promise<{ prefix: string; latency: number }> => {
-      return new Promise((resolve, reject) => {
-        const url = prefix ? `${prefix}${githubUrl}` : githubUrl
-        const start = Date.now()
-        const request = net.request({ url, method: 'HEAD', session: session.defaultSession })
-
-        const timer = setTimeout(() => {
-          request.abort()
-          reject(new Error('timeout'))
-        }, 8000)
-
-        request.on('response', (response) => {
-          clearTimeout(timer)
-          request.abort()
-          if (response.statusCode && response.statusCode < 400) {
-            resolve({ prefix, latency: Date.now() - start })
-          } else {
-            reject(new Error(`HTTP ${response.statusCode}`))
-          }
-        })
-
-        request.on('error', () => {
-          clearTimeout(timer)
-          reject(new Error('connection failed'))
-        })
-
-        request.end()
-      })
-    }
-
-    const prefixes = [
-      ...this.ACCELERATION_STATIONS,
-      '' // 直连 GitHub
-    ]
-
-    const results = await Promise.allSettled(prefixes.map((p) => testStation(p)))
-
-    const fastest = results
-      .filter(
-        (r): r is PromiseFulfilledResult<{ prefix: string; latency: number }> =>
-          r.status === 'fulfilled'
-      )
-      .map((r) => r.value)
-      .sort((a, b) => a.latency - b.latency)
-
-    if (fastest.length === 0) {
-      throw new Error('所有下载节点均不可用')
-    }
-
-    return fastest[0].prefix
-  }
-
   private async downloadAndInstall(): Promise<string> {
+    let stagingDir: string | undefined
+    let confirmed = false
     try {
       this.showDownloadWindow()
       await this.waitForUserConfirmation()
+      confirmed = true
 
-      // 测试加速站并选择最快节点
-      this.updateProgressText('正在选择最快的下载节点...')
-      const githubUrl = this.getDownloadUrl()
-      const prefix = await this.selectFastestStation(githubUrl)
-      const downloadUrl = prefix ? `${prefix}${githubUrl}` : githubUrl
+      const archive = getFFmpegPackage()
+      const ffmpegPath = this.resolveFFmpegPath()
+      const extendsPath = path.dirname(ffmpegPath)
+      await fs.mkdir(extendsPath, { recursive: true })
+      // 在目标目录所在文件系统中暂存，完成校验后一次性发布。
+      stagingDir = await fs.mkdtemp(path.join(extendsPath, '.ffmpeg-'))
+      const downloadPath = path.join(stagingDir, 'download')
+      this.updateProgressText('正在从 npmmirror 下载 FFmpeg…')
+      await this.streamDownload(archive.url, downloadPath)
 
-      const tempZip = path.join(app.getPath('temp'), `ffmpeg-${Date.now()}.zip`)
-      try {
-        await this.streamDownload(downloadUrl, tempZip)
-      } catch (err) {
-        this.showError(`下载失败: ${err instanceof Error ? err.message : '未知错误'}`)
+      this.updateProgressText('正在校验并解包 FFmpeg…')
+      const executable = await unpackFFmpegPackage(archive, downloadPath, stagingDir)
+      if (process.platform !== 'win32') await fs.chmod(executable, 0o755)
+      await this.verifyFFmpegBinary(executable)
+      await fs.rename(executable, ffmpegPath)
+      return ffmpegPath
+    } catch (error) {
+      if (confirmed) {
+        this.showError(`FFmpeg 集成失败：${error instanceof Error ? error.message : '未知错误'}`)
         // 等待用户看到错误信息（3秒或窗口关闭，取早者）
         await Promise.race([
           new Promise((r) => setTimeout(r, 3000)),
@@ -164,32 +84,12 @@ class FFmpegManager {
             this.downloadWindow.once('closed', () => r())
           })
         ])
-        throw err
       }
-
-      const ffmpegPath = this.resolveFFmpegPath()
-      await fs.mkdir(path.dirname(ffmpegPath), { recursive: true })
-
-      const zip = new AdmZip(tempZip)
-      const entry = this.findFFmpegEntry(zip)
-      if (!entry) throw new Error('ZIP 中未找到 ffmpeg 二进制文件')
-
-      const buffer = zip.readFile(entry)
-      if (!buffer) throw new Error('无法读取 ZIP 中的 ffmpeg 文件')
-      await fs.writeFile(ffmpegPath, buffer)
-
-      if (process.platform !== 'win32') {
-        await fs.chmod(ffmpegPath, 0o755)
-      }
-
-      await this.verifyFFmpegBinary(ffmpegPath)
-      await fs.unlink(tempZip).catch(() => {})
-      this.closeDownloadWindow()
-      return ffmpegPath
-    } catch (error) {
-      this.closeDownloadWindow()
       throw error
     } finally {
+      // 中途失败时清理下载文件和未发布的二进制，确保可以重新尝试。
+      if (stagingDir) await fs.rm(stagingDir, { recursive: true, force: true }).catch(console.error)
+      this.closeDownloadWindow()
       this.downloadingPromise = null
     }
   }
@@ -221,66 +121,63 @@ class FFmpegManager {
   }
 
   /**
-   * 流式下载文件，直接写磁盘避免大文件内存爆炸
+   * 使用宿主网络会话直接下载镜像文件，并将响应流写入磁盘。
+   * @param url 镜像包地址。
+   * @param destPath 暂存压缩包的文件路径。
+   * @returns 下载写入完成后结束的 Promise。
+   * @throws HTTP 错误、下载停滞或写入失败时抛出错误。
    */
   private async streamDownload(url: string, destPath: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const request = net.request({ url, session: session.defaultSession })
-
-      let totalBytes = 0
-      let downloadedBytes = 0
-      const writeStream = createWriteStream(destPath)
-      let rejected = false
-
-      const fail = (err: Error): void => {
-        if (rejected) return
-        rejected = true
-        writeStream.destroy()
-        reject(err)
+    const controller = new AbortController()
+    // 等待响应和下载过程中都限制无数据的时间，慢速但持续的数据流可正常完成。
+    const timeout = setTimeout(() => controller.abort(), DOWNLOAD_IDLE_TIMEOUT_MS)
+    try {
+      const response = await session.defaultSession.fetch(url, { signal: controller.signal })
+      if (response.status !== 200 || !response.body) {
+        await response.body?.cancel()
+        throw new Error(`npmmirror 下载失败（HTTP ${response.status}）`)
       }
-
-      request.on('response', (response) => {
-        if (response.statusCode !== 200) {
-          return fail(new Error(`HTTP ${response.statusCode}`))
-        }
-
-        const cl = response.headers['content-length']
-        totalBytes = cl ? parseInt(String(cl), 10) : 0
-
-        response.on('data', (chunk) => {
-          writeStream.write(chunk)
+      const totalBytes = Number(response.headers.get('content-length'))
+      let downloadedBytes = 0
+      const progress = new Transform({
+        transform: (chunk: Buffer, _encoding, callback) => {
+          timeout.refresh()
           downloadedBytes += chunk.length
           if (totalBytes > 0) {
             this.updateProgress(Math.round((downloadedBytes / totalBytes) * 100))
           } else {
             this.updateProgressText(`下载中 ${(downloadedBytes / 1048576).toFixed(1)} MB`)
           }
-        })
-
-        response.on('end', () => writeStream.end(() => resolve()))
-        response.on('error', (err) => fail(err))
+          callback(null, chunk)
+        }
       })
-
-      request.on('error', (err) => fail(err))
-      request.end()
-    })
+      await pipeline(response.body, progress, createWriteStream(destPath), {
+        signal: controller.signal
+      })
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('npmmirror 下载超时')
+      throw error
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 
   /**
-   * 验证下载的 ffmpeg 二进制文件完整性
+   * 确认解包后的二进制可以在当前系统执行。
+   * @param ffmpegPath 暂存目录内的二进制路径。
+   * @returns 验证完成后结束的 Promise。
+   * @throws 文件不完整或无法执行时抛出错误。
    */
   private async verifyFFmpegBinary(ffmpegPath: string): Promise<void> {
     const stat = await fs.stat(ffmpegPath)
     if (stat.size < 1024 * 1024) {
-      await fs.unlink(ffmpegPath).catch(() => {})
       throw new Error('ffmpeg 文件过小，可能已损坏')
     }
 
     const { execFile } = await import('child_process')
     await new Promise<void>((resolve, reject) => {
-      execFile(ffmpegPath, ['-version'], { timeout: 10000 }, (error, stdout) => {
+      execFile(ffmpegPath, ['-version'], { timeout: 10000, windowsHide: true }, (error, stdout) => {
         if (error || !stdout.includes('ffmpeg')) {
-          fs.unlink(ffmpegPath).catch(() => {})
           reject(new Error('ffmpeg 验证失败，文件可能已损坏'))
         } else {
           resolve()
