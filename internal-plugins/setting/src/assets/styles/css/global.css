@@ -114,6 +114,36 @@ body::-webkit-scrollbar {
   --primary-color: #db2777;
 }
 
+.skeleton-block {
+  --skeleton-base: color-mix(in srgb, var(--text-color) 10%, transparent);
+  --skeleton-highlight: color-mix(in srgb, var(--text-color) 4%, transparent);
+  display: block;
+  background: linear-gradient(
+    100deg,
+    var(--skeleton-base) 42%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 58%
+  );
+  background-size: 240% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    background: var(--skeleton-base);
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg-color: #303133;

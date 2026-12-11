@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import zCoinIcon from '@/assets/icons/zcoin.svg'
 import defaultAvatar from '@/assets/image/default.png'
 import { BaseDialog, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
@@ -6,6 +7,8 @@ import { notifyAccountChanged } from '@/composables/useZToolsAccount'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import MyPlugins from './MyPlugins.vue'
+import QuarkPromotionDialog from './QuarkPromotionDialog.vue'
+import WeChatPaymentDialog from '@/components/common/WeChatPaymentDialog.vue'
 
 const router = useRouter()
 const { success, error, warning, confirm } = useToast()
@@ -16,8 +19,11 @@ const {
   clear: clearAccountProfile
 } = useAccountProfile()
 
+const loadingProfile = ref(true)
 const loadingStats = ref(false)
 const showMyPlugins = ref(false)
+const promotionUid = ref('')
+const rechargeUid = ref('')
 const editingNickname = ref(false)
 const nicknameInput = ref('')
 const updatingNickname = ref(false)
@@ -37,15 +43,20 @@ const stats = ref<{
 const username = computed(() => accountProfile.uid)
 const nickname = computed(() => accountProfile.nickname)
 const avatar = computed(() => accountProfile.avatarUrl || defaultAvatar)
-const loadingProfile = computed(() => accountProfile.loading)
 const displayName = computed(() => accountProfile.nickname || accountProfile.uid || 'ZTools 用户')
+const cloudStats = computed(() => [
+  { label: '云空间占用', value: formatBytes(stats.value?.storageBytes) },
+  { label: '文档数量', value: stats.value?.documentCount ?? 0 },
+  { label: '附件数量', value: stats.value?.attachmentCount ?? 0 },
+  { label: '本月流量', value: formatBytes(stats.value?.monthlyTraffic) }
+])
 
 onMounted(() => {
   void loadAccount()
 })
 
 /**
- * 校验登录状态并加载个人中心所需资料。
+ * 校验登录状态，先展示账号资料，再加载云同步用量。
  * @returns 资料加载完成后结束的 Promise
  */
 async function loadAccount(): Promise<void> {
@@ -56,10 +67,14 @@ async function loadAccount(): Promise<void> {
       await router.replace({ name: 'GeneralSetting' })
       return
     }
+    // 账号操作可在用量请求期间使用，用量卡片继续显示骨架。
+    loadingProfile.value = false
     await loadCloudStats()
   } catch (err: unknown) {
     console.error('加载个人中心失败:', err)
     error('加载个人中心失败')
+  } finally {
+    loadingProfile.value = false
   }
 }
 
@@ -112,11 +127,26 @@ async function changeAvatar(): Promise<void> {
       uid: uploaded.profile.uid || username.value,
       nickname: uploaded.profile.nickname || nickname.value,
       avatarUrl: uploaded.profile.avatarUrl || '',
+      zCoinBalance: uploaded.profile.zCoinBalance ?? accountProfile.zCoinBalance,
       updatedAt: Date.now()
     },
     username.value
   )
   success('账号头像已更新')
+}
+
+/**
+ * 将兑换接口返回的最新余额同步到当前账号资料。
+ * @param redemption 校验成功的账号和余额。
+ * @returns 余额缓存更新完成后结束的 Promise。
+ */
+async function updateZCoinBalance(redemption: { uid: string; balance: number }): Promise<void> {
+  // 领取期间若切换账号，旧请求的余额不能写入新账号。
+  if (!accountProfile.loggedIn || accountProfile.uid !== redemption.uid) return
+  await updateAccountProfile(
+    { ...accountProfile, zCoinBalance: redemption.balance, updatedAt: Date.now() },
+    redemption.uid
+  )
 }
 
 /**
@@ -295,6 +325,7 @@ async function saveNickname(): Promise<void> {
         uid: result.profile.uid || username.value,
         nickname: result.profile.nickname || newNickname,
         avatarUrl: result.profile.avatarUrl || accountProfile.avatarUrl,
+        zCoinBalance: result.profile.zCoinBalance ?? accountProfile.zCoinBalance,
         updatedAt: Date.now()
       },
       username.value
@@ -329,8 +360,52 @@ function formatBytes(value?: number): string {
       :key="username"
       @back="showMyPlugins = false"
     />
-    <div v-else-if="loadingProfile" class="loading-state">加载中...</div>
-    <div v-else class="account-page">
+    <div v-else-if="loadingProfile" class="account-page" role="status">
+      <span class="sr-only">正在加载个人中心</span>
+      <div aria-hidden="true">
+        <div class="profile-overview">
+          <div class="avatar-button skeleton-avatar-stack">
+            <span class="profile-avatar skeleton-block" />
+            <span class="skeleton-block skeleton-line skeleton-short" />
+          </div>
+          <div class="profile-heading">
+            <span class="skeleton-block skeleton-name" />
+            <span class="skeleton-block skeleton-line skeleton-value" />
+          </div>
+        </div>
+        <div class="profile-info">
+          <div v-for="row in 3" :key="row" class="info-item">
+            <span class="skeleton-block skeleton-line skeleton-label" />
+            <span class="skeleton-block skeleton-line skeleton-value" />
+          </div>
+        </div>
+        <div class="security-row">
+          <div>
+            <span class="skeleton-block skeleton-line skeleton-short" />
+            <span class="skeleton-block skeleton-line skeleton-value" />
+          </div>
+          <span class="skeleton-block skeleton-line skeleton-label" />
+        </div>
+        <div class="info-item">
+          <span class="skeleton-block skeleton-line skeleton-label" />
+          <span class="skeleton-block skeleton-line skeleton-chevron" />
+        </div>
+        <div class="usage-section">
+          <h2><span class="skeleton-block skeleton-line skeleton-label" /></h2>
+          <div class="stats-grid">
+            <div v-for="item in cloudStats" :key="item.label" class="stat-item">
+              <span class="skeleton-block skeleton-line skeleton-label" />
+              <span class="skeleton-block skeleton-stat-value" />
+            </div>
+          </div>
+        </div>
+        <div class="profile-actions">
+          <span class="skeleton-block skeleton-button" />
+          <span class="skeleton-block skeleton-button" />
+        </div>
+      </div>
+    </div>
+    <div v-else-if="accountProfile.loggedIn" class="account-page">
       <section class="profile-overview">
         <button class="avatar-button" type="button" @click="changeAvatar">
           <img class="profile-avatar" :src="avatar" alt="" />
@@ -380,12 +455,42 @@ function formatBytes(value?: number): string {
             </button>
           </div>
         </div>
+        <div class="info-item">
+          <div class="info-label zcoin-label">
+            <span>Z 币</span>
+            <span class="zcoin-help">
+              <button
+                type="button"
+                class="zcoin-help-trigger"
+                aria-label="了解 Z 币"
+                aria-describedby="zcoin-help-tooltip"
+              >
+                <span aria-hidden="true">?</span>
+              </button>
+              <span id="zcoin-help-tooltip" class="zcoin-help-tooltip" role="tooltip">
+                <span><strong>用途</strong> 兑换官方 AI 积分，开通或续费官方数据同步。</span>
+                <span><strong>获取</strong> 完成「免费领币」的每日任务，或使用微信支付充值。</span>
+              </span>
+            </span>
+          </div>
+          <div class="info-value-with-action">
+            <span class="zcoin-balance">
+              <img :src="zCoinIcon" width="18" height="18" alt="" />
+              <span class="info-value" data-testid="zcoin-balance">
+                {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
+              </span>
+            </span>
+            <button type="button" class="btn-link" @click="rechargeUid = username">充值</button>
+            <button
+              type="button"
+              class="btn btn-sm zcoin-claim-button"
+              @click="promotionUid = username"
+            >
+              免费领币
+            </button>
+          </div>
+        </div>
       </section>
-
-      <button class="plugins-entry info-item" type="button" @click="showMyPlugins = true">
-        <span>我的插件</span>
-        <span aria-hidden="true">›</span>
-      </button>
 
       <section class="security-section" aria-label="账号安全">
         <div class="security-row">
@@ -404,24 +509,23 @@ function formatBytes(value?: number): string {
         </div>
       </section>
 
+      <button class="plugins-entry info-item" type="button" @click="showMyPlugins = true">
+        <span>我的插件</span>
+        <span aria-hidden="true">›</span>
+      </button>
+
       <section class="usage-section">
         <h2>云同步用量</h2>
-        <div class="stats-grid">
-          <div class="stat-item">
-            <span>云空间占用</span>
-            <strong>{{ loadingStats ? '加载中' : formatBytes(stats?.storageBytes) }}</strong>
-          </div>
-          <div class="stat-item">
-            <span>文档数量</span>
-            <strong>{{ stats?.documentCount || 0 }}</strong>
-          </div>
-          <div class="stat-item">
-            <span>附件数量</span>
-            <strong>{{ stats?.attachmentCount || 0 }}</strong>
-          </div>
-          <div class="stat-item">
-            <span>本月流量</span>
-            <strong>{{ formatBytes(stats?.monthlyTraffic) }}</strong>
+        <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
+        <div class="stats-grid" :aria-busy="loadingStats">
+          <div v-for="item in cloudStats" :key="item.label" class="stat-item">
+            <span>{{ item.label }}</span>
+            <span
+              v-if="loadingStats"
+              class="skeleton-block skeleton-stat-value"
+              aria-hidden="true"
+            />
+            <strong v-else>{{ item.value }}</strong>
           </div>
         </div>
       </section>
@@ -447,6 +551,22 @@ function formatBytes(value?: number): string {
       </footer>
     </div>
   </div>
+
+  <QuarkPromotionDialog
+    v-if="promotionUid && promotionUid === username"
+    :key="promotionUid"
+    :uid="promotionUid"
+    @close="promotionUid = ''"
+    @redeemed="updateZCoinBalance"
+  />
+  <WeChatPaymentDialog
+    v-if="rechargeUid && rechargeUid === username"
+    :key="rechargeUid"
+    :uid="rechargeUid"
+    kind="zcoin"
+    @close="rechargeUid = ''"
+    @credited="refreshAccountProfile({ force: true })"
+  />
 
   <BaseDialog
     v-model:visible="showPasswordDialog"
@@ -538,12 +658,81 @@ function formatBytes(value?: number): string {
   margin: 0 auto;
 }
 
-.loading-state {
-  display: grid;
-  min-height: 160px;
-  place-items: center;
-  color: var(--text-secondary);
-  font-size: 13px;
+.profile-info,
+.info-item,
+.security-row,
+.profile-actions {
+  position: relative;
+}
+
+.profile-info::before,
+.info-item::after,
+.security-row::after,
+.profile-actions::before {
+  content: '';
+  position: absolute;
+  right: 30px;
+  left: 30px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
+  pointer-events: none;
+}
+
+.profile-info::before,
+.profile-actions::before {
+  top: 0;
+}
+
+.info-item::after,
+.security-row::after {
+  bottom: 0;
+}
+
+.avatar-button.skeleton-avatar-stack {
+  justify-items: center;
+  cursor: default;
+}
+
+.skeleton-line,
+.skeleton-name,
+.skeleton-stat-value {
+  border-radius: 4px;
+}
+
+.skeleton-line {
+  height: 14px;
+}
+
+.skeleton-short {
+  width: 40px;
+}
+
+.skeleton-label {
+  width: 64px;
+}
+
+.skeleton-value {
+  width: 104px;
+}
+
+.skeleton-name {
+  width: 132px;
+  height: 22px;
+}
+
+.skeleton-chevron {
+  width: 12px;
+}
+
+.skeleton-stat-value {
+  width: 76px;
+  height: 21px;
+}
+
+.skeleton-button {
+  width: 84px;
+  height: 34px;
+  border-radius: 6px;
 }
 
 .profile-overview {
@@ -568,6 +757,9 @@ function formatBytes(value?: number): string {
   width: 72px;
   height: 72px;
   border-radius: 50%;
+}
+
+img.profile-avatar {
   object-fit: cover;
   background: var(--hover-bg);
 }
@@ -587,17 +779,12 @@ function formatBytes(value?: number): string {
   font-size: 13px;
 }
 
-.profile-info {
-  border-top: 1px solid var(--divider-color);
-}
-
 .info-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
   min-height: 58px;
-  border-bottom: 1px solid var(--divider-color);
 }
 
 .info-label {
@@ -619,6 +806,132 @@ function formatBytes(value?: number): string {
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+
+.zcoin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zcoin-help {
+  display: inline-flex;
+}
+
+.zcoin-help-trigger {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: help;
+}
+
+.zcoin-help-trigger span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.zcoin-help-trigger:hover,
+.zcoin-help-trigger:focus-visible {
+  color: var(--primary-color);
+}
+
+.zcoin-help-tooltip {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  top: calc(50% + 16px);
+  left: 0;
+  box-sizing: border-box;
+  width: min(288px, 100%);
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--dialog-bg);
+  box-shadow: 0 4px 16px var(--shadow-color);
+  line-height: 1.5;
+}
+
+.zcoin-help-tooltip::before {
+  content: '';
+  position: absolute;
+  inset: -6px auto auto 0;
+  width: 56px;
+  height: 6px;
+}
+
+.zcoin-help-tooltip strong {
+  margin-right: 4px;
+  color: var(--text-color);
+}
+
+.zcoin-help:hover .zcoin-help-tooltip,
+.zcoin-help-trigger:focus-visible + .zcoin-help-tooltip {
+  display: grid;
+}
+
+.zcoin-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.zcoin-balance img {
+  flex: none;
+}
+
+@property --zcoin-claim-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.zcoin-claim-button {
+  position: relative;
+  border-radius: 7px;
+}
+
+.zcoin-claim-button::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--zcoin-claim-beam-angle),
+    transparent 0deg 245deg,
+    rgb(255 145 42 / 22%) 285deg,
+    #ff901a 325deg,
+    #ffe59a 351deg,
+    transparent 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: zcoin-claim-beam 2.8s linear infinite;
+}
+
+@keyframes zcoin-claim-beam {
+  to {
+    --zcoin-claim-beam-angle: 1turn;
+  }
 }
 
 .btn-link {
@@ -689,17 +1002,12 @@ function formatBytes(value?: number): string {
   padding: 28px 0;
 }
 
-.security-section {
-  border-top: 1px solid var(--divider-color);
-}
-
 .security-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
   min-height: 66px;
-  border-bottom: 1px solid var(--divider-color);
 }
 
 .security-row > div {
@@ -785,7 +1093,6 @@ function formatBytes(value?: number): string {
   justify-content: space-between;
   gap: 12px;
   padding-top: 20px;
-  border-top: 1px solid var(--divider-color);
 }
 
 .btn-danger {

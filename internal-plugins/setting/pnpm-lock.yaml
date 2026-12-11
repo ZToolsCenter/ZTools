@@ -17,6 +17,9 @@ importers:
       marked:
         specifier: ^17.0.1
         version: 17.0.6
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
       vue:
         specifier: ^3.5.13
         version: 3.5.26(typescript@5.9.3)
@@ -911,6 +914,9 @@ packages:
 
   prr@1.0.1:
     resolution: {integrity: sha512-yPw4Sng1gWghHQWj0B3ZggWUm4qVbPwPFcRG8KyxiU7J2OHFSoEHKS+EZ3fv5l1t9CyCiop6l/ZYeWbrgoQejw==}
+
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
 
   quansync@1.0.0:
     resolution: {integrity: sha512-5xZacEEufv3HSTPQuchrvV6soaiACMFnq1H8wkVioctoH3TRha9Sz66lOxRwPK/qZj7HPiSveih9yAyh98gvqA==}
@@ -1859,6 +1865,8 @@ snapshots:
 
   prr@1.0.1:
     optional: true
+
+  qrcode-generator@2.0.4: {}
 
   quansync@1.0.0: {}
 

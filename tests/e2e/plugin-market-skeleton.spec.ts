@@ -58,7 +58,10 @@ test('插件市场加载时按首页和搜索布局展示骨架，响应后显�
     await settings.emulateMedia({ reducedMotion: 'no-preference' })
     await settings.locator('.menu-item').filter({ hasText: '插件市场' }).click()
     const status = settings.getByRole('status').filter({ hasText: '正在加载插件市场' })
-    await expect(status.locator('.banner-stage')).toBeVisible()
+    const banner = status.locator('.banner-stage')
+    await expect(banner).toBeVisible()
+    await expect(banner).toHaveCSS('background-image', /linear-gradient/)
+    await expect(banner).not.toHaveCSS('animation-name', 'none')
     await expect(status.locator('.skeleton-categories .card').first()).toBeVisible()
     await expect(status.locator('.skeleton-icon').first()).not.toHaveCSS('animation-name', 'none')
     const screenshot = await electronApp.evaluate(async ({ webContents }, url) => {
@@ -69,13 +72,17 @@ test('插件市场加载时按首页和搜索布局展示骨架，响应后显�
     await fs.writeFile(screenshotPath, Buffer.from(screenshot, 'base64'))
     await testInfo.attach('市场首页骨架屏', { path: screenshotPath, contentType: 'image/png' })
 
+    // 减少动态效果时，横幅仍须保留可见的静态占位底色。
+    await settings.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(banner).toHaveCSS('animation-name', 'none')
+    await expect(banner).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
     // 搜索时保留插件卡片占位，开启减少动态效果后仍能识别加载状态。
     await expect(host.locator('.placeholder-text')).toHaveText('搜索插件市场...')
     await input.fill('配色')
     await expect(status.locator('.banner-stage')).toHaveCount(0)
     await expect(status.locator('.skeleton-categories')).toHaveCount(0)
     await expect(status.locator('.skeleton-card').first()).toBeVisible()
-    await settings.emulateMedia({ reducedMotion: 'reduce' })
     await expect(status.locator('.skeleton-icon').first()).toHaveCSS('animation-name', 'none')
 
     // 释放市场请求后，验证真实搜索结果和空结果均会替换骨架屏。

@@ -101,6 +101,8 @@ function shuffleSection(): void {
         <div class="category-detail-desc">{{ category.description }}</div>
       </div>
 
+      <div v-if="!category.plugins.length" class="category-detail-desc">暂无插件</div>
+
       <div v-for="section in resolvedSections" :key="section.key" class="category-detail-section">
         <div v-if="section.title || section.type === 'random'" class="section-header">
           <span v-if="section.title" class="storefront-title">{{ section.title }}</span>

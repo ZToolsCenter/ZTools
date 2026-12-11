@@ -144,6 +144,7 @@ export type SyncState =
   | 'pulling'
   | 'pushing'
   | 'live'
+  | 'subscription-required'
   | 'error'
 
 /**

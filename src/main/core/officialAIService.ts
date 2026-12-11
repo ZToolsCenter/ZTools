@@ -3,6 +3,8 @@ import {
   refreshOfficialAccountTokens
 } from './account/officialAccountService.js'
 import { OFFICIAL_SERVER_HTTP_URL } from '../../shared/syncServerUrl.js'
+import type { ZCoinExchange } from '../../shared/zCoin.js'
+import type { WeChatCashOrder, WeChatPaymentKind } from '../../shared/wechatPayment.js'
 import {
   DEFAULT_AI_CONTEXT_WINDOW,
   type AiInputModality,
@@ -16,8 +18,7 @@ import {
   type OfficialAiModelCatalog,
   type OfficialAiProviderStatus,
   type OfficialAiCreditAccount,
-  type OfficialAiCheckinStatus,
-  type OfficialAiRechargeOrder
+  type OfficialAiCheckinStatus
 } from '../../shared/aiProviderShared.js'
 
 const OFFICIAL_PROVIDER_ID = 'ztools-official'
@@ -194,38 +195,107 @@ class OfficialAIService {
   }
 
   /**
-   * 创建一笔人民币与积分一比一兑换的爱发电充值订单。
-   * @param amount 用户选择的人民币金额
-   * @returns 可打开收银台的服务端订单
-   * @throws 未登录、金额无效或服务端创建失败时抛出错误
+   * 为当前账号创建微信充值或赞助订单。
+   * @param uid 设置界面当前显示的账号。
+   * @param kind 支付业务类型。
+   * @param amount 充值的整数 Z 币，或赞助金额分数。
+   * @param requestKey 同一次购买重试时复用的请求号。
+   * @returns 已创建的支付订单。
+   * @throws 登录失效或服务端拒绝时抛出错误。
    */
-  public async createRechargeOrder(amount: string): Promise<OfficialAiRechargeOrder> {
-    if (process.env.ZTOOLS_E2E === '1') return this.e2eRechargeOrder(amount, 'pending')
-    return this.requestAuthenticated<OfficialAiRechargeOrder>(
-      '/api/account/credits/recharge-orders',
+  public async createWeChatOrder(
+    uid: string,
+    kind: WeChatPaymentKind,
+    amount: number,
+    requestKey: string
+  ): Promise<WeChatCashOrder> {
+    const body =
+      kind === 'zcoin' ? { zCoinAmount: amount, requestKey } : { amountCents: amount, requestKey }
+    return this.requestAuthenticated(
+      this.weChatOrderPath(kind),
       {
         method: 'POST',
-        body: JSON.stringify({ amount }),
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+        redirect: 'error'
       },
-      '创建赞助订单失败'
+      '创建微信支付订单失败',
+      uid
     )
   }
 
   /**
-   * 查询当前账号拥有的一笔充值订单。
-   * @param orderId 服务端生成的充值订单编号
-   * @returns 最新支付和积分到账状态
-   * @throws 未登录、订单不存在或查询失败时抛出错误
+   * 查询当前账号的微信支付订单。
+   * @param uid 设置界面当前显示的账号。
+   * @param kind 支付业务类型。
+   * @param id 支付订单号。
+   * @returns 服务端确认的支付状态。
+   * @throws 登录失效或查询失败时抛出错误。
    */
-  public async getRechargeOrder(orderId: string): Promise<OfficialAiRechargeOrder> {
-    const normalized = orderId.trim()
-    if (!/^AI[a-f0-9]{32}$/i.test(normalized)) throw new Error('赞助订单编号无效')
-    if (process.env.ZTOOLS_E2E === '1') return this.e2eRechargeOrder('10', 'credited')
-    return this.requestAuthenticated<OfficialAiRechargeOrder>(
-      `/api/account/credits/recharge-orders/${encodeURIComponent(normalized)}`,
+  public async getWeChatOrder(
+    uid: string,
+    kind: WeChatPaymentKind,
+    id: string
+  ): Promise<WeChatCashOrder> {
+    return this.requestAuthenticated(
+      `${this.weChatOrderPath(kind)}/${encodeURIComponent(id)}`,
+      { method: 'GET', signal: AbortSignal.timeout(15_000), redirect: 'error' },
+      '查询微信支付订单失败',
+      uid
+    )
+  }
+
+  /**
+   * 获取业务对应的微信订单接口。
+   * @param kind 支付业务类型。
+   * @returns 订单集合路径。
+   * @throws 业务类型无效时抛出错误。
+   */
+  private weChatOrderPath(kind: WeChatPaymentKind): string {
+    if (kind === 'zcoin') return '/api/account/zcoin/wechat-orders'
+    if (kind === 'support') return '/api/account/wechat-support-orders'
+    throw new Error('微信支付类型无效')
+  }
+
+  /**
+   * 将余额中的 Z 币兑换为当前账号的官方 AI 积分。
+   * @param uid 设置界面当前显示的账号。
+   * @param zCoinAmount 要使用的整数 Z 币数量。
+   * @param requestKey 同一次点击重试时复用的请求号。
+   * @returns 待入账或已入账的兑换记录。
+   * @throws 余额不足、登录失效或服务端拒绝时抛出错误。
+   */
+  public async exchangeZCoins(
+    uid: string,
+    zCoinAmount: number,
+    requestKey: string
+  ): Promise<ZCoinExchange> {
+    return this.requestAuthenticated(
+      '/api/account/zcoin/exchanges',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zCoinAmount, requestKey })
+      },
+      '提交 Z 币兑换失败',
+      uid
+    )
+  }
+
+  /**
+   * 查询一笔 Z 币兑换的入账状态。
+   * @param uid 设置界面当前显示的账号。
+   * @param id 兑换记录号。
+   * @returns 当前兑换记录。
+   * @throws 登录失效或查询失败时抛出错误。
+   */
+  public async getZCoinExchange(uid: string, id: string): Promise<ZCoinExchange> {
+    return this.requestAuthenticated(
+      `/api/account/zcoin/exchanges/${encodeURIComponent(id)}`,
       { method: 'GET' },
-      '查询赞助订单失败'
+      '查询 Z 币兑换失败',
+      uid
     )
   }
 
@@ -327,16 +397,20 @@ class OfficialAIService {
    * @param path 相对于官方 Server 的 API 路径
    * @param init 请求方法、请求体和附加请求头
    * @param fallbackError 服务端没有返回错误说明时使用的提示
+   * @param expectedUid 设置界面发起账号资金操作时的账号
    * @returns 服务端解析后的 JSON 数据
    * @throws 未登录、刷新失败、网络异常或非成功响应时抛出错误
    */
   private async requestAuthenticated<T>(
     path: string,
     init: RequestInit,
-    fallbackError: string
+    fallbackError: string,
+    expectedUid?: string
   ): Promise<T> {
     let session = await this.loadUsableSession()
     if (!session?.token) throw new Error('未登录')
+    if (expectedUid !== undefined && session.username !== expectedUid)
+      throw new Error('登录账号已变更')
     const endpoint = `${OFFICIAL_SERVER_HTTP_URL}${path}`
     const request = (token: string): Promise<Response> =>
       fetch(endpoint, {
@@ -352,6 +426,7 @@ class OfficialAIService {
       // 只在认证失败时刷新一次，避免失败请求形成重试循环。
       const refreshed = await refreshOfficialAccountTokens(session.refreshToken)
       if (refreshed.status === 'refreshed' || refreshed.status === 'reused') {
+        if (refreshed.session.username !== session.username) throw new Error('登录账号已变更')
         session = refreshed.session
         response = await request(session.token)
       }
@@ -396,31 +471,6 @@ class OfficialAIService {
           pricing: { unit: 'credits_per_million_tokens', input: '0', output: '0', cacheRead: '0' }
         }
       ]
-    }
-  }
-
-  /**
-   * 返回完全隔离于线上支付服务的 E2E 充值订单。
-   * @param amount 模拟人民币充值金额
-   * @param status 模拟订单状态
-   * @returns E2E 固定充值订单
-   */
-  private e2eRechargeOrder(
-    amount: string,
-    status: OfficialAiRechargeOrder['status']
-  ): OfficialAiRechargeOrder {
-    const now = Date.now()
-    return {
-      id: 'AI0123456789abcdef0123456789abcdef',
-      amount,
-      creditAmount: amount,
-      status,
-      paymentUrl: `https://ifdian.net/order/create?user_id=b49700e209c011f1869452540025c377&fr=afcom&custom_price=${encodeURIComponent(amount)}&month=1&custom_order_id=AI0123456789abcdef0123456789abcdef`,
-      expiresAt: now + 60 * 60 * 1000,
-      paidAt: status === 'credited' ? now : undefined,
-      creditedAt: status === 'credited' ? now : undefined,
-      createdAt: now,
-      updatedAt: now
     }
   }
 

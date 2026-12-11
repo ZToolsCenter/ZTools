@@ -4,6 +4,18 @@
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { WindowBackground } from '@shared/windowBackground'
 import type {
+  OfficialSyncPurchaseInput,
+  OfficialSyncSubscriptionResult
+} from '@shared/officialSyncSubscription'
+import type { ZCoinExchange } from '@shared/zCoin'
+import type { WeChatCashOrder, WeChatPaymentKind } from '@shared/wechatPayment'
+import type {
+  QuarkPromotion,
+  QuarkPromotionResult,
+  QuarkPromotionVerification,
+  QuarkPromotionVerificationInput
+} from '@shared/quarkPromotion'
+import type {
   DeleteMarketInstallHistoryResult,
   MarketInstallRecord,
   MergeLocalMarketInstallResult
@@ -14,7 +26,6 @@ import type {
   AiProviderStore,
   OfficialAiProviderStatus,
   OfficialAiCreditAccount,
-  OfficialAiRechargeOrder,
   AiRemoteModel
 } from '@shared/aiProviderShared'
 
@@ -782,39 +793,67 @@ declare global {
           checkin?: import('@shared/aiProviderShared').OfficialAiCheckinStatus
           error?: string
         }>
-        syncCreateAIRechargeOrder: (amount: string) => Promise<{
+        syncCreateWeChatOrder: (
+          uid: string,
+          kind: WeChatPaymentKind,
+          amount: number,
+          requestKey: string
+        ) => Promise<{
           success: boolean
-          order?: OfficialAiRechargeOrder
+          data?: WeChatCashOrder
           error?: string
         }>
-        syncGetAIRechargeOrder: (orderId: string) => Promise<{
+        syncGetWeChatOrder: (
+          uid: string,
+          kind: WeChatPaymentKind,
+          id: string
+        ) => Promise<{
           success: boolean
-          order?: OfficialAiRechargeOrder
+          data?: WeChatCashOrder
           error?: string
         }>
-        syncOpenAIRechargeURL: (paymentUrl: string) => Promise<{
+        syncExchangeZCoins: (
+          uid: string,
+          amount: number,
+          requestKey: string
+        ) => Promise<{
           success: boolean
+          data?: ZCoinExchange
           error?: string
         }>
-        syncCloseAIRechargeWindow: () => Promise<{
+        syncGetZCoinExchange: (
+          uid: string,
+          id: string
+        ) => Promise<{
           success: boolean
+          data?: ZCoinExchange
           error?: string
         }>
+        syncGetOfficialSubscription: (uid: string) => Promise<OfficialSyncSubscriptionResult>
+        syncPurchaseOfficialSubscription: (
+          input: OfficialSyncPurchaseInput
+        ) => Promise<OfficialSyncSubscriptionResult>
         syncGetAccountProfile: () => Promise<{
           success: boolean
           profile?: {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
           }
           error?: string
         }>
+        syncClaimQuarkPromotion: (uid: string) => Promise<QuarkPromotionResult<QuarkPromotion>>
+        syncVerifyQuarkPromotion: (
+          input: QuarkPromotionVerificationInput
+        ) => Promise<QuarkPromotionResult<QuarkPromotionVerification>>
         syncUploadAccountAvatar: (avatarPath: string) => Promise<{
           success: boolean
           profile?: {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
           }
           error?: string
         }>
@@ -824,6 +863,7 @@ declare global {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
           }
           error?: string
         }>

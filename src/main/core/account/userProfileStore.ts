@@ -12,6 +12,7 @@ interface CachedUserProfile {
   avatarUrl?: string
   nickname?: string
   uid?: string
+  zCoinBalance?: number | null
   updatedAt?: number
 }
 
@@ -48,6 +49,7 @@ export function cacheUserProfile(profile: unknown, fallbackUid: string = ''): vo
         uid,
         nickname: typeof source.nickname === 'string' ? source.nickname : '',
         avatarUrl: typeof source.avatarUrl === 'string' ? source.avatarUrl : '',
+        zCoinBalance: source.zCoinBalance ?? null,
         updatedAt: Date.now()
       }
     })

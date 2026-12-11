@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img">
+  <title>Z 币 · 琥珀金币</title>
+  <defs>
+    <linearGradient id="z-amber-rim" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#FFF3A8"/>
+      <stop offset=".42" stop-color="#FFCA5A"/>
+      <stop offset="1" stop-color="#D76A12"/>
+    </linearGradient>
+    <linearGradient id="z-amber-face" x1="15" y1="12" x2="47" y2="55" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFDE78"/>
+      <stop offset="1" stop-color="#F39A24"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="26" fill="url(#z-amber-rim)" stroke="#AD5315" stroke-width="2"/>
+  <circle cx="32" cy="32" r="19.5" fill="url(#z-amber-face)" stroke="#B96420" stroke-width="1.5"/>
+  <path d="M15 24a19 19 0 0 1 9-9" fill="none" stroke="#FFF2B1" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M25 24h15L25 41h15" fill="none" stroke="#FFF0A4" stroke-width="5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24 23h15L24 40h15" fill="none" stroke="#87400F" stroke-width="4.6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

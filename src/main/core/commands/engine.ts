@@ -298,23 +298,24 @@ export class CommandSearchEngine {
         ['regex', 'img', 'files'].includes(item.cmdType || '')
       )
       const over = contentNames.filter((item) => item.cmdType === 'over')
+      const showRecommendations = request.showRecommendations !== false
+      // 推荐关闭且没有更具体的匹配时，给粘贴文本保留可执行的兜底指令。
       result.bestSearchResults = !filterContent
         ? normal
-        : context.pastedText && !regex.length
+        : !showRecommendations && context.pastedText && !regex.length
           ? rankContent(over)
           : []
       result.bestMatches = rankContent(regex)
       const pins = new Map(
         state.recommendationPins.map((item, index) => [getRecommendationPinKey(item), index])
       )
-      result.recommendations =
-        request.showRecommendations === false
-          ? []
-          : rankContent(over).sort(
-              (a, b) =>
-                (pins.get(getRecommendationPinKey(a)) ?? Infinity) -
-                (pins.get(getRecommendationPinKey(b)) ?? Infinity)
-            )
+      result.recommendations = showRecommendations
+        ? rankContent(over).sort(
+            (a, b) =>
+              (pins.get(getRecommendationPinKey(a)) ?? Infinity) -
+              (pins.get(getRecommendationPinKey(b)) ?? Infinity)
+          )
+        : []
       result.allListModeResults = deduplicateResults([
         ...result.bestSearchResults,
         ...result.bestMatches,

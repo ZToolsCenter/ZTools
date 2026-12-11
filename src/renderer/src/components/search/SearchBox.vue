@@ -317,6 +317,8 @@ const emit = defineEmits<{
 }>()
 
 const windowStore = useWindowStore()
+const platform = window.ztools.getPlatform()
+const caretSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const mainWindowHeaderHeight = computed(() =>
   resolveMainWindowHeaderHeight(windowStore.compactMainWindowHeader)
 )
@@ -689,7 +691,33 @@ async function onKeydown(event: KeyboardEvent): Promise<void> {
 }
 
 /**
- * 处理搜索输入框的导航按键事件（方向键、回车键、Tab键），向上层派发转发或导航请求。
+ * 在主搜索框中折叠选区，或把光标移动一个可见字符。
+ * @param input 主搜索输入框。
+ * @param direction 光标移动方向。
+ * @returns 无返回值。
+ */
+function moveSearchCaret(input: HTMLInputElement, direction: 'left' | 'right'): void {
+  const { selectionStart, selectionEnd, value } = input
+  if (selectionStart === null || selectionEnd === null) return
+
+  // 有选区时先收起选区，连续按键才继续移动。
+  let position = direction === 'left' ? selectionStart : selectionEnd
+  if (selectionStart === selectionEnd) {
+    // 按字素边界移动，避免把 Emoji 或组合字符从中间拆开。
+    const segments = caretSegmenter.segment(value)
+    if (direction === 'left') {
+      position = segments.containing(position - 1)?.index ?? 0
+    } else {
+      const segment = segments.containing(position)
+      position = segment ? segment.index + segment.segment.length : value.length
+    }
+  }
+
+  input.setSelectionRange(position, position)
+}
+
+/**
+ * 处理主搜索框的光标快捷键，并向上层派发其他导航按键。
  * @param event 键盘事件对象。
  * @param direction 按键动作类型（'left' | 'right' | 'up' | 'down' | 'enter' | 'tab'）。
  * @returns 无返回值。
@@ -700,14 +728,29 @@ function keydownEvent(event: KeyboardEvent, direction: NavDirectionKey): void {
     return
   }
 
-  // 搜索模式下若存在文本选中态，阻止列表导航以优先保障输入框文本编辑行为
-  if (
-    props.currentView !== 'plugin' &&
-    inputRef.value &&
-    inputRef.value.selectionStart !== inputRef.value.selectionEnd
-  ) {
-    event.stopPropagation()
-    return
+  const input = inputRef.value
+  if (props.currentView !== 'plugin' && input) {
+    // 组合键由输入框处理，避免 Chromium 跳到行首行尾或按词移动，也避免切换选中的结果。
+    const caretModifier =
+      (platform === 'darwin' && event.metaKey && !event.ctrlKey) ||
+      (platform === 'win32' && event.ctrlKey && !event.metaKey)
+    if (
+      (direction === 'left' || direction === 'right') &&
+      caretModifier &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      moveSearchCaret(input, direction)
+      return
+    }
+
+    // 已有文本选区时允许浏览器处理原生编辑行为，避免列表响应同一个按键。
+    if (input.selectionStart !== input.selectionEnd) {
+      event.stopPropagation()
+      return
+    }
   }
 
   // 向父组件派发按键动作，供上层决定列表导航或转发给插件
@@ -1190,7 +1233,6 @@ async function handleSettingsClick(): Promise<void> {
     const mainPushState = await resolveMainPushMenuState(currentPluginName)
 
     // 根据平台显示不同的快捷键
-    const platform = window.ztools.getPlatform()
     const detachShortcut = platform === 'darwin' ? '⌘+D' : 'Ctrl+D'
     const killShortcut = platform === 'darwin' ? '⌘+Q' : 'Ctrl+Q'
 

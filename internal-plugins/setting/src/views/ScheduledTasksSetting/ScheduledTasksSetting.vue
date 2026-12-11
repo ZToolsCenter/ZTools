@@ -327,6 +327,10 @@ onUnmounted(() => unsubscribe?.())
   padding: 12px 14px;
 }
 
+.task-item:hover {
+  transform: translateX(2px);
+}
+
 .task-info {
   flex: 1;
   min-width: 0;

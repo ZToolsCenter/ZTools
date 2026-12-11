@@ -30,10 +30,21 @@ import {
   type SyncProfile
 } from '../../core/sync/syncProfileService'
 import { OFFICIAL_SYNC_SERVER_URL } from '../../../shared/syncServerUrl'
-import { openAfdianCheckout, closeAfdianCheckout } from '../../core/afdianPaymentWindow'
+import type { WeChatPaymentKind } from '../../../shared/wechatPayment'
 import officialAIService from '../../core/officialAIService.js'
 import type { PluginManager } from '../../managers/pluginManager'
 import { MARKET_INSTALL_HISTORY_PREFIX } from '../../../shared/marketInstallHistory'
+import type {
+  OfficialSyncPurchaseInput,
+  OfficialSyncSubscription,
+  OfficialSyncSubscriptionResult
+} from '../../../shared/officialSyncSubscription'
+import type {
+  QuarkPromotion,
+  QuarkPromotionResult,
+  QuarkPromotionVerification,
+  QuarkPromotionVerificationInput
+} from '../../../shared/quarkPromotion'
 
 /**
  * 同步 API（WebSocket 版）
@@ -710,51 +721,47 @@ export class SyncAPI extends MainWindowClient {
       }
     })
 
-    ipcMain.handle('sync:create-ai-recharge-order', async (_event, amount: string) => {
-      try {
-        return { success: true, order: await officialAIService.createRechargeOrder(amount) }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '创建赞助订单失败'
-        }
-      }
-    })
+    ipcMain.handle(
+      'sync:create-wechat-order',
+      (_event, uid: string, kind: WeChatPaymentKind, amount: number, requestKey: string) =>
+        this.zCoinPaymentResult(officialAIService.createWeChatOrder(uid, kind, amount, requestKey))
+    )
+    ipcMain.handle(
+      'sync:get-wechat-order',
+      (_event, uid: string, kind: WeChatPaymentKind, id: string) =>
+        this.zCoinPaymentResult(officialAIService.getWeChatOrder(uid, kind, id))
+    )
+    ipcMain.handle(
+      'sync:exchange-zcoins',
+      (_event, uid: string, amount: number, requestKey: string) =>
+        this.zCoinPaymentResult(officialAIService.exchangeZCoins(uid, amount, requestKey))
+    )
+    ipcMain.handle('sync:get-zcoin-exchange', (_event, uid: string, id: string) =>
+      this.zCoinPaymentResult(officialAIService.getZCoinExchange(uid, id))
+    )
+    ipcMain.handle('sync:get-official-subscription', (_event, uid: string) =>
+      this.requestOfficialSyncSubscription(uid)
+    )
+    ipcMain.handle(
+      'sync:purchase-official-subscription',
+      (_event, input: OfficialSyncPurchaseInput) =>
+        this.requestOfficialSyncSubscription(input.uid, {
+          planId: input.planId,
+          requestKey: input.requestKey
+        })
+    )
 
-    ipcMain.handle('sync:get-ai-recharge-order', async (_event, orderId: string) => {
-      try {
-        return { success: true, order: await officialAIService.getRechargeOrder(orderId) }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '查询赞助订单失败'
-        }
-      }
-    })
-
-    ipcMain.handle('sync:open-ai-recharge-url', async (_event, paymentUrl: string) => {
-      try {
-        await this.openAfdianPaymentURL(paymentUrl)
-        return { success: true }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '打开支付页面失败'
-        }
-      }
-    })
-
-    ipcMain.handle('sync:close-ai-recharge-window', () => {
-      try {
-        this.closeAfdianPaymentWindow()
-        return { success: true }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '关闭支付窗口失败'
-        }
-      }
-    })
+    ipcMain.handle('sync:claim-quark-promotion', (_event, uid: string) =>
+      this.requestQuarkPromotion<QuarkPromotion>(uid, 'claim')
+    )
+    ipcMain.handle(
+      'sync:verify-quark-promotion',
+      (_event, input: QuarkPromotionVerificationInput) =>
+        this.requestQuarkPromotion<QuarkPromotionVerification>(input.uid, 'verify', {
+          id: input.id,
+          verificationCode: input.verificationCode
+        })
+    )
 
     ipcMain.handle('sync:get-account-profile', async () => {
       try {
@@ -1130,22 +1137,118 @@ export class SyncAPI extends MainWindowClient {
   }
 
   /**
-   * 创建受控的独立窗口打开服务端签发的爱发电收银台，并隐藏 ZTools 主窗口。
-   * @param paymentUrl 服务端充值订单返回的收银台链接。
-   * @returns 系统接受打开请求后结束的 Promise。
-   * @throws 链接不符合固定爱发电收银台格式或系统无法打开链接时抛出错误。
+   * 将 Z 币服务结果转换为设置插件的 IPC 响应。
+   * @param request 已发起的余额操作。
+   * @returns 订单数据或可展示的错误。
    */
-  private async openAfdianPaymentURL(paymentUrl: string): Promise<void> {
-    // AI 与插件共用收银台配置，但保留各自独立的窗口标识。
-    openAfdianCheckout('official-ai', paymentUrl, '赞助送积分', this.mainWindow)
+  private async zCoinPaymentResult<T>(
+    request: Promise<T>
+  ): Promise<{ success: boolean; data?: T; error?: string }> {
+    try {
+      return { success: true, data: await request }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Z 币操作失败' }
+    }
   }
 
   /**
-   * 关闭当前爱发电支付窗口，并恢复 ZTools 主窗口。
-   * @returns 无返回值；没有支付窗口时也会确保主窗口恢复显示
+   * 使用当前官方账号查看或购买官方同步套餐。
+   * @param uid 设置界面显示的账号。
+   * @param purchase 购买时提交的套餐及去重请求号。
+   * @returns 订阅状态，或错误及能否确认该购买未扣费。
    */
-  private closeAfdianPaymentWindow(): void {
-    closeAfdianCheckout('official-ai', this.mainWindow)
+  private async requestOfficialSyncSubscription(
+    uid: string,
+    purchase?: Omit<OfficialSyncPurchaseInput, 'uid'>
+  ): Promise<OfficialSyncSubscriptionResult> {
+    const fallback = purchase ? '提交官方同步订单失败，请重试' : '获取官方同步状态失败'
+    try {
+      // 始终使用官方服务器和发起操作时的账号，私有同步配置不参与请求。
+      const config = await this.loadOfficialConfig()
+      if (!uid || !config?.token || config.username !== uid) {
+        return { success: false, error: '登录状态已变更，请重新登录' }
+      }
+      const endpoint = `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/official-sync/subscription`
+      /**
+       * 使用同一账号令牌发送请求，认证刷新后保留原购买请求号。
+       * @param token 当前官方账号令牌。
+       * @returns 官方同步接口的响应。
+       */
+      const send = (token: string): Promise<Response> =>
+        fetch(endpoint, {
+          method: purchase ? 'POST' : 'GET',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: purchase ? JSON.stringify(purchase) : undefined,
+          signal: AbortSignal.timeout(15_000)
+        })
+      let response = await send(config.token)
+      if (response.status === 401 && config.refreshToken) {
+        const refreshed = await this.refreshOfficialToken(config)
+        if (refreshed?.token) response = await send(refreshed.token)
+      }
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data) {
+        return {
+          success: false,
+          error: response.status === 401 ? '登录已过期，请重新登录' : data?.error || fallback,
+          definitive: response.status === 400 || response.status === 409
+        }
+      }
+      const subscription = data as OfficialSyncSubscription
+      if (subscription.status === 'active') this.syncClient?.resumeAfterSubscription(uid)
+      return { success: true, data: subscription }
+    } catch {
+      return { success: false, error: fallback }
+    }
+  }
+
+  /**
+   * 通过当前官方账号领取或校验夸克推广条目。
+   * @param uid 设置界面发起操作时所显示的账号。
+   * @param action 要访问的推广操作。
+   * @param payload 校验条目 ID 和校验码。
+   * @returns 服务端返回的数据或可展示的错误。
+   */
+  private async requestQuarkPromotion<T>(
+    uid: string,
+    action: 'claim' | 'verify',
+    payload?: { id: number; verificationCode: string }
+  ): Promise<QuarkPromotionResult<T>> {
+    const fallback = action === 'claim' ? '领取夸克链接失败' : '校验失败，请重试'
+    try {
+      // 登录态可能在界面发起请求前切换，校验账号以免为其他用户领取条目。
+      const config = await this.loadOfficialConfig()
+      if (!config?.token || !uid || config.username !== uid) {
+        return { success: false, error: '登录状态已变更，请重新打开个人中心' }
+      }
+      const endpoint = `${this.syncServerUrlToHttp(config.serverUrl)}/api/quark-promotions/${action}`
+      /**
+       * 使用指定的同一账号令牌发送一次推广请求。
+       * @param token 当前有效的官方账号令牌。
+       * @returns 推广接口返回的 HTTP 响应。
+       */
+      const send = (token: string): Promise<Response> =>
+        fetch(endpoint, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: payload ? JSON.stringify(payload) : undefined,
+          signal: AbortSignal.timeout(15_000)
+        })
+
+      let response = await send(config.token)
+      if (response.status === 401 && config.refreshToken) {
+        const refreshed = await this.refreshOfficialToken(config)
+        if (refreshed?.token) response = await send(refreshed.token)
+      }
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data) {
+        const message = response.status === 401 ? '登录已过期，请重新登录' : data?.error || fallback
+        return { success: false, error: message }
+      }
+      return { success: true, data }
+    } catch {
+      return { success: false, error: fallback }
+    }
   }
 
   /**

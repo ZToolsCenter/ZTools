@@ -1511,34 +1511,71 @@ window.ztools = {
      */
     syncAICheckin: async () => await electron.ipcRenderer.invoke('sync:ai-checkin'),
     /**
-     * 创建官方 AI 积分充值订单。
-     * @param {string} amount 人民币充值金额
-     * @returns {Promise<unknown>} 订单创建结果
+     * 创建当前账号的微信支付订单。
+     * @param {string} uid 当前账号。
+     * @param {'zcoin'|'support'} kind 支付业务。
+     * @param {number} amount Z 币整数或赞助分数。
+     * @param {string} requestKey 本次购买的去重请求号。
+     * @returns {Promise<object>} 订单结果。
      */
-    syncCreateAIRechargeOrder: async (amount) =>
-      await electron.ipcRenderer.invoke('sync:create-ai-recharge-order', amount),
+    syncCreateWeChatOrder: (uid, kind, amount, requestKey) =>
+      electron.ipcRenderer.invoke('sync:create-wechat-order', uid, kind, amount, requestKey),
     /**
-     * 查询官方 AI 积分充值订单状态。
-     * @param {string} orderId 服务端订单编号
-     * @returns {Promise<unknown>} 订单查询结果
+     * 查询当前账号的微信支付订单。
+     * @param {string} uid 当前账号。
+     * @param {'zcoin'|'support'} kind 支付业务。
+     * @param {string} id 订单号。
+     * @returns {Promise<object>} 支付结果。
      */
-    syncGetAIRechargeOrder: async (orderId) =>
-      await electron.ipcRenderer.invoke('sync:get-ai-recharge-order', orderId),
+    syncGetWeChatOrder: (uid, kind, id) =>
+      electron.ipcRenderer.invoke('sync:get-wechat-order', uid, kind, id),
     /**
-     * 在独立支付窗口中打开爱发电收银台。
-     * @param {string} paymentUrl 服务端签发的收银台链接
-     * @returns {Promise<unknown>} 页面打开结果
+     * 使用当前账号的 Z 币兑换 AI 积分。
+     * @param {string} uid 当前账号。
+     * @param {number} amount 要扣除的 Z 币数量。
+     * @param {string} requestKey 本次兑换的去重请求号。
+     * @returns {Promise<unknown>} 兑换结果。
      */
-    syncOpenAIRechargeURL: async (paymentUrl) =>
-      await electron.ipcRenderer.invoke('sync:open-ai-recharge-url', paymentUrl),
+    syncExchangeZCoins: (uid, amount, requestKey) =>
+      electron.ipcRenderer.invoke('sync:exchange-zcoins', uid, amount, requestKey),
     /**
-     * 关闭当前爱发电支付窗口并恢复 ZTools 主窗口。
-     * @returns {Promise<unknown>} 窗口关闭结果
+     * 查询当前账号已提交的兑换结果。
+     * @param {string} uid 当前账号。
+     * @param {string} id 兑换记录号。
+     * @returns {Promise<unknown>} 兑换状态。
      */
-    syncCloseAIRechargeWindow: async () =>
-      await electron.ipcRenderer.invoke('sync:close-ai-recharge-window'),
+    syncGetZCoinExchange: (uid, id) =>
+      electron.ipcRenderer.invoke('sync:get-zcoin-exchange', uid, id),
+    /**
+     * 获取当前官方账号的同步套餐状态。
+     * @param {string} uid 当前官方账号。
+     * @returns {Promise<object>} 同步套餐、到期时间和 Z 币余额。
+     */
+    syncGetOfficialSubscription: (uid) =>
+      electron.ipcRenderer.invoke('sync:get-official-subscription', uid),
+    /**
+     * 使用 Z 币开通或续费官方同步。
+     * @param {{uid: string, planId: string, requestKey: string}} input 账号、套餐和去重请求号。
+     * @returns {Promise<object>} 最新套餐和余额，或错误。
+     */
+    syncPurchaseOfficialSubscription: (input) =>
+      electron.ipcRenderer.invoke('sync:purchase-official-subscription', input),
     syncGetAccountProfile: async () =>
       await electron.ipcRenderer.invoke('sync:get-account-profile'),
+    /**
+     * 通过主进程为当前官方账号领取当日夸克推广。
+     * @param {string} uid 设置界面当前展示的账号。
+     * @returns {Promise<object>} 推广条目或调用错误。
+     */
+    syncClaimQuarkPromotion: (uid) =>
+      electron.ipcRenderer.invoke('sync:claim-quark-promotion', uid),
+    /**
+     * 将条目 ID 和校验码交给主进程校验。
+     * @param {{uid: string, id: number, verificationCode: string}} input 当前账号和校验参数。
+     * @returns {Promise<object>} 校验状态、余额及剩余尝试次数，或调用错误。
+     */
+    syncVerifyQuarkPromotion: (input) =>
+      electron.ipcRenderer.invoke('sync:verify-quark-promotion', input),
     syncUploadAccountAvatar: async (avatarPath) =>
       await electron.ipcRenderer.invoke('sync:upload-account-avatar', avatarPath),
     syncRetryNow: async () => await electron.ipcRenderer.invoke('sync:retry-now'),

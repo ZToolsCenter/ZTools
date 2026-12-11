@@ -573,6 +573,72 @@ test('空白退格先编辑输入，再处理粘贴内容，最后才退出插�
   }
 })
 
+test('主搜索组合方向键逐字移动光标，裸方向键切换结果', async () => {
+  test.skip(!['darwin', 'win32'].includes(process.platform), '覆盖 macOS 和 Windows 的组合键')
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const host = await createSearchHost()
+  try {
+    const { app, page } = host
+    await host.addPlugin('caret-alpha')
+    await host.addPlugin('caret-beta')
+    const input = page.locator('.search-input')
+    const selected = page.locator('.app-item.selected')
+
+    // 用两个实际搜索结果同时覆盖光标编辑和结果导航。
+    await input.fill('caret')
+    await expect(page.locator('.app-item').filter({ hasText: /caret-(alpha|beta)/ })).toHaveCount(2)
+    await expect(selected).toHaveAttribute('title', /caret-(alpha|beta)/)
+    const initialSelection = (await selected.getAttribute('title'))!
+    const nextSelection = initialSelection === 'caret-alpha' ? 'caret-beta' : 'caret-alpha'
+    await input.press(`${modifier}+ArrowLeft`)
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+    await input.press(`${modifier}+ArrowLeft`)
+    await expect(input).toHaveJSProperty('selectionStart', 3)
+    await input.press(`${modifier}+ArrowRight`)
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+    await expect(selected).toHaveAttribute('title', initialSelection)
+    await input.press('ArrowRight')
+    await expect(selected).toHaveAttribute('title', nextSelection)
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+    await input.press('ArrowLeft')
+    await expect(selected).toHaveAttribute('title', initialSelection)
+
+    const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
+    if (displayName) {
+      // 用原生边界确认键盘操作一直在目标屏幕的非激活窗口中完成。
+      const window = await app.browserWindow(page)
+      const bounds = await window.evaluate((win) => win.getBounds())
+      const display = await app.evaluate(
+        ({ screen }, rect) => screen.getDisplayMatching(rect),
+        bounds
+      )
+      expect(display.label).toBe(displayName)
+      expect(bounds.x).toBeGreaterThanOrEqual(display.bounds.x)
+      expect(bounds.y).toBeGreaterThanOrEqual(display.bounds.y)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(display.bounds.x + display.bounds.width)
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(display.bounds.y + display.bounds.height)
+      expect(await window.evaluate((win) => win.isFocused())).toBe(false)
+    }
+
+    // 一次跳过整个 Emoji，插入文字时保持字符完整。
+    await input.fill('a👩‍💻b')
+    await input.press(`${modifier}+ArrowLeft`)
+    await expect(input).toHaveJSProperty('selectionStart', 'a👩‍💻'.length)
+    await input.press(`${modifier}+ArrowLeft`)
+    await expect(input).toHaveJSProperty('selectionStart', 1)
+    await page.keyboard.type('!')
+    await expect(input).toHaveValue('a!👩‍💻b')
+
+    // 有文本选区时按方向收起选区，下次按键再移动一格。
+    await input.evaluate((element: HTMLInputElement) => element.setSelectionRange(1, 2))
+    await input.press(`${modifier}+ArrowRight`)
+    await expect(input).toHaveJSProperty('selectionStart', 2)
+    await expect(input).toHaveJSProperty('selectionEnd', 2)
+  } finally {
+    await host.close()
+  }
+})
+
 test('插件及主搜索页面的 ESC 先清空纯空白，再执行退出或隐藏', async () => {
   const host = await createSearchHost()
   try {

@@ -5,11 +5,18 @@ interface PluginRequestDialogContent {
   testId: string
   title: string
   subtitle: string
-  badge: 'shield' | 'clock'
+  badge: 'shield' | 'clock' | 'payment'
   body: string
   footer: string
   styles: string
   script?: string
+  dataImages?: boolean
+}
+
+const badgePaths = {
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  payment: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12 0h4v-4M4 12h16"/>'
 }
 
 /**
@@ -58,11 +65,9 @@ export function renderPluginRequestDialog(
   content: PluginRequestDialogContent,
   isDark: boolean
 ): string {
-  const { marker, testId, title, subtitle, badge, body, footer, styles, script } = content
-  const badgePath =
-    badge === 'shield'
-      ? '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
-      : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+  const { marker, testId, title, subtitle, badge, body, footer, styles, script, dataImages } =
+    content
+  const imagePolicy = dataImages ? '; img-src data:' : ''
 
   return `
     <!DOCTYPE html>
@@ -70,7 +75,7 @@ export function renderPluginRequestDialog(
     <head>
       <meta charset="UTF-8" />
       <meta name="${marker}" content="1" />
-      ${script ? '' : '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'" />'}
+      ${script ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${imagePolicy}" />`}
       <title>${title}</title>
       <style>
         :root {
@@ -113,7 +118,7 @@ export function renderPluginRequestDialog(
           color: var(--danger);
           background: ${isDark ? 'rgba(248,113,113,0.15)' : '#fee2e2'};
         }
-        .dialog-badge.clock {
+        .dialog-badge.clock, .dialog-badge.payment {
           color: var(--primary);
           background: ${isDark ? 'rgba(52,211,153,0.15)' : '#d1fae5'};
         }
@@ -156,7 +161,7 @@ export function renderPluginRequestDialog(
       <header class="dialog-header">
         <div class="dialog-badge ${badge}" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            ${badgePath}
+            ${badgePaths[badge]}
           </svg>
         </div>
         <div class="dialog-titles">

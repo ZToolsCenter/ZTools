@@ -267,27 +267,6 @@ export interface OfficialAiCheckinStatus {
   balance?: string
 }
 
-/** 爱发电支付订单在 ZTools 与 Server 之间共享的状态。 */
-export interface OfficialAiRechargeOrder {
-  id: string
-  amount: string
-  creditAmount: string
-  status:
-    | 'pending'
-    | 'crediting'
-    | 'paid_pending_credit'
-    | 'credited'
-    | 'amount_mismatch'
-    | 'failed'
-    | 'expired'
-  paymentUrl?: string
-  expiresAt: number
-  paidAt?: number
-  creditedAt?: number
-  createdAt: number
-  updatedAt: number
-}
-
 /** 推理档位的默认展示名称。 */
 const AI_REASONING_EFFORT_LABELS: Readonly<Record<AiReasoningEffort, string>> = {
   off: '关闭',

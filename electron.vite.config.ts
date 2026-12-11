@@ -56,8 +56,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
-          'afdian-payment': resolve(__dirname, 'src/preload/afdian-payment.ts'),
-          'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts')
+          'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts'),
+          'wechat-payment': resolve(__dirname, 'src/preload/wechat-payment.ts')
         }
       }
     }
@@ -84,7 +84,6 @@ export default defineConfig({
           'super-panel': resolve(__dirname, 'src/renderer/super-panel.html'),
           updater: resolve(__dirname, 'src/renderer/updater.html'),
           'legacy-import': resolve(__dirname, 'src/renderer/legacy-import.html'),
-          'afdian-payment': resolve(__dirname, 'src/renderer/afdian-payment.html'),
           'accessibility-permission': resolve(
             __dirname,
             'src/renderer/accessibility-permission.html'

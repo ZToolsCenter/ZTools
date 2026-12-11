@@ -156,7 +156,7 @@ class APIManager {
     pluginLifecycleAPI.init(currentWindow, pluginManager)
     pluginUIAPI.init(currentWindow, pluginManager)
     pluginUserAPI.init(pluginManager)
-    pluginPaymentAPI.init(currentWindow, pluginManager)
+    pluginPaymentAPI.init(pluginManager, currentWindow)
     // 注入主题信息变更钩子：当主题色/材质变更时通知所有插件视图
     windowManager.setOnThemeInfoChanged(() => {
       pluginUIAPI.broadcastThemeInfoToAllPlugins()

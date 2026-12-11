@@ -153,6 +153,10 @@ function enrichPlugins(
   })
 }
 
+/**
+ * 加载市场首页、分类和标签的插件，并关联本机安装状态。
+ * @returns 市场列表加载结束后的 Promise。
+ */
 async function fetchPlugins(): Promise<void> {
   isLoading.value = true
   try {
@@ -278,6 +282,11 @@ function closePluginDetail(): void {
   selectedPlugin.value = null
 }
 
+/**
+ * 打开分类卡片对应的市场详情。
+ * @param categorySummary 点击的分类卡片。
+ * @returns 无返回值。
+ */
 function openCategoryDetail(categorySummary: CategorySummary): void {
   const category = storefrontCategories.value[categorySummary.key]
   if (category) {
@@ -491,8 +500,13 @@ function handleKeydown(e: KeyboardEvent): void {
   }
 }
 
-// 获取分类的布局配置
+/**
+ * 选择分类布局，标签使用完整列表以保持服务端顺序。
+ * @param categoryKey 当前分类的标识。
+ * @returns 分类详情的布局配置。
+ */
 function getCategoryLayout(categoryKey: string): CategoryLayoutSection[] {
+  if (categoryKey.startsWith('tag-')) return []
   return categoryLayouts.value[categoryKey] || categoryLayouts.value['default'] || []
 }
 
@@ -823,6 +837,9 @@ onUnmounted(() => {
   aspect-ratio: 3.3 / 1;
   border-radius: 12px;
   overflow: hidden;
+}
+
+.storefront-banner .banner-stage {
   background: var(--bg-secondary);
 }
 
@@ -937,20 +954,7 @@ onUnmounted(() => {
 }
 
 .market-skeleton {
-  --skeleton-base: color-mix(in srgb, var(--text-color) 10%, transparent);
-  --skeleton-highlight: color-mix(in srgb, var(--text-color) 4%, transparent);
   pointer-events: none;
-}
-
-.skeleton-block {
-  background: linear-gradient(
-    100deg,
-    var(--skeleton-base) 42%,
-    var(--skeleton-highlight) 50%,
-    var(--skeleton-base) 58%
-  );
-  background-size: 240% 100%;
-  animation: market-shimmer 1.6s ease-in-out infinite;
 }
 
 .skeleton-card {
@@ -1027,21 +1031,5 @@ onUnmounted(() => {
 
 .empty-state span {
   font-size: 13px;
-}
-
-@keyframes market-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-block {
-    animation: none;
-    background: var(--skeleton-base);
-  }
 }
 </style>

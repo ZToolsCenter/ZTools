@@ -116,6 +116,14 @@ type MarketPluginsResponse = {
   latest?: PluginMarketPlugin[]
 }
 
+type PluginMarketTag = {
+  id: number
+  name: string
+  description: string
+  logo: string
+  plugins: PluginMarketPlugin[]
+}
+
 type PluginMarketRankingType = 'popular' | 'recent'
 
 type PluginMarketRankingResponse = {
@@ -248,30 +256,35 @@ export class PluginMarketAPI {
 
       console.log('[Plugins] 从 ZTools 插件市场获取列表...', marketApiBase)
 
-      const [marketResponse, recommendations, popularRanking, recentRanking] = await Promise.all([
-        httpGet(
-          `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
-        ),
-        this.fetchPluginMarketRecommendations(PLUGIN_MARKET_RECOMMEND_LIMIT).catch((error) => {
-          console.warn('[Plugins] 获取推荐插件失败，将仅使用市场聚合数据:', error)
-          return []
-        }),
-        this.fetchPluginMarketRanking('popular', platform).catch((error) => {
-          console.warn('[Plugins] 获取最受欢迎排行榜失败:', error)
-          return []
-        }),
-        this.fetchPluginMarketRanking('recent', platform).catch((error) => {
-          console.warn('[Plugins] 获取最近更新排行榜失败:', error)
-          return []
-        })
-      ])
+      const [marketResponse, recommendations, popularRanking, recentRanking, tags] =
+        await Promise.all([
+          httpGet(
+            `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
+          ),
+          this.fetchPluginMarketRecommendations(PLUGIN_MARKET_RECOMMEND_LIMIT).catch((error) => {
+            console.warn('[Plugins] 获取推荐插件失败，将仅使用市场聚合数据:', error)
+            return []
+          }),
+          this.fetchPluginMarketRanking('popular', platform).catch((error) => {
+            console.warn('[Plugins] 获取最受欢迎排行榜失败:', error)
+            return []
+          }),
+          this.fetchPluginMarketRanking('recent', platform).catch((error) => {
+            console.warn('[Plugins] 获取最近更新排行榜失败:', error)
+            return []
+          }),
+          this.fetchPluginMarketTags(platform).catch((error) => {
+            console.warn('[Plugins] 获取市场标签失败:', error)
+            return []
+          })
+        ])
 
       const marketData = this.parseMarketPluginsResponse(marketResponse.data)
       const rankings: PluginMarketRankings = {
         popular: popularRanking,
         recent: recentRanking
       }
-      const plugins = this.collectPlugins(marketData, rankings)
+      const plugins = this.collectPlugins(marketData, rankings, tags)
       this.syncInstalledPluginSourceTypes(plugins)
       const storefront = this.buildPluginMarketStorefront(marketData, recommendations, rankings)
       const pluginMarketFingerprint = this.getPluginMarketFingerprint(plugins)
@@ -281,7 +294,12 @@ export class PluginMarketAPI {
       databaseAPI.dbPut(PLUGIN_MARKET_STOREFRONT_CACHE_KEY, storefront)
       databaseAPI.dbPut(PLUGIN_MARKET_STOREFRONT_FINGERPRINT_CACHE_KEY, pluginMarketFingerprint)
 
-      return { success: true, data: plugins, storefront }
+      // 标签入口以在线显示状态为准，避免离线缓存继续显示已关闭的标签。
+      return {
+        success: true,
+        data: plugins,
+        storefront: this.addTagsToStorefront(storefront, tags)
+      }
     } catch (error: unknown) {
       console.error('[Plugins] 获取插件市场列表失败:', error)
       try {
@@ -407,6 +425,25 @@ export class PluginMarketAPI {
     const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
     const items = Array.isArray(data?.items) ? data.items : []
     return items.filter((plugin: PluginMarketPlugin) => !!plugin?.name)
+  }
+
+  /**
+   * 一次获取所有启用的标签和当前平台可用的有序插件。
+   * @param platform 当前运行平台。
+   * @returns 标签和各标签下的插件列表。
+   * @throws 请求失败或响应格式无效时抛出错误。
+   */
+  private async fetchPluginMarketTags(platform: string): Promise<PluginMarketTag[]> {
+    // 由 Electron 解压 gzip 响应，服务端返回普通 JSON 时沿用同一解析流程。
+    const query = new URLSearchParams({ platform })
+    const response = await httpGet(`${getPluginMarketApiBase()}/plugin-tags?${query}`, {
+      headers: { 'Accept-Encoding': 'gzip' }
+    })
+    const data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
+    if (!Array.isArray(data?.items)) throw new Error('市场标签响应无效')
+    return (data.items as PluginMarketTag[]).filter(
+      (tag) => Number.isSafeInteger(tag?.id) && !!tag?.name && Array.isArray(tag.plugins)
+    )
   }
 
   /**
@@ -646,14 +683,16 @@ export class PluginMarketAPI {
   }
 
   /**
-   * 合并市场分类和排行榜中的插件，并按插件名称去重。
+   * 合并市场分类、排行榜和标签中的插件，并按插件名称去重。
    * @param marketData 市场聚合接口数据。
    * @param rankings 两类排行榜数据。
+   * @param tags 当前显示的标签及插件列表。
    * @returns 可用于安装状态映射的插件列表。
    */
   private collectPlugins(
     marketData: MarketPluginsResponse,
-    rankings: PluginMarketRankings
+    rankings: PluginMarketRankings,
+    tags: PluginMarketTag[]
   ): PluginMarketPlugin[] {
     const byName = new Map<string, PluginMarketPlugin>()
     const pushPlugin = (plugin?: PluginMarketPlugin): void => {
@@ -671,7 +710,57 @@ export class PluginMarketAPI {
       pushPlugin(plugin)
     }
 
+    for (const tag of tags) {
+      for (const plugin of tag.plugins) {
+        if (plugin?.name && !byName.has(plugin.name)) pushPlugin(plugin)
+      }
+    }
+
     return [...byName.values()]
+  }
+
+  /**
+   * 将当前启用的标签追加到排行榜导航，保留每个标签的插件顺序。
+   * @param storefront 由市场聚合数据生成的首页布局。
+   * @param tags 接口返回的可见标签。
+   * @returns 包含标签入口和详情数据的首页布局。
+   */
+  private addTagsToStorefront(
+    storefront: PluginMarketStorefront,
+    tags: PluginMarketTag[]
+  ): PluginMarketStorefront {
+    if (!tags.length) return storefront
+    const tagCategories = tags.map((tag) => ({
+      key: `tag-${tag.id}`,
+      title: tag.name,
+      description: tag.description,
+      icon: tag.logo,
+      plugins: tag.plugins.filter((plugin) => !!plugin?.name)
+    }))
+    // 与已有分类共享详情页和卡片组件，缓存保留原始首页布局。
+    return {
+      ...storefront,
+      categories: {
+        ...storefront.categories,
+        ...Object.fromEntries(tagCategories.map((tag) => [tag.key, tag]))
+      },
+      sections: storefront.sections.map((section) => {
+        if (section.type !== 'navigation' || section.key !== 'rankings-0') return section
+        return {
+          ...section,
+          categories: [
+            ...section.categories,
+            ...tagCategories.map(({ key, title, description, icon }) => ({
+              key,
+              title,
+              description,
+              icon,
+              showDescription: true
+            }))
+          ]
+        }
+      })
+    }
   }
 
   /**

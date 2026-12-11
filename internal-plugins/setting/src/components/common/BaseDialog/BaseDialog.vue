@@ -4,10 +4,11 @@
       <div v-if="visible" class="dialog-overlay" @click="handleOverlayClick">
         <section
           class="dialog-container"
-          :class="{ 'dialog-container-compact': compact }"
+          :class="{ 'dialog-container-compact': compact, 'dialog-container-full-bleed': fullBleed }"
           :style="{ maxWidth }"
           role="dialog"
           aria-modal="true"
+          :aria-label="title || undefined"
           @click.stop
         >
           <header v-if="showHeader" class="dialog-header">
@@ -42,6 +43,7 @@ interface Props {
   closeOnEscape?: boolean
   showHeader?: boolean
   compact?: boolean
+  fullBleed?: boolean
   subtitle?: string
 }
 
@@ -52,6 +54,7 @@ const props = withDefaults(defineProps<Props>(), {
   closeOnEscape: true,
   showHeader: true,
   compact: false,
+  fullBleed: false,
   subtitle: ''
 })
 
@@ -121,6 +124,12 @@ useEscapeHandler(handleEscape, { enabled: () => props.visible, priority: 300 })
   --dialog-width: 380px;
 }
 
+.dialog-container-full-bleed {
+  width: 100%;
+  max-height: 100%;
+  overflow: auto;
+}
+
 .dialog-header {
   display: flex;
   align-items: center;
@@ -167,6 +176,10 @@ useEscapeHandler(handleEscape, { enabled: () => props.visible, priority: 300 })
 
 .dialog-container .dialog-content {
   padding: 18px 22px 20px;
+}
+
+.dialog-container-full-bleed .dialog-content {
+  padding: 0;
 }
 
 .dialog-footer {
