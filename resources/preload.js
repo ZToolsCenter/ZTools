@@ -447,6 +447,18 @@ electron.ipcRenderer.on('plugin:scheduled-tasks:run', async (_event, { callId, t
   }
 })
 
+/**
+ * 启动宿主截图并向插件回传结果。
+ * @param {Function | undefined} callback 接收截图和选区的回调。
+ * @param {boolean} restoreShowWindow 截图结束后是否恢复之前可见的主窗口。
+ * @returns {Promise<void>} 截图结束并回调后完成的 Promise。
+ */
+async function captureScreen(callback, restoreShowWindow) {
+  // 交给宿主统一安排隐藏和取帧时机。
+  const { image, bounds } = await electron.ipcRenderer.invoke('screen-capture', restoreShowWindow)
+  if (typeof callback === 'function') callback(image, bounds)
+}
+
 window.ztools = {
   scheduledTasks: {
     create: (options) =>
@@ -714,13 +726,18 @@ window.ztools = {
     const data = electron.ipcRenderer.sendSync('show-open-dialog', options)
     return data
   },
-  // 屏幕截图
-  screenCapture: async (callback) => {
-    const { image, bounds } = await electron.ipcRenderer.invoke('screen-capture')
-    if (callback && typeof callback === 'function') {
-      callback(image, bounds)
-    }
-  },
+  /**
+   * 截图结束后恢复此前显示的主窗口。
+   * @param {Function} callback 接收截图和选区的回调。
+   * @returns {Promise<void>} 截图结束并回调后完成的 Promise。
+   */
+  screenCapture: (callback) => captureScreen(callback, true),
+  /**
+   * 截图结束后保持主窗口隐藏，供无界面截图功能使用。
+   * @param {Function} callback 接收截图和选区的回调。
+   * @returns {Promise<void>} 截图结束并回调后完成的 Promise。
+   */
+  screenCaptureAndKeepMainWindowHidden: (callback) => captureScreen(callback, false),
   // 屏幕取色
   screenColorPick: async (callback) => {
     const result = await electron.ipcRenderer.invoke('screen-color-pick')

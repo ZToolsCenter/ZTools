@@ -1,9 +1,10 @@
 import { clipboard, BrowserWindow } from 'electron'
 import { exec, execSync, ChildProcess } from 'child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { ScreenCapture, ScreenCaptureOptions } from './native'
+import { ScreenCapture, ScreenCaptureOptions, WindowManager as NativeWindowManager } from './native'
 import windowManager from '../managers/windowManager'
 
 // 原生截图（Windows/macOS：覆盖层选区 + 编辑态工具栏/标注/翻译）
@@ -169,59 +170,57 @@ export const primeScreenCaptureFrame = (): boolean => {
 // orderOut 只是把窗口从窗口服务器移除，屏幕像素要等下一次合成才更新；
 // 不等待就截屏，选区冻结帧里会残留主窗口（搜索框）画面。
 const MAC_WINDOW_DISMISS_SETTLE_MS = 250
+const WINDOWS_WINDOW_DISMISS_FALLBACK_MS = 225
 
 /**
- * 统一截图入口：隐藏主窗口后启动平台对应的截图流程，结束后恢复窗口显示。
- * macOS 上主窗口刚隐藏时需先等待屏幕合成完成（见 MAC_WINDOW_DISMISS_SETTLE_MS），
- * 再启动原生截图，避免冻结帧带上搜索框。
- * @param mainWindow 截图期间需要隐藏的主窗口；省略或不可见时直接开始截图
- * @param restoreShowWindow 截图结束后是否恢复主窗口显示
- * @param options 原生截图选项（如 autoConfirm），透传给原生模块
- * @returns 截图流程结束后 resolve 为 { image, bounds } 的 Promise；image 为 dataURL 或空串
+ * 隐藏主窗口并完成平台所需的合成同步后启动截图。
+ * @param mainWindow 截图期间需要隐藏的主窗口；省略或已隐藏时直接取帧。
+ * @param restoreShowWindow 截图结束后是否恢复之前可见的主窗口。
+ * @param options 原生截图选项（如 autoConfirm）。
+ * @returns 截图完成后的图像与选区，取消时图像为空串。
+ * @throws 隐藏窗口或启动原生截图失败时拒绝 Promise。
  */
-export const screenCapture = (
+export async function screenCapture(
   mainWindow?: BrowserWindow,
   restoreShowWindow: boolean = true,
   options?: ScreenCaptureOptions
-): Promise<{ image: string; bounds?: { x: number; y: number; width: number; height: number } }> => {
-  return new Promise((resolve) => {
-    // 隐藏主窗口（记录隐藏前可见性，用于后续恢复与 macOS 等待判断）
-    const wasVisible = mainWindow?.isVisible() || false
-    if (mainWindow && wasVisible) {
-      mainWindow.hide()
-    }
+): Promise<{ image: string; bounds?: { x: number; y: number; width: number; height: number } }> {
+  const visibleWindow =
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined
+  const isWindows = process.platform === 'win32'
 
-    // 恢复窗口显示
-    const restoreWindow = (): void => {
-      if (mainWindow && wasVisible && restoreShowWindow) {
-        windowManager.showWindow()
+  try {
+    // Windows 只为截图触发的这次隐藏关闭过渡，再等待 DWM 提交隐藏后的画面。
+    if (visibleWindow) {
+      const composed =
+        isWindows &&
+        NativeWindowManager.hideNativeWindowForScreenshot(
+          visibleWindow.getNativeWindowHandle(),
+          () => visibleWindow.hide()
+        )
+      if (!composed && !visibleWindow.isDestroyed() && visibleWindow.isVisible()) {
+        visibleWindow.hide()
       }
+
+      // DWM 同步失败时回退到等待动画结束。macOS 沿用原有的合成等待。
+      if (isWindows && !composed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+      if (process.platform === 'darwin') await delay(MAC_WINDOW_DISMISS_SETTLE_MS)
     }
 
-    // 启动平台截图并透传结果
-    const startCapture = (): void => {
-      if (process.platform === 'darwin' || process.platform === 'win32') {
-        // 原生截图（两平台全功能对等）：透传 autoConfirm 选项，false 时进入编辑态
-        // 由用户标注/翻译后再出图（macOS 会话阻塞主线程直至收束，为原生模块既定行为）
-        screenWindow((image, bounds) => {
-          restoreWindow()
-          resolve({ image, bounds })
-        }, options)
+    // Windows 主动隐藏窗口后必须重新取帧，避免复用仍含有主窗口的预截图。
+    const captureOptions =
+      isWindows && visibleWindow ? { ...options, usePrimedFrame: false } : options
+    return await new Promise((resolve) => {
+      if (isWindows || process.platform === 'darwin') {
+        screenWindow((image, bounds) => resolve({ image, bounds }), captureOptions)
       } else {
-        // Linux
-        handleLinuxScreenShot((image) => {
-          restoreWindow()
-          resolve({ image, bounds: undefined })
-        })
+        handleLinuxScreenShot((image) => resolve({ image, bounds: undefined }))
       }
+    })
+  } finally {
+    // 截图成功、取消或启动失败时，都按调用方要求还原窗口。
+    if (restoreShowWindow && visibleWindow && !visibleWindow.isDestroyed()) {
+      windowManager.showWindow()
     }
-
-    // macOS：主窗口刚被隐藏时，等待其真正离开屏幕再截；窗口本就不可见则无需等待
-    if (process.platform === 'darwin' && wasVisible) {
-      setTimeout(startCapture, MAC_WINDOW_DISMISS_SETTLE_MS)
-      return
-    }
-
-    startCapture()
-  })
+  }
 }

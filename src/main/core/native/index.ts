@@ -84,6 +84,8 @@ export interface ScreenCaptureOptions {
    * 默认 true：框选/点选完成即出图；传 false 才进入编辑态。
    */
   autoConfirm?: boolean
+  /** Windows 截图是否允许复用桌面预抓取帧，默认允许。 */
+  usePrimedFrame?: boolean
 }
 
 /** 区域截图结果 */
@@ -129,6 +131,7 @@ interface NativeAddon {
   setNativeWindowFrameChanged?: (hwnd: Buffer) => boolean
   setNativeWindowRoundedCorners?: (hwnd: Buffer) => boolean
   setNativeWindowRevealMask?: (hwnd: Buffer, masked: boolean) => boolean
+  hideNativeWindowForScreenshot?: (hwnd: Buffer, hide: () => void) => boolean
   useAppKitWindowCornerMask?: () => boolean
   simulatePaste: () => boolean
   simulateKeyboardTap: (key: string, ...modifiers: string[]) => boolean
@@ -564,6 +567,19 @@ export class WindowManager {
    */
   static setNativeWindowRevealMask(hwnd: Buffer, masked: boolean): boolean {
     return (addon as NativeAddon | null)?.setNativeWindowRevealMask?.(hwnd, masked) === true
+  }
+
+  /**
+   * 临时停用 Windows 窗口过渡，在截图前同步隐藏并等待桌面合成。
+   * @param hwnd Electron 返回的宿主窗口句柄。
+   * @param hide 用于同步 Electron 窗口状态和值变更事件的隐藏操作。
+   * @returns 隐藏且合成同步成功时为 true，缺少原生入口时为 false。
+   * @throws 隐藏操作抛出的异常。
+   */
+  static hideNativeWindowForScreenshot(hwnd: Buffer, hide: () => void): boolean {
+    // 由调用方决定在旧版二进制或 DWM 不可用时如何回退。
+    if (platform !== 'win32') return false
+    return (addon as NativeAddon | null)?.hideNativeWindowForScreenshot?.(hwnd, hide) === true
   }
 
   /**
