@@ -235,6 +235,8 @@ This project is licensed under the [MIT License](./LICENSE).
 - [Vue.js](https://vuejs.org/) - Progressive JavaScript framework
 - [LMDB](http://www.lmdb.tech/) - High-performance embedded database
 
+Thanks to the [LINUX DO](https://linux.do/) community for the helpful discussions and support.
+
 ---
 
 <div align="center">
