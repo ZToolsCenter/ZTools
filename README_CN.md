@@ -26,7 +26,7 @@ _uTools 的开源实现 | 支持 macOS 和 Windows_
 - 🌍 **跨平台** - 原生支持 macOS 和 Windows，统一体验
 - 🔒 **数据隔离** - 插件数据独立存储，安全可靠
 - 🛠️ **开发友好** - 完整的 TypeScript 类型支持，热重载开发
-- ⚙️ **技术栈** - Electron 34.5.8 + Node 20.19 + Chromium 132
+- ⚙️ **技术栈** - Electron 35.0.0-alpha.2 + Node 22.9 + Chromium 133
 
 ## 📸 预览
 
@@ -115,7 +115,7 @@ ZTools 是一个强大、可扩展的插件平台，使用自定义插件提升�
 
 ## 🛠️ 技术栈
 
-- **框架**: Electron 34.5.8 + Vue 3 + TypeScript
+- **框架**: Electron 35.0.0-alpha.2 + Vue 3 + TypeScript
 - **构建**: Vite + electron-vite
 - **数据库**: LMDB（高性能键值存储）
 - **状态管理**: Pinia
@@ -162,14 +162,10 @@ ztools/
 
 ### 代码拉取
 
-1. 先 fork 仓库
-
-- 如果需要贡献代码请 fork [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli) 仓库
-
-2. 拉取完整代码
+贡献代码时，请先 fork 对应的仓库。API 类型定义和插件 CLI 分别在 [ztools-api-types](https://github.com/ZToolsCenter/ztools-api-types) 和 [ztools-plugin-cli](https://github.com/ZToolsCenter/ztools-plugin-cli) 中维护。
 
 ```bash
-git clone https://github.com/ZToolsCenter/ZTools.git --recurse-submodules
+git clone https://github.com/ZToolsCenter/ZTools.git
 ```
 
 ### 开发命令
@@ -247,12 +243,14 @@ pnpm build:unpack       # 打包但不生成安装包（调试用）
 - [Vue.js](https://vuejs.org/) - 渐进式 JavaScript 框架
 - [LMDB](http://www.lmdb.tech/) - 高性能嵌入式数据库
 
+感谢 [LINUX DO](https://linux.do/) 社区的交流与支持。
+
 ---
 
 <div align="center">
 
 **如果这个项目对你有帮助，请给个 Star ⭐️**
 
-Made with ❤️ by [lzx8589561](https://github.com/lzx8589561)
+Made with ❤️ by [ZToolsCenter](https://github.com/ZToolsCenter)
 
 </div>

@@ -2,7 +2,7 @@ import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
 import { MainWindowClient, type MainWindowSource } from '../common/mainWindowClient'
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
-import { is } from '@electron-toolkit/utils'
+import { is, platform } from '@electron-toolkit/utils'
 import {
   ClipboardMonitor,
   MouseMonitor,
@@ -15,7 +15,10 @@ import dndManager from './dndManager.js'
 import pluginsAPI from '../api/renderer/plugins.js'
 import windowManager from '../managers/windowManager.js'
 import clipboardManager, { type LastCopiedContent } from '../managers/clipboardManager.js'
-import { getWindowsWindowOptions } from '../utils/windowUtils.js'
+import {
+  getWindowsHostWindowOptions,
+  initializeWindowsHostWindowMaterial
+} from '../utils/windowMaterial'
 import providerManager from './provider/providerManager.js'
 import { filterSuperPanelPinnedCommands } from './superPanelPinnedCommands.js'
 import { decodeFileUrlToPath } from '../utils/common'
@@ -23,6 +26,7 @@ import { getCommandService, registerCommandHost } from './commands/runtime'
 import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandService'
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
+import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
 
 // 超级面板窗口尺寸
 const SUPER_PANEL_WIDTH = 250
@@ -61,6 +65,7 @@ class SuperPanelManager extends MainWindowClient {
   private readonly sleep = new HiddenWindowSleep(() => this.destroyHiddenPanel())
   private pendingMouseTrigger: number | null = null
   private windowReady = false
+  private initialized = false
   private isPreparingMacSpace = false
   private pendingMessages: Array<{ channel: string; data: any }> = []
   private windowCommandRequestId = 0
@@ -87,6 +92,8 @@ class SuperPanelManager extends MainWindowClient {
     this.mainWindow = mainWindow
     this.setupIPC()
     this.loadConfig()
+    // 指令服务与 IPC 就绪后才允许手动触发创建面板。
+    this.initialized = true
   }
 
   /**
@@ -213,8 +220,8 @@ class SuperPanelManager extends MainWindowClient {
     }
 
     try {
-      MouseMonitor.start(this.config.mouseButton, this.config.longPressMs, () => {
-        return this.onMouseTrigger()
+      MouseMonitor.start(this.config.mouseButton, this.config.longPressMs, (cursor) => {
+        return this.onMouseTrigger(cursor)
       })
       console.log(
         `[SuperPanel] 超级面板鼠标监听已启动: ${this.config.mouseButton}, ${this.config.longPressMs}ms`
@@ -273,12 +280,13 @@ class SuperPanelManager extends MainWindowClient {
 
   /**
    * 捕获触发位置与窗口，并异步读取选区生成独立面板会话。
+   * @param cursorOverride 全局鼠标事件提供的真实屏幕坐标（Linux 下优先使用）
    * @returns 供原生鼠标监听器使用的触发结果
    */
-  private onMouseTrigger(): MouseMonitorResult {
+  private onMouseTrigger(cursorOverride?: { x: number; y: number }): MouseMonitorResult {
     try {
-      // 1. 记录鼠标位置
-      const cursorPoint = screen.getCursorScreenPoint()
+      // 1. 记录鼠标位置：优先使用鼠标事件的真实坐标，避免 Linux 下取到固定值。
+      const cursorPoint = cursorOverride ?? screen.getCursorScreenPoint()
 
       // 1.5. 记录触发前的窗口信息
       // 优先使用 getActiveWindow() 实时获取前台窗口（更准确），回退到缓存的窗口信息
@@ -314,6 +322,28 @@ class SuperPanelManager extends MainWindowClient {
       console.error('[SuperPanel] 超级面板触发失败:', error)
       return { shouldBlock: false }
     }
+  }
+
+  /**
+   * 在光标位置直接弹出超级面板，供没有全局鼠标钩子的平台（如 Linux）
+   * 通过托盘菜单或系统快捷键触发。
+   * @returns 无返回值。
+   */
+  openAtCursor(): void {
+    // 未完成初始化时不处理，避免在指令服务就绪前创建面板。
+    if (!this.initialized) return
+
+    // 与鼠标触发一致：先记录触发前的窗口信息，再异步生成面板会话。
+    const cursorPoint = screen.getCursorScreenPoint()
+    const cachedWindow = clipboardManager.getCurrentWindow()
+    const activeWindow = WindowManager.getActiveWindow()
+    const windowInfo = activeWindow ? { ...cachedWindow, ...activeWindow } : cachedWindow
+    this.currentWindowInfo = this.enrichFileLocationWindowInfo(windowInfo ?? null)
+
+    const triggerId = ++this.panelRequestId
+    this.discardPendingMessages()
+    this.pendingMouseTrigger = triggerId
+    void this.onMouseTriggerAsync(cursorPoint, triggerId)
   }
 
   /**
@@ -425,13 +455,16 @@ class SuperPanelManager extends MainWindowClient {
     if (process.platform === 'darwin') {
       windowConfig.transparent = true
       windowConfig.vibrancy = 'fullscreen-ui'
-    }
-    // 面板与主窗口使用相同的 Windows 背景构造参数。
-    else if (process.platform === 'win32') {
-      Object.assign(windowConfig, getWindowsWindowOptions())
+    } else if (process.platform === 'win32') {
+      Object.assign(windowConfig, getWindowsHostWindowOptions())
+    } else if (process.platform === 'linux') {
+      // Linux 默认窗口底色不透明，圆角外四角会露出白边；透明窗口让圆角干净。
+      windowConfig.transparent = true
+      windowConfig.backgroundColor = '#00000000'
     }
 
     const win = new BrowserWindow(windowConfig)
+    initializeWindowsHostWindowMaterial(win)
     registerCommandHost(win.webContents)
     win.webContents.on('did-start-loading', () => {
       // 重载页面丢失展示身份时，同步回收面板独立所有者下的快照。
@@ -559,6 +592,27 @@ class SuperPanelManager extends MainWindowClient {
     } finally {
       // 显示前恢复正常失焦行为，避免面板永久保持显示。
       this.isPreparingMacSpace = false
+    }
+    if (win.isDestroyed()) return
+    // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
+    if (platform.isLinux) {
+      void this.showPanelWindowWithBlur(win)
+      return
+    }
+    win.show()
+    win.focus()
+  }
+
+  /**
+   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示超级面板。
+   * @param win 超级面板窗口
+   * @returns 显示流程结束后 resolve 的 Promise
+   */
+  private async showPanelWindowWithBlur(win: BrowserWindow): Promise<void> {
+    try {
+      await applyWindowBlurBeforeShow(win)
+    } catch (error) {
+      console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
     }
     if (win.isDestroyed()) return
     win.show()

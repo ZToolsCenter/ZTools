@@ -27,10 +27,15 @@ import {
   normalizeMainWindowSleepSeconds
 } from '@shared/mainWindowSleep'
 import {
-  DEFAULT_MAC_WINDOW_BACKGROUND,
-  normalizeMacWindowBackground,
-  type MacWindowBackground
-} from '@shared/macWindowBackground'
+  MAX_PLUGIN_CLOSE_DELAY_MS,
+  normalizePluginCloseDelay,
+  PLUGIN_CLOSE_DELAY_UNIT_MS
+} from '@shared/pluginCloseDelay'
+import {
+  getDefaultWindowBackground,
+  normalizeWindowBackground,
+  type WindowBackground
+} from '@shared/windowBackground'
 
 const { success, error, info } = useToast()
 
@@ -258,6 +263,10 @@ const opacity = ref(1)
 const compactMainWindowHeader = ref(false)
 const mainWindowSleepEnabled = ref(false)
 const mainWindowSleepSeconds = ref(DEFAULT_MAIN_WINDOW_SLEEP_SECONDS)
+const pluginCloseDelay = ref(normalizePluginCloseDelay(undefined))
+const pluginCloseDelayMax = computed(() =>
+  Math.floor(MAX_PLUGIN_CLOSE_DELAY_MS / PLUGIN_CLOSE_DELAY_UNIT_MS[pluginCloseDelay.value.unit])
+)
 
 /**
  * 校验并保存用户提交的回收延时。
@@ -273,6 +282,33 @@ async function changeMainWindowSleepSeconds(event: Event): Promise<void> {
     return
   }
   mainWindowSleepSeconds.value = input.valueAsNumber
+  await saveSettings()
+}
+
+/**
+ * 保存输入的插件关闭时长，输入无效时恢复上次保存的数值。
+ * @param event 数值输入框提交的变更事件。
+ * @returns 保存完成后结束的 Promise。
+ */
+async function changePluginCloseDelayValue(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  // 使用同一时长上限，避免数值在主进程中被转换为无效定时器。
+  if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {
+    input.value = String(pluginCloseDelay.value.value)
+    error(`请输入 0 到 ${pluginCloseDelayMax.value} 之间的整数`)
+    return
+  }
+  pluginCloseDelay.value.value = input.valueAsNumber
+  await saveSettings()
+}
+
+/**
+ * 切换时长单位，并约束数值在该单位允许的范围内。
+ * @returns 保存完成后结束的 Promise。
+ */
+async function changePluginCloseDelayUnit(): Promise<void> {
+  // 更长的单位可能使当前数值超过可调度的最大时长。
+  pluginCloseDelay.value.value = Math.min(pluginCloseDelay.value.value, pluginCloseDelayMax.value)
   await saveSettings()
 }
 
@@ -294,23 +330,19 @@ const devToolsMode = ref<'right' | 'bottom' | 'undocked' | 'detach'>('detach')
 
 // 关闭 GPU 加速（兜底方案，修改后需重启生效）
 const disableGpuAcceleration = ref(false)
+const savingGpuAcceleration = ref(false)
 
 // 代理设置
 const proxyEnabled = ref(false)
 const proxyUrl = ref('')
 
-const macWindowBackground = ref({ ...DEFAULT_MAC_WINDOW_BACKGROUND })
-const macWindowBackgroundOptions = [
+let windowBackgroundDefaults = getDefaultWindowBackground(platform.value)
+const windowBackground = ref({ ...windowBackgroundDefaults })
+const windowBackgroundOptions = [
   { mode: 'light', label: '明亮模式窗口背景色' },
   { mode: 'dark', label: '暗黑模式窗口背景色' }
 ] as const
-let previewedMacWindowBackgroundMode: keyof MacWindowBackground | null = null
-
-// 亚克力材质背景色透明度
-const hasAcrylicWindowMaterial = ref(false)
-const acrylicLightOpacity = ref(78) // 明亮模式默认 78%
-const acrylicDarkOpacity = ref(50) // 暗黑模式默认 50%
-
+let previewedWindowBackgroundMode: keyof WindowBackground | null = null
 // 主搜索窗口壁纸保存宿主管理的本地副本，用户原始文件保持不变
 const searchWallpaper = ref<SearchWallpaperConfig | null>(null)
 const searchWallpaperPreviewFailed = ref(false)
@@ -1064,8 +1096,8 @@ async function handleCustomColorChange(event: Event): Promise<void> {
  * @param mode 正在编辑的主题
  * @returns 0 至 255 的不透明度字节
  */
-function getMacWindowBackgroundAlpha(mode: keyof MacWindowBackground): number {
-  return Number.parseInt(macWindowBackground.value[mode].slice(7), 16)
+function getWindowBackgroundAlpha(mode: keyof WindowBackground): number {
+  return Number.parseInt(windowBackground.value[mode].slice(7), 16)
 }
 
 /**
@@ -1074,37 +1106,37 @@ function getMacWindowBackgroundAlpha(mode: keyof MacWindowBackground): number {
  * @param event RGB 色盘或不透明度滑块的输入事件
  * @returns 无返回值
  */
-function updateMacWindowBackground(mode: keyof MacWindowBackground, event: Event): void {
+function updateWindowBackground(mode: keyof WindowBackground, event: Event): void {
   const field = event.target as HTMLInputElement
-  const current = macWindowBackground.value[mode]
+  const current = windowBackground.value[mode]
 
   // 修改一个通道时沿用同一主题的其余通道。
-  macWindowBackground.value[mode] =
+  windowBackground.value[mode] =
     field.type === 'color'
       ? field.value + current.slice(7)
       : current.slice(0, 7) + field.valueAsNumber.toString(16).padStart(2, '0')
 
   // 输入事件只更新窗口，等控件确认后再保存设备配置。
-  previewedMacWindowBackgroundMode = mode
+  previewedWindowBackgroundMode = mode
   void window.ztools.internal
-    .updateMacWindowBackground(mode, macWindowBackground.value[mode], true)
+    .updateWindowBackground(mode, windowBackground.value[mode], true)
     .catch((error) => console.error('预览窗口背景色失败:', error))
 }
 
 /**
  * 保存指定主题的窗口背景色和不透明度。
  * @param mode 已确认编辑的主题
+ * @param color 要保存的颜色，传入 null 可恢复宿主默认色
  * @returns 设置保存完成后结束的 Promise
  */
-async function saveMacWindowBackground(mode: keyof MacWindowBackground): Promise<void> {
+async function saveWindowBackground(
+  mode: keyof WindowBackground,
+  color: string | null = windowBackground.value[mode]
+): Promise<void> {
   // 结束此次预览，后续输入可以开始新的预览。
-  previewedMacWindowBackgroundMode = null
+  previewedWindowBackgroundMode = null
   try {
-    await window.ztools.internal.updateMacWindowBackground(
-      mode,
-      macWindowBackground.value[mode],
-      false
-    )
+    await window.ztools.internal.updateWindowBackground(mode, color, false)
   } catch (error) {
     console.error('保存窗口背景色失败:', error)
   }
@@ -1115,10 +1147,10 @@ async function saveMacWindowBackground(mode: keyof MacWindowBackground): Promise
  * @param mode 要重置的主题
  * @returns 设置保存完成后结束的 Promise
  */
-async function resetMacWindowBackground(mode: keyof MacWindowBackground): Promise<void> {
-  // 按行恢复默认的完整 RGBA 色值。
-  macWindowBackground.value[mode] = DEFAULT_MAC_WINDOW_BACKGROUND[mode]
-  await saveMacWindowBackground(mode)
+async function resetWindowBackground(mode: keyof WindowBackground): Promise<void> {
+  // 移除这一项的覆盖值，恢复宿主材质的默认叠色。
+  windowBackground.value[mode] = windowBackgroundDefaults[mode]
+  await saveWindowBackground(mode, null)
 }
 
 // 处理托盘图标显示变化
@@ -1154,34 +1186,6 @@ async function handleFloatingBallLetterChange(): Promise<void> {
     console.log('悬浮球文字已更新:', letter)
   } catch (err) {
     console.error('更新悬浮球文字失败:', err)
-  }
-}
-
-// 处理亚克力明亮模式透明度变化
-async function handleAcrylicLightOpacityChange(): Promise<void> {
-  try {
-    await saveSettings()
-    // 通知主渲染进程更新（主渲染进程会应用 CSS 叠加效果）
-    await window.ztools.internal.updateAcrylicOpacity(
-      acrylicLightOpacity.value,
-      acrylicDarkOpacity.value
-    )
-  } catch (error) {
-    console.error('更新亚克力明亮模式透明度失败:', error)
-  }
-}
-
-// 处理亚克力暗黑模式透明度变化
-async function handleAcrylicDarkOpacityChange(): Promise<void> {
-  try {
-    await saveSettings()
-    // 通知主渲染进程更新（主渲染进程会应用 CSS 叠加效果）
-    await window.ztools.internal.updateAcrylicOpacity(
-      acrylicLightOpacity.value,
-      acrylicDarkOpacity.value
-    )
-  } catch (error) {
-    console.error('更新亚克力暗黑模式透明度失败:', error)
   }
 }
 
@@ -1279,14 +1283,28 @@ async function handleDevToolsModeChange(): Promise<void> {
   }
 }
 
-// 处理关闭 GPU 加速开关变化
+/**
+ * 单独保存 GPU 启动策略，确认成功后提示重启。
+ * @returns 设置写入或界面状态恢复后结束的 Promise。
+ */
 async function handleDisableGpuAccelerationChange(): Promise<void> {
+  const disabled = disableGpuAcceleration.value
+  savingGpuAcceleration.value = true
   try {
-    await saveSettings()
+    // 合并设备设置，只更新 GPU 字段，保留其他页面写入的配置。
+    const settings = await window.ztools.internal.dbGet('settings-general')
+    const result = await window.ztools.internal.dbPut('settings-general', {
+      ...settings,
+      disableGpuAcceleration: disabled
+    })
+    if (!result?.ok) throw new Error(result?.message || result?.error || 'GPU 设置写入失败')
     info('设置已保存，重启应用后生效')
-    console.log('关闭 GPU 加速设置已更新:', disableGpuAcceleration.value)
   } catch (err) {
-    console.error('保存关闭 GPU 加速设置失败:', err)
+    disableGpuAcceleration.value = !disabled
+    console.error('保存 GPU 加速设置失败:', err)
+    error('保存 GPU 加速设置失败')
+  } finally {
+    savingGpuAcceleration.value = false
   }
 }
 
@@ -1344,7 +1362,7 @@ function isValidProxyUrl(url: string): boolean {
 // ==================== 自定义颜色相关辅助函数 ====================
 
 /**
- * 加载平台信息和宿主材质，用于显示平台专属设置。
+ * 加载当前操作系统，用于显示平台专属设置。
  * @returns 平台信息加载完成后结束的 Promise。
  */
 async function getPlatformInfo(): Promise<void> {
@@ -1352,12 +1370,6 @@ async function getPlatformInfo(): Promise<void> {
     const pf = await window.ztools.internal.getPlatform()
     if (pf === 'darwin' || pf === 'win32' || pf === 'linux') {
       platform.value = pf
-    }
-
-    // 仅在宿主使用亚克力时显示明暗背景透明度。
-    if (pf === 'win32') {
-      hasAcrylicWindowMaterial.value =
-        (await window.ztools.internal.getWindowMaterial()) === 'acrylic'
     }
   } catch (error) {
     console.error('获取平台信息失败:', error)
@@ -1376,10 +1388,20 @@ async function loadSettings(): Promise<void> {
     const data = await window.ztools.internal.dbGet('settings-general')
     console.log('加载到的设置:', data)
 
+    // 未设置的颜色随当前窗口材质使用默认值，已有颜色继续读原来的设备字段。
+    const material =
+      platform.value === 'win32' ? await window.ztools.internal.getWindowMaterial() : 'none'
+    windowBackgroundDefaults = getDefaultWindowBackground(platform.value, material)
+    windowBackground.value = {
+      ...windowBackgroundDefaults,
+      ...normalizeWindowBackground(data?.macWindowBackground)
+    }
+
     if (data) {
       opacity.value = data.opacity ?? 1
       mainWindowSleepEnabled.value = data.mainWindowSleepEnabled === true
       mainWindowSleepSeconds.value = normalizeMainWindowSleepSeconds(data.mainWindowSleepSeconds)
+      pluginCloseDelay.value = normalizePluginCloseDelay(data.pluginCloseDelay)
       compactMainWindowHeader.value = data.compactMainWindowHeader === true
       windowDefaultHeight.value = data.windowDefaultHeight ?? 541
       hotkey.value = data.hotkey ?? defaultHotkey.value
@@ -1419,14 +1441,11 @@ async function loadSettings(): Promise<void> {
       wakeupBlacklist.value = data.wakeupBlacklist ?? []
       ignoreHotkeysOnFullscreen.value = data.ignoreHotkeysOnFullscreen ?? false
       superPanelTranslateEnabled.value = data.superPanelTranslateEnabled ?? false
-      macWindowBackground.value = normalizeMacWindowBackground(data.macWindowBackground)
-      acrylicLightOpacity.value = data.acrylicLightOpacity ?? 78
-      acrylicDarkOpacity.value = data.acrylicDarkOpacity ?? 50
       searchWallpaper.value = normalizeSearchWallpaperConfig(data.searchWallpaper)
       // 开发者工具位置
       devToolsMode.value = data.devToolsMode ?? 'detach'
       // GPU 加速控制
-      disableGpuAcceleration.value = data.disableGpuAcceleration ?? false
+      disableGpuAcceleration.value = data.disableGpuAcceleration === true
 
       // 代理配置
       proxyEnabled.value = data.proxyEnabled ?? false
@@ -1451,9 +1470,6 @@ async function loadSettings(): Promise<void> {
     // 获取当前实际注册的快捷键
     const currentShortcut = await window.ztools.internal.getCurrentShortcut()
     hotkey.value = currentShortcut || defaultHotkey.value
-
-    // 应用透明度设置
-    await window.ztools.internal.setWindowOpacity(opacity.value)
 
     // 获取开机启动状态
     launchAtLogin.value = await window.ztools.internal.getLaunchAtLogin()
@@ -1480,6 +1496,7 @@ async function saveSettings(): Promise<void> {
       compactMainWindowHeader: compactMainWindowHeader.value,
       mainWindowSleepEnabled: mainWindowSleepEnabled.value,
       mainWindowSleepSeconds: mainWindowSleepSeconds.value,
+      pluginCloseDelay: { ...pluginCloseDelay.value },
       windowDefaultHeight: windowDefaultHeight.value,
       hotkey: hotkey.value,
       placeholder: placeholder.value,
@@ -1512,12 +1529,9 @@ async function saveSettings(): Promise<void> {
       primaryColor: primaryColor.value,
       customColor: customColor.value,
       showTrayIcon: showTrayIcon.value,
-      acrylicLightOpacity: acrylicLightOpacity.value,
-      acrylicDarkOpacity: acrylicDarkOpacity.value,
       // 数据库 IPC 同样只接收可结构化克隆的普通壁纸对象。
       searchWallpaper: normalizeSearchWallpaperConfig(searchWallpaper.value),
       devToolsMode: devToolsMode.value,
-      disableGpuAcceleration: disableGpuAcceleration.value,
       proxyEnabled: proxyEnabled.value,
       proxyUrl: proxyUrl.value,
       autoCheckUpdate: autoCheckUpdate.value,
@@ -1550,9 +1564,9 @@ onUnmounted(() => {
   document.removeEventListener('click', handleQuickActionsClickOutside)
 
   // 离开设置时取消尚未确认的窗口预览。
-  if (previewedMacWindowBackgroundMode) {
+  if (previewedWindowBackgroundMode) {
     void window.ztools.internal
-      .updateMacWindowBackground(previewedMacWindowBackgroundMode, null, true)
+      .updateWindowBackground(previewedWindowBackgroundMode, null, true)
       .catch((error) => console.error('取消窗口背景色预览失败:', error))
   }
 })
@@ -1748,7 +1762,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="setting-item">
+      <div v-if="platform !== 'linux'" class="setting-item window-opacity-setting">
         <div class="setting-label">
           <span>窗口不透明度</span>
           <span class="setting-desc">调整窗口的透明度</span>
@@ -1765,43 +1779,43 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <template v-if="platform === 'darwin'">
-        <div v-for="{ mode, label } in macWindowBackgroundOptions" :key="mode" class="setting-item">
-          <label class="setting-label" :for="`mac-window-background-${mode}`">
+      <template v-if="platform === 'darwin' || platform === 'win32' || platform === 'linux'">
+        <div v-for="{ mode, label } in windowBackgroundOptions" :key="mode" class="setting-item">
+          <label class="setting-label" :for="`window-background-${mode}`">
             <span>{{ label }}</span>
           </label>
-          <div class="setting-control mac-background-color-control">
-            <span aria-hidden="true">{{ macWindowBackground[mode] }}</span>
+          <div class="setting-control window-background-color-control">
+            <span aria-hidden="true">{{ windowBackground[mode] }}</span>
             <input
-              :id="`mac-window-background-${mode}`"
-              :value="macWindowBackground[mode].slice(0, 7)"
-              :style="{ '--mac-background-alpha': getMacWindowBackgroundAlpha(mode) / 255 }"
+              :id="`window-background-${mode}`"
+              :value="windowBackground[mode].slice(0, 7)"
+              :style="{ '--window-background-alpha': getWindowBackgroundAlpha(mode) / 255 }"
               type="color"
-              @input="updateMacWindowBackground(mode, $event)"
-              @change="saveMacWindowBackground(mode)"
+              @input="updateWindowBackground(mode, $event)"
+              @change="saveWindowBackground(mode)"
             />
-            <label class="mac-background-opacity">
+            <label class="window-background-opacity">
               <span>不透明度</span>
               <input
-                :id="`mac-window-background-${mode}-alpha`"
-                :value="getMacWindowBackgroundAlpha(mode)"
+                :id="`window-background-${mode}-alpha`"
+                :value="getWindowBackgroundAlpha(mode)"
                 :aria-label="`${label}不透明度`"
                 type="range"
-                min="0"
+                :min="platform === 'linux' ? 77 : 0"
                 max="255"
-                @input="updateMacWindowBackground(mode, $event)"
-                @change="saveMacWindowBackground(mode)"
+                @input="updateWindowBackground(mode, $event)"
+                @change="saveWindowBackground(mode)"
               />
               <span aria-hidden="true">
-                {{ Math.round(getMacWindowBackgroundAlpha(mode) / 2.55) }}%
+                {{ Math.round(getWindowBackgroundAlpha(mode) / 2.55) }}%
               </span>
             </label>
             <button
               type="button"
-              class="icon-btn mac-background-reset"
+              class="icon-btn window-background-reset"
               title="恢复默认背景色"
               :aria-label="`恢复${label}默认值`"
-              @click="resetMacWindowBackground(mode)"
+              @click="resetWindowBackground(mode)"
             >
               <span class="i-z-reset font-size-20px" aria-hidden="true" />
             </button>
@@ -1809,39 +1823,9 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <div v-if="hasAcrylicWindowMaterial" class="setting-item">
-        <div class="setting-label">
-          <span>明亮模式背景色透明度</span>
-          <span class="setting-desc">调整亚克力材质在明亮模式下的白色背景叠加透明度</span>
-        </div>
-        <div class="setting-control opacity-control">
-          <Slider
-            v-model="acrylicLightOpacity"
-            :min="0"
-            :max="100"
-            :step="1"
-            :formatter="(value) => `${value}%`"
-            @change="handleAcrylicLightOpacityChange"
-          />
-        </div>
-      </div>
-
-      <div v-if="hasAcrylicWindowMaterial" class="setting-item">
-        <div class="setting-label">
-          <span>暗黑模式背景色透明度</span>
-          <span class="setting-desc">调整亚克力材质在暗黑模式下的黑色背景叠加透明度</span>
-        </div>
-        <div class="setting-control opacity-control">
-          <Slider
-            v-model="acrylicDarkOpacity"
-            :min="0"
-            :max="100"
-            :step="1"
-            :formatter="(value) => `${value}%`"
-            @change="handleAcrylicDarkOpacityChange"
-          />
-        </div>
-      </div>
+      <p v-if="platform === 'linux'" class="setting-desc linux-blur-hint">
+        降低不透明度会为窗口加上毛玻璃模糊（X11 桌面），拖动时背景会跟着窗口移动。
+      </p>
 
       <div class="setting-item wallpaper-setting-item">
         <div class="setting-label">
@@ -2185,7 +2169,7 @@ onUnmounted(() => {
         <div class="setting-label">
           <span>隐藏主窗口后节省模式</span>
           <span class="setting-desc">
-            搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。主窗口内打开的插件会保留。
+            搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。搜索窗口会等待其中的插件退出。
           </span>
         </div>
         <div class="setting-control">
@@ -2261,6 +2245,37 @@ onUnmounted(() => {
             :options="availableAutoBackToSearchOptions"
             @change="handleAutoBackToSearchChange"
           />
+        </div>
+      </div>
+
+      <div class="setting-item">
+        <div class="setting-label">
+          <span>插件延时关闭时间</span>
+          <span class="setting-desc">
+            退出插件或隐藏主窗口后开始计时，继续使用时取消计时。设为 0 可停用。
+          </span>
+        </div>
+        <div class="setting-control plugin-close-delay-control">
+          <input
+            :value="pluginCloseDelay.value"
+            type="number"
+            class="input"
+            min="0"
+            :max="pluginCloseDelayMax"
+            step="1"
+            required
+            aria-label="插件延时关闭时间"
+            @change="changePluginCloseDelayValue"
+          />
+          <select
+            v-model="pluginCloseDelay.unit"
+            class="select"
+            aria-label="插件延时关闭单位"
+            @change="changePluginCloseDelayUnit"
+          >
+            <option value="seconds">秒</option>
+            <option value="minutes">分钟</option>
+          </select>
         </div>
       </div>
 
@@ -2554,8 +2569,14 @@ onUnmounted(() => {
 
       <div class="setting-item">
         <div class="setting-label">
-          <span>关闭 GPU 加速</span>
-          <span class="setting-desc"
+          <span id="gpu-acceleration-label">{{
+            platform === 'win32' ? '完全禁用 GPU 加速' : '关闭 GPU 加速'
+          }}</span>
+          <span v-if="platform === 'win32'" class="setting-desc">
+            默认仅关闭 GPU 图层合成，保留 3D
+            等硬件加速。遇到渲染兼容性问题时可开启此项，修改后需重启。
+          </span>
+          <span v-else class="setting-desc"
             >禁用硬件加速渲染，可解决白屏、渲染异常等 GPU 兼容性问题，修改后需重启应用生效</span
           >
         </div>
@@ -2564,6 +2585,8 @@ onUnmounted(() => {
             <input
               v-model="disableGpuAcceleration"
               type="checkbox"
+              aria-labelledby="gpu-acceleration-label"
+              :disabled="savingGpuAcceleration"
               @change="handleDisableGpuAccelerationChange"
             />
             <span class="toggle-slider"></span>
@@ -2576,6 +2599,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* 原生亚克力不与整窗透明度混用；分离时按当前宿主的材质更新。 */
+:global(html[data-material='acrylic'] .window-opacity-setting) {
+  display: none;
+}
 .content-panel {
   height: 100%;
   overflow-y: auto;
@@ -2603,15 +2630,22 @@ onUnmounted(() => {
 
 /* 设置项 */
 .setting-item {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 20px 0;
-  border-bottom: 1px solid var(--divider-color);
 }
 
-.setting-group .setting-item:last-child {
-  border-bottom: none;
+.setting-item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 30px;
+  bottom: 0;
+  left: 30px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
+  pointer-events: none;
 }
 
 .setting-label {
@@ -2631,10 +2665,27 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
+.linux-blur-hint {
+  margin: -4px 0 4px;
+  padding-inline-start: 2px;
+  line-height: 1.5;
+}
+
 .setting-control {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.plugin-close-delay-control {
+  flex-shrink: 0;
+  margin-inline-start: 12px;
+}
+
+.plugin-close-delay-control > .input,
+.plugin-close-delay-control > .select {
+  width: 90px;
+  min-width: 0;
 }
 
 .quick-actions-wrapper {
@@ -2747,12 +2798,12 @@ onUnmounted(() => {
   align-items: flex-start;
 }
 
-.mac-background-color-control {
+.window-background-color-control {
   gap: 10px;
   font-variant-numeric: tabular-nums;
 }
 
-.mac-background-color-control input[type='color'] {
+.window-background-color-control input[type='color'] {
   width: 40px;
   height: 28px;
   padding: 2px;
@@ -2762,29 +2813,29 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.mac-background-color-control input[type='color']::-webkit-color-swatch {
-  opacity: var(--mac-background-alpha);
+.window-background-color-control input[type='color']::-webkit-color-swatch {
+  opacity: var(--window-background-alpha);
 }
 
-.mac-background-opacity {
+.window-background-opacity {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.mac-background-opacity input {
+.window-background-opacity input {
   width: 86px;
   accent-color: var(--primary-color);
   cursor: pointer;
 }
 
-.mac-background-opacity span:last-child {
+.window-background-opacity span:last-child {
   min-width: 4ch;
   text-align: right;
 }
 
-.mac-background-reset:hover,
-.mac-background-reset:focus-visible {
+.window-background-reset:hover,
+.window-background-reset:focus-visible {
   color: var(--primary-color);
 }
 

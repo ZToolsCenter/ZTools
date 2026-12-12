@@ -3,6 +3,7 @@ import { onActivated, onMounted, onUnmounted, ref, computed } from 'vue'
 import { useToast, DetailPanel } from '@/components'
 import { ONLINE_SYNC_SERVER_URL } from '@/composables/useZToolsAccount'
 import { normalizeSyncServerUrl } from '@shared/syncServerUrl'
+import OfficialSyncSubscription from './OfficialSyncSubscription.vue'
 
 const { success, error, warning, confirm } = useToast()
 type DeploymentMode = 'official' | 'private'
@@ -77,6 +78,7 @@ const stateLabels: Record<string, string> = {
   pulling: '拉取数据...',
   pushing: '推送数据...',
   live: '实时同步中',
+  'subscription-required': '同步已暂停，请开通或续费',
   error: '连接异常'
 }
 
@@ -87,12 +89,14 @@ const stateColors: Record<string, string> = {
   pulling: 'var(--primary-color)',
   pushing: 'var(--primary-color)',
   live: 'var(--success-color, #18a058)',
+  'subscription-required': 'var(--warning-color, #f0a020)',
   error: 'var(--danger-color, #d03050)'
 }
 
 const stateLabel = computed(() => stateLabels[syncState.value] || syncState.value)
 const stateColor = computed(() => stateColors[syncState.value] || 'var(--text-secondary)')
 const isConnected = computed(() => syncState.value === 'live')
+const subscriptionRequired = computed(() => syncState.value === 'subscription-required')
 const isPrivateMode = computed(() => deploymentMode.value === 'private')
 const retryPendingTotal = computed(() => {
   const status = retryStatus.value
@@ -761,12 +765,16 @@ async function handleSyncToggle(): Promise<void> {
   }
 }
 
-// 立即同步
+/**
+ * 手动重新连接，并按当前状态提示用户操作结果。
+ * @returns 启动同步或重新连接后的 Promise。
+ */
 async function syncNow(): Promise<void> {
+  const reconnecting = subscriptionRequired.value
   try {
     const result = await window.ztools.internal.syncPerformSync()
     if (result.success) {
-      success('已触发重新同步')
+      success(reconnecting ? '正在尝试重新连接' : '已触发重新同步')
       setTimeout(() => {
         void refreshSyncStatus()
       }, 3000)
@@ -948,13 +956,28 @@ onUnmounted(() => {
       </div>
 
       <div class="service-settings" data-testid="sync-service-settings">
-        <div v-if="!isPrivateMode" class="service-description">
-          <span>使用 ZTools 官方同步服务</span>
-          <span>{{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}</span>
+        <div v-if="!isPrivateMode">
+          <div class="service-description">
+            <span>使用 ZTools 官方同步服务</span>
+            <span>{{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}</span>
+          </div>
+          <div class="official-sync-notice">
+            <span class="i-z-info official-sync-notice-icon" aria-hidden="true"></span>
+            <div>
+              <p>
+                官方同步将于 <time datetime="2027-01-01">2027 年 1 月 1 日</time>起收费，标准月费为
+                <strong>20 Z 币（约 2 元）</strong>。
+              </p>
+              <p class="official-sync-notice-detail">
+                随着服务器开销增加，免费服务已难以持续。感谢你对 ZTools 的理解与支持。
+              </p>
+            </div>
+          </div>
+          <OfficialSyncSubscription :key="loggedUser" :uid="loggedIn ? loggedUser : ''" />
         </div>
 
         <div
-          v-if="isPrivateMode && privateSessionLoggedIn"
+          v-else-if="privateSessionLoggedIn"
           class="private-session-summary"
           data-testid="private-sync-session"
         >
@@ -983,11 +1006,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <form
-          v-else-if="isPrivateMode"
-          class="private-login-form"
-          @submit.prevent="handlePrivateLogin"
-        >
+        <form v-else class="private-login-form" @submit.prevent="handlePrivateLogin">
           <div class="private-field private-server-field">
             <label for="private-sync-server">服务器地址</label>
             <div class="private-input-action">
@@ -1076,8 +1095,12 @@ onUnmounted(() => {
               </span>
             </div>
             <div class="setting-control">
-              <button class="btn btn-primary btn-sm" :disabled="!isConnected" @click="syncNow">
-                立即同步
+              <button
+                class="btn btn-primary btn-sm"
+                :disabled="!isConnected && !subscriptionRequired"
+                @click="syncNow"
+              >
+                {{ subscriptionRequired ? '重新连接' : '立即同步' }}
               </button>
             </div>
           </div>
@@ -1116,7 +1139,11 @@ onUnmounted(() => {
               </span>
             </div>
             <div class="setting-control">
-              <button class="btn btn-sm" :disabled="retryPendingTotal === 0" @click="retryNow">
+              <button
+                class="btn btn-sm"
+                :disabled="retryPendingTotal === 0 || subscriptionRequired"
+                @click="retryNow"
+              >
                 立即重试
               </button>
             </div>
@@ -1374,8 +1401,8 @@ onUnmounted(() => {
 }
 
 .service-settings {
+  position: relative;
   padding: 0 0 20px;
-  border-bottom: 1px solid var(--divider-color);
 }
 
 .service-description {
@@ -1384,6 +1411,40 @@ onUnmounted(() => {
   gap: 16px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.official-sync-notice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.official-sync-notice-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+
+.official-sync-notice p {
+  margin: 0;
+}
+
+.official-sync-notice .official-sync-notice-detail {
+  margin-top: 2px;
+}
+
+.official-sync-notice time,
+.official-sync-notice strong {
+  color: var(--text-color);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .private-login-form {
@@ -1532,15 +1593,23 @@ onUnmounted(() => {
 
 /* 设置项 */
 .setting-item {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 20px 0;
-  border-bottom: 1px solid var(--divider-color);
 }
 
-.setting-group .setting-item:last-child {
-  border-bottom: none;
+.service-settings::after,
+.setting-item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 30px;
+  bottom: 0;
+  left: 30px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
+  pointer-events: none;
 }
 
 .setting-label {

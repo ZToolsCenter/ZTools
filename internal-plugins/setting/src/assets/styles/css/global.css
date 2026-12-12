@@ -53,14 +53,19 @@ body::-webkit-scrollbar {
   --dialog-bg: #f4f4f4;
 }
 
-/* macOS 下使用透明背景 */
+/* macOS 由宿主绘制窗口材质和叠色，设置页面直接透出宿主背景。 */
 .os-mac:root {
-  --bg-color: #f4f4f44f;
+  --bg-color: transparent;
 }
 
 /* Windows 下默认使用普通背景色 */
 .os-windows:root {
   --bg-color: #f4f4f4;
+}
+
+/* Linux 宿主使用透明窗口，设置页正文透出宿主窗口的明暗叠色。 */
+.os-linux:root {
+  --bg-color: transparent;
 }
 
 /* Windows 下根据 data-material 属性应用不同材质样式 */
@@ -74,19 +79,12 @@ body::-webkit-scrollbar {
   --highlight-color: rgba(234, 88, 12, 0.9);
 }
 
-.os-windows[data-material='acrylic'] {
+/* 正文透出宿主叠色，无亚克力时仍保留实色控件。 */
+.os-windows:is([data-material='acrylic'], [data-material='none']):root {
   --bg-color: transparent;
-  --card-bg: rgba(255, 255, 255, 0.3);
-  --control-bg: rgba(255, 255, 255, 0.25);
-  --hover-bg: rgba(0, 0, 0, 0.05);
-  --active-bg: rgba(0, 0, 0, 0.08);
-  --divider-color: rgba(0, 0, 0, 0.06);
-  --control-border: rgba(0, 0, 0, 0.15);
-  --highlight-color: rgba(234, 88, 12, 0.9);
 }
 
-.os-windows[data-material='none'] {
-  --bg-color: #f4f4f4;
+.os-windows:not([data-material='mica'], [data-material='acrylic']):root {
   --card-bg: white;
   --control-bg: white;
 }
@@ -114,6 +112,36 @@ body::-webkit-scrollbar {
 
 .theme-pink {
   --primary-color: #db2777;
+}
+
+.skeleton-block {
+  --skeleton-base: color-mix(in srgb, var(--text-color) 10%, transparent);
+  --skeleton-highlight: color-mix(in srgb, var(--text-color) 4%, transparent);
+  display: block;
+  background: linear-gradient(
+    100deg,
+    var(--skeleton-base) 42%,
+    var(--skeleton-highlight) 50%,
+    var(--skeleton-base) 58%
+  );
+  background-size: 240% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    background: var(--skeleton-base);
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -152,11 +180,6 @@ body::-webkit-scrollbar {
     --dialog-bg: #303133;
   }
 
-  /* macOS 暗色模式下使用透明背景 */
-  .os-mac:root {
-    --bg-color: transparent;
-  }
-
   /* Windows 暗色模式下默认使用普通背景色 */
   .os-windows:root {
     --bg-color: #303133;
@@ -173,19 +196,7 @@ body::-webkit-scrollbar {
     --highlight-color: rgba(251, 146, 60, 0.85);
   }
 
-  .os-windows[data-material='acrylic'] {
-    --bg-color: transparent;
-    --card-bg: rgba(255, 255, 255, 0.02);
-    --control-bg: rgba(255, 255, 255, 0.04);
-    --hover-bg: rgba(255, 255, 255, 0.05);
-    --active-bg: rgba(255, 255, 255, 0.08);
-    --divider-color: rgba(255, 255, 255, 0.06);
-    --control-border: rgba(255, 255, 255, 0.15);
-    --highlight-color: rgba(251, 146, 60, 0.85);
-  }
-
-  .os-windows[data-material='none'] {
-    --bg-color: #303133;
+  .os-windows:not([data-material='mica'], [data-material='acrylic']):root {
     --card-bg: #3a3a3c;
     --control-bg: #48484a;
   }
@@ -238,8 +249,12 @@ body {
   --primary-light-bg: color-mix(in srgb, var(--primary-color), white 80%);
 }
 
-/* 默认的 active-bg 和 hover-bg（非 Windows 材质模式） */
-html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acrylic']) body {
+.os-windows:not([data-material='mica']) body {
+  background-color: var(--bg-color);
+}
+
+/* 除 Mica 外使用与主题色匹配的交互背景。 */
+html:not(.os-windows[data-material='mica']) body {
   --active-bg: color-mix(in srgb, var(--primary-color) 20%, white);
   --hover-bg: color-mix(in srgb, var(--primary-color) 12%, white);
 }
@@ -268,8 +283,8 @@ html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acryl
     --primary-light-bg: color-mix(in srgb, var(--primary-color), transparent 92%);
   }
 
-  /* 暗色模式下默认的 active-bg 和 hover-bg（非 Windows 材质模式） */
-  html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acrylic']) body {
+  /* 除 Mica 外使用暗色主题的交互背景。 */
+  html:not(.os-windows[data-material='mica']) body {
     --active-bg: color-mix(in srgb, var(--primary-color) 12%, #303133);
     --hover-bg: color-mix(in srgb, var(--primary-color) 5%, #303133);
   }
@@ -426,24 +441,6 @@ html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acryl
   border-color: color-mix(in srgb, var(--primary-color), black 20%);
 }
 
-/* Acrylic 材质模式下使用透明风格 */
-.os-windows[data-material='acrylic'] .btn-solid {
-  background: var(--control-bg);
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-.os-windows[data-material='acrylic'] .btn-solid:hover:not(:disabled) {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  color: var(--primary-color);
-}
-
-.os-windows[data-material='acrylic'] .btn-solid:active:not(:disabled) {
-  background: var(--active-bg);
-}
-
 /* 输入框基础类 */
 .input {
   width: 100%;
@@ -594,15 +591,6 @@ html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acryl
 
 .card.clickable {
   cursor: pointer;
-}
-
-/* macOS 风格毛玻璃效果 - 仅 Acrylic 模式 */
-.os-windows[data-material='acrylic'] .card,
-.os-windows[data-material='acrylic'] .btn,
-.os-windows[data-material='acrylic'] .input,
-.os-windows[data-material='acrylic'] .select {
-  backdrop-filter: blur(40px) saturate(180%);
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
 }
 
 /* 全局自适应图标样式 - 主题色渐变 */

@@ -12,17 +12,17 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <div class="card category-card" @click="$emit('click')">
-    <div class="category-card-left">
+  <button type="button" class="card category-card" @click="$emit('click')">
+    <span class="category-card-left">
       <img v-if="icon" :src="icon" alt="" class="category-icon" draggable="false" />
-      <div class="category-info">
-        <div class="category-title">{{ title }}</div>
-        <div v-if="showDescription && description" class="category-description">
+      <span class="category-info">
+        <span class="category-title">{{ title }}</span>
+        <span v-if="showDescription && description" class="category-description">
           {{ description }}
-        </div>
-      </div>
-    </div>
-    <div class="category-card-right">
+        </span>
+      </span>
+    </span>
+    <span class="category-card-right">
       <span v-if="pluginCount !== undefined" class="category-count">{{ pluginCount }}</span>
       <svg
         class="category-arrow"
@@ -37,8 +37,8 @@ defineEmits<{
       >
         <polyline points="9 18 15 12 9 6"></polyline>
       </svg>
-    </div>
-  </div>
+    </span>
+  </button>
 </template>
 
 <style scoped>
@@ -47,6 +47,8 @@ defineEmits<{
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
+  text-align: start;
+  font: inherit;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -83,6 +85,7 @@ defineEmits<{
 }
 
 .category-description {
+  display: block;
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 2px;

@@ -15,6 +15,7 @@ interface DetachedWindowLayoutSnapshot {
   windowHeight: number
   minimumHeight: number
   pluginBounds: Electron.Rectangle | null
+  displayId: number
 }
 
 /**
@@ -101,12 +102,12 @@ async function readMainWindowLayout(
 /**
  * 读取当前分离窗口及其插件 WebContentsView 的布局快照。
  * @param electronApp 当前隔离 Electron 应用实例。
- * @returns 分离窗口高度和插件视图边界；窗口尚未创建时返回 null。
+ * @returns 分离窗口高度、插件视图边界和所在显示器；窗口尚未创建时返回 null。
  */
 async function readDetachedWindowLayout(
   electronApp: ElectronApplication
 ): Promise<DetachedWindowLayoutSnapshot | null> {
-  return await electronApp.evaluate(({ BrowserWindow }) => {
+  return await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const detachedWindow = BrowserWindow.getAllWindows().find((window) =>
       window.webContents.getURL().includes('detached-titlebar.html')
     )
@@ -116,7 +117,8 @@ async function readDetachedWindowLayout(
     return {
       windowHeight: detachedWindow.getContentBounds().height,
       minimumHeight: detachedWindow.getMinimumSize()[1],
-      pluginBounds: pluginView?.getBounds() || null
+      pluginBounds: pluginView?.getBounds() || null,
+      displayId: screen.getDisplayMatching(detachedWindow.getBounds()).id
     }
   })
 }
@@ -211,15 +213,23 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
       body: pluginHeaderScreenshot,
       contentType: 'image/png'
     })
+    // 插件正文尺寸应精确不变；Windows 分数 DPI 下宿主内容高度允许像素换算误差。
+    const windowHeightRounding =
+      process.platform === 'win32' &&
+      (await page.evaluate(() => !Number.isInteger(devicePixelRatio)))
+        ? 2
+        : 0
     await expect
       .poll(() => readMainWindowLayout(electronApp!))
-      .toEqual({
-        windowHeight: standardLayout.windowHeight - 14,
-        pluginBounds: {
-          ...standardLayout.pluginBounds!,
-          y: 44
-        }
+      .toMatchObject({
+        pluginBounds: { ...standardLayout.pluginBounds!, y: 44 }
       })
+    await expect
+      .poll(async () => {
+        const compactLayout = await readMainWindowLayout(electronApp!)
+        return Math.abs(compactLayout.windowHeight - (standardLayout.windowHeight - 14))
+      })
+      .toBeLessThanOrEqual(windowHeightRounding)
     await expect
       .poll(() =>
         executeInSettings(
@@ -288,6 +298,22 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect
       .poll(() => readSettingsText(electronApp!), { timeout: 15_000 })
       .toContain('紧凑顶部栏')
+
+    // 多屏时让主窗口留在主屏，并在测试进程中把鼠标坐标设到副屏。
+    const cursorDisplayId = await electronApp.evaluate(({ BrowserWindow, screen }) => {
+      const primary = screen.getPrimaryDisplay()
+      const display = screen.getAllDisplays().find(({ id }) => id !== primary.id) ?? primary
+      if (display.id !== primary.id) {
+        const mainWindow = BrowserWindow.getAllWindows().find((win) => win.getTitle() === 'ZTools')!
+        mainWindow.setPosition(primary.workArea.x, primary.workArea.y)
+      }
+      const { x, y, width, height } = display.workArea
+      screen.getCursorScreenPoint = () => ({
+        x: x + Math.floor(width / 2),
+        y: y + Math.floor(height / 2)
+      })
+      return display.id
+    })
     expect(await page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
       success: true
     })
@@ -306,6 +332,7 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect(detachedTitlebar).toHaveCSS('height', '40px')
     await expect(detachedPage!.locator('.logo-container')).toHaveCSS('height', '30px')
     const compactDetachedLayout = await readDetachedWindowLayout(electronApp)
+    expect(compactDetachedLayout?.displayId).toBe(cursorDisplayId)
     expect(compactDetachedLayout?.minimumHeight).toBe(40)
     expect(compactDetachedLayout?.pluginBounds?.y).toBe(40)
 
@@ -328,14 +355,16 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect(detachedTitlebar).toHaveCSS('height', '52px')
     await expect
       .poll(() => readDetachedWindowLayout(electronApp!))
-      .toEqual({
-        windowHeight: compactDetachedLayout!.windowHeight + 12,
+      .toMatchObject({
         minimumHeight: 52,
-        pluginBounds: {
-          ...compactDetachedLayout!.pluginBounds!,
-          y: 52
-        }
+        pluginBounds: { ...compactDetachedLayout!.pluginBounds!, y: 52 }
       })
+    await expect
+      .poll(async () => {
+        const layout = await readDetachedWindowLayout(electronApp!)
+        return Math.abs(layout!.windowHeight - (compactDetachedLayout!.windowHeight + 12))
+      })
+      .toBeLessThanOrEqual(windowHeightRounding)
     expect(
       await executeInSettings(
         electronApp,
@@ -343,7 +372,18 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
       )
     ).toMatchObject({ success: true })
     await expect(detachedTitlebar).toHaveCSS('height', '40px')
-    await expect.poll(() => readDetachedWindowLayout(electronApp!)).toEqual(compactDetachedLayout)
+    await expect
+      .poll(() => readDetachedWindowLayout(electronApp!))
+      .toMatchObject({
+        minimumHeight: 40,
+        pluginBounds: compactDetachedLayout!.pluginBounds
+      })
+    await expect
+      .poll(async () => {
+        const layout = await readDetachedWindowLayout(electronApp!)
+        return Math.abs(layout!.windowHeight - compactDetachedLayout!.windowHeight)
+      })
+      .toBeLessThanOrEqual(windowHeightRounding)
 
     // 使用同一隔离数据目录重启，验证创建窗口时直接恢复紧凑高度。
     await electronApp.close()
@@ -351,6 +391,15 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     page = await electronApp.firstWindow()
     await expect(page.locator('.search-input')).toBeVisible()
     await expect(page.locator('.search-box')).toHaveCSS('height', '44px')
+    if (process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22000) {
+      // 搜索列表可能已因最近使用展开；重新进入空结果搜索，确认紧凑模式没有 64px 补偿。
+      await page.locator('.search-input').fill('ztools-e2e-no-result-96a2')
+      await expect
+        .poll(async () => Math.abs((await page.evaluate(() => innerHeight)) - 44))
+        .toBeLessThanOrEqual(
+          (await page.evaluate(() => Number.isInteger(devicePixelRatio))) ? 1 : 2
+        )
+    }
   } finally {
     await electronApp?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

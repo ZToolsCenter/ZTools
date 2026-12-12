@@ -42,6 +42,7 @@ import pluginToolsAPI from './plugin/tools'
 import pluginUIAPI from './plugin/ui'
 import pluginUserAPI from './plugin/user'
 import pluginPaymentAPI from './plugin/payment'
+import { registerPluginScheduledTasks } from './plugin/scheduledTasks'
 import pluginWindowAPI from './plugin/window'
 import { setupImageAnalysisAPI } from './shared/imageAnalysis'
 import zbrowserAPI from './plugin/zbrowser'
@@ -155,7 +156,7 @@ class APIManager {
     pluginLifecycleAPI.init(currentWindow, pluginManager)
     pluginUIAPI.init(currentWindow, pluginManager)
     pluginUserAPI.init(pluginManager)
-    pluginPaymentAPI.init(currentWindow, pluginManager)
+    pluginPaymentAPI.init(pluginManager, currentWindow)
     // 注入主题信息变更钩子：当主题色/材质变更时通知所有插件视图
     windowManager.setOnThemeInfoChanged(() => {
       pluginUIAPI.broadcastThemeInfoToAllPlugins()
@@ -174,6 +175,7 @@ class APIManager {
     pluginFeatureAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
     pluginHttpAPI.init(pluginManager)
     pluginToastAPI.init(pluginManager)
+    registerPluginScheduledTasks(currentWindow, pluginManager)
     pluginFFmpegAPI.init()
 
     // 初始化 zbrowser 浏览器自动化 API

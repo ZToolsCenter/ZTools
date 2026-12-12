@@ -1,5 +1,11 @@
-import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
+import { ipcMain, nativeTheme, type BrowserWindow, type WebContents } from 'electron'
 import windowManager from '../../managers/windowManager.js'
+import { getPluginHostWindow } from './pluginHostWindow'
+import {
+  createPluginRequestWindow,
+  escapeDialogHTML,
+  renderPluginRequestDialog
+} from './pluginRequestDialog'
 
 /** 弹窗动作通道：弹窗页面将用户选择发回主进程（仅接受弹窗自身 webContents 的消息） */
 const DIALOG_RESOLVE_CHANNEL = 'internal-api-request-dialog:resolve'
@@ -20,11 +26,12 @@ export type InternalApiRequestDialogAction =
 interface DialogQueueItem {
   pluginName: string
   entry: InternalApiRequestDialogEntry
+  source: WebContents
 }
 
 /**
  * 高级 API 授权申请弹窗管理器。
- * 插件提交授权申请时立即弹出独立置顶小窗，供用户当场批准 / 拒绝 / 稍后处理；
+ * 插件提交授权申请时，在可见宿主上打开模态窗口，供用户批准、拒绝或稍后处理。
  * 同一时刻只展示一条申请，其余排队依次展示。
  */
 class InternalApiRequestDialogManager {
@@ -39,6 +46,7 @@ class InternalApiRequestDialogManager {
     isPending: (pluginName: string) => boolean
     onApprove: (pluginName: string, apis: string[]) => Promise<void> | void
     onReject: (pluginName: string) => Promise<void> | void
+    onDismiss: (pluginName: string) => void
   } | null = null
 
   /**
@@ -50,6 +58,7 @@ class InternalApiRequestDialogManager {
     isPending: (pluginName: string) => boolean
     onApprove: (pluginName: string, apis: string[]) => Promise<void> | void
     onReject: (pluginName: string) => Promise<void> | void
+    onDismiss: (pluginName: string) => void
   }): void {
     this.handlers = handlers
 
@@ -64,14 +73,29 @@ class InternalApiRequestDialogManager {
    * 将一条新申请加入弹窗队列；空闲时立即弹出。
    * @param pluginName 申请插件名
    * @param entry 申请内容（通道列表与说明）
+   * @param source 发起授权申请的插件页面
    * @returns 无返回值
    */
-  public enqueue(pluginName: string, entry: InternalApiRequestDialogEntry): void {
-    // 正在展示同一插件的弹窗时不再重复入队（服务端已合并申请内容）。
-    if (this.currentPluginName === pluginName) return
-    if (this.queue.some((item) => item.pluginName === pluginName)) return
+  public enqueue(
+    pluginName: string,
+    entry: InternalApiRequestDialogEntry,
+    source: WebContents
+  ): void {
+    // 同一插件的弹窗正在展示时不重复入队；申请已在存储里合并，弹窗内容要刷新成合并后的版本，
+    // 否则用户批准的是旧内容，而批准会清空整条申请，追加的通道会被静默丢弃。
+    if (this.currentPluginName === pluginName) {
+      this.loadDialogContent({ pluginName, entry, source })
+      return
+    }
+    // 排队中的申请同样以最新合并结果为准。
+    const queued = this.queue.find((item) => item.pluginName === pluginName)
+    if (queued) {
+      queued.entry = entry
+      queued.source = source
+      return
+    }
 
-    this.queue.push({ pluginName, entry })
+    this.queue.push({ pluginName, entry, source })
     // 无弹窗在展示时立即弹出，否则等待当前弹窗处理完毕后依次展示。
     if (!this.dialogWindow) this.showNext()
   }
@@ -139,11 +163,15 @@ class InternalApiRequestDialogManager {
   }
 
   /**
-   * 取出队首申请并创建弹窗展示。
+   * 略过已在设置中处理的申请，再打开下一条待审申请的弹窗。
    * @returns 无返回值
    */
   private showNext(): void {
-    const next = this.queue.shift()
+    let next = this.queue.shift()
+    while (next && !this.isPendingSafe(next.pluginName)) {
+      this.handlers?.onDismiss(next.pluginName)
+      next = this.queue.shift()
+    }
     if (!next) {
       this.currentPluginName = null
       return
@@ -153,46 +181,29 @@ class InternalApiRequestDialogManager {
   }
 
   /**
-   * 关闭当前弹窗；窗口销毁事件中再推进下一条，避免重入。
+   * 结束当前授权窗口，避免调用方收到结果后复用正在关闭的弹窗。
    * @returns 无返回值
    */
   private closeCurrentDialog(): void {
-    this.dialogWindow?.close()
+    this.dialogWindow?.destroy()
   }
 
   /**
-   * 创建授权申请弹窗窗口。
+   * 在插件宿主上显示授权申请弹窗，并保护当前可见的主窗口直到弹窗关闭。
    * @param item 待展示的申请条目
    * @returns 无返回值
    */
   private createDialogWindow(item: DialogQueueItem): void {
-    const width = 460
-    const height = 420
-
-    // 优先在主窗口可视区域中心弹出，主窗口不可见时退回主屏工作区中心。
+    // 出队时再定位宿主，插件可能已分离到独立窗口，或在等待期间被关闭。
     const mainWindow = this.resolveMainWindow()
-    const anchorBounds =
-      mainWindow && mainWindow.isVisible() && !mainWindow.isDestroyed()
-        ? mainWindow.getBounds()
-        : screen.getPrimaryDisplay().workArea
-    const x = Math.round(anchorBounds.x + (anchorBounds.width - width) / 2)
-    const y = Math.round(anchorBounds.y + (anchorBounds.height - height) / 2)
-
-    const isDark = nativeTheme.shouldUseDarkColors
-    const window = new BrowserWindow({
-      width,
-      height,
-      x,
-      y,
-      frame: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      alwaysOnTop: true,
-      skipTaskbar: true,
-      show: false,
-      backgroundColor: isDark ? '#303133' : '#f4f4f4',
+    const anchor = item.source.isDestroyed()
+      ? mainWindow
+      : getPluginHostWindow(item.source, mainWindow)
+    // 使用和定时任务一样的原生模态关系，由系统将弹窗留在可见宿主之上。
+    const window = createPluginRequestWindow({
+      anchor,
+      height: 420,
+      modal: true,
       webPreferences: {
         nodeIntegration: true,
         contextIsolation: false
@@ -205,17 +216,52 @@ class InternalApiRequestDialogManager {
     window.on('closed', () => {
       if (this.dialogWindow === window) this.dialogWindow = null
       this.currentPluginName = null
+      // 已批准或拒绝的调用已由权限模块结算，剩余调用表示窗口关闭但申请尚未审批。
+      this.handlers?.onDismiss(item.pluginName)
       // 延迟一帧再弹出下一条，让用户感知到上一条已处理完成。
       setTimeout(() => {
         if (!this.dialogWindow) this.showNext()
       }, 120)
     })
 
-    const html = this.generateDialogHTML(item, isDark)
-    window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-    window.once('ready-to-show', () => {
-      if (!window.isDestroyed()) window.show()
+    window.webContents.once('render-process-gone', () => {
+      if (!window.isDestroyed()) window.destroy()
     })
+    window.once('ready-to-show', () => {
+      if (window.isDestroyed()) return
+      const mainWindow = this.resolveMainWindow()
+      // 弹窗获取焦点前暂停主窗口的失焦隐藏。后台请求仍可单独展示弹窗。
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+        void windowManager.withBlurHideSuppressed(
+          () => new Promise<void>((resolve) => window.once('closed', resolve))
+        )
+      }
+      window.show()
+    })
+    this.loadDialogContent(item)
+  }
+
+  /**
+   * 加载授权弹窗，追加权限申请时重新渲染最新的待审通道。
+   * @param item 合并后的申请条目
+   * @returns 无返回值
+   */
+  private loadDialogContent(item: DialogQueueItem): void {
+    const window = this.dialogWindow
+    if (!window || window.isDestroyed()) return
+
+    // 页面重新加载会重置勾选状态；内容已变化，用户需要重新确认全部通道。
+    const html = this.generateDialogHTML(item, nativeTheme.shouldUseDarkColors)
+    window
+      .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+      .catch((error: unknown) => {
+        // 追加申请会中断旧加载，只有实际加载失败才关闭弹窗并结束等待。
+        if (window.isDestroyed() || (error as NodeJS.ErrnoException)?.code === 'ERR_ABORTED') {
+          return
+        }
+        console.warn('[InternalApiRequestDialog] 加载授权弹窗失败:', error)
+        window.destroy()
+      })
   }
 
   /**
@@ -238,11 +284,11 @@ class InternalApiRequestDialogManager {
    */
   private generateDialogHTML(item: DialogQueueItem, isDark: boolean): string {
     const { pluginName, entry } = item
-    const safePluginName = this.escapeHTML(pluginName)
-    const safeReason = entry.reason ? this.escapeHTML(entry.reason) : ''
+    const safePluginName = escapeDialogHTML(pluginName)
+    const safeReason = entry.reason ? escapeDialogHTML(entry.reason) : ''
     const apiChips = entry.apis
       .map((api) => {
-        const safeApi = this.escapeHTML(api)
+        const safeApi = escapeDialogHTML(api)
         return `
           <label class="api-chip" data-testid="popup-api-option">
             <input type="checkbox" value="${safeApi}" checked />
@@ -251,58 +297,20 @@ class InternalApiRequestDialogManager {
       })
       .join('')
 
-    const bg = isDark ? '#303133' : '#f4f4f4'
-    const cardBg = isDark ? 'rgba(255,255,255,0.05)' : '#ffffff'
-    const text = isDark ? '#f3f4f6' : '#333333'
-    const textSecondary = isDark ? '#bfc0c3' : '#616161'
-    const border = isDark ? '#374151' : '#e5e7eb'
-    const primary = isDark ? '#34d399' : '#059669'
-    const primaryHover = isDark ? '#10b981' : '#047857'
-    const danger = isDark ? '#f87171' : '#ef4444'
-    const controlBg = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)'
-
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8" />
-        <meta name="ztools-internal-api-request-dialog" content="1" />
-        <style>
-          * { margin: 0; padding: 0; box-sizing: border-box; }
-          html, body { width: 100%; height: 100%; overflow: hidden; }
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
-            background: ${bg};
-            color: ${text};
-            display: flex;
-            flex-direction: column;
-            border-radius: 12px;
-            -webkit-app-region: no-drag;
-          }
-          .dialog-header {
-            padding: 20px 24px 14px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-          }
-          .shield-badge {
-            width: 38px; height: 38px;
-            border-radius: 10px;
-            background: ${isDark ? 'rgba(248,113,113,0.15)' : '#fee2e2'};
-            display: flex; align-items: center; justify-content: center;
-            flex-shrink: 0;
-          }
-          .dialog-titles { flex: 1; min-width: 0; }
-          .dialog-title { font-size: 15px; font-weight: 600; }
-          .dialog-subtitle { font-size: 12px; color: ${textSecondary}; margin-top: 2px; }
-          .plugin-name { font-weight: 600; color: ${text}; }
-          .dialog-body { flex: 1; overflow-y: auto; padding: 0 24px; }
+    return renderPluginRequestDialog(
+      {
+        marker: 'ztools-internal-api-request-dialog',
+        testId: 'permission-popup',
+        title: '高级 API 授权申请',
+        subtitle: `插件 <span class="plugin-name">${safePluginName}</span> 请求以下权限`,
+        badge: 'shield',
+        styles: `
           .reason-block {
-            background: ${controlBg};
+            background: var(--control-bg);
             border-radius: 8px;
             padding: 10px 12px;
             font-size: 12px;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             line-height: 1.6;
             margin-bottom: 12px;
           }
@@ -310,18 +318,18 @@ class InternalApiRequestDialogManager {
           .api-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
           .api-chip {
             display: flex; align-items: center; gap: 9px;
-            background: ${cardBg};
-            border: 1px solid ${border};
+            background: var(--card-bg);
+            border: 1px solid var(--border);
             border-radius: 8px;
             padding: 9px 12px;
             cursor: pointer;
             user-select: none;
             transition: border-color 0.15s;
           }
-          .api-chip:hover { border-color: ${primary}; }
+          .api-chip:hover { border-color: var(--primary); }
           .api-chip input[type='checkbox'] {
             width: 15px; height: 15px;
-            accent-color: ${primary};
+            accent-color: var(--primary);
             cursor: pointer;
             flex-shrink: 0;
           }
@@ -333,74 +341,39 @@ class InternalApiRequestDialogManager {
           .risk-note {
             margin-top: 12px;
             font-size: 11px;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             line-height: 1.6;
             padding-bottom: 4px;
-          }
-          .dialog-footer {
-            padding: 14px 24px 18px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            border-top: 1px solid ${border};
           }
           .btn-later {
             margin-right: auto;
             background: none; border: none;
-            color: ${textSecondary};
+            color: var(--text-secondary);
             font-size: 12px;
             cursor: pointer;
             padding: 6px 8px;
             border-radius: 6px;
           }
-          .btn-later:hover { color: ${text}; background: ${controlBg}; }
-          .btn {
-            border-radius: 8px;
-            font-size: 13px;
-            padding: 8px 18px;
-            cursor: pointer;
-            border: 1px solid transparent;
-            transition: background 0.15s;
-          }
+          .btn-later:hover { color: var(--text); background: var(--control-bg); }
           .btn-reject {
             background: none;
-            border-color: ${border};
-            color: ${danger};
+            border-color: var(--border);
+            color: var(--danger);
           }
-          .btn-reject:hover { background: ${isDark ? 'rgba(248,113,113,0.12)' : '#fee2e2'}; }
-          .btn-approve {
-            background: ${primary};
-            color: #fff;
-            font-weight: 600;
-          }
-          .btn-approve:hover { background: ${primaryHover}; }
-          .btn-approve:disabled { opacity: 0.5; cursor: not-allowed; }
-        </style>
-      </head>
-      <body data-testid="permission-popup">
-        <div class="dialog-header">
-          <div class="shield-badge">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${danger}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-          </div>
-          <div class="dialog-titles">
-            <div class="dialog-title">高级 API 授权申请</div>
-            <div class="dialog-subtitle">插件 <span class="plugin-name">${safePluginName}</span> 请求以下权限</div>
-          </div>
-        </div>
-        <div class="dialog-body">
+          .btn-reject:hover { background: var(--danger-hover); }
+      `,
+        body: `
           ${safeReason ? `<div class="reason-block">申请说明：${safeReason}</div>` : ''}
           <div class="section-label">申请的 API（${entry.apis.length} 项）</div>
           <div class="api-list">${apiChips}</div>
           <div class="risk-note">高级 API 可读写 ZTools 设置、管理插件或执行其他高权限操作，请仅授权你信任的插件。授权立即生效，可随时在设置的「高级权限」页移除。</div>
-        </div>
-        <div class="dialog-footer">
+      `,
+        footer: `
           <button class="btn-later" data-testid="popup-later">稍后处理</button>
           <button class="btn btn-reject" data-testid="popup-reject">拒绝</button>
           <button class="btn btn-approve" data-testid="popup-approve" disabled>批准所选</button>
-        </div>
-        <script>
+      `,
+        script: `
           const { ipcRenderer } = require('electron')
           const approveBtn = document.querySelector('[data-testid="popup-approve"]')
           const checkboxes = () => Array.from(document.querySelectorAll('.api-chip input[type="checkbox"]'))
@@ -426,24 +399,10 @@ class InternalApiRequestDialogManager {
           document.querySelector('[data-testid="popup-later"]').addEventListener('click', () => {
             ipcRenderer.send('${DIALOG_RESOLVE_CHANNEL}', { action: 'later' })
           })
-        </script>
-      </body>
-      </html>
-    `
-  }
-
-  /**
-   * 转义 HTML 特殊字符，防止插件名 / 说明注入页面结构。
-   * @param text 原始文本
-   * @returns 转义后的安全文本
-   */
-  private escapeHTML(text: string): string {
-    return text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;')
+      `
+      },
+      isDark
+    )
   }
 }
 

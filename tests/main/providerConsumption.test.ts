@@ -113,7 +113,7 @@ describe('plugin preload provider consumption surface', () => {
     ipcEmit.mockReset()
     ;(globalThis as any).window = { addEventListener: vi.fn() }
 
-    moduleLoader._load = ((request: string) => {
+    moduleLoader._load = ((request: string, parent: unknown, isMain: boolean) => {
       if (request === 'electron') {
         return {
           ipcRenderer: {
@@ -126,7 +126,7 @@ describe('plugin preload provider consumption surface', () => {
           }
         }
       }
-      return originalLoad.call(moduleLoader, request, undefined, false)
+      return originalLoad.call(moduleLoader, request, parent, isMain)
     }) as typeof originalLoad
   })
 

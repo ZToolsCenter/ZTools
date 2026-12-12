@@ -1,14 +1,17 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { app, globalShortcut, ipcMain, nativeTheme } from 'electron'
 import fs from 'fs'
+import path from 'path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { PluginManager } from '../../managers/pluginManager'
 
 // 共享API（主程序和插件都能用）
 import {
   OptimizedShortcutManager,
+  type SelectedContentDiagnostics,
   WindowManager as NativeWindowManager
 } from '../../core/native/index.js'
-import { getCurrentShortcut, updateShortcut } from '../../appMain.js'
+import { getCurrentShortcut, getShortcutRegistrationError, updateShortcut } from '../../appMain.js'
 
 import dndManager from '../../core/dndManager.js'
 import doubleTapManager from '../../core/doubleTapManager.js'
@@ -19,7 +22,9 @@ import type { GlobalShortcutPreparation } from '../index'
 import api from '../index'
 import databaseAPI from '../shared/database'
 import { normalizeCompactMainWindowHeader } from '../../../shared/mainWindowLayout'
+import { toElectronAccelerator } from '../../../shared/shortcut'
 import detachedWindowManager from '../../core/detachedWindowManager'
+import { applyHostWindowOpacity } from '../../utils/windowMaterial'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -145,14 +150,22 @@ export class SettingsAPI extends MainWindowClient {
     }
   }
 
-  // 使用 Electron 标准后端注册快捷键。
+  /**
+   * 使用 Electron 标准后端注册快捷键。
+   * @param shortcut ZTools 内部格式的快捷键字符串。
+   * @param target 快捷键对应的目标指令。
+   * @param preparation 注册时生成的目标预处理信息。
+   * @returns 是否注册成功。
+   */
   private registerElectronGlobalShortcut(
     shortcut: string,
     target: string,
     preparation: GlobalShortcutPreparation
   ): boolean {
-    globalShortcut.unregister(shortcut)
-    return globalShortcut.register(shortcut, () => {
+    // Electron 在 Windows 上将 Windows 键命名为 Super，内部配置仍保留 Command 兼容性。
+    const accelerator = toElectronAccelerator(shortcut, process.platform)
+    globalShortcut.unregister(accelerator)
+    return globalShortcut.register(accelerator, () => {
       console.log(`全局快捷键触发: ${shortcut} -> ${target}`)
       void this.triggerGlobalShortcut(shortcut, preparation)
     })
@@ -170,7 +183,11 @@ export class SettingsAPI extends MainWindowClient {
     }
   }
 
-  // 统一清理一个全局快捷键的运行时注册状态。
+  /**
+   * 统一清理一个全局快捷键的运行时注册状态。
+   * @param shortcut ZTools 内部格式的快捷键字符串。
+   * @returns 无返回值。
+   */
   private unregisterGlobalShortcutBackend(shortcut: string): void {
     if (this.isDoubleTapShortcut(shortcut)) {
       const modifier = this.getDoubleTapModifier(shortcut)
@@ -183,7 +200,7 @@ export class SettingsAPI extends MainWindowClient {
       return
     }
 
-    globalShortcut.unregister(shortcut)
+    globalShortcut.unregister(toElectronAccelerator(shortcut, process.platform))
   }
 
   // 重新应用某个快捷键配置，必要时切换 Electron/native 后端。
@@ -286,10 +303,8 @@ export class SettingsAPI extends MainWindowClient {
       this.setCompactMainWindowHeader(data?.compactMainWindowHeader === true)
 
       if (data) {
-        // 应用透明度设置
-        if (data.opacity !== undefined && this.mainWindow) {
-          const clampedOpacity = Math.max(0.3, Math.min(1, data.opacity))
-          this.mainWindow.setOpacity(clampedOpacity)
+        // 保留已保存的不透明度，但不改变亚克力窗口的合成样式。
+        if (data.opacity !== undefined && applyHostWindowOpacity(this.mainWindow, data.opacity)) {
           console.log('[Settings] 启动时应用透明度设置:', data.opacity)
         }
         // 应用快捷键设置
@@ -397,8 +412,77 @@ export class SettingsAPI extends MainWindowClient {
     console.log('[Settings] 设置主题:', theme)
   }
 
-  // 设置开机启动
+  /**
+   * 返回 Linux 开机自启 desktop 文件的绝对路径。
+   *
+   * @returns `$XDG_CONFIG_HOME/autostart/ztools.desktop`，未设置时回退到 `~/.config`。
+   */
+  private getLinuxAutostartPath(): string {
+    const configHome =
+      process.env.XDG_CONFIG_HOME?.trim() || path.join(app.getPath('home'), '.config')
+    return path.join(configHome, 'autostart', 'ztools.desktop')
+  }
+
+  /**
+   * 返回写入自启项时应使用的可执行文件路径。
+   *
+   * @returns AppImage 运行时使用原始镜像路径，其余情况使用当前可执行文件路径。
+   */
+  private getLinuxAutostartExec(): string {
+    // AppImage 运行时 process.execPath 指向临时挂载点，重启后失效，必须使用镜像路径。
+    const appImagePath = process.env.APPIMAGE?.trim()
+    return appImagePath || process.execPath
+  }
+
+  /**
+   * 通过 XDG autostart 写入或移除 Linux 开机自启项。
+   *
+   * @param enable 是否启用开机自启。
+   * @returns 无返回值；写入失败时记录错误并保留原有自启项状态。
+   */
+  private setLinuxAutostart(enable: boolean): void {
+    const autostartPath = this.getLinuxAutostartPath()
+    try {
+      if (!enable) {
+        fs.rmSync(autostartPath, { force: true })
+        console.log('[Settings] 已移除 Linux 开机自启项')
+        return
+      }
+
+      fs.mkdirSync(path.dirname(autostartPath), { recursive: true })
+      const execPath = this.getLinuxAutostartExec().replace(/"/g, '\\"')
+      const desktopEntry = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=ZTools',
+        'Comment=ZTools',
+        // ZTools 启动后默认隐藏主窗口，自启时保持同样的后台行为。
+        `Exec="${execPath}" --hidden`,
+        'Terminal=false',
+        'X-GNOME-Autostart-enabled=true',
+        ''
+      ].join('\n')
+      fs.writeFileSync(autostartPath, desktopEntry, { mode: 0o644 })
+      console.log('[Settings] 已写入 Linux 开机自启项:', autostartPath)
+    } catch (error) {
+      console.error('[Settings] 设置 Linux 开机自启失败:', error)
+    }
+  }
+
+  /**
+   * 设置开机启动。Linux 使用 XDG autostart，macOS/Windows 使用 Electron 登录项。
+   *
+   * @param enable 是否启用开机启动。
+   * @returns 无返回值。
+   */
   public setLaunchAtLogin(enable: boolean): void {
+    // Electron 的登录项 API 在 Linux 上是空实现，需要自行维护 autostart 文件。
+    if (process.platform === 'linux') {
+      this.setLinuxAutostart(enable)
+      console.log('[Settings] 设置开机启动:', enable)
+      return
+    }
+
     app.setLoginItemSettings({
       openAtLogin: enable,
       openAsHidden: true
@@ -406,8 +490,16 @@ export class SettingsAPI extends MainWindowClient {
     console.log('[Settings] 设置开机启动:', enable)
   }
 
-  // 获取开机启动状态
+  /**
+   * 获取开机启动状态。
+   *
+   * @returns Linux 下返回 autostart 文件是否存在，其余平台返回 Electron 登录项状态。
+   */
   public getLaunchAtLogin(): boolean {
+    if (process.platform === 'linux') {
+      return fs.existsSync(this.getLinuxAutostartPath())
+    }
+
     const settings = app.getLoginItemSettings()
     return settings.openAtLogin
   }
@@ -419,7 +511,8 @@ export class SettingsAPI extends MainWindowClient {
       if (success) {
         return { success: true }
       } else {
-        return { success: false, error: '快捷键已被占用' }
+        // 透出底层原因：失败可能是被占用，也可能是 Wayland 拒绝绑定
+        return { success: false, error: getShortcutRegistrationError() ?? '快捷键已被占用' }
       }
     } catch (error: unknown) {
       console.error('[Settings] 更新快捷键失败:', error)
@@ -494,7 +587,7 @@ export class SettingsAPI extends MainWindowClient {
       }
 
       if (this.shouldUseNativeOptimizedShortcut(shortcut, preScreenshotOptimization)) {
-        globalShortcut.unregister(shortcut)
+        globalShortcut.unregister(toElectronAccelerator(shortcut, process.platform))
         try {
           this.registerNativeOptimizedShortcut(shortcut)
           console.log(`成功注册 native 优化快捷键: ${shortcut} -> ${target}`)
@@ -655,6 +748,7 @@ export class SettingsAPI extends MainWindowClient {
       const config = this.globalShortcutConfigs.get(shortcut)
       const autoCopy = config?.autoCopy ?? false
       const preScreenshotOptimization = config?.preScreenshotOptimization ?? false
+      const shouldCapture = preparation.shouldCaptureSelectedText && autoCopy
 
       console.log(`[Settings] 快捷键触发: ${shortcut}`)
       console.log(`[Settings] 指令类型需要文本: ${preparation.shouldCaptureSelectedText}`)
@@ -662,11 +756,8 @@ export class SettingsAPI extends MainWindowClient {
       console.log(`[Settings] 用户启用预截图优化: ${preScreenshotOptimization}`)
 
       if (preScreenshotOptimization && !skipPrime) {
-        primeScreenCaptureFrame()
+        primeScreenCaptureFrame(this.mainWindow ?? undefined)
       }
-
-      // 双重判断：指令类型需要文本 AND 用户启用自动复制
-      const shouldCapture = preparation.shouldCaptureSelectedText && autoCopy
 
       console.log(`[Settings] 最终是否执行取词: ${shouldCapture}`)
 
@@ -686,13 +777,30 @@ export class SettingsAPI extends MainWindowClient {
   }
 
   /**
-   * 获取当前选中内容并转换成快捷键启动上下文。
-   * 使用 native getSelectedContent() 方法，自动处理剪贴板暂停；调用前需等待修饰键释放。
+   * 等待快捷键修饰键释放，使模拟复制不会携带多余修饰键。
+   * @returns 修饰键在等待时限内释放时为 true。
+   */
+  private async waitForCopyModifiersReleased(): Promise<boolean> {
+    let pressed = NativeWindowManager.areModifierKeysPressed()
+    // macOS 直接查询系统键态，避免监听漏掉 keyup 后仍以为按键没有松开。
+    if (pressed === undefined) return doubleTapManager.waitForModifierKeysReleased()
+
+    const deadline = performance.now() + 1000
+    while (pressed && performance.now() < deadline) {
+      await delay(20)
+      pressed = NativeWindowManager.areModifierKeysPressed() ?? true
+    }
+    return !pressed
+  }
+
+  /**
+   * 等待修饰键释放，通过原生模块读取选区并转换为启动上下文。
+   * @returns 本次捕获的输入，取词失败时返回空上下文。
    */
   private async captureSelectedTextContext(): Promise<ShortcutLaunchContext> {
     console.log('[Settings] 开始捕获选中内容...')
     try {
-      const modifiersReleased = await doubleTapManager.waitForModifierKeysReleased()
+      const modifiersReleased = await this.waitForCopyModifiersReleased()
       if (!modifiersReleased) {
         console.warn('[Settings] 修饰键未在限定时间内抬起，跳过本次取词')
         return {
@@ -703,7 +811,16 @@ export class SettingsAPI extends MainWindowClient {
         }
       }
 
-      const contents = NativeWindowManager.getSelectedContent()
+      // 只记录阶段和耗时。剪贴板数据通过原启动上下文传给插件。
+      const diagnostics: SelectedContentDiagnostics = {}
+      const captureStart = performance.now()
+      const contents = await NativeWindowManager.captureSelectedContent(diagnostics)
+      if (Array.isArray(contents) && contents.length === 0 && diagnostics.status) {
+        console.warn('[Settings] macOS 本次未能取词', {
+          elapsedMs: Math.round(performance.now() - captureStart),
+          ...diagnostics
+        })
+      }
 
       // 防御性检查：确保 contents 是有效数组
       if (!Array.isArray(contents)) {

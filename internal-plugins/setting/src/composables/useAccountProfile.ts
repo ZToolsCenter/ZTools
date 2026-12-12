@@ -4,6 +4,8 @@ export interface AccountProfile {
   uid: string
   nickname: string
   avatarUrl: string
+  zCoinBalance: number | null
+  linuxDoUsername: string
   updatedAt: number
 }
 
@@ -22,6 +24,8 @@ const state = reactive<AccountProfileState>({
   uid: '',
   nickname: '',
   avatarUrl: '',
+  zCoinBalance: null,
+  linuxDoUsername: '',
   updatedAt: 0,
   loading: false,
   error: ''
@@ -51,6 +55,13 @@ function normalizeProfile(value: unknown, fallbackUid: string): AccountProfile {
     uid: typeof source.uid === 'string' && source.uid ? source.uid : fallbackUid,
     nickname: typeof source.nickname === 'string' ? source.nickname : '',
     avatarUrl: typeof source.avatarUrl === 'string' ? source.avatarUrl : '',
+    linuxDoUsername: typeof source.linuxDoUsername === 'string' ? source.linuxDoUsername : '',
+    zCoinBalance:
+      typeof source.zCoinBalance === 'number' &&
+      Number.isSafeInteger(source.zCoinBalance) &&
+      source.zCoinBalance >= 0
+        ? source.zCoinBalance
+        : null,
     updatedAt:
       typeof source.updatedAt === 'number' && Number.isFinite(source.updatedAt)
         ? source.updatedAt
@@ -100,6 +111,8 @@ function applyProfile(profile: AccountProfile): void {
   state.uid = profile.uid
   state.nickname = profile.nickname
   state.avatarUrl = profile.avatarUrl
+  state.zCoinBalance = profile.zCoinBalance
+  state.linuxDoUsername = profile.linuxDoUsername
   state.updatedAt = profile.updatedAt
   state.error = ''
 }
@@ -206,6 +219,8 @@ export function clearAccountProfile(): void {
   state.uid = ''
   state.nickname = ''
   state.avatarUrl = ''
+  state.zCoinBalance = null
+  state.linuxDoUsername = ''
   state.updatedAt = 0
   state.loading = false
   state.error = ''

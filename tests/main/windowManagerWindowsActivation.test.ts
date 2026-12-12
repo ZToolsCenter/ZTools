@@ -1,0 +1,689 @@
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  dbGet: vi.fn(),
+  getHostWindowMaterial: vi.fn((): 'none' | 'acrylic' => 'none'),
+  setNativeWindowRevealMask: vi.fn<(hwnd: Buffer, masked: boolean) => boolean>(),
+  bindRecreatedMainWindow: vi.fn(),
+  showInNativeActivation: vi.fn<(hwnd: Buffer, show: () => void) => void>(),
+  activateOwnWindow: vi.fn<(hwnd: Buffer) => boolean>(),
+  restoreForegroundWindow: vi.fn<(hwnd: number, pid: number) => boolean>(),
+  getActiveWindow: vi.fn<() => { pid: number; hwnd: number; app?: string } | null>(),
+  getCurrentWindow: vi.fn<() => { pid: number; hwnd: number; app: string } | null>(),
+  activateApp: vi.fn(),
+  registerDoubleTap: vi.fn<(modifier: string, callback: () => void) => void>(),
+  registerAccelerator: vi.fn((_accelerator: string, _callback: () => void) => true),
+  getCursorScreenPoint: vi.fn(() => ({ x: 0, y: 0 })),
+  globalInputOn:
+    vi.fn<
+      (consumer: string, event: string, callback: (event: { button: number }) => void) => void
+    >()
+}))
+
+const MAIN_HWND = 0x12345678
+const OTHER_HWND = 0x23456789
+const RETRY_MS = 80
+let nextHwnd = MAIN_HWND
+
+class MockBrowserWindow extends EventEmitter {
+  private readonly hwnd = nextHwnd++
+  private visible = false
+  private focused = false
+  private destroyed = false
+
+  readonly webContents = Object.assign(new EventEmitter(), {
+    ipc: new EventEmitter(),
+    focus: vi.fn(),
+    isFocused: vi.fn(() => false),
+    send: vi.fn(),
+    sendInputEvent: vi.fn(),
+    isDestroyed: vi.fn(() => false),
+    setZoomFactor: vi.fn(),
+    setVisualZoomLevelLimits: vi.fn()
+  })
+
+  readonly setAlwaysOnTop = vi.fn()
+  readonly setVisibleOnAllWorkspaces = vi.fn()
+  readonly setBounds = vi.fn()
+  readonly getBounds = vi.fn(() => ({ x: 100, y: 100, width: 800, height: 600 }))
+  readonly contentView = { children: [] }
+  readonly moveTop = vi.fn()
+  readonly loadFile = vi.fn()
+  readonly getChildWindows = vi.fn(() => [])
+
+  /**
+   * 返回 Electron 使用的小端 HWND 缓冲区，而不是原生 API 返回的数值。
+   * @returns 高位补零的 64 位窗口句柄。
+   */
+  getNativeWindowHandle(): Buffer {
+    const handle = Buffer.alloc(8)
+    handle.writeUInt32LE(this.hwnd)
+    return handle
+  }
+
+  /**
+   * 查询模拟窗口的当前可见性。
+   * @returns 窗口可见时为 true。
+   */
+  isVisible(): boolean {
+    return this.visible
+  }
+
+  /**
+   * 查询 Electron 的焦点状态，该状态独立于模拟的 Win32 前台 HWND。
+   * @returns Electron 认为窗口有焦点时为 true。
+   */
+  isFocused(): boolean {
+    return this.focused
+  }
+
+  /**
+   * 查询窗口是否已被休眠流程销毁。
+   * @returns 窗口已销毁时为 true。
+   */
+  isDestroyed(): boolean {
+    return this.destroyed
+  }
+
+  /**
+   * 显示模拟窗口，仅在可见性变化时发出 show。
+   * @returns 无返回值。
+   */
+  show(): void {
+    if (this.visible) return
+    this.visible = true
+    this.emit('show')
+  }
+
+  /**
+   * 隐藏模拟窗口，通知实际的休眠监听器。
+   * @returns 无返回值。
+   */
+  hide(): void {
+    if (!this.visible) return
+    this.visible = false
+    this.focused = false
+    this.emit('hide')
+  }
+
+  /**
+   * 设置 Electron 焦点，不替原生激活修改前台 HWND。
+   * @returns 无返回值。
+   */
+  focus(): void {
+    this.focused = true
+  }
+
+  /**
+   * 模拟 Electron 失焦通知，前台 HWND 由用例单独控制。
+   * @returns 无返回值。
+   */
+  blur(): void {
+    this.focused = false
+    this.emit('blur')
+  }
+
+  /**
+   * 模拟休眠时销毁并关闭原生宿主。
+   * @returns 无返回值。
+   */
+  destroy(): void {
+    this.destroyed = true
+    this.emit('closed')
+  }
+}
+
+vi.mock('@electron-toolkit/utils', () => ({
+  is: { dev: false },
+  platform: { isMacOS: false, isWindows: true, isLinux: false }
+}))
+
+vi.mock('electron', () => ({
+  app: { getAppPath: vi.fn(() => '/tmp/ztools'), focus: vi.fn() },
+  BrowserWindow: MockBrowserWindow,
+  globalShortcut: { register: mocks.registerAccelerator, unregister: vi.fn() },
+  screen: {
+    getCursorScreenPoint: mocks.getCursorScreenPoint,
+    getDisplayNearestPoint: vi.fn(() => ({
+      id: 1,
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 }
+    }))
+  }
+}))
+
+vi.mock('../../src/main/api', () => ({
+  default: { bindRecreatedMainWindow: mocks.bindRecreatedMainWindow }
+}))
+
+vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: mocks.dbGet } }))
+vi.mock('../../src/main/core/dndManager.js', () => ({
+  default: { shouldIgnoreHotkeys: vi.fn(() => false) }
+}))
+vi.mock('../../src/main/core/doubleTapManager.js', () => ({
+  default: { register: mocks.registerDoubleTap }
+}))
+vi.mock('../../src/main/core/detachedWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/core/globalInputManager.js', () => ({
+  default: { on: mocks.globalInputOn, acquire: vi.fn() }
+}))
+
+vi.mock('../../src/main/core/native/index.js', () => ({
+  WindowManager: {
+    /**
+     * 模拟附加输入队列期间先执行显示回调，再激活指定 HWND。
+     * @param hwnd 目标窗口句柄。
+     * @param show 首次显示的同步回调。
+     * @returns 模拟原生激活结果。
+     */
+    activateOwnWindow: (hwnd: Buffer, show?: () => void) => {
+      if (show) mocks.showInNativeActivation(hwnd, show)
+      return mocks.activateOwnWindow(hwnd)
+    },
+    getActiveWindow: mocks.getActiveWindow,
+    restoreForegroundWindow: mocks.restoreForegroundWindow,
+    setNativeWindowRevealMask: mocks.setNativeWindowRevealMask
+  }
+}))
+
+vi.mock('../../src/main/managers/clipboardManager', () => ({
+  default: { getCurrentWindow: mocks.getCurrentWindow, activateApp: mocks.activateApp }
+}))
+
+vi.mock('../../src/main/managers/pluginManager', () => ({
+  default: {
+    onMainWindowVisibilityChanged: vi.fn(),
+    getCurrentPluginPath: vi.fn(() => null),
+    getCurrentPluginView: vi.fn(() => null),
+    isPluginViewFocused: vi.fn(() => false),
+    isCurrentPluginSubInputVisible: vi.fn(() => false),
+    restoreCurrentPluginViewHeightOnWindowShow: vi.fn()
+  }
+}))
+
+vi.mock('../../src/main/utils/macPanelSpace', () => ({ prepareMacPanelForShow: vi.fn() }))
+vi.mock('../../src/main/utils/windowUtils', () => ({ isWindows11: vi.fn(() => false) }))
+vi.mock('../../src/main/utils/windowMaterial', () => ({
+  getWindowsHostWindowOptions: vi.fn(() => ({})),
+  getHostWindowMaterial: mocks.getHostWindowMaterial,
+  initializeWindowsHostWindowMaterial: vi.fn(),
+  applyHostWindowOpacity: vi.fn()
+}))
+
+type TestWindowManager = Omit<
+  typeof import('../../src/main/managers/windowManager').default,
+  'createWindow' | 'getMainWindow'
+> & {
+  createWindow(): MockBrowserWindow
+  getMainWindow(): MockBrowserWindow | null
+  toggleWindow(): void
+  toggleWindowFromDoubleTap(): void
+}
+
+/**
+ * 重新加载单例并暴露两个快捷键入口，不绑定显示选项或内部计时器。
+ * @returns 当前用例独享的窗口管理器。
+ */
+async function loadWindowManager(): Promise<TestWindowManager> {
+  const { default: manager } = await import('../../src/main/managers/windowManager')
+  return manager as unknown as TestWindowManager
+}
+
+/**
+ * 只统计通知搜索页的焦点消息，排除其他 IPC。
+ * @param win 受测主窗口。
+ * @returns 搜索焦点通知的次数。
+ */
+function countSearchFocus(win: MockBrowserWindow): number {
+  return win.webContents.send.mock.calls.filter(([channel]) => channel === 'focus-search').length
+}
+
+/**
+ * 模拟 Win32 前台窗口切换。
+ * @param hwnd 当前前台窗口的数值句柄。
+ * @param pid 当前前台进程的 PID，默认为 ZTools。
+ * @returns 无返回值。
+ */
+function setForeground(hwnd: number, pid: number = process.pid): void {
+  mocks.getActiveWindow.mockReturnValue({ pid, hwnd })
+}
+
+describe('WindowManager Windows hotkey activation (#488)', () => {
+  beforeEach(() => {
+    // 隔离管理器单例及其定时器，同时保持真实的 blur 隐藏流程开启。
+    vi.resetModules()
+    vi.resetAllMocks()
+    vi.useFakeTimers()
+    vi.stubEnv('ZTOOLS_E2E', undefined)
+    nextHwnd = MAIN_HWND
+    setForeground(OTHER_HWND, process.pid + 1)
+    mocks.showInNativeActivation.mockImplementation((_hwnd, show) => show())
+    mocks.activateOwnWindow.mockReturnValue(true)
+    mocks.setNativeWindowRevealMask.mockReturnValue(true)
+    mocks.getCurrentWindow.mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
+  it.each(['toggleWindow', 'toggleWindowFromDoubleTap'] as const)(
+    'shows inside native activation with the exact launcher HWND on %s',
+    async (toggle) => {
+      const manager = await loadWindowManager()
+      const win = manager.createWindow()
+      setForeground(OTHER_HWND)
+      mocks.showInNativeActivation.mockImplementationOnce((_hwnd, show) => {
+        expect(win.isVisible()).toBe(false)
+        show()
+        win.blur()
+        // 原生尚未切换前台，同步显示期间的 blur 不能把刚显示的窗口关掉。
+        expect(win.isVisible()).toBe(true)
+      })
+      mocks.activateOwnWindow.mockImplementationOnce(() => {
+        expect(win.isVisible()).toBe(true)
+        setForeground(MAIN_HWND)
+        return true
+      })
+
+      manager[toggle]()
+      expect(win.isFocused()).toBe(true)
+      expect(countSearchFocus(win)).toBe(1)
+      expect(mocks.showInNativeActivation).toHaveBeenCalledExactlyOnceWith(
+        win.getNativeWindowHandle(),
+        expect.any(Function)
+      )
+      expect(mocks.activateOwnWindow).toHaveBeenCalledExactlyOnceWith(win.getNativeWindowHandle())
+      expect(mocks.getActiveWindow.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+        mocks.activateOwnWindow.mock.invocationCallOrder[0]
+      )
+      await vi.advanceTimersByTimeAsync(500)
+      expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+      expect(countSearchFocus(win)).toBe(1)
+    }
+  )
+
+  it('activates the acrylic launcher immediately and ignores the previous summon frame', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.getHostWindowMaterial.mockReturnValue('acrylic')
+    mocks.activateOwnWindow.mockImplementation(() => {
+      setForeground(MAIN_HWND)
+      return true
+    })
+
+    // 第一次唤出还没呈现就收起，再在同一 HWND 上重新打开。
+    manager.toggleWindow()
+    const firstRequest = win.webContents.send.mock.lastCall?.[2]
+    expect(win.isFocused()).toBe(true)
+    const hwnd = win.getNativeWindowHandle()
+    expect(mocks.setNativeWindowRevealMask.mock.calls).toEqual([[hwnd, true]])
+    expect(mocks.setNativeWindowRevealMask.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.showInNativeActivation.mock.invocationCallOrder[0]
+    )
+    manager.hideWindow(false)
+    expect(mocks.setNativeWindowRevealMask).toHaveBeenLastCalledWith(hwnd, false)
+    manager.toggleWindow()
+    const nextRequest = win.webContents.send.mock.lastCall?.[2]
+    expect(nextRequest).not.toBe(firstRequest)
+
+    // 旧帧的回执不能提前揭开这次窗口。
+    win.webContents.ipc.emit('main-search-frame-ready', {}, firstRequest)
+    expect(mocks.setNativeWindowRevealMask).toHaveBeenLastCalledWith(hwnd, true)
+    win.webContents.ipc.emit('main-search-frame-ready', {}, nextRequest)
+    expect(mocks.setNativeWindowRevealMask.mock.calls).toEqual([
+      [hwnd, true],
+      [hwnd, false],
+      [hwnd, true],
+      [hwnd, false]
+    ])
+    expect(win.webContents.ipc.listenerCount('main-search-frame-ready')).toBe(0)
+  })
+
+  it('reveals the acrylic launcher even if the renderer never acknowledges a frame', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.getHostWindowMaterial.mockReturnValue('acrylic')
+    const hwnd = win.getNativeWindowHandle()
+    manager.toggleWindow()
+    expect(mocks.setNativeWindowRevealMask.mock.calls).toEqual([[hwnd, true]])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mocks.setNativeWindowRevealMask.mock.calls).toEqual([
+      [hwnd, true],
+      [hwnd, false]
+    ])
+    expect(win.webContents.ipc.listenerCount('main-search-frame-ready')).toBe(0)
+  })
+
+  it('focuses normally when the native window cannot be masked', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.getHostWindowMaterial.mockReturnValue('acrylic')
+    mocks.setNativeWindowRevealMask.mockReturnValue(false)
+    manager.toggleWindow()
+    expect(win.isVisible()).toBe(true)
+    expect(win.webContents.send.mock.lastCall).toHaveLength(2)
+    expect(win.webContents.send.mock.lastCall?.[0]).toBe('focus-search')
+    expect(win.webContents.ipc.listenerCount('main-search-frame-ready')).toBe(0)
+  })
+
+  it('retries a double tap once if immediate activation leaves the wrong HWND foreground', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.activateOwnWindow.mockReturnValueOnce(true).mockImplementationOnce(() => {
+      setForeground(MAIN_HWND)
+      return true
+    })
+
+    manager.toggleWindowFromDoubleTap()
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+    expect(win.webContents.focus).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(RETRY_MS - 1)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mocks.activateOwnWindow.mock.calls).toEqual([
+      [win.getNativeWindowHandle()],
+      [win.getNativeWindowHandle()]
+    ])
+    expect(mocks.showInNativeActivation).toHaveBeenCalledTimes(1)
+    expect(win.webContents.focus).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(2)
+    expect(countSearchFocus(win)).toBe(1)
+  })
+
+  it('does not refocus the renderer when native activation leaves the wrong HWND foreground', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    setForeground(OTHER_HWND)
+    manager.toggleWindow()
+    const initialFocusCount = win.webContents.focus.mock.calls.length
+
+    // 原生返回 true，但进程中的另一个窗口仍在前台。
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(2)
+    expect(mocks.getActiveWindow.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      mocks.activateOwnWindow.mock.invocationCallOrder.at(-1)!
+    )
+    expect(win.webContents.focus).toHaveBeenCalledTimes(initialFocusCount)
+    expect(countSearchFocus(win)).toBe(1)
+  })
+
+  it('skips activation when the exact HWND becomes foreground before the retry', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+
+    manager.toggleWindow()
+    await vi.advanceTimersByTimeAsync(RETRY_MS - 1)
+    setForeground(MAIN_HWND)
+    await vi.advanceTimersByTimeAsync(500)
+
+    expect(mocks.getActiveWindow).toHaveBeenCalled()
+    expect(mocks.activateOwnWindow).toHaveBeenCalledExactlyOnceWith(win.getNativeWindowHandle())
+    expect(win.isVisible()).toBe(true)
+    expect(countSearchFocus(win)).toBe(1)
+  })
+
+  it.each(['toggleWindow', 'toggleWindowFromDoubleTap'] as const)(
+    'shows and activates the new HWND only after the sleeping host finishes loading on %s',
+    async (toggle) => {
+      const manager = await loadWindowManager()
+      mocks.dbGet.mockReturnValue({ mainWindowSleepEnabled: true, mainWindowSleepSeconds: 1 })
+      const initial = manager.createWindow()
+      initial.emit('ready-to-show')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(initial.isDestroyed()).toBe(true)
+      expect(manager.isMainWindowSleeping()).toBe(true)
+
+      manager[toggle]()
+      const recreated = manager.getMainWindow()!
+      expect(recreated).not.toBe(initial)
+      expect(mocks.bindRecreatedMainWindow).toHaveBeenCalledWith(recreated)
+      // 保持渲染页未就绪，跨过旧双击保护时间及重试间隔。
+      await vi.advanceTimersByTimeAsync(400)
+      expect(recreated.isVisible()).toBe(false)
+      expect(mocks.activateOwnWindow).not.toHaveBeenCalled()
+      expect(countSearchFocus(recreated)).toBe(0)
+
+      mocks.activateOwnWindow.mockImplementationOnce(() => {
+        setForeground(recreated.getNativeWindowHandle().readUInt32LE())
+        return true
+      })
+      recreated.webContents.ipc.emit('main-search-ready')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(recreated.isVisible()).toBe(true)
+      expect(mocks.showInNativeActivation).toHaveBeenCalledExactlyOnceWith(
+        recreated.getNativeWindowHandle(),
+        expect.any(Function)
+      )
+      expect(mocks.activateOwnWindow).toHaveBeenCalledExactlyOnceWith(
+        recreated.getNativeWindowHandle()
+      )
+      expect(countSearchFocus(recreated)).toBe(1)
+    }
+  )
+
+  it('invalidates a retry across a hide even if the same HWND is visible again', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+
+    mocks.activateOwnWindow.mockReturnValue(false)
+    manager.toggleWindowFromDoubleTap()
+    manager.hideWindow(false)
+    expect(win.isVisible()).toBe(false)
+    // 直接显示宿主，以免另一个管理器请求掩盖 hide 的失效逻辑。
+    win.show()
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+
+    expect(win.isVisible()).toBe(true)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['toggleWindow', 'toggleWindowFromDoubleTap'] as const)(
+    'restores the exact Explorer HWND on %s and accepts an immediate resummon',
+    async (toggle) => {
+      const manager = await loadWindowManager()
+      const win = manager.createWindow()
+      const explorer = { pid: process.pid + 1, hwnd: OTHER_HWND, app: 'explorer.exe' }
+      // 缓存仍指向同一 Explorer 进程里的另一个窗口。
+      mocks.getCurrentWindow.mockReturnValue({ ...explorer, hwnd: OTHER_HWND + 1 })
+      mocks.getActiveWindow.mockReturnValue(explorer)
+      manager[toggle]()
+      expect(manager.getPreviousActiveWindow()).toEqual(explorer)
+      setForeground(MAIN_HWND)
+
+      // 模拟 Electron 先发 hide，再补发 blur，且应用内焦点报告已经过时。
+      vi.spyOn(win, 'isFocused').mockReturnValue(false)
+      const blur = vi.spyOn(win, 'blur')
+      win.once('hide', () => win.emit('blur'))
+      mocks.restoreForegroundWindow.mockImplementationOnce(() => {
+        expect(win.isVisible()).toBe(false)
+        mocks.getActiveWindow.mockReturnValue(explorer)
+        return true
+      })
+
+      manager[toggle]()
+      expect(win.isVisible()).toBe(false)
+      expect(blur).not.toHaveBeenCalled()
+      expect(mocks.restoreForegroundWindow).toHaveBeenCalledExactlyOnceWith(
+        explorer.hwnd,
+        explorer.pid
+      )
+      expect(mocks.activateApp).not.toHaveBeenCalled()
+
+      manager[toggle]()
+      expect(win.isVisible()).toBe(true)
+      expect(countSearchFocus(win)).toBe(2)
+      expect(win.webContents.send).toHaveBeenLastCalledWith('focus-search', explorer)
+    }
+  )
+
+  it('does not let a pending retry activate a replacement host', async () => {
+    const manager = await loadWindowManager()
+    const initial = manager.createWindow()
+    manager.toggleWindow()
+
+    // 两个宿主都可见，单靠 isVisible 无法判定待执行请求是否仍属于当前实例。
+    const replacement = manager.createWindow()
+    replacement.show()
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+
+    expect(initial.isVisible()).toBe(true)
+    expect(replacement.isVisible()).toBe(true)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledExactlyOnceWith(initial.getNativeWindowHandle())
+  })
+
+  it('invalidates a pending hotkey retry when superseded by a regular show', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.activateOwnWindow.mockReturnValue(false)
+    manager.toggleWindowFromDoubleTap()
+
+    manager.showWindow()
+    await vi.advanceTimersByTimeAsync(RETRY_MS * 2)
+
+    expect(win.isVisible()).toBe(true)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('repairs Electron focus once after a queued blur while the launcher remains foreground', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    const focus = vi.spyOn(win, 'focus')
+    mocks.activateOwnWindow.mockImplementationOnce(() => {
+      setForeground(MAIN_HWND)
+      return true
+    })
+    manager.toggleWindowFromDoubleTap()
+    focus.mockClear()
+
+    // Win32 已激活，随后到达的 Electron blur 会使宿主无法接收键盘输入。
+    win.blur()
+    win.blur()
+    expect(win.isVisible()).toBe(true)
+    expect(win.isFocused()).toBe(false)
+    expect(focus).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.isFocused()).toBe(true)
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+    expect(countSearchFocus(win)).toBe(1)
+
+    // 仍在保护期内，但前台 HWND 已切到外部窗口。
+    setForeground(OTHER_HWND, process.pid + 1)
+    win.blur()
+    expect(win.isVisible()).toBe(false)
+  })
+
+  it('skips the queued Electron focus repair if an external window becomes foreground', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    const focus = vi.spyOn(win, 'focus')
+    mocks.activateOwnWindow.mockImplementationOnce(() => {
+      setForeground(MAIN_HWND)
+      return true
+    })
+    manager.toggleWindowFromDoubleTap()
+    focus.mockClear()
+
+    // 前台在检查后切走，即使 Electron 还没有派发下一次 blur，也不能抢回焦点。
+    win.blur()
+    setForeground(OTHER_HWND, process.pid + 1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { shortcut: 'Ctrl+Ctrl', delay: RETRY_MS - 1, dropInside: false, hidden: true },
+    { shortcut: 'Ctrl+Space', delay: RETRY_MS - 1, dropInside: false, hidden: true },
+    { shortcut: 'Ctrl+Ctrl', delay: RETRY_MS + 1, dropInside: false, hidden: true },
+    { shortcut: 'Ctrl+Ctrl', delay: RETRY_MS - 1, dropInside: true, hidden: false }
+  ])(
+    'handles an outside press for $shortcut at $delay ms without blur (drop inside: $dropInside)',
+    async ({ shortcut, delay, dropInside, hidden }) => {
+      const manager = await loadWindowManager()
+      const win = manager.createWindow()
+      const mouseDown = mocks.globalInputOn.mock.calls.find(
+        ([, event]) => event === 'mousedown'
+      )![2]
+      const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+      mocks.activateOwnWindow.mockReturnValue(false)
+      expect(manager.registerShortcut(shortcut)).toBe(true)
+      const register =
+        shortcut === 'Ctrl+Ctrl' ? mocks.registerDoubleTap : mocks.registerAccelerator
+      register.mock.calls[0][1]()
+
+      await vi.advanceTimersByTimeAsync(delay)
+      const attemptsBeforePress = mocks.activateOwnWindow.mock.calls.length
+      mouseDown({ button: 1 })
+      await vi.advanceTimersByTimeAsync(RETRY_MS)
+      expect(win.isVisible()).toBe(true)
+      expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(attemptsBeforePress)
+
+      if (dropInside) mocks.getCursorScreenPoint.mockReturnValueOnce({ x: 150, y: 150 })
+      mouseUp({ button: 1 })
+      expect(win.isVisible()).toBe(!hidden)
+    }
+  )
+
+  it.each([
+    { name: 'foreground moved away', foreground: OTHER_HWND, x: 0, hidden: true },
+    { name: 'foreground stayed on the launcher', foreground: MAIN_HWND, x: 0, hidden: false },
+    { name: 'drag ended inside the launcher', foreground: OTHER_HWND, x: 150, hidden: false }
+  ])('checks an outside release after successful activation without blur: $name', async (trial) => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    const mouseDown = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mousedown')![2]
+    const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+    mocks.activateOwnWindow.mockImplementationOnce(() => {
+      setForeground(MAIN_HWND)
+      return true
+    })
+
+    manager.toggleWindowFromDoubleTap()
+    // 保护期已过，Electron 的 BrowserWindow 焦点仍可能与 Win32 前台不同。
+    await vi.advanceTimersByTimeAsync(500)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+    mouseDown({ button: 1 })
+    expect(win.isVisible()).toBe(true)
+    setForeground(trial.foreground)
+    expect(win.isFocused()).toBe(true)
+
+    mocks.getCursorScreenPoint.mockReturnValueOnce({ x: trial.x, y: trial.x })
+    mouseUp({ button: 1 })
+    expect(win.isVisible()).toBe(!trial.hidden)
+  })
+
+  it('does not dismiss a new summon when an earlier outside press ends', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    const mouseDown = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mousedown')![2]
+    const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+    manager.toggleWindowFromDoubleTap()
+
+    mouseDown({ button: 1 })
+    win.hide()
+    manager.showWindow()
+    mouseUp({ button: 1 })
+
+    expect(win.isVisible()).toBe(true)
+  })
+
+  it('hides on an external blur before the retry without reclaiming foreground', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    mocks.activateOwnWindow.mockReturnValue(false)
+
+    manager.toggleWindowFromDoubleTap()
+    setForeground(MAIN_HWND)
+    await vi.advanceTimersByTimeAsync(RETRY_MS - 1)
+    setForeground(OTHER_HWND, process.pid + 1)
+    win.blur()
+    expect(win.isVisible()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(mocks.activateOwnWindow).toHaveBeenCalledTimes(1)
+  })
+})

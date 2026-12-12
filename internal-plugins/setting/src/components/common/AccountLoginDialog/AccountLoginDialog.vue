@@ -42,8 +42,8 @@
     <div class="oauth-section">
       <button
         type="button"
-        class="github-login-btn"
-        :disabled="loading || githubLoading"
+        class="oauth-login-btn"
+        :disabled="loading || githubLoading || linuxDOPending"
         @click="handleGithubLogin"
       >
         <svg class="github-mark" viewBox="0 0 496 512" aria-hidden="true">
@@ -53,14 +53,30 @@
         </svg>
         <span>{{ githubLoading ? '等待 GitHub 授权...' : '使用 GitHub 登录' }}</span>
       </button>
-      <p v-if="githubMessage" class="github-message" :class="{ error: githubError }">
+      <p v-if="githubMessage" class="oauth-message" :class="{ error: githubError }">
         {{ githubMessage }}
       </p>
+      <button
+        v-if="linuxDOEnabled"
+        type="button"
+        class="oauth-login-btn linuxdo-login-btn"
+        :disabled="loading || githubLoading || linuxDOPending"
+        @click="handleLinuxDOLogin"
+      >
+        <img class="linuxdo-mark" :src="linuxDOIcon" alt="" width="25" height="25" />
+        <span>{{ linuxDOPending ? '请在浏览器中完成 LINUX DO 授权…' : '使用 LINUX DO 登录' }}</span>
+      </button>
+      <p v-if="linuxDOFailure" class="oauth-message error" role="alert">{{ linuxDOFailure }}</p>
     </div>
 
     <template #footer>
       <button type="button" class="btn-secondary" @click="handleCancel">取消</button>
-      <button type="button" class="btn-primary" :disabled="loading" @click="handleSubmit">
+      <button
+        type="button"
+        class="btn-primary"
+        :disabled="loading || linuxDOPending"
+        @click="handleSubmit"
+      >
         {{ loading ? '提交中...' : '注册/登录' }}
       </button>
     </template>
@@ -68,7 +84,9 @@
 </template>
 
 <script setup lang="ts">
+import linuxDOIcon from '@/assets/icons/linuxdo.svg'
 import { ONLINE_SYNC_SERVER_URL } from '@/composables/useZToolsAccount'
+import { useLinuxDOAuth, type OAuthLoginSession } from '@/composables/useLinuxDOAuth'
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { BaseDialog } from '../BaseDialog'
 import AliyunCaptcha from './AliyunCaptcha.vue'
@@ -94,15 +112,7 @@ const emit = defineEmits<{
       reject: (error: unknown) => void
     }
   ): void
-  (
-    e: 'github-login-success',
-    value: {
-      token: string
-      refreshToken: string
-      username: string
-      isNew: boolean
-    }
-  ): void
+  (e: 'oauth-login-success', value: OAuthLoginSession, provider: 'GitHub' | 'LINUX DO'): void
   (e: 'cancel'): void
 }>()
 
@@ -110,6 +120,14 @@ const captchaRef = ref<InstanceType<typeof AliyunCaptcha> | null>(null)
 const githubLoading = ref(false)
 const githubMessage = ref('')
 const githubError = ref(false)
+const {
+  enabled: linuxDOEnabled,
+  failure: linuxDOFailure,
+  pending: linuxDOPending,
+  checkAvailability: checkLinuxDOAvailability,
+  authorize: authorizeLinuxDO,
+  cancel: cancelLinuxDO
+} = useLinuxDOAuth()
 let githubPollTimer: ReturnType<typeof setTimeout> | null = null
 const form = reactive({
   username: '',
@@ -119,7 +137,13 @@ const form = reactive({
 watch(
   () => props.visible,
   (visible) => {
-    if (!visible) return
+    if (!visible) {
+      githubLoading.value = false
+      clearGithubPollTimer()
+      cancelLinuxDO()
+      return
+    }
+    void checkLinuxDOAvailability()
     form.username = props.username || ''
     form.password = ''
     githubMessage.value = ''
@@ -137,8 +161,12 @@ watch(
   }
 )
 
+/**
+ * 提交用户名登录或注册，必要时先完成验证码。
+ * @returns 登录请求结束的 Promise。
+ */
 const handleSubmit = async (): Promise<void> => {
-  if (props.loading) return
+  if (props.loading || linuxDOPending.value) return
   const submit = (captchaVerifyParam?: string): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       emit(
@@ -167,12 +195,22 @@ const handleSubmit = async (): Promise<void> => {
   }
 }
 
-const clearGithubPollTimer = (): void => {
+/**
+ * 取消尚未执行的 GitHub 登录轮询。
+ * @returns 无返回值。
+ */
+function clearGithubPollTimer(): void {
   if (!githubPollTimer) return
   clearTimeout(githubPollTimer)
   githubPollTimer = null
 }
 
+/**
+ * 等待 GitHub 浏览器授权并交回账号会话。
+ * @param sessionId GitHub 登录会话 ID。
+ * @param deadline 会话到期时间。
+ * @returns 本次轮询结束的 Promise。
+ */
 const pollGithubStatus = async (sessionId: string, deadline: number): Promise<void> => {
   if (!githubLoading.value) return
   if (Date.now() > deadline) {
@@ -191,12 +229,16 @@ const pollGithubStatus = async (sessionId: string, deadline: number): Promise<vo
     if (result.success && result.status === 'success' && result.token && result.username) {
       githubLoading.value = false
       githubMessage.value = ''
-      emit('github-login-success', {
-        token: result.token,
-        refreshToken: result.refreshToken || '',
-        username: result.username,
-        isNew: Boolean(result.isNew)
-      })
+      emit(
+        'oauth-login-success',
+        {
+          token: result.token,
+          refreshToken: result.refreshToken || '',
+          username: result.username,
+          isNew: Boolean(result.isNew)
+        },
+        'GitHub'
+      )
       return
     }
 
@@ -218,17 +260,26 @@ const pollGithubStatus = async (sessionId: string, deadline: number): Promise<vo
   }, 1500)
 }
 
+/**
+ * 先隐藏主窗口，再发起 GitHub 登录并轮询授权结果。
+ * @returns 浏览器打开并开始轮询后结束的 Promise。
+ */
 const handleGithubLogin = async (): Promise<void> => {
-  if (props.loading || githubLoading.value) return
+  if (props.loading || githubLoading.value || linuxDOPending.value) return
+  cancelLinuxDO()
   clearGithubPollTimer()
   githubLoading.value = true
   githubError.value = false
   githubMessage.value = '正在打开浏览器，请在 GitHub 完成授权'
 
   try {
+    // 直接把前台交给浏览器，避免恢复之前的应用抢走焦点。
+    await window.ztools.hideMainWindow(false)
+    if (!githubLoading.value) return
     const session = await window.ztools.internal.syncGithubInitSession({
       serverUrl: ONLINE_SYNC_SERVER_URL
     })
+    if (!githubLoading.value) return
     if (!session.success || !session.sessionId) {
       throw new Error(session.error || '初始化 GitHub 登录失败')
     }
@@ -241,20 +292,40 @@ const handleGithubLogin = async (): Promise<void> => {
       throw new Error(opened.error || '打开 GitHub 登录页面失败')
     }
 
-    await window.ztools.hideMainWindow(false)
     githubMessage.value = '等待 GitHub 授权完成...'
     const expiresInMs = Math.max(30, Number(session.expiresIn || 300)) * 1000
     void pollGithubStatus(session.sessionId, Date.now() + expiresInMs)
   } catch (error: any) {
+    // 未能打开授权页时，让用户回到登录框查看错误并重试。
+    if (!githubLoading.value) return
     githubLoading.value = false
     githubError.value = true
     githubMessage.value = error?.message || 'GitHub 登录失败'
+    window.ztools.showMainWindow()
   }
 }
 
+/**
+ * 打开 LINUX DO 授权，成功后交给宿主保存账号会话。
+ * @returns 授权结束的 Promise。
+ */
+async function handleLinuxDOLogin(): Promise<void> {
+  if (props.loading || githubLoading.value || linuxDOPending.value) return
+  githubMessage.value = ''
+  const result = await authorizeLinuxDO()
+  if (props.visible && result?.status === 'success') {
+    emit('oauth-login-success', result.session, 'LINUX DO')
+  }
+}
+
+/**
+ * 关闭登录窗口并停止等待第三方授权。
+ * @returns 无返回值。
+ */
 const handleCancel = (): void => {
   githubLoading.value = false
   clearGithubPollTimer()
+  cancelLinuxDO()
   emit('cancel')
   emit('update:visible', false)
 }
@@ -271,7 +342,7 @@ onBeforeUnmount(() => {
   margin-top: 16px;
 }
 
-.github-login-btn {
+.oauth-login-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,18 +363,25 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 24px rgba(36, 41, 47, 0.18);
 }
 
-.github-login-btn:not(:disabled):hover {
+.oauth-login-btn:not(:disabled):hover {
   transform: translateY(-1px);
   box-shadow: 0 14px 28px rgba(36, 41, 47, 0.24);
 }
 
-.github-login-btn:not(:disabled):active {
+.oauth-login-btn:not(:disabled):active {
   transform: translateY(0);
 }
 
-.github-login-btn:disabled {
+.oauth-login-btn:disabled {
   cursor: not-allowed;
   opacity: 0.65;
+}
+
+.linuxdo-login-btn {
+  background: transparent;
+  color: var(--text-primary);
+  border-color: var(--border-color);
+  box-shadow: none;
 }
 
 .github-mark {
@@ -313,14 +391,18 @@ onBeforeUnmount(() => {
   fill: currentColor;
 }
 
-.github-message {
+.linuxdo-mark {
+  flex: 0 0 auto;
+}
+
+.oauth-message {
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
 
-.github-message.error {
+.oauth-message.error {
   color: #d03050;
 }
 

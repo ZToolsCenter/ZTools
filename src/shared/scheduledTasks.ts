@@ -1,9 +1,49 @@
-/** 定时任务的触发规则，日历类规则按设备当前时区的本地时间计算。 */
+import { nextCronRun, previousCronRun, validateCronSchedule } from './scheduledTaskCron'
+
+/** Cron 表达式按本地时间解释，执行区间 [startAt, endAt) 使用毫秒时间戳。 */
+export interface ScheduledTaskCron {
+  kind: 'cron'
+  expression: string
+  startAt?: number
+  endAt?: number
+}
+
+/** 定时任务的触发规则。 */
 export type ScheduledTaskSchedule =
   | { kind: 'once'; at: number }
   | { kind: 'daily'; time: string }
   | { kind: 'weekly'; days: number[]; time: string }
   | { kind: 'interval'; minutes: number }
+  | ScheduledTaskCron
+
+/** 主进程确定的任务归属；显示名称可在插件卸载后继续展示。 */
+export interface ScheduledTaskPluginTarget {
+  pluginName: string
+  pluginTitle: string
+  key: string
+}
+
+export interface CreatePluginScheduledTask {
+  code: string
+  title: string
+  schedule: ScheduledTaskSchedule
+  catchUp?: boolean
+}
+
+export type CreatePluginScheduledTaskResult =
+  | { success: true }
+  | {
+      success: false
+      reason: 'cancelled' | 'invalid' | 'key_conflict' | 'unavailable' | 'failed'
+      error?: string
+    }
+
+/** 投递给插件定时任务回调的触发信息。 */
+export interface ScheduledTaskTrigger {
+  code: string
+  title: string
+  scheduledAt: number
+}
 
 /** 最近一次触发的结果；missed 表示到点时未能运行且不满足补执行条件。 */
 export interface ScheduledTaskLastRun {
@@ -18,12 +58,18 @@ export interface ScheduledTask {
   name: string
   /** 指令目标，格式与全局快捷键相同：「插件名称/指令名称」或应用名称。 */
   target: string
+  /** 设置页手动创建的记录没有插件归属。 */
+  plugin?: ScheduledTaskPluginTarget
   enabled: boolean
   schedule: ScheduledTaskSchedule
   /** 错过触发时间后，是否在下次有机会时补执行一次。 */
   catchUp: boolean
   /** 只有晚于该时间的触发点才会运行；触发、修改规则或重新启用时前移。 */
   anchorAt: number
+  /** Cron 已处理的最近触发点；系统时间回拨后也不能重复处理。 */
+  lastTriggeredAt?: number
+  /** 插件目标不可用时的自动停用原因。 */
+  pausedReason?: string
   lastRun?: ScheduledTaskLastRun
 }
 
@@ -37,6 +83,12 @@ export type ScheduledTaskDraft = Pick<
 export interface ScheduledTaskView extends ScheduledTask {
   nextRunAt: number | null
 }
+
+export type PluginScheduledTaskView = Pick<
+  ScheduledTaskView,
+  'enabled' | 'schedule' | 'catchUp' | 'nextRunAt' | 'lastRun' | 'pausedReason'
+> &
+  Pick<CreatePluginScheduledTask, 'code' | 'title'>
 
 /** 系统插件名称，电源指令只在该插件下生效。 */
 export const SYSTEM_PLUGIN_NAME = 'system'
@@ -69,6 +121,8 @@ export function isPowerCommand(command: { pluginName?: string; featureCode?: str
  */
 export function validateSchedule(schedule: ScheduledTaskSchedule): string | null {
   switch (schedule?.kind) {
+    case 'cron':
+      return validateCronSchedule(schedule)
     case 'once':
       return Number.isFinite(schedule.at) ? null : '请选择运行时间'
     case 'daily':
@@ -147,6 +201,8 @@ export function nextRunAfter(
       const period = schedule.minutes * MINUTE_MS
       return anchorAt + (Math.floor((floor - anchorAt) / period) + 1) * period
     }
+    case 'cron':
+      return nextCronRun(schedule, floor)
     default:
       return calendarOccurrences(schedule, floor, 1).find((at) => at > floor) ?? null
   }
@@ -174,8 +230,34 @@ export function latestDueRun(
       latest = anchorAt + Math.floor((now - anchorAt) / period) * period
       break
     }
+    case 'cron':
+      latest = previousCronRun(schedule, anchorAt, now) ?? undefined
+      break
     default:
       latest = calendarOccurrences(schedule, now, -1).find((at) => at <= now)
   }
   return latest !== undefined && latest > anchorAt ? latest : null
+}
+
+/**
+ * 使用调度器的规则生成未来三次触发时间。
+ * @param schedule 设置页待验证的规则
+ * @param now 当前时间
+ * @returns 预览时间或验证错误
+ */
+export function previewScheduledTask(
+  schedule: ScheduledTaskSchedule,
+  now = Date.now()
+): { times: number[]; error?: string } {
+  const error = validateSchedule(schedule)
+  if (error) return { times: [], error }
+  const times: number[] = []
+  let after = now
+  for (let index = 0; index < 3; index++) {
+    const next = nextRunAfter(schedule, now, after)
+    if (next === null) break
+    times.push(next)
+    after = next
+  }
+  return { times }
 }

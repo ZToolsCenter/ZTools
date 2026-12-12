@@ -306,22 +306,22 @@
 
       downloadBtn.addEventListener('click', () => {
         downloadBtn.disabled = true
-        downloadBtn.innerHTML = '准备下载...'
+        downloadBtn.textContent = '准备下载...'
         progressTrack.classList.add('visible')
         location.href = 'ztools://start-download'
       })
 
       window.downloadProgressing = (percent) => {
-        downloadBtn.innerHTML = '下载中 ' + percent + '%'
+        downloadBtn.textContent = '下载中 ' + percent + '%'
         progressBar.style.width = percent + '%'
       }
 
       window.downloadProgressText = (text) => {
-        downloadBtn.innerHTML = text
+        downloadBtn.textContent = text
       }
 
       window.downloadFailed = (message) => {
-        downloadBtn.innerHTML = message
+        downloadBtn.textContent = message
         downloadBtn.classList.add('error')
         downloadBtn.disabled = true
         progressTrack.classList.remove('visible')

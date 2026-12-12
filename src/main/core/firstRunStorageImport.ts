@@ -1,7 +1,10 @@
 import { is } from '@electron-toolkit/utils'
 import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
-import { getWindowsWindowOptions } from '../utils/windowUtils'
+import {
+  getWindowsHostWindowOptions,
+  initializeWindowsHostWindowMaterial
+} from '../utils/windowMaterial'
 import { legacyImportService, type LegacyImportMode } from './storage/legacyImportService'
 import { storageManager } from './storage/storageManager'
 
@@ -89,11 +92,11 @@ function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
     windowConfig.transparent = true
     windowConfig.vibrancy = 'fullscreen-ui'
   } else if (process.platform === 'win32') {
-    // 首次启动时同样通过构造参数设置 Windows 材质。
-    Object.assign(windowConfig, getWindowsWindowOptions())
+    Object.assign(windowConfig, getWindowsHostWindowOptions())
   }
 
   const importWindow = new BrowserWindow(windowConfig)
+  initializeWindowsHostWindowMaterial(importWindow)
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     importWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/legacy-import.html`)

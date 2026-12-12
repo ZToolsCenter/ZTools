@@ -1,0 +1,14 @@
+{
+  "name": "scheduled-task-api-test",
+  "title": "定时任务 API 测试",
+  "description": "手动验证插件定时任务的创建、列表和删除接口。",
+  "version": "1.0.0",
+  "main": "index.html",
+  "preload": "preload.js",
+  "features": [
+    {
+      "code": "main",
+      "cmds": ["定时任务 API 测试", "定时任务测试"]
+    }
+  ]
+}

@@ -292,7 +292,7 @@ defineExpose({
 }
 
 .app-item.selected {
-  background: var(--active-bg);
+  background-color: rgb(from var(--active-bg) r g b / min(alpha, 0.8));
 }
 
 .app-icon {

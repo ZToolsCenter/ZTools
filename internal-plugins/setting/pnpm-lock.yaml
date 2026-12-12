@@ -14,6 +14,12 @@ importers:
       dompurify:
         specifier: ^3.4.15
         version: 3.4.15
+      marked:
+        specifier: ^17.0.1
+        version: 17.0.6
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
       vue:
         specifier: ^3.5.13
         version: 3.5.26(typescript@5.9.3)
@@ -52,7 +58,7 @@ importers:
         specifier: ^6.0.11
         version: 6.4.1(@types/node@25.4.0)(jiti@2.6.1)(less@4.5.1)
       vue-tsc:
-        specifier: ^2.0.0
+        specifier: ^2.2.12
         version: 2.2.12(typescript@5.9.3)
 
 packages:
@@ -820,6 +826,11 @@ packages:
     resolution: {integrity: sha512-LS9X+dc8KLxXCb8dni79fLIIUA5VyZoyjSMCwTluaXA0o27cCK0bhXkpgw+sTXVpPy/lSO57ilRixqk0vDmtRA==}
     engines: {node: '>=6'}
 
+  marked@17.0.6:
+    resolution: {integrity: sha512-gB0gkNafnonOw0obSTEGZTT86IuhILt2Wfx0mWH/1Au83kybTayroZ/V6nS25mN7u8ASy+5fMhgB3XPNrOZdmA==}
+    engines: {node: '>= 20'}
+    hasBin: true
+
   mdn-data@2.27.1:
     resolution: {integrity: sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==}
 
@@ -903,6 +914,9 @@ packages:
 
   prr@1.0.1:
     resolution: {integrity: sha512-yPw4Sng1gWghHQWj0B3ZggWUm4qVbPwPFcRG8KyxiU7J2OHFSoEHKS+EZ3fv5l1t9CyCiop6l/ZYeWbrgoQejw==}
+
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
 
   quansync@1.0.0:
     resolution: {integrity: sha512-5xZacEEufv3HSTPQuchrvV6soaiACMFnq1H8wkVioctoH3TRha9Sz66lOxRwPK/qZj7HPiSveih9yAyh98gvqA==}
@@ -1752,6 +1766,8 @@ snapshots:
       semver: 5.7.2
     optional: true
 
+  marked@17.0.6: {}
+
   mdn-data@2.27.1: {}
 
   mime@1.6.0:
@@ -1849,6 +1865,8 @@ snapshots:
 
   prr@1.0.1:
     optional: true
+
+  qrcode-generator@2.0.4: {}
 
   quansync@1.0.0: {}
 

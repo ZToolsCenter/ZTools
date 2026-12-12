@@ -1,4 +1,5 @@
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useToast } from '@/components'
 import type { DocItem, PluginItem, PluginUninstallOptions, TabId, TabItem } from './types'
@@ -196,6 +197,7 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   const readmeContent = ref<string>('')
   const readmeLoading = ref(false)
   const readmeError = ref<string>('')
+  let readmeRequestId = 0
 
   // 插件数据状态
   const docKeys = ref<DocItem[]>([])
@@ -211,10 +213,14 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   const memoryLoading = ref(false)
   let memoryUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
-  // 渲染 Markdown
+  // 渲染 Markdown：README 来自插件作者，必须消毒后才能交给 v-html，
+  // 设置插件拥有特权 API，未消毒的脚本会直接越权；规则与更新日志保持一致。
   const renderedMarkdown = computed(() => {
     if (!readmeContent.value) return ''
-    return marked(readmeContent.value)
+    return DOMPurify.sanitize(marked.parse(readmeContent.value, { async: false }), {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ['style', 'form', 'input', 'button']
+    })
   })
 
   // 可用的 Tab
@@ -251,15 +257,21 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
-  // 加载 README
+  /**
+   * 加载当前插件的 README，并丢弃切换插件后才返回的旧响应。
+   * @returns 请求完成后结束的 Promise
+   */
   async function loadReadme(): Promise<void> {
     if (!showDetail) return
+    // 同一组件内切换插件时旧请求仍会返回，用序号保证只有最新一次请求可以写入状态。
+    const requestId = ++readmeRequestId
     readmeLoading.value = true
     readmeError.value = ''
 
     try {
       if (plugin.value.name) {
         const result = await window.ztools.internal.getPluginReadme(plugin.value.name)
+        if (requestId !== readmeRequestId) return
         if (result.success && result.content) {
           readmeContent.value = result.content
         } else {
@@ -269,10 +281,12 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
         readmeError.value = '插件信息不完整'
       }
     } catch (err) {
+      if (requestId !== readmeRequestId) return
       console.error('加载 README 失败:', err)
       readmeError.value = '读取失败'
     } finally {
-      readmeLoading.value = false
+      // 过期请求不得提前结束新请求的加载态。
+      if (requestId === readmeRequestId) readmeLoading.value = false
     }
   }
 

@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useToast } from '@/components'
+import { useAccountProfile } from '@/composables'
+import WeChatPaymentDialog from '@/components/common/WeChatPaymentDialog.vue'
 import { GITHUB_LATEST_RELEASE_URL, GITHUB_REPOSITORY_URL } from '@shared/updateSource'
 
 const { info, error, confirm } = useToast()
+const router = useRouter()
+const { state: account, refresh: refreshAccount } = useAccountProfile()
+const supportUid = ref('')
 
 const appVersion = ref('')
 const electronVersion = ref('')
@@ -95,8 +101,18 @@ function openGithub(): void {
   window.ztools.shellOpenExternal(GITHUB_REPOSITORY_URL)
 }
 
-function openSponsor(): void {
-  window.ztools.shellOpenExternal('https://afdian.com/a/ZTools')
+/**
+ * 为当前官方账号打开微信赞助，未登录时进入个人中心。
+ * @returns 赞助入口打开后结束的 Promise。
+ */
+async function openSponsor(): Promise<void> {
+  await refreshAccount()
+  if (!account.loggedIn || !account.uid) {
+    info('请先登录 ZTools 账号')
+    await router.push({ name: 'Account' })
+    return
+  }
+  supportUid.value = account.uid
 }
 
 async function loadAutoCheckSetting(): Promise<void> {
@@ -444,6 +460,13 @@ async function handleReceiveBetaUpdatesChange(): Promise<void> {
       </div>
     </div>
   </div>
+  <WeChatPaymentDialog
+    v-if="supportUid && supportUid === account.uid"
+    :key="supportUid"
+    :uid="supportUid"
+    kind="support"
+    @close="supportUid = ''"
+  />
 </template>
 
 <style scoped>

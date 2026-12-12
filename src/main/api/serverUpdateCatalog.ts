@@ -24,6 +24,9 @@ interface ServerDownloadsResponse {
   sources: UpdateDownloadSource[]
 }
 
+/** 服务端未登记当前平台发布信息的告警只需输出一次，避免定时检查刷屏。 */
+let warnedUnsupportedRelease = false
+
 /**
  * 返回服务端更新目录使用的系统类型。
  * @returns 当前 Electron 运行平台与架构对应的系统类型。
@@ -63,8 +66,26 @@ export async function fetchLatestServerUpdate(): Promise<ServerUpdateInfo | null
     deviceId: pluginDeviceAPI.getDeviceIdPublic()
   })
   const response = await httpRequest(
-    `${OFFICIAL_SERVER_HTTP_URL}/api/updates/latest?${query.toString()}`
+    `${OFFICIAL_SERVER_HTTP_URL}/api/updates/latest?${query.toString()}`,
+    {
+      // 状态码 400 代表服务端未登记当前平台的发布信息，需要读取响应体区分处理。
+      validateStatus: (status) => (status >= 200 && status < 300) || status === 400
+    }
   )
+
+  // 未登记平台（例如 Linux 构建）不是故障，仅表示没有可用更新，避免反复报错。
+  if (response.status === 400 && (response.data as { error?: string })?.error) {
+    if (!warnedUnsupportedRelease) {
+      warnedUnsupportedRelease = true
+      console.warn(
+        `[Updater] 服务端未提供 ${getUpdateSystemType()} 的发布信息，跳过应用内更新检查: ${
+          (response.data as { error?: string }).error
+        }`
+      )
+    }
+    return null
+  }
+
   return (response.data as ServerUpdateResponse)?.update ?? null
 }
 

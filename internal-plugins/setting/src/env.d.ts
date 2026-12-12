@@ -2,15 +2,30 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
-import type { MarketInstallRecord } from '@shared/marketInstallHistory'
+import type { WindowBackground } from '@shared/windowBackground'
+import type {
+  OfficialSyncPurchaseInput,
+  OfficialSyncSubscriptionResult
+} from '@shared/officialSyncSubscription'
+import type { ZCoinExchange } from '@shared/zCoin'
+import type { WeChatCashOrder, WeChatPaymentKind } from '@shared/wechatPayment'
+import type {
+  QuarkPromotion,
+  QuarkPromotionResult,
+  QuarkPromotionVerification,
+  QuarkPromotionVerificationInput
+} from '@shared/quarkPromotion'
+import type {
+  DeleteMarketInstallHistoryResult,
+  MarketInstallRecord,
+  MergeLocalMarketInstallResult
+} from '@shared/marketInstallHistory'
 import type {
   AiProviderInput,
   AiProviderMutationResult,
   AiProviderStore,
   OfficialAiProviderStatus,
   OfficialAiCreditAccount,
-  OfficialAiRechargeOrder,
   AiRemoteModel
 } from '@shared/aiProviderShared'
 
@@ -35,7 +50,9 @@ declare global {
     ztools: {
       // 获取拖放文件的路径（Electron webUtils）
       getPathForFile: (file: File) => string
+      onThemeChange: (callback: (theme: { windowMaterial: 'acrylic' | 'none' }) => void) => void
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
+      showMainWindow: () => boolean
 
       internal: {
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
@@ -138,6 +155,11 @@ declare global {
 
         // 插件市场
         getMarketInstallHistory: () => Promise<MarketInstallRecord[]>
+        deleteMarketInstallHistory: (
+          username: string,
+          names: string[]
+        ) => Promise<DeleteMarketInstallHistoryResult>
+        mergeLocalMarketInstallHistory: (username: string) => Promise<MergeLocalMarketInstallResult>
         fetchPluginMarket: () => Promise<{
           success: boolean
           data?: any
@@ -375,8 +397,8 @@ declare global {
 
         // 窗口和设置
         setWindowOpacity: (opacity: number) => Promise<void>
-        updateMacWindowBackground: (
-          mode: keyof MacWindowBackground,
+        updateWindowBackground: (
+          mode: keyof WindowBackground,
           color: string | null,
           preview: boolean
         ) => Promise<void>
@@ -480,6 +502,9 @@ declare global {
 
         // 定时任务
         getScheduledTasks: () => Promise<import('@shared/scheduledTasks').ScheduledTaskView[]>
+        previewScheduledTask: (
+          schedule: import('@shared/scheduledTasks').ScheduledTaskSchedule
+        ) => Promise<{ times: number[]; error?: string }>
         saveScheduledTask: (
           draft: import('@shared/scheduledTasks').ScheduledTaskDraft
         ) => Promise<{ success: boolean; error?: string }>
@@ -769,39 +794,69 @@ declare global {
           checkin?: import('@shared/aiProviderShared').OfficialAiCheckinStatus
           error?: string
         }>
-        syncCreateAIRechargeOrder: (amount: string) => Promise<{
+        syncCreateWeChatOrder: (
+          uid: string,
+          kind: WeChatPaymentKind,
+          amount: number,
+          requestKey: string
+        ) => Promise<{
           success: boolean
-          order?: OfficialAiRechargeOrder
+          data?: WeChatCashOrder
           error?: string
         }>
-        syncGetAIRechargeOrder: (orderId: string) => Promise<{
+        syncGetWeChatOrder: (
+          uid: string,
+          kind: WeChatPaymentKind,
+          id: string
+        ) => Promise<{
           success: boolean
-          order?: OfficialAiRechargeOrder
+          data?: WeChatCashOrder
           error?: string
         }>
-        syncOpenAIRechargeURL: (paymentUrl: string) => Promise<{
+        syncExchangeZCoins: (
+          uid: string,
+          amount: number,
+          requestKey: string
+        ) => Promise<{
           success: boolean
+          data?: ZCoinExchange
           error?: string
         }>
-        syncCloseAIRechargeWindow: () => Promise<{
+        syncGetZCoinExchange: (
+          uid: string,
+          id: string
+        ) => Promise<{
           success: boolean
+          data?: ZCoinExchange
           error?: string
         }>
+        syncGetOfficialSubscription: (uid: string) => Promise<OfficialSyncSubscriptionResult>
+        syncPurchaseOfficialSubscription: (
+          input: OfficialSyncPurchaseInput
+        ) => Promise<OfficialSyncSubscriptionResult>
         syncGetAccountProfile: () => Promise<{
           success: boolean
           profile?: {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
+        syncClaimQuarkPromotion: (uid: string) => Promise<QuarkPromotionResult<QuarkPromotion>>
+        syncVerifyQuarkPromotion: (
+          input: QuarkPromotionVerificationInput
+        ) => Promise<QuarkPromotionResult<QuarkPromotionVerification>>
         syncUploadAccountAvatar: (avatarPath: string) => Promise<{
           success: boolean
           profile?: {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
@@ -811,6 +866,8 @@ declare global {
             uid: string
             nickname?: string
             avatarUrl?: string
+            zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
@@ -833,6 +890,9 @@ declare global {
           isNew?: boolean
           error?: string
         }>
+        syncLinuxDOAuth: (
+          request: import('@shared/linuxDOAuth').LinuxDOAuthRequest
+        ) => Promise<import('@shared/linuxDOAuth').LinuxDOAuthResponse>
         syncRetryNow: () => Promise<{
           success: boolean
           error?: string

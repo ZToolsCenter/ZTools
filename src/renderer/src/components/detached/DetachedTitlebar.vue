@@ -31,6 +31,8 @@
         placeholder="搜索..."
         @input="handleSearchInput"
         @keydown="handleKeydown"
+        @keyup="handleKeyup"
+        @blur="modifierForwarder.clear"
       />
     </div>
 
@@ -137,8 +139,8 @@
       </button>
     </div>
 
-    <!-- Windows 窗口控制按钮 -->
-    <div v-if="platform === 'win32'" class="window-controls">
+    <!-- Windows / Linux 窗口控制按钮（macOS 使用系统交通灯） -->
+    <div v-if="platform !== 'darwin'" class="window-controls">
       <button class="window-btn minimize-btn" @click="minimize">
         <svg width="10" height="10" viewBox="0 0 10 10">
           <path d="M 0 5 L 10 5" stroke="currentColor" stroke-width="1" />
@@ -167,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import PluginUpgradeIcon from '@renderer/assets/icons/plugin-upgrade.svg?component'
 import { normalizeConfigList } from '@shared/pluginSettings'
 import {
@@ -176,19 +178,25 @@ import {
 } from '../../composables/useMainPushSetting'
 import AdaptiveIcon from '../common/AdaptiveIcon.vue'
 import { CommonKeyboardModifier, readModifiers } from '@renderer/utils/convertKeyboardEvent'
+import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
 import type { AiRequestStatus, AiRequestStatusChange } from '@shared/aiRequestStatus'
 
-const platform = ref<'darwin' | 'win32'>('darwin')
+const platform = ref<'darwin' | 'win32' | 'linux'>('darwin')
 const pluginName = ref('Plugin')
 const pluginId = ref('') // 插件的实际 name（用于数据库操作，与未分离状态保持一致）
 const pluginPath = ref('')
 const pluginLogo = ref<string | undefined>(undefined)
 const searchQuery = ref('')
 const subInputVisible = ref(true) // 子输入框是否可见
+
+// 分离窗口标题栏聚焦时，同步修饰键按下与抬起给插件。
+const modifierForwarder = createModifierForwarder(
+  (event) => window.electron.ipcRenderer.send('send-arrow-key', event),
+  () => subInputVisible.value
+)
+
 const isPinned = ref(false)
 const searchInputRef = ref<HTMLInputElement | null>(null)
-const acrylicLightOpacity = ref(78) // 亚克力明亮模式透明度（默认 78%）
-const acrylicDarkOpacity = ref(50) // 亚克力暗黑模式透明度（默认 50%）
 const aiRequestStatus = ref<AiRequestStatus>('idle') // AI 请求状态
 const primaryColor = ref('green')
 const customColor = ref('#db2777')
@@ -382,49 +390,10 @@ function applyPrimaryColor(): void {
   document.documentElement.style.setProperty('--primary-color', colorValue)
 }
 
-// 应用亚克力背景色叠加效果
-function applyAcrylicOverlay(): void {
-  // 移除旧的样式
-  const existingStyle = document.getElementById('acrylic-overlay-style')
-  if (existingStyle) {
-    existingStyle.remove()
-  }
-
-  // 获取当前窗口材质
-  const material = document.documentElement.getAttribute('data-material')
-
-  // 只在亚克力材质时添加样式
-  if (material === 'acrylic') {
-    const style = document.createElement('style')
-    style.id = 'acrylic-overlay-style'
-    style.textContent = `
-      body::after {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: -1;
-      }
-
-      /* 明亮模式 */
-      @media (prefers-color-scheme: light) {
-        body::after {
-          background: rgb(255 255 255 / ${acrylicLightOpacity.value}%);
-        }
-      }
-
-      /* 暗黑模式 */
-      @media (prefers-color-scheme: dark) {
-        body::after {
-          background: rgb(0 0 0 / ${acrylicDarkOpacity.value}%);
-        }
-      }
-    `
-    document.head.appendChild(style)
-  }
-}
-
-// 初始化
+/**
+ * 注册标题栏的 IPC 监听器并加载界面设置。
+ * @returns 设置加载结束后的 Promise。
+ */
 onMounted(async () => {
   // 仅监听当前独立标题栏发起的市场升级进度。
   cleanupPluginUpdateProgressListener = window.ztools.pluginUpdates.onProgress(
@@ -442,29 +411,9 @@ onMounted(async () => {
     document.documentElement.classList.add('os-windows')
   } else if (osPlatform.includes('mac') || userAgent.includes('mac')) {
     document.documentElement.classList.add('os-mac')
-  }
-
-  // 从数据库加载亚克力透明度设置
-  try {
-    const settings = await window.ztools.dbGet('settings-general')
-    if (settings) {
-      acrylicLightOpacity.value = settings.acrylicLightOpacity ?? 78
-      acrylicDarkOpacity.value = settings.acrylicDarkOpacity ?? 50
-      compactWindowHeader.value = settings.compactMainWindowHeader === true
-      console.log('标题栏加载亚克力透明度:', {
-        light: acrylicLightOpacity.value,
-        dark: acrylicDarkOpacity.value
-      })
-      if (settings.primaryColor) {
-        primaryColor.value = settings.primaryColor
-      }
-      if (settings.customColor) {
-        customColor.value = settings.customColor
-      }
-      applyPrimaryColor()
-    }
-  } catch (error) {
-    console.error('加载亚克力透明度设置失败:', error)
+  } else {
+    // Linux 没有系统窗口材质，用平台类切到实色标题栏，避免半透明色叠白底发灰。
+    document.documentElement.classList.add('os-linux')
   }
 
   // 初始化时获取当前窗口材质
@@ -474,23 +423,10 @@ onMounted(async () => {
       .then((material: string) => {
         console.log('标题栏初始化材质:', material)
         document.documentElement.setAttribute('data-material', material)
-        // 应用亚克力背景色叠加效果
-        applyAcrylicOverlay()
       })
       .catch((err: Error) => {
         console.error('获取窗口材质失败:', err)
       })
-  }
-
-  // 监听亚克力透明度更新事件
-  if (window.ztools?.onUpdateAcrylicOpacity) {
-    window.ztools.onUpdateAcrylicOpacity((data: { lightOpacity: number; darkOpacity: number }) => {
-      console.log('标题栏更新亚克力透明度:', data)
-      acrylicLightOpacity.value = data.lightOpacity
-      acrylicDarkOpacity.value = data.darkOpacity
-      // 应用亚克力背景色叠加效果
-      applyAcrylicOverlay()
-    })
   }
 
   // 监听主题色更新
@@ -508,8 +444,6 @@ onMounted(async () => {
   // 监听系统主题变化
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     applyPrimaryColor()
-    // 重新应用亚克力效果（因为也依赖暗色模式）
-    applyAcrylicOverlay()
   })
 
   // 监听初始化事件（注意：preload 已经过滤掉了 event，第一个参数直接就是 data）
@@ -573,14 +507,15 @@ onMounted(async () => {
   })
 
   // 监听聚焦子输入框
-  window.electron.ipcRenderer.on('focus-sub-input', () => {
-    console.log('聚焦搜索框')
-    // 聚焦搜索框
+  window.electron.ipcRenderer.on('focus-sub-input', async () => {
+    // 显示输入框与请求焦点可能连续到达，等 Vue 挂载输入框再聚焦。
+    await nextTick()
     searchInputRef.value?.focus()
   })
 
   // 监听选中子输入框内容
-  window.electron.ipcRenderer.on('select-sub-input', () => {
+  window.electron.ipcRenderer.on('select-sub-input', async () => {
+    await nextTick()
     searchInputRef.value?.focus()
     searchInputRef.value?.select()
   })
@@ -600,6 +535,23 @@ onMounted(async () => {
       }
     })
   }
+
+  // 先注册 IPC 监听器，再读取设置，避免等待数据库时漏掉首次聚焦。
+  try {
+    const settings = await window.ztools.dbGet('settings-general')
+    if (settings) {
+      compactWindowHeader.value = settings.compactMainWindowHeader === true
+      if (settings.primaryColor) {
+        primaryColor.value = settings.primaryColor
+      }
+      if (settings.customColor) {
+        customColor.value = settings.customColor
+      }
+      applyPrimaryColor()
+    }
+  } catch (error) {
+    console.error('加载标题栏配置失败:', error)
+  }
 })
 
 onUnmounted(() => {
@@ -609,6 +561,7 @@ onUnmounted(() => {
   cleanupCompactWindowHeaderListener?.()
   cleanupCompactWindowHeaderListener = null
   pluginUpdateRequestSequence += 1
+  modifierForwarder.clear()
 })
 
 // 窗口控制
@@ -739,6 +692,9 @@ function handleDblClick(): void {
  * @returns 无返回值。
  */
 function handleKeydown(event: KeyboardEvent): void {
+  // 先同步修饰键，保证插件能监听子输入框中的按下状态。
+  modifierForwarder.handleKeydown(event)
+
   // ESC 按原始长度判断待清空的内容，保证纯空白也同步通知插件。
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -777,6 +733,15 @@ function handleKeydown(event: KeyboardEvent): void {
     // 但仍然发送给插件（某些插件可能需要）
     sendArrowKeyToPlugin(event.key, modifiers)
   }
+}
+
+/**
+ * 处理子输入框的修饰键抬起，同步给插件以结束按下状态。
+ * @param event 键盘事件对象。
+ * @returns 无返回值。
+ */
+function handleKeyup(event: KeyboardEvent): void {
+  modifierForwarder.handleKeyup(event)
 }
 
 /**

@@ -36,6 +36,14 @@ export class SyncRetryScheduler extends EventEmitter {
     }
   }
 
+  /**
+   * 同步认证恢复后继续处理已持久化的任务。
+   * @returns 无返回值。
+   */
+  resumeIfStopped(): void {
+    if (!this.timer) this.start()
+  }
+
   retryNow(): void {
     for (const task of this.store.list()) {
       if (task.status === 'pending') {
@@ -63,12 +71,17 @@ export class SyncRetryScheduler extends EventEmitter {
     this.emit('status', status)
   }
 
+  /**
+   * 逐个处理待重试任务，在调度被暂停时保留剩余任务。
+   * @returns 本轮调度结束后的 Promise。
+   */
   private async runDue(): Promise<void> {
     if (this.running) return
     this.running = true
     try {
       const tasks = this.store.due()
       for (const task of tasks) {
+        if (!this.timer) break
         await this.runTask(task)
       }
     } finally {

@@ -1,9 +1,7 @@
-import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
-import { BrowserWindow, net, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { net, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import { loadOfficialAccountSession } from '../../core/account/officialAccountService'
-import { openAfdianCheckout, closeAfdianCheckout } from '../../core/afdianPaymentWindow'
-import detachedWindowManager from '../../core/detachedWindowManager'
+import { showWeChatPaymentWindow } from '../../core/wechatPaymentWindow'
 import { OFFICIAL_SERVER_HTTP_URL } from '../../../shared/syncServerUrl'
 import type {
   PluginPaymentInfo,
@@ -13,35 +11,37 @@ import type {
 } from '../../../shared/pluginPayment'
 import pluginUserAPI from './user'
 import { registerPluginApiServices } from './pluginApiDispatcher'
+import { getPluginHostWindow } from './pluginHostWindow'
 
 interface PaymentContext {
   event: IpcMainInvokeEvent
   sender: WebContents
   username: string
   pluginId: string
-  paymentOwner: BrowserWindow | null
 }
 interface PaymentWatch {
   context: PaymentContext
   orderId: string
   expiresAt: number
   callbacks: Set<string>
+  paymentWindow: BrowserWindow
   resume?: () => void
 }
-export class PluginPaymentAPI extends MainWindowClient {
+export class PluginPaymentAPI {
   private manager: PluginManager | null = null
+  private getMainWindow: (() => BrowserWindow | null) | null = null
   private watches = new Map<string, PaymentWatch>()
   private creating = new Set<number>()
 
   /**
    * 注册插件支付与记录 API，身份只能由真实 IPC 来源推导。
-   * @param main 主窗口实例或当前宿主提供器。
    * @param manager 插件运行时管理器。
+   * @param getMainWindow 获取当前主窗口。
    * @returns 无返回值。
    */
-  init(main: MainWindowSource, manager: PluginManager): void {
-    this.mainWindow = main
+  init(manager: PluginManager, getMainWindow: () => BrowserWindow | null): void {
     this.manager = manager
+    this.getMainWindow = getMainWindow
     registerPluginApiServices({
       requestPayment: this.requestPayment.bind(this),
       getPaymentRecords: this.getPaymentRecords.bind(this)
@@ -59,10 +59,7 @@ export class PluginPaymentAPI extends MainWindowClient {
     const account = await loadOfficialAccountSession()
     if (!pluginId || event.sender.isDestroyed()) throw new Error('无法确认当前插件身份')
     if (!account?.token || !account.username) throw new Error('请先登录 ZTools')
-    // 支付结束后只恢复真实发起窗口，分离插件不能意外唤起主窗口。
-    const paymentOwner =
-      detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
-    return { event, sender: event.sender, username: account.username, pluginId, paymentOwner }
+    return { event, sender: event.sender, username: account.username, pluginId }
   }
 
   /**
@@ -110,10 +107,10 @@ export class PluginPaymentAPI extends MainWindowClient {
   }
 
   /**
-   * 创建幂等订单并直接打开收银台；成功状态由主进程查询 Server 后回调。
+   * 创建幂等订单，在 ZTools 显示付款码，并以 Server 确认结果回调插件。
    * @param event 插件调用事件。
    * @param input 商品、业务订单与回调关联 ID。
-   * @returns 创建好的订单，不含内部收银台链接；返回不代表支付成功。
+   * @returns 创建好的订单，不含付款码内容。
    * @throws 参数无效或请求失败时抛错。
    */
   async requestPayment(
@@ -133,18 +130,17 @@ export class PluginPaymentAPI extends MainWindowClient {
     try {
       const context = await this.context(event)
       const { requestId, ...body } = input
-      const response = await this.request<PluginPaymentInfo & { paymentUrl?: string }>(
-        context,
-        '',
-        body
-      )
-      const { paymentUrl, ...order } = response
+      const response = await this.request<
+        PluginPaymentInfo & { paymentQrCode?: string; paymentUrl?: string }
+      >(context, '/wechat', body)
+      const { paymentQrCode, paymentUrl, ...order } = response
       if (order.status === 'paid') {
         context.sender.send('plugin-payment-result', { requestId, status: 'paid', order })
         return order
       }
-      if (order.status !== 'pending' || !paymentUrl)
+      if (order.status !== 'pending')
         throw new Error('订单已超时或异常，请查询支付记录后使用新订单号')
+      if (!(await this.current(context))) throw new Error('账号或插件状态已变化')
       const existing = this.watches.get(order.orderId)
       if (
         existing &&
@@ -152,24 +148,28 @@ export class PluginPaymentAPI extends MainWindowClient {
           existing.context.username !== context.username)
       )
         throw new Error('该订单已在另一个插件窗口处理中')
-      if (!(await this.current(context))) throw new Error('账号或插件状态已变化')
-      openAfdianCheckout(
-        order.orderId,
-        paymentUrl,
-        `插件赞赏 · ${order.productName}`,
-        context.paymentOwner
-      )
+
+      // 重试同一订单时复用当前窗口，关闭后可重新显示同一付款码。
+      let paymentWindow = existing?.paymentWindow
+      if (!paymentWindow || paymentWindow.isDestroyed()) {
+        const anchor = getPluginHostWindow(context.sender, this.getMainWindow?.() ?? null)
+        paymentWindow = showWeChatPaymentWindow(paymentQrCode || paymentUrl || '', order, anchor)
+      } else {
+        paymentWindow.focus()
+      }
       if (existing) {
+        existing.paymentWindow = paymentWindow
         existing.callbacks.add(requestId)
       } else {
         const watch: PaymentWatch = {
           context,
           orderId: order.orderId,
           expiresAt: Date.now() + 30 * 60_000,
-          callbacks: new Set([requestId])
+          callbacks: new Set([requestId]),
+          paymentWindow
         }
         this.watches.set(order.orderId, watch)
-        // 插件退出时关闭其支付窗口，服务端订单仍可通过记录接口恢复。
+        // 插件退出时停止轮询，服务端订单仍可通过记录接口恢复。
         const destroyed = (): void => this.stop(watch)
         context.sender.once('destroyed', destroyed)
         void this.poll(watch).finally(() => context.sender.removeListener('destroyed', destroyed))
@@ -246,7 +246,7 @@ export class PluginPaymentAPI extends MainWindowClient {
   }
 
   /**
-   * 结束本地订阅并清理窗口；不会取消渠道订单或清理登录缓存。
+   * 结束本机订单订阅，关闭付款窗口并通知发起插件。
    * @param watch 要清理的订阅。
    * @returns 无返回值。
    */
@@ -254,11 +254,11 @@ export class PluginPaymentAPI extends MainWindowClient {
     if (this.watches.get(watch.orderId) !== watch) return
     this.watches.delete(watch.orderId)
     watch.resume?.()
+    if (!watch.paymentWindow.isDestroyed()) watch.paymentWindow.close()
     if (!watch.context.sender.isDestroyed()) {
       for (const requestId of watch.callbacks)
         watch.context.sender.send('plugin-payment-result', { requestId, status: 'stopped' })
     }
-    closeAfdianCheckout(watch.orderId, watch.context.paymentOwner)
   }
 }
 export default new PluginPaymentAPI()

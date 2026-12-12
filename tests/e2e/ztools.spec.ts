@@ -1,9 +1,60 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import {
+  expect,
+  test,
+  _electron as electron,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 const projectRoot = path.resolve(__dirname, '../..')
+
+/**
+ * 从设置插件菜单验证波纹的按压、释放和连续点击，并最终打开关于页。
+ * @param settingsPage 设置插件 WebContentsView 对应的页面
+ * @returns 菜单交互验证完成后结束的 Promise
+ */
+async function checkMenuRipple(settingsPage: Page): Promise<void> {
+  await settingsPage.emulateMedia({ reducedMotion: 'no-preference' })
+  const about = settingsPage.locator('.menu-item').filter({ hasText: '关于' })
+  const ripple = about.locator('.menu-ripple')
+  await about.scrollIntoViewIfNeeded()
+  const bounds = (await about.boundingBox())!
+  const y = bounds.y + bounds.height / 2
+
+  // 从左边缘按住，等圆扩满后再移出松手，覆盖独立于导航的反馈路径。
+  await settingsPage.mouse.move(bounds.x + 4, y)
+  await settingsPage.mouse.down()
+  await expect(ripple).toHaveCount(1)
+  const circle = await ripple.evaluate(async (layer) => {
+    const style = getComputedStyle(layer, '::before')
+    const hasAnimation = style.animationName !== 'none'
+    await Promise.all(layer.getAnimations({ subtree: true }).map((animation) => animation.finished))
+    const radius = parseFloat(style.width) / 2
+    return { hasAnimation, x: parseFloat(style.left) + radius, radius }
+  })
+  expect(circle.hasAnimation).toBe(true)
+  expect(circle.x).toBeCloseTo(4, 0)
+  expect(circle.radius).toBeGreaterThanOrEqual(bounds.width - 4)
+  await expect(about).not.toHaveClass(/active/)
+  await settingsPage.mouse.move(bounds.x + bounds.width + 10, y)
+  await settingsPage.mouse.up()
+  await expect(ripple).toHaveCount(0)
+  await expect(about).not.toHaveClass(/active/)
+
+  // 从右侧快速连点，页面可立即切换，释放后的所有波纹都应退出。
+  await settingsPage.mouse.dblclick(bounds.x + bounds.width - 4, y)
+  await expect(about).toHaveClass(/active/)
+  await expect(ripple).toHaveCount(0)
+
+  // 减少动态效果模式下，按住当前菜单也不应创建动画层。
+  await settingsPage.emulateMedia({ reducedMotion: 'reduce' })
+  await settingsPage.mouse.down()
+  await expect(ripple).toHaveCount(0)
+  await settingsPage.mouse.up()
+}
 
 test('可以启动主窗口、打开内置设置插件并截图', async ({}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-playwright-'))
@@ -92,36 +143,17 @@ test('可以启动主窗口、打开内置设置插件并截图', async ({}, tes
       contentType: 'image/png'
     })
 
-    // 从真实设置菜单打开关于页，确认标签与主进程实际运行的 Electron 版本一致。
-    const { settingsContentsId, runtimeElectronVersion } = await electronApp.evaluate(
-      async ({ webContents }) => {
-        const pluginContents = webContents
-          .getAllWebContents()
-          .find((contents) => contents.getURL().startsWith('http://127.0.0.1:15177'))
-        if (!pluginContents) throw new Error('未找到设置插件 WebContentsView')
-        await pluginContents.executeJavaScript(`
-          Array.from(document.querySelectorAll('.menu-item'))
-            .find((item) => item.textContent.trim() === '关于').click()
-        `)
-        return {
-          settingsContentsId: pluginContents.id,
-          runtimeElectronVersion: process.versions.electron
-        }
-      }
+    // 在插件自身的页面发送真实鼠标事件，并核对切换后关于页的正文。
+    const settingsPage = page
+      .context()
+      .pages()
+      .find((target) => target.url().startsWith('http://127.0.0.1:15177'))
+    if (!settingsPage) throw new Error('未找到设置插件 WebContentsView')
+    await checkMenuRipple(settingsPage)
+    const runtimeElectronVersion = await electronApp.evaluate(() => process.versions.electron)
+    await expect(settingsPage.locator('.about-techs .tech-tag').first()).toHaveText(
+      `Electron ${runtimeElectronVersion}`
     )
-    await expect
-      .poll(() =>
-        electronApp!.evaluate(
-          ({ webContents }, id) =>
-            webContents
-              .fromId(id)
-              ?.executeJavaScript(
-                "document.querySelector('.about-techs .tech-tag')?.textContent.trim()"
-              ),
-          settingsContentsId
-        )
-      )
-      .toBe(`Electron ${runtimeElectronVersion}`)
   } finally {
     // 无论断言是否成功，都关闭测试实例并清理明确创建的临时数据目录。
     await electronApp?.close()

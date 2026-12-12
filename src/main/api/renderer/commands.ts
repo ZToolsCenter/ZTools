@@ -58,8 +58,10 @@ export class AppsAPI extends MainWindowClient {
     this.catalogProvider = provider
     this.catalogInvalidator = invalidate
   }
-  // v6: 应用缓存收录 macOS WrappedBundle 的名称。
-  private static readonly APP_CACHE_VERSION = 6
+  // v7: macOS 应用缓存收录 WrappedBundle 的默认名称和本地化名称。
+  // v6: Linux 支持 .desktop 符号链接（Flatpak 导出）并按 XDG 数据目录查找图标。
+  // v5: Windows Start Menu 整体递归、桌面仅扫描顶层，并废弃可能仅含 UWP 的旧缓存。
+  private static readonly APP_CACHE_VERSION = 7
   private static readonly APP_CACHE_VERSION_KEY = 'cached-commands-version'
   private static readonly UWP_PACKAGE_SNAPSHOT_KEY = 'cached-uwp-package-snapshot'
   private pluginManager: PluginManager | null = null
@@ -266,11 +268,20 @@ export class AppsAPI extends MainWindowClient {
             !app.icon.startsWith('ztools-icon://') &&
             !app.icon.startsWith('data:') &&
             !app.icon.startsWith('http') &&
+            // Linux 扫描器直接输出 file:// 图标，是当前版本的有效格式，
+            // 否则每次读取缓存都会判定为旧格式并触发全量重扫。
+            !(process.platform === 'linux' && app.icon.startsWith('file://')) &&
             // Windows 上的静态 png 资源除外（通常是手动转换的）
             !(
               process.platform === 'win32' &&
               app.icon.startsWith('file:') &&
               app.icon.endsWith('.png')
+            ) &&
+            // Linux 图标本就是 XDG 图标主题里的 file:// 静态资源，不豁免会导致每次启动全量重扫
+            !(
+              process.platform === 'linux' &&
+              app.icon.startsWith('file:') &&
+              /\.(png|svg|xpm)$/i.test(app.icon)
             )
         )
         const hasStaleUwpIcons = process.platform === 'win32' && hasStaleUwpIconCache(cachedApps)

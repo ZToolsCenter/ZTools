@@ -16,8 +16,6 @@ const props = defineProps<{
   options: ShortcutsSettingCommandTargetOptionBase[]
   selectedCommandId?: string | null
   selectedOption?: ShortcutsSettingCommandTargetOptionBase | null
-  /** 未选择目标时不显示占位摘要卡片。 */
-  hideEmpty?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -179,18 +177,6 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
         <div class="target-card-subtitle">{{ currentTarget.subtitle }}</div>
       </div>
     </div>
-    <div v-else-if="!hideEmpty" class="target-card target-card-empty">
-      <div class="icon-preview">
-        <div class="icon-placeholder">
-          <div class="i-z-command font-size-16px" />
-        </div>
-      </div>
-      <div class="target-card-texts">
-        <div class="target-card-title">请选择目标指令</div>
-        <div class="target-card-subtitle">先选分组，再选指令</div>
-      </div>
-    </div>
-
     <div class="selector-panel">
       <div class="selector-header">
         <div class="selector-title">{{ selectorTitle }}</div>
@@ -277,7 +263,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
 .command-target-selector {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
   height: 100%;
   min-height: 0;
 }
@@ -288,7 +274,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  padding: 16px;
+  padding: 10px;
   background: var(--card-bg);
   border: 1px solid var(--divider-color);
   border-radius: 12px;
@@ -297,15 +283,11 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
 .target-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
+  gap: 8px;
+  padding: 6px 8px;
   background: var(--card-bg);
   border: 1px solid var(--divider-color);
   border-radius: 10px;
-
-  &-empty {
-    color: var(--text-secondary);
-  }
 
   &-texts {
     min-width: 0;
@@ -322,7 +304,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
   }
 
   &-subtitle {
-    margin-top: 4px;
+    margin-top: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -336,7 +318,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .selector-title {
@@ -358,20 +340,21 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
 
 .selector-list {
   min-height: 0;
-  margin-top: 12px;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   overflow-y: auto;
-  padding-right: 8px;
+  padding-inline-end: 12px;
+  scrollbar-gutter: stable;
 }
 
 .selector-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 6px 8px;
   text-align: left;
   background: var(--bg-color);
   border: 1px solid var(--divider-color);
@@ -406,7 +389,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
   }
 
   &-subtitle {
-    margin-top: 4px;
+    margin-top: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -419,8 +402,8 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
 .icon-placeholder,
 .target-card-icon,
 .selector-item-icon {
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   flex-shrink: 0;
 }

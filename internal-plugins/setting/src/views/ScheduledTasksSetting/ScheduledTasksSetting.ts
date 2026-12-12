@@ -48,5 +48,7 @@ export function describeSchedule(schedule: ScheduledTaskSchedule): string {
     }
     case 'interval':
       return `每 ${schedule.minutes} 分钟`
+    case 'cron':
+      return `Cron ${schedule.expression}`
   }
 }

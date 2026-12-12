@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import path from 'path'
 import {
   getProcessedVersion,
@@ -28,8 +28,26 @@ console.log(`版本号: ${version}`)
 console.log(`构建类型: ${isDev ? 'dev' : 'release'}`)
 console.log(`下载地址: ${downloadUrl}`)
 
-// 生成下载链接并追加到 changelog
-const downloadLinks = generateDownloadLinksMarkdown(downloadUrl, version)
+// 使用待上传的实际文件名，避免 x64 和 ARM64 的命名差异导致链接失效。
+const linuxDownloads = []
+for (const [arch, directory] of [
+  ['x64', process.env.LINUX_X64_ARTIFACT_DIR],
+  ['ARM64', process.env.LINUX_ARM64_ARTIFACT_DIR]
+]) {
+  if (!directory) continue
+  const files = readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+  const installers = files.filter((file) => file.endsWith('.deb'))
+  const archives = files.filter((file) => file.endsWith('.tar.gz'))
+  if (installers.length !== 1 || archives.length !== 1) {
+    throw new Error(`Linux ${arch} 产物目录必须包含一个 .deb 和一个 .tar.gz：${directory}`)
+  }
+  linuxDownloads.push({ arch, installer: installers[0], archive: archives[0] })
+}
+
+// 将快捷下载区追加到 GitHub Release 使用的 changelog。
+const downloadLinks = generateDownloadLinksMarkdown(downloadUrl, version, linuxDownloads)
 const updatedChangelog = changelog + downloadLinks
 
 // CI 使用独立目录避免两个 macOS job 的同名 latest-mac.yml 相互覆盖。

@@ -33,7 +33,8 @@ const { value: searchQuery } = useZtoolsSubInput('', '搜索定时任务...')
 const filteredTasks = computed(() =>
   weightedSearch(tasks.value, searchQuery.value || '', [
     { value: (task) => task.name || '', weight: 10 },
-    { value: (task) => task.target || '', weight: 5 }
+    { value: (task) => task.target || '', weight: 5 },
+    { value: (task) => task.plugin?.pluginTitle || '手动添加', weight: 4 }
   ])
 )
 
@@ -66,10 +67,13 @@ function taskTitle(task: ScheduledTaskView): string {
  */
 function taskStatus(task: ScheduledTaskView): string {
   const parts = [task.nextRunAt ? `下次 ${formatDateTime(task.nextRunAt)}` : '未计划']
+  if (task.pausedReason) parts.push(task.pausedReason)
   const last = task.lastRun
   if (last?.status === 'success') parts.push(`上次 ${formatDateTime(last.at)} 成功`)
   if (last?.status === 'missed') parts.push(`${formatDateTime(last.at)} 已错过`)
-  if (last?.status === 'failed') parts.push(`上次 ${formatDateTime(last.at)} 失败：${last.error}`)
+  if (last?.status === 'failed' && last.error !== task.pausedReason) {
+    parts.push(`上次 ${formatDateTime(last.at)} 失败：${last.error}`)
+  }
   return parts.join(' · ')
 }
 
@@ -205,66 +209,78 @@ onUnmounted(() => unsubscribe?.())
 
 <template>
   <div class="h-full content-panel">
-    <div v-show="!showEditor" class="scrollable-content">
-      <div class="panel-header">
-        <span class="panel-hint">到点在后台运行指令，无需插件保持打开</span>
-        <button class="btn" @click="openEditor()">添加任务</button>
-      </div>
+    <Transition name="command-editor-slide">
+      <div v-show="!showEditor" class="scrollable-content" :inert="showEditor">
+        <div class="panel-header">
+          <span class="panel-hint">到点在后台运行指令，无需插件保持打开</span>
+          <button class="btn" @click="openEditor()">添加任务</button>
+        </div>
 
-      <div v-if="filteredTasks.length > 0" class="task-list">
-        <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
-          <div class="task-info">
-            <div class="task-title">{{ taskTitle(task) }}</div>
-            <div class="task-schedule">
-              {{ describeSchedule(task.schedule) }}
-              <span v-if="!findTarget(task.target) && !loading" class="task-invalid">
-                目标指令不可用
-              </span>
+        <div v-if="filteredTasks.length > 0" class="task-list">
+          <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
+            <div class="task-info">
+              <div class="task-heading">
+                <div class="task-title">{{ taskTitle(task) }}</div>
+                <span class="task-source">{{
+                  task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加'
+                }}</span>
+              </div>
+              <div class="task-schedule">
+                {{ describeSchedule(task.schedule) }}
+                <span
+                  v-if="!task.plugin && !findTarget(task.target) && !loading"
+                  class="task-invalid"
+                >
+                  目标指令不可用
+                </span>
+              </div>
+              <div :class="['task-status', { failed: task.lastRun?.status === 'failed' }]">
+                {{ taskStatus(task) }}
+              </div>
             </div>
-            <div :class="['task-status', { failed: task.lastRun?.status === 'failed' }]">
-              {{ taskStatus(task) }}
+            <div class="task-actions">
+              <button class="icon-btn" title="立即运行" @click="handleRun(task)">
+                <div class="i-z-play font-size-14px" />
+              </button>
+              <button class="icon-btn edit-btn" title="编辑" @click="openEditor(task)">
+                <div class="i-z-settings font-size-14px" />
+              </button>
+              <button class="icon-btn delete-btn" title="删除" @click="handleDelete(task)">
+                <div class="i-z-trash font-size-14px" />
+              </button>
+              <label class="toggle" :title="task.enabled ? '停用' : '启用'">
+                <input
+                  type="checkbox"
+                  :checked="task.enabled"
+                  @change="handleToggle(task, ($event.target as HTMLInputElement).checked)"
+                />
+                <span class="toggle-slider"></span>
+              </label>
             </div>
           </div>
-          <div class="task-actions">
-            <button class="icon-btn" title="立即运行" @click="handleRun(task)">
-              <div class="i-z-play font-size-14px" />
-            </button>
-            <button class="icon-btn edit-btn" title="编辑" @click="openEditor(task)">
-              <div class="i-z-settings font-size-14px" />
-            </button>
-            <button class="icon-btn delete-btn" title="删除" @click="handleDelete(task)">
-              <div class="i-z-trash font-size-14px" />
-            </button>
-            <label class="toggle" :title="task.enabled ? '停用' : '启用'">
-              <input
-                type="checkbox"
-                :checked="task.enabled"
-                @change="handleToggle(task, ($event.target as HTMLInputElement).checked)"
-              />
-              <span class="toggle-slider"></span>
-            </label>
+        </div>
+
+        <div v-else-if="!loading" class="empty-state">
+          <div class="i-z-clock empty-icon" style="font-size: 64px" />
+          <div class="empty-text">{{ searchQuery ? '未找到匹配的任务' : '暂无定时任务' }}</div>
+          <div class="empty-hint">
+            {{ searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令' }}
           </div>
         </div>
       </div>
+    </Transition>
 
-      <div v-else-if="!loading" class="empty-state">
-        <div class="i-z-clock empty-icon" style="font-size: 64px" />
-        <div class="empty-text">{{ searchQuery ? '未找到匹配的任务' : '暂无定时任务' }}</div>
-        <div class="empty-hint">
-          {{ searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令' }}
-        </div>
-      </div>
-    </div>
-
-    <ScheduledTaskEditor
-      v-if="showEditor"
-      :task="editingTask"
-      :task-target="editingTask ? findTarget(editingTask.target) : null"
-      :target-options="targetOptions"
-      :saving="saving"
-      @back="showEditor = false"
-      @save="handleSave"
-    />
+    <Transition name="command-editor-slide">
+      <ScheduledTaskEditor
+        v-if="showEditor"
+        :task="editingTask"
+        :task-target="editingTask ? findTarget(editingTask.target) : null"
+        :target-options="targetOptions"
+        :saving="saving"
+        @back="showEditor = false"
+        @save="handleSave"
+      />
+    </Transition>
   </div>
 </template>
 
@@ -311,9 +327,26 @@ onUnmounted(() => unsubscribe?.())
   padding: 12px 14px;
 }
 
+.task-item:hover {
+  transform: translateX(2px);
+}
+
 .task-info {
   flex: 1;
   min-width: 0;
+}
+
+.task-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.task-source {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .task-title {

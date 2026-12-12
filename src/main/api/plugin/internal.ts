@@ -1,6 +1,6 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
-import { updateMacWindowBackground } from '../../appMain.js'
+import { updateWindowBackground } from '../../appMain.js'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
 import dndManager from '../../core/dndManager.js'
@@ -22,6 +22,8 @@ import { promises as fs } from 'fs'
 import settingsAPI from '../renderer/settings.js'
 import systemAPI from '../renderer/system.js'
 import windowAPI from '../renderer/window.js'
+import { getPluginHostWindow } from './pluginHostWindow'
+import { getHostWindowMaterial } from '../../utils/windowMaterial'
 import pluginToolsAPI from './tools'
 import databaseAPI from '../shared/database'
 import { analyzeImage } from '../shared/imageAnalysis'
@@ -33,10 +35,14 @@ import {
   type CommandAliasStore
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
+import type { WindowBackground } from '@shared/windowBackground'
 import { registerInternalApiChannel } from '../../core/internalPlugins'
 import { getScheduledTaskService } from '../../core/scheduledTasks/runtime'
-import type { ScheduledTaskDraft } from '@shared/scheduledTasks'
+import {
+  previewScheduledTask,
+  type ScheduledTaskDraft,
+  type ScheduledTaskSchedule
+} from '@shared/scheduledTasks'
 import { getMarketInstallHistory } from '../../core/storage/marketInstallHistory'
 
 /**
@@ -55,20 +61,21 @@ export class PermissionDeniedError extends Error {
  * @param event IPC 事件对象
  * @param apiName 可选的通道名；提供时按通道粒度判定（完全授权或该通道被单独授权均放行），
  *                缺省时退化为仅完全授权（内置名单 / 手动名单）可调用
- * @returns 是否允许调用（授权插件或主渲染进程）
+ * @returns 是否允许调用；仅已识别且获得授权的插件可调用，无法确认身份的调用方一律拒绝
  */
 export function requireInternalPlugin(
   pluginManager: PluginManager | null,
   event: IpcMainInvokeEvent,
   apiName?: string
 ): boolean {
-  if (!pluginManager) return true // 没有 pluginManager，允许通过
-  const pluginInfo = pluginManager.getPluginInfoByWebContents(event.sender)
+  // 没有 pluginManager 就无法确认调用方身份，按拒绝处理。
+  if (!pluginManager) return false
+  // 插件创建的子窗口也按所属插件鉴权，避免被误判成宿主页面而绕过授权。
+  const pluginInfo = pluginManager.getInternalApiCallerInfo(event.sender)
 
-  if (!pluginInfo) {
-    // 不是插件调用（可能是主渲染进程），允许通过
-    return true
-  }
+  // 宿主页面不会调用 internal 通道；无法识别为插件的页面（例如共享插件会话的 webview）
+  // 同样会加载宿主 preload，不能因为"不是插件"就默认放行。
+  if (!pluginInfo) return false
 
   // 完全授权（内置插件或手动录入名单）放行所有通道
   if (pluginInfo.canUseInternalApi) return true
@@ -160,20 +167,11 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // ==================== 指令管理 API ====================
-    this.handleInternal('internal:get-commands', async (event) => {
+    this.handleInternal('internal:get-commands', (event) => {
       this.requireApi(event, 'internal:get-commands')
 
-      // 设置页使用这份 canonical commands 构建 alias 目标列表，不在这里展开 alias 搜索字段。
-      // 强制刷新缓存，确保获取最新的指令列表（包括本地启动项）
-      console.log('[Internal] 收到获取指令列表请求（设置页 alias 目标），强制刷新缓存')
-      commandsAPI.invalidateCommandsCache(false)
-      const result = await commandsAPI.getCommands()
-      console.log('[Internal] 返回指令列表摘要:', {
-        commands: result.commands?.length || 0,
-        regexCommands: result.regexCommands?.length || 0,
-        plugins: result.plugins?.length || 0
-      })
-      return result
+      // 读取设置页目标所用的原始指令目录，由数据变更通知触发目录更新。
+      return commandsAPI.getCommands()
     })
 
     this.handleInternal(
@@ -383,6 +381,30 @@ export class InternalPluginAPI extends MainWindowClient {
       this.requireApi(event, 'internal:get-market-install-history')
       return getMarketInstallHistory()
     })
+
+    this.handleInternal(
+      'internal:delete-market-install-history',
+      (event, username: string, names: string[]) => {
+        // 只有内置设置页可以删除账号的安装记录。
+        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
+        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
+          throw new PermissionDeniedError('internal:delete-market-install-history')
+        }
+        return pluginsAPI.deleteMarketInstallHistory(username, names)
+      }
+    )
+
+    this.handleInternal(
+      'internal:merge-local-market-install-history',
+      (event, username: string) => {
+        // 仅设置插件接受用户的合并操作，账号和候选记录交由主进程校验。
+        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
+        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
+          throw new PermissionDeniedError('internal:merge-local-market-install-history')
+        }
+        return pluginsAPI.mergeLocalMarketInstallHistory(username)
+      }
+    )
 
     this.handleInternal('internal:fetch-plugin-market', async (event) => {
       this.requireApi(event, 'internal:fetch-plugin-market')
@@ -819,6 +841,14 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     this.handleInternal(
+      'internal:preview-scheduled-task',
+      (event, schedule: ScheduledTaskSchedule) => {
+        this.requireApi(event, 'internal:preview-scheduled-task')
+        return previewScheduledTask(schedule)
+      }
+    )
+
+    this.handleInternal(
       'internal:save-scheduled-task',
       async (event, draft: ScheduledTaskDraft) => {
         this.requireApi(event, 'internal:save-scheduled-task')
@@ -843,11 +873,11 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     this.handleInternal(
-      'internal:update-mac-window-background',
-      (event, mode: keyof MacWindowBackground, color: string | null, preview: boolean) => {
+      'internal:update-window-background',
+      (event, mode: keyof WindowBackground, color: string | null, preview: boolean) => {
         // 使用内置设置通道的现有鉴权，避免普通插件修改宿主外观。
-        this.requireApi(event, 'internal:update-mac-window-background')
-        updateMacWindowBackground(mode, color, preview)
+        this.requireApi(event, 'internal:update-window-background')
+        updateWindowBackground(mode, color, preview)
       }
     )
 
@@ -889,9 +919,9 @@ export class InternalPluginAPI extends MainWindowClient {
       return await windowAPI.setTrayIconVisible(visible)
     })
 
-    this.handleInternal('internal:get-window-material', async (event) => {
+    this.handleInternal('internal:get-window-material', (event) => {
       this.requireApi(event, 'internal:get-window-material')
-      return await windowAPI.getWindowMaterial()
+      return getHostWindowMaterial(getPluginHostWindow(event.sender, this.mainWindow))
     })
 
     this.handleInternal('internal:set-launch-at-login', async (event, enabled: boolean) => {

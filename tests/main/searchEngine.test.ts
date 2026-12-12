@@ -250,7 +250,8 @@ describe('统一评分与功能身份', () => {
     })
     const user = state({ usage: [{ path: '/p', featureCode: 'long', useCount: 1000 }] })
     const result = search.query({ context: { ...context('重庆'), pastedText: 'payload' } }, user)
-    expect(result.bestSearchResults[0].name).toBe('重庆天气')
+    expect(result.bestSearchResults).toEqual([])
+    expect(result.recommendations[0].name).toBe('重庆天气')
     const window = search.query(
       {
         intent: 'window',
@@ -259,6 +260,77 @@ describe('统一评分与功能身份', () => {
       user
     )
     expect(window.windowCommands[0].name).toBe('银行助手')
+  })
+})
+
+describe('粘贴文本的结果分组', () => {
+  it.each([
+    {
+      showRecommendations: true,
+      pastedText: 'repositories',
+      bestSearch: [],
+      bestMatch: [],
+      recommendations: ['快翻译', '翻译']
+    },
+    {
+      showRecommendations: true,
+      pastedText: 'https://example.test',
+      bestSearch: [],
+      bestMatch: ['打开链接'],
+      recommendations: ['快翻译', '翻译']
+    },
+    {
+      showRecommendations: false,
+      pastedText: 'repositories',
+      bestSearch: ['翻译', '快翻译'],
+      bestMatch: [],
+      recommendations: []
+    },
+    {
+      showRecommendations: false,
+      pastedText: 'https://example.test',
+      bestSearch: [],
+      bestMatch: ['打开链接'],
+      recommendations: []
+    }
+  ])('推荐开关为 $showRecommendations，粘贴 $pastedText', (scenario) => {
+    const search = engine([], {
+      plugins: [
+        {
+          name: 'p',
+          path: '/p',
+          features: [
+            { code: 'translate', cmds: [{ type: 'over', label: '翻译' }] },
+            { code: 'quick', cmds: [{ type: 'over', label: '快翻译' }] },
+            { code: 'link', cmds: [{ type: 'regex', label: '打开链接', match: '/^https:\\/\\//' }] }
+          ]
+        }
+      ]
+    })
+    const user = state({
+      usage: [{ path: '/p', featureCode: 'translate', useCount: 10 }],
+      recommendationPins: [
+        { type: 'plugin', path: '/p', pluginName: 'p', featureCode: 'quick', name: '快翻译' }
+      ]
+    })
+
+    const result = search.query(
+      {
+        context: { ...context(''), pastedText: scenario.pastedText },
+        showRecommendations: scenario.showRecommendations
+      },
+      user
+    )
+
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual(scenario.bestSearch)
+    expect(result.bestMatches.map((item) => item.name)).toEqual(scenario.bestMatch)
+    expect(result.recommendations.map((item) => item.name)).toEqual(scenario.recommendations)
+    // 列表模式沿用分组优先级，并保留推荐置顶顺序。
+    expect(result.allListModeResults.map((item) => item.name)).toEqual([
+      ...scenario.bestSearch,
+      ...scenario.bestMatch,
+      ...scenario.recommendations
+    ])
   })
 })
 

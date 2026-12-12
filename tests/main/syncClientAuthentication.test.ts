@@ -98,6 +98,48 @@ describe('SyncClient authentication', () => {
     expect(errors).toContain('登录状态已失效，请重新登录')
     client.stop()
   })
+
+  it('pauses on subscription denial and resumes only the purchased official account', async () => {
+    vi.useFakeTimers()
+    const config = {
+      enabled: true,
+      serverUrl: 'wss://z-tools.top',
+      token: 'official-token',
+      syncInterval: 30,
+      lastSyncTime: 0,
+      deviceId: 'device-1',
+      username: 'subscriber'
+    }
+    authMocks.loadStoredSyncConfig.mockResolvedValue(config)
+    const client = new SyncClient(createFakeSyncDatabase() as any)
+    try {
+      client.start(config)
+      authMocks.webSocketInstances[0].emit('open')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(authMocks.webSocketInstances[0].send).toHaveBeenCalledWith(
+        expect.stringContaining('official-token')
+      )
+      authMocks.webSocketInstances[0].emit('close', 1008, Buffer.from('SYNC_SUBSCRIPTION_REQUIRED'))
+      expect(client.getState()).toBe('subscription-required')
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(authMocks.webSocketInstances).toHaveLength(1)
+      expect(authMocks.refreshStoredSyncTokens).not.toHaveBeenCalled()
+
+      client.resumeAfterSubscription('other-user')
+      expect(authMocks.webSocketInstances).toHaveLength(1)
+      client.resumeAfterSubscription('subscriber')
+      expect(client.getState()).toBe('connecting')
+      expect(authMocks.webSocketInstances).toHaveLength(2)
+      authMocks.webSocketInstances[1].emit('open')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(authMocks.webSocketInstances[1].send).toHaveBeenCalledWith(
+        expect.stringContaining('official-token')
+      )
+    } finally {
+      client.stop()
+      vi.useRealTimers()
+    }
+  })
 })
 
 /**

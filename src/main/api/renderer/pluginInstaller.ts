@@ -219,7 +219,9 @@ export class PluginInstallerAPI {
   public async installPluginFromPath(filePath: string): Promise<any> {
     try {
       const { config, isZpx } = await this.readPluginJson(filePath)
-      return await this.installFromPackageFile(filePath, isZpx, config)
+      return await this.installFromPackageFile(filePath, isZpx, config, {
+        installedFrom: 'local'
+      })
     } catch (error: unknown) {
       console.error('[Plugins] 安装插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '安装失败' }
@@ -319,6 +321,7 @@ export class PluginInstallerAPI {
       console.log(`[Plugins] 市场插件格式: ${isZpx ? 'ZPX' : 'ZIP（兼容）'}`)
 
       const result = await this.installFromPackageFile(tempFilePath, isZpx, marketConfig, {
+        installedFrom: 'market',
         // 市场返回的来源类型由服务端维护，优先于插件包内可被用户修改的字段。
         sourceType: plugin?.sourceType === 'closed_source' ? 'closed_source' : 'open_source'
       })
@@ -545,6 +548,14 @@ export class PluginInstallerAPI {
       if (!pluginConfig.name) {
         await fs.rm(tempDir, { recursive: true, force: true })
         return { success: false, error: 'plugin.json 缺少 name 字段' }
+      }
+
+      // 名称会直接拼成插件目录路径，必须在删除或移动任何目录之前确认它不会越出插件根目录。
+      try {
+        assertSafePluginArtifactPart(pluginConfig.name, '插件名称')
+      } catch (error) {
+        await fs.rm(tempDir, { recursive: true, force: true })
+        return { success: false, error: error instanceof Error ? error.message : '插件名称无效' }
       }
 
       const pluginName = pluginConfig.name

@@ -13,15 +13,14 @@ files:
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml}'
   - '!{CHANGELOG.md,changelog.md,README.md,README_EN.md,CONTRIBUTING.md,CLAUDE.md}'
-  - '!{.env,.env.*,.npmrc,.gitmodules,pnpm-lock.yaml}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,tsconfig.*.tsbuildinfo,vitest.config.*}'
   - '!{.claude/**,.githooks/**,.github/**}'
   - '!AGENTS.md'
+  - '!THIRD-PARTY-NOTICES.txt'
   - '!docs/**'
   - '!tests/**'
   - '!updater/**'
-  - '!ztools-api-types/**'
-  - '!ztools-plugin-cli/**'
   - '!scripts/**'
   - '!internal-plugins/**'
   - '!**/*.map'
@@ -30,6 +29,9 @@ files:
   - '!**/node_modules/@mixmark-io/domino/.yarn/**'
   - '!**/node_modules/lmdb/{dependencies,src}/**'
   - '!**/node_modules/uiohook-napi/{libuiohook,src}/**'
+extraResources:
+  - from: THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
 asarUnpack:
   - resources/**
   - '**/node_modules/sharp/**/*'
@@ -83,8 +85,30 @@ linux:
   target:
     - AppImage
     - deb
-  maintainer: electronjs.org
+    - rpm
+  maintainer: ZToolsCenter
   category: Utility
+  # 固定可执行文件名，同时固定生成的 ztools.desktop 名称（package.json 的 desktopName 需一致）
+  executableName: ztools
+  icon: build/icons
+  synopsis: 高效可扩展的应用启动器与插件平台
+  description: ZTools 是一个高性能、可扩展的应用启动器与插件平台，支持拼音搜索、插件系统、剪贴板管理与主题定制。
+  desktop:
+    entry:
+      StartupWMClass: ZTools
+      StartupNotify: 'true'
+deb:
+  # 托盘图标依赖 StatusNotifier/AppIndicator 宿主，GNOME 上由扩展提供
+  depends:
+    - libayatana-appindicator3-1
+    - libnotify4
+    - libxtst6
+    - libnss3
+rpm:
+  # RPM 各发行版包名不统一，只声明通用的 libnotify；
+  # 托盘宿主（AppIndicator）交由用户按发行版自行安装。
+  depends:
+    - libnotify
 appImage:
   artifactName: ${name}-${version}-${os}-${arch}.${ext}
 npmRebuild: false

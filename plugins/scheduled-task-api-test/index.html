@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>定时任务 API 测试</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        max-width: 760px;
+        margin: auto;
+        padding: 18px 20px;
+        background: Canvas;
+        color: CanvasText;
+      }
+      form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 12px;
+        align-items: end;
+      }
+      label:not([hidden]) {
+        display: grid;
+        gap: 4px;
+      }
+      input,
+      select,
+      button {
+        box-sizing: border-box;
+        min-width: 0;
+        min-height: 32px;
+        padding: 4px 8px;
+        font: inherit;
+      }
+      .toolbar {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 8px;
+      }
+      section {
+        margin-top: 18px;
+      }
+      h2 {
+        font-size: 14px;
+      }
+      ul {
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 0;
+        border-top: 1px solid GrayText;
+      }
+      li div,
+      pre {
+        overflow-wrap: anywhere;
+      }
+      li span {
+        display: block;
+      }
+      li button {
+        flex-shrink: 0;
+      }
+      pre {
+        max-height: 200px;
+        overflow: auto;
+        white-space: pre-wrap;
+      }
+    </style>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <form id="create-form" aria-label="创建任务">
+        <label>任务标题<input name="title" value="API 测试任务" required maxlength="120" /></label>
+        <label>任务标识<input name="code" placeholder="留空自动生成" maxlength="120" /></label>
+        <label>
+          触发方式
+          <select name="kind">
+            <option value="cron">Cron</option>
+            <option value="once">仅运行一次</option>
+          </select>
+        </label>
+        <label id="cron-field">
+          Cron 表达式<input name="expression" value="*/5 * * * *" required maxlength="256" />
+        </label>
+        <label id="once-field" hidden>
+          几分钟后运行<input
+            name="minutes"
+            type="number"
+            value="2"
+            min="1"
+            step="1"
+            disabled
+            required
+          />
+        </label>
+        <div class="toolbar">
+          <button type="submit">创建任务</button>
+          <button type="button" id="list-button">获取列表</button>
+        </div>
+      </form>
+      <section aria-labelledby="list-title">
+        <h2 id="list-title">本插件的任务</h2>
+        <p id="empty-state">暂无任务</p>
+        <ul id="tasks"></ul>
+      </section>
+      <section aria-labelledby="result-title">
+        <h2 id="result-title">API 返回</h2>
+        <p id="status" role="status"></p>
+        <pre id="response"></pre>
+      </section>
+      <section aria-labelledby="trigger-title">
+        <h2 id="trigger-title">最近一次定时任务回调</h2>
+        <pre id="last-trigger"></pre>
+      </section>
+    </main>
+  </body>
+</html>

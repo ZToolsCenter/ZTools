@@ -1026,21 +1026,24 @@ export class SyncApi {
     })
   }
 
+  /**
+   * 在同一事务中应用远端变更，失败时由调用方重放整批。
+   * @param changes 有序的远端变更。
+   * @returns 成功写入的数量。
+   * @throws 任一变更无法应用时回滚事务。
+   */
   applyRemoteBatch(changes: RemoteChangeLike[]): number {
     return this.env.transactionSync(() => {
       let applied = 0
       for (const change of changes) {
-        try {
-          if (change.deleted && !change.rev) {
-            this.mainDb.removeSync(change.docId)
-            this.metaDb.removeSync(change.docId)
-          } else {
-            this.applyRemoteChange(change)
-          }
-          applied++
-        } catch (err) {
-          console.error('[LMDB] applyRemoteBatch item failed:', change.docId, err)
+        if (change.deleted && !change.rev) {
+          this.mainDb.removeSync(change.docId)
+          this.metaDb.removeSync(change.docId)
+        } else {
+          const result = this.applyRemoteChange(change)
+          if (!result.ok) throw new Error(result.message || 'Remote change failed')
         }
+        applied++
       }
       return applied
     })

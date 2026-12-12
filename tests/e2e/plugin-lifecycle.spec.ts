@@ -6,6 +6,9 @@ import {
   type Page
 } from '@playwright/test'
 import fs from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -221,6 +224,217 @@ test('生命周期直接通知在切换、缓存重入、分离和终止时保�
   } finally {
     // 只销毁本次测试实例及其临时文件。
     await electronApp?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('插件退出或主窗口隐藏后延时关闭，重新使用时保留原实例', async ({}, testInfo) => {
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-plugin-close-delay-'))
+  const eventFile = path.join(dataRoot, 'events.jsonl')
+  let app: ElectronApplication | undefined
+  try {
+    const plugin = await createLifecyclePlugin(
+      path.join(dataRoot, 'idle-plugin'),
+      'Idle Plugin',
+      eventFile
+    )
+    app = await launchLifecycleHost(dataRoot)
+    const page = await app.firstWindow()
+    const hostWindow = await app.browserWindow(page)
+    /**
+     * 读取本次实例在插件页面中记录的生命周期事件。
+     * @returns 顺序排列的事件列表。
+     * @throws 事件文件无法读取时抛出错误。
+     */
+    const events = (): Promise<LifecycleRecord[]> => readLifecycleEvents(eventFile)
+
+    /**
+     * 读取或操作源码设置视图中的延时关闭控件。
+     * @param script 要执行的设置页脚本。
+     * @returns 脚本结果，尚未打开时返回 null。
+     */
+    function settings(script: string): Promise<any> {
+      return app!.evaluate(({ webContents }, source) => {
+        const view = webContents
+          .getAllWebContents()
+          .find((item) => item.getURL().startsWith('http://127.0.0.1:15177'))
+        return view?.executeJavaScript(source) ?? null
+      }, script)
+    }
+
+    const search = page.locator('.search-input')
+    await expect(search).toBeVisible()
+    await search.fill('通用设置')
+    await page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    const input = 'document.querySelector("input[aria-label=插件延时关闭时间]")'
+    const select = 'document.querySelector("select[aria-label=插件延时关闭单位]")'
+    await expect.poll(() => settings(input + '?.value')).toBe('30')
+    expect(await settings(select + '.value')).toBe('seconds')
+    // 两个紧凑控件需要给标题保留足够宽度，避免全局输入框最小宽度压缩说明。
+    expect(await settings(input + '.getBoundingClientRect().width')).toBeLessThanOrEqual(100)
+    expect(await settings(select + '.getBoundingClientRect().width')).toBeLessThanOrEqual(100)
+
+    await settings(
+      `(async () => {
+        ${input}.closest('.setting-item').scrollIntoView({ block: 'center' })
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })()`
+    )
+    const screenshot = await app.evaluate(async ({ webContents }) => {
+      const view = webContents
+        .getAllWebContents()
+        .find((item) => item.getURL().startsWith('http://127.0.0.1:15177'))!
+      return (await view.capturePage()).toPNG().toString('base64')
+    })
+    await fs.writeFile(
+      testInfo.outputPath('plugin-close-delay.png'),
+      Buffer.from(screenshot, 'base64')
+    )
+
+    const readDelay =
+      "ztools.internal.dbGet('settings-general').then(data => data.pluginCloseDelay)"
+    await settings(`${select}.value = 'minutes'; ${select}.dispatchEvent(new Event('change'))`)
+    await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'minutes' })
+    await settings(`${select}.value = 'seconds'; ${select}.dispatchEvent(new Event('change'))`)
+    await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'seconds' })
+    await settings(`${input}.value = '2'; ${input}.dispatchEvent(new Event('change'))`)
+    await expect.poll(() => settings(readDelay)).toEqual({ value: 2, unit: 'seconds' })
+    await page.locator('.plugin-tag-close').click()
+    await page.evaluate(async (plugin) => {
+      const plugins = (await window.ztools.dbGet('plugins')) || []
+      await window.ztools.dbPut('plugins', [...plugins, plugin])
+    }, plugin)
+
+    // 退出后在期限内重新打开，原实例会再次收到进入事件。
+    await launchLifecyclePlugin(page, plugin.path, 'first')
+    await expect.poll(events).toHaveLength(1)
+    await page.locator('.plugin-tag-close').click()
+    await expect.poll(events).toHaveLength(2)
+    await launchLifecyclePlugin(page, plugin.path, 'reopen')
+    await expect.poll(events).toHaveLength(3)
+    const original = (await events())[0].instance
+    expect((await events())[2]).toMatchObject({ instance: original, event: 'enter' })
+
+    // 隐藏后立即恢复，以计时期限为条件验证原实例仍存活。
+    await hostWindow.evaluate((win) => win.hide())
+    await hostWindow.evaluate((win) => win.show())
+    const deadline = Date.now() + 2_100
+    await expect.poll(() => Date.now() >= deadline).toBe(true)
+    expect(await events()).toHaveLength(3)
+    await expect(page.locator('.plugin-tag')).toBeVisible()
+
+    // 再次隐藏并等到期，窗口下次显示时回到搜索页。
+    await hostWindow.evaluate((win) => win.hide())
+    await expect
+      .poll(async () => (await events()).at(-1))
+      .toMatchObject({
+        instance: original,
+        event: 'out',
+        value: true
+      })
+    await hostWindow.evaluate((win) => win.show())
+    await expect(page.locator('.plugin-tag')).toHaveCount(0)
+    await launchLifecyclePlugin(page, plugin.path, 'cold')
+    await expect.poll(events).toHaveLength(5)
+    expect((await events())[4].instance).not.toBe(original)
+
+    // 保持主窗口显示，退出该插件也会让缓存到期。
+    await page.locator('.plugin-tag-close').click()
+    await expect.poll(events).toHaveLength(7)
+    expect((await events()).slice(-2)).toMatchObject([
+      { event: 'out', value: false },
+      { event: 'out', value: true }
+    ])
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})
+
+test('macOS 在分离窗口加载后立即终止插件仍可正常退出', async () => {
+  test.skip(process.platform !== 'darwin', '使用 macOS 原生退出请求')
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-detach-quit-'))
+  let child: ReturnType<ElectronApplication['process']> | undefined
+  try {
+    const eventFile = path.join(dataRoot, 'events.jsonl')
+    const plugin = await createLifecyclePlugin(
+      path.join(dataRoot, 'plugin'),
+      'Detach Quit',
+      eventFile
+    )
+    const application = await launchLifecycleHost(dataRoot)
+    child = application.process()
+    const page = await application.firstWindow()
+    await expect(page.locator('.search-input')).toBeVisible()
+    await page.evaluate((plugin) => window.ztools.dbPut('plugins', [plugin]), plugin)
+    await launchLifecyclePlugin(page, plugin.path, 'detach')
+    await expect.poll(() => readLifecycleEvents(eventFile)).toHaveLength(1)
+
+    // 在标题栏加载的同一轮事件后销毁窗口，固定“已安排聚焦、插件先终止”的顺序。
+    const outcome = await application.evaluate(
+      async ({ app, webContents }, { hostUrl, pluginUrl }) => {
+        const host = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL() === hostUrl)!
+        const contents = webContents.getAllWebContents().find((item) => item.getURL() === pluginUrl)
+        if (!contents) throw new Error('找不到待分离的插件页面')
+        const failures: string[] = []
+        /**
+         * 记录异步异常，避免 Electron 的原生错误弹窗阻塞失败报告。
+         * @param error 隔离主进程抛出的异常。
+         * @returns 无返回值。
+         */
+        const capture = (error: Error): void => {
+          failures.push(error.message)
+        }
+        process.on('uncaughtException', capture)
+        try {
+          const closed = new Promise<void>((resolve) => {
+            app.once('browser-window-created', (_event, win) => {
+              win.once('closed', resolve)
+              win.webContents.once('did-finish-load', () => setImmediate(() => win.destroy()))
+            })
+          })
+          const result = await host.executeJavaScript('window.ztools.detachPlugin()')
+          if (!result.success) throw new Error('分离插件失败')
+          await closed
+          // 覆盖 v3.3.0 的 100ms 延时回调，断言主进程没有被销毁后的聚焦操作抛错。
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return { failures, destroyed: contents.isDestroyed() }
+        } finally {
+          process.removeListener('uncaughtException', capture)
+        }
+      },
+      { hostUrl: page.url(), pluginUrl: pathToFileURL(path.join(plugin.path, 'index.html')).href }
+    )
+    expect(outcome).toEqual({ failures: [], destroyed: true })
+
+    // 从测试进程请求 macOS 退出此 PID，验证正常模式下的退出码。
+    await application.evaluate(() => {
+      delete process.env.ZTOOLS_E2E
+    })
+    expect(
+      execFileSync(
+        '/usr/bin/osascript',
+        [
+          '-l',
+          'JavaScript',
+          '-e',
+          'function run(args) { ObjC.import("AppKit"); return $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(args[0])).terminate }',
+          String(child.pid)
+        ],
+        { encoding: 'utf8', timeout: 5000 }
+      ).trim()
+    ).toBe('true')
+    await expect.poll(() => child?.exitCode).toBe(0)
+    expect(child.signalCode).toBeNull()
+  } finally {
+    // 仅在失败时回收本用例的进程，避免错误对话框阻塞后续测试。
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await exited
+    }
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })

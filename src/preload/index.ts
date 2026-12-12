@@ -3,35 +3,148 @@ import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
-import type { MacWindowBackground } from '@shared/macWindowBackground'
+import type { WindowBackground } from '@shared/windowBackground'
+import type { WindowBlurPayload } from '@shared/windowBlur'
 
 /**
- * 为宿主文档应用两种主题各自设定的 macOS RGBA 背景色。
- * @param background 主进程校验后的浅色和深色配置
+ * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
+ * @param background 主进程校验后的浅色和深色覆盖值
  * @returns 无返回值
  */
-function applyMacWindowBackground(background: MacWindowBackground): void {
+function applyWindowBackground(background: Partial<WindowBackground>): void {
   const { style } = document.documentElement
-  style.setProperty('--mac-window-background-light', background.light)
-  style.setProperty('--mac-window-background-dark', background.dark)
+  // 移除未配置的覆盖值，让窗口恢复当前材质的默认颜色。
+  for (const mode of ['light', 'dark'] as const) {
+    style.setProperty(`--window-background-${mode}`, background[mode] ?? '')
+  }
 }
 
-if (process.platform === 'darwin' && process.isMainFrame) {
+// 拖动跟随：约 30fps 的定位更新间隔（毫秒）。
+const BLUR_FOLLOW_INTERVAL_MS = 1000 / 30
+
+// 拖动跟随基准：最近一次快照应用时的窗口屏幕坐标与背景定位。
+let blurFollowBase: {
+  screenX: number
+  screenY: number
+  positionX: number
+  positionY: number
+} | null = null
+// 拖动跟随的 requestAnimationFrame 句柄。
+let blurFollowRaf = 0
+// 上次实际更新背景定位的时间戳，用于 30fps 节流。
+let blurFollowLastApplied = 0
+
+// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出血模糊后的桌面。
+ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+  const root = document.documentElement
+  if (!payload) {
+    stopBlurFollow()
+    root.removeAttribute('data-window-blur')
+    root.style.removeProperty('--window-blur-image')
+    root.style.removeProperty('--window-blur-size')
+    root.style.removeProperty('--window-blur-position')
+    root.style.removeProperty('--window-blur-bleed')
+    root.style.removeProperty('--window-blur-radius')
+    ipcRenderer.send('window-blur-applied', token)
+    return
+  }
+
+  // 先解码图片，确保窗口显示那一帧就带上模糊背景。
+  const image = new Image()
+  image.src = payload.image
+  const apply = (): void => {
+    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
+    root.style.setProperty(
+      '--window-blur-size',
+      `${payload.backgroundWidth}px ${payload.backgroundHeight}px`
+    )
+    root.style.setProperty(
+      '--window-blur-position',
+      `${payload.positionX}px ${payload.positionY}px`
+    )
+    root.style.setProperty('--window-blur-bleed', `${payload.bleed}px`)
+    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
+    root.setAttribute('data-window-blur', 'on')
+    // 以当前快照定位为基准，拖动时据此增量更新背景位置。
+    blurFollowBase = {
+      screenX: Math.round(window.screenX),
+      screenY: Math.round(window.screenY),
+      positionX: payload.positionX,
+      positionY: payload.positionY
+    }
+    startBlurFollow()
+    ipcRenderer.send('window-blur-applied', token)
+  }
+
+  // 解码失败也照常应用（图片本身可能仍可显示），避免主进程一直等待超时。
+  image.decode().then(apply, apply)
+})
+
+/**
+ * 停止拖动跟随循环，并清空基准位置。
+ * @returns 无返回值
+ */
+function stopBlurFollow(): void {
+  blurFollowBase = null
+  if (blurFollowRaf) {
+    cancelAnimationFrame(blurFollowRaf)
+    blurFollowRaf = 0
+  }
+}
+
+/**
+ * 拖动跟随帧循环：按约 30fps 读取窗口在屏幕上的位置，增量更新背景定位。
+ * 不重新截屏，仅靠 CSS 变量移动背景图片，因此拖动时零闪烁。
+ * @returns 无返回值
+ */
+function blurFollowTick(): void {
+  blurFollowRaf = 0
+  if (!blurFollowBase) return
+  const now = performance.now()
+  if (now - blurFollowLastApplied >= BLUR_FOLLOW_INTERVAL_MS) {
+    const dx = Math.round(window.screenX) - blurFollowBase.screenX
+    const dy = Math.round(window.screenY) - blurFollowBase.screenY
+    if (dx !== 0 || dy !== 0) {
+      document.documentElement.style.setProperty(
+        '--window-blur-position',
+        `${blurFollowBase.positionX - dx}px ${blurFollowBase.positionY - dy}px`
+      )
+      blurFollowLastApplied = now
+    }
+  }
+  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+}
+
+/**
+ * 启动拖动跟随循环（已在运行时不重复启动）。
+ * @returns 无返回值
+ */
+function startBlurFollow(): void {
+  if (blurFollowRaf) return
+  blurFollowLastApplied = 0
+  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+}
+
+// Linux 同样由宿主透明窗口承载明暗叠色，需要把叠色变量应用到页面根节点。
+if (
+  (process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux') &&
+  process.isMainFrame
+) {
   window.addEventListener(
     'DOMContentLoaded',
     () => {
       // 先订阅实时更新，避免延迟返回的初始化配置覆盖刚保存的颜色。
       let updated = false
-      ipcRenderer.on('update-mac-window-background', (_event, background) => {
+      ipcRenderer.on('update-window-background', (_event, background) => {
         updated = true
-        applyMacWindowBackground(background)
+        applyWindowBackground(background)
       })
       void ipcRenderer
-        .invoke('get-mac-window-background')
+        .invoke('get-window-background')
         .then((background) => {
-          if (!updated) applyMacWindowBackground(background)
+          if (!updated) applyWindowBackground(background)
         })
-        .catch((error) => console.error('读取 macOS 窗口背景色失败:', error))
+        .catch((error) => console.error('读取窗口背景色失败:', error))
     },
     { once: true }
   )
@@ -261,6 +374,11 @@ const api = {
       ipcRenderer.removeListener('context-menu-command', handler)
     }
   },
+  /**
+   * 恢复搜索页输入，并按需在渲染帧之后通知 Windows 显示画面。
+   * @param callback 处理前台窗口上下文并恢复搜索布局和焦点。
+   * @returns 无返回值。
+   */
   onFocusSearch: (
     callback: (
       windowInfo?: {
@@ -276,9 +394,27 @@ const api = {
         className?: string
         hwnd?: number
       } | null
-    ) => void
+    ) => void | Promise<void>
   ) => {
-    ipcRenderer.on('focus-search', (_event, windowInfo) => callback(windowInfo))
+    /**
+     * 在输入恢复、尺寸请求和后续绘制之后回执本次唤出。
+     * @param _event IPC 通知事件。
+     * @param windowInfo 唤出前的活动窗口信息。
+     * @param revealRequest 需要等待画面时携带的唤出编号。
+     * @returns 处理完成后结束的 Promise。
+     */
+    ipcRenderer.on('focus-search', async (_event, windowInfo, revealRequest?: number) => {
+      const preparation = callback(windowInfo)
+      if (revealRequest === undefined) return
+      await preparation
+
+      // 给搜索结果和窗口尺寸留出两次绘制机会，避免单帧回执露出旧内容。
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => ipcRenderer.send('main-search-frame-ready', revealRequest))
+        })
+      })
+    })
   },
   onBackToSearch: (callback: () => void) => {
     ipcRenderer.on('back-to-search', callback)
