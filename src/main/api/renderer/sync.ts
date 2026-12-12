@@ -29,7 +29,8 @@ import {
   saveSyncProfile,
   type SyncProfile
 } from '../../core/sync/syncProfileService'
-import { OFFICIAL_SYNC_SERVER_URL } from '../../../shared/syncServerUrl'
+import { OFFICIAL_SERVER_HTTP_URL, OFFICIAL_SYNC_SERVER_URL } from '../../../shared/syncServerUrl'
+import type { LinuxDOAuthRequest, LinuxDOAuthResponse } from '../../../shared/linuxDOAuth'
 import type { WeChatPaymentKind } from '../../../shared/wechatPayment'
 import officialAIService from '../../core/officialAIService.js'
 import type { PluginManager } from '../../managers/pluginManager'
@@ -1050,6 +1051,10 @@ export class SyncAPI extends MainWindowClient {
       }
     )
 
+    ipcMain.handle('sync:linuxdo-auth', (_event, request: LinuxDOAuthRequest) =>
+      this.requestLinuxDOAuth(request)
+    )
+
     // 更新用户昵称
     ipcMain.handle(
       'sync:update-nickname',
@@ -1248,6 +1253,99 @@ export class SyncAPI extends MainWindowClient {
       return { success: true, data }
     } catch {
       return { success: false, error: fallback }
+    }
+  }
+
+  /**
+   * 处理官方 Server 上的 LINUX DO 登录和当前账号的绑定请求。
+   * @param request 本次授权操作及其会话或目标账号。
+   * @returns 授权状态、登录结果或可显示的错误。
+   */
+  private async requestLinuxDOAuth(request: LinuxDOAuthRequest): Promise<LinuxDOAuthResponse> {
+    const unavailable = 'LINUX DO 登录暂时不可用，请稍后重试'
+    try {
+      const origin = OFFICIAL_SERVER_HTTP_URL
+      if (
+        process.env.ZTOOLS_E2E === '1' &&
+        !['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
+      ) {
+        return { success: true, enabled: false }
+      }
+
+      const endpoint = '/api/auth/linuxdo'
+      if (request.action === 'available') {
+        const response = await fetch(origin + endpoint, {
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000)
+        })
+        return {
+          success: response.ok,
+          enabled: response.ok && (await response.json()).enabled === true
+        }
+      }
+
+      const bindFor = 'bindFor' in request ? request.bindFor : undefined
+      let account = bindFor ? await this.loadOfficialConfig() : null
+      // 绑定只能使用发起操作时的账号。
+      if (bindFor && (!account?.token || account.username !== bindFor)) {
+        return { success: false, error: '当前 ZTools 账号已切换，请重新发起绑定' }
+      }
+      const path =
+        request.action === 'start'
+          ? '/init-session'
+          : request.action === 'bind'
+            ? '/bind'
+            : '/status'
+      const body =
+        request.action === 'start'
+          ? { bind: Boolean(bindFor) }
+          : { sessionId: request.sessionId, pollToken: request.pollToken }
+      /**
+       * 发送授权请求，绑定请求可在刷新登录凭据后原样重试。
+       * @param token 本次请求使用的 ZTools 访问令牌。
+       * @returns 官方 Server 的 HTTP 响应。
+       */
+      const send = (token?: string): Promise<Response> => {
+        const headers = new Headers({ 'Content-Type': 'application/json' })
+        if (token) headers.set('Authorization', `Bearer ${token}`)
+        return fetch(origin + endpoint + path, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000)
+        })
+      }
+      let response = await send(account?.token)
+      if (response.status === 401 && account?.refreshToken) {
+        account = await this.refreshOfficialToken(account)
+        if (account) response = await send(account.token)
+      }
+      const data = (await response.json()) as LinuxDOAuthResponse & { authorizationUrl?: string }
+      if (!response.ok) return { success: false, error: data.error || unavailable }
+      if (request.action !== 'start') return { ...data, success: true }
+
+      // 授权页面由系统浏览器打开，轮询凭证只留在 ZTools。
+      const authorization = new URL(data.authorizationUrl || '')
+      if (
+        authorization.origin !== 'https://connect.linux.do' ||
+        authorization.pathname !== '/oauth2/authorize' ||
+        authorization.username ||
+        authorization.password ||
+        !data.sessionId ||
+        !data.pollToken
+      ) {
+        return { success: false, error: unavailable }
+      }
+      await shell.openExternal(authorization.href)
+      return {
+        success: true,
+        sessionId: data.sessionId,
+        pollToken: data.pollToken,
+        expiresIn: data.expiresIn
+      }
+    } catch {
+      return { success: false, error: unavailable }
     }
   }
 

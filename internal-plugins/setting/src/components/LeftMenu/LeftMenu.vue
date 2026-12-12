@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import defaultAvatar from '@/assets/image/default.png'
 import { AccountLoginDialog, useToast } from '@/components'
+import type { OAuthLoginSession } from '@/composables/useLinuxDOAuth'
 import {
   ACCOUNT_CHANGED_EVENT,
   loginZToolsAccount,
@@ -212,13 +213,19 @@ async function submitLogin(
   }
 }
 
-async function handleGithubLoginSuccess(data: {
-  token: string
-  refreshToken: string
-  username: string
-  isNew: boolean
-}): Promise<void> {
+/**
+ * 把第三方登录结果保存为本机的官方账号会话。
+ * @param data Server 签发的 ZTools 会话。
+ * @param provider 用于提示的授权服务名称。
+ * @returns 会话保存与账号资料刷新完成后的 Promise。
+ */
+async function handleOAuthLoginSuccess(
+  data: OAuthLoginSession,
+  provider: 'GitHub' | 'LINUX DO'
+): Promise<void> {
+  loggingIn.value = true
   try {
+    // 使用现有账号入口激活登录和本机同步配置。
     const saved = await window.ztools.internal.accountSaveSession({
       token: data.token,
       refreshToken: data.refreshToken,
@@ -231,7 +238,7 @@ async function handleGithubLoginSuccess(data: {
     loginUsername.value = data.username
 
     // 显示成功提示
-    success(`GitHub 登录成功！欢迎${data.isNew ? '注册' : '回来'}，${data.username}`)
+    success(`${provider} 登录成功！欢迎${data.isNew ? '注册' : '回来'}，${data.username}`)
 
     // 触发账号变更事件
     notifyAccountChanged()
@@ -241,8 +248,10 @@ async function handleGithubLoginSuccess(data: {
     // 加载账号信息
     await loadAccount()
   } catch (err: any) {
-    console.error('[GitHub Login] 保存配置失败:', err)
-    error(err?.message || 'GitHub 登录失败')
+    console.error(`[${provider} Login] 保存配置失败:`, err)
+    error(err?.message || `${provider} 登录失败`)
+  } finally {
+    loggingIn.value = false
   }
 }
 </script>
@@ -300,7 +309,7 @@ async function handleGithubLoginSuccess(data: {
       :username="loginUsername"
       :loading="loggingIn"
       @submit="submitLogin"
-      @github-login-success="handleGithubLoginSuccess"
+      @oauth-login-success="handleOAuthLoginSuccess"
     />
   </div>
 </template>

@@ -1602,6 +1602,12 @@ window.ztools = {
       await electron.ipcRenderer.invoke('sync:github-open-browser', params),
     syncGithubPollStatus: async (params) =>
       await electron.ipcRenderer.invoke('sync:github-poll-status', params),
+    /**
+     * 在宿主中发起或完成 LINUX DO 授权。
+     * @param {object} request 授权操作及其会话参数。
+     * @returns {Promise<object>} 授权状态或结果。
+     */
+    syncLinuxDOAuth: (request) => electron.ipcRenderer.invoke('sync:linuxdo-auth', request),
     // 更新用户昵称
     syncUpdateNickname: async (params) =>
       await electron.ipcRenderer.invoke('sync:update-nickname', params),

@@ -52,6 +52,7 @@ declare global {
       getPathForFile: (file: File) => string
       onThemeChange: (callback: (theme: { windowMaterial: 'acrylic' | 'none' }) => void) => void
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
+      showMainWindow: () => boolean
 
       internal: {
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
@@ -840,6 +841,7 @@ declare global {
             nickname?: string
             avatarUrl?: string
             zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
@@ -854,6 +856,7 @@ declare global {
             nickname?: string
             avatarUrl?: string
             zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
@@ -864,6 +867,7 @@ declare global {
             nickname?: string
             avatarUrl?: string
             zCoinBalance?: number
+            linuxDoUsername?: string
           }
           error?: string
         }>
@@ -886,6 +890,9 @@ declare global {
           isNew?: boolean
           error?: string
         }>
+        syncLinuxDOAuth: (
+          request: import('@shared/linuxDOAuth').LinuxDOAuthRequest
+        ) => Promise<import('@shared/linuxDOAuth').LinuxDOAuthResponse>
         syncRetryNow: () => Promise<{
           success: boolean
           error?: string

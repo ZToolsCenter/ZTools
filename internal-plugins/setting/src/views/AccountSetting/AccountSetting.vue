@@ -3,6 +3,7 @@ import zCoinIcon from '@/assets/icons/zcoin.svg'
 import defaultAvatar from '@/assets/image/default.png'
 import { BaseDialog, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
+import { useLinuxDOAuth } from '@/composables/useLinuxDOAuth'
 import { notifyAccountChanged } from '@/composables/useZToolsAccount'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,6 +13,13 @@ import WeChatPaymentDialog from '@/components/common/WeChatPaymentDialog.vue'
 
 const router = useRouter()
 const { success, error, warning, confirm } = useToast()
+const {
+  enabled: linuxDOEnabled,
+  failure: linuxDOFailure,
+  checkAvailability,
+  authorize
+} = useLinuxDOAuth()
+const bindingLinuxDO = ref(false)
 const {
   state: accountProfile,
   refresh: refreshAccountProfile,
@@ -53,7 +61,45 @@ const cloudStats = computed(() => [
 
 onMounted(() => {
   void loadAccount()
+  void checkAvailability()
 })
+
+/**
+ * 浏览器授权成功后，将 LINUX DO 账号绑定到当前 ZTools 账号。
+ * @returns 当前绑定流程结束的 Promise。
+ */
+async function bindLinuxDO(): Promise<void> {
+  const uid = accountProfile.uid
+  if (!uid || bindingLinuxDO.value) return
+  bindingLinuxDO.value = true
+  try {
+    // 等待浏览器授权，并检查等待期间是否切换了 ZTools 账号。
+    const result = await authorize(uid)
+    if (accountProfile.uid !== uid) return
+    if (result?.status !== 'authorized') {
+      if (linuxDOFailure.value) error(linuxDOFailure.value)
+      return
+    }
+    const bound = await window.ztools.internal.syncLinuxDOAuth({
+      action: 'bind',
+      bindFor: uid,
+      ...result.authorization
+    })
+    if (!bound.success) throw new Error(bound.error || '绑定失败，请重试')
+
+    // 确保成功通知和资料更新只影响本次绑定的账号。
+    if (accountProfile.uid !== uid) return
+    await updateAccountProfile(
+      { ...accountProfile, linuxDoUsername: result.linuxDoUsername, updatedAt: Date.now() },
+      uid
+    )
+    success('已绑定 LINUX DO')
+  } catch (err) {
+    error(err instanceof Error ? err.message : '绑定失败，请重试')
+  } finally {
+    bindingLinuxDO.value = false
+  }
+}
 
 /**
  * 校验登录状态，先展示账号资料，再加载云同步用量。
@@ -128,6 +174,7 @@ async function changeAvatar(): Promise<void> {
       nickname: uploaded.profile.nickname || nickname.value,
       avatarUrl: uploaded.profile.avatarUrl || '',
       zCoinBalance: uploaded.profile.zCoinBalance ?? accountProfile.zCoinBalance,
+      linuxDoUsername: uploaded.profile.linuxDoUsername ?? accountProfile.linuxDoUsername,
       updatedAt: Date.now()
     },
     username.value
@@ -326,6 +373,7 @@ async function saveNickname(): Promise<void> {
         nickname: result.profile.nickname || newNickname,
         avatarUrl: result.profile.avatarUrl || accountProfile.avatarUrl,
         zCoinBalance: result.profile.zCoinBalance ?? accountProfile.zCoinBalance,
+        linuxDoUsername: result.profile.linuxDoUsername ?? accountProfile.linuxDoUsername,
         updatedAt: Date.now()
       },
       username.value
@@ -493,6 +541,21 @@ function formatBytes(value?: number): string {
       </section>
 
       <section class="security-section" aria-label="账号安全">
+        <div v-if="linuxDOEnabled || accountProfile.linuxDoUsername" class="security-row">
+          <span class="info-label">LINUX DO</span>
+          <span v-if="accountProfile.linuxDoUsername" class="info-value"
+            >@{{ accountProfile.linuxDoUsername }}</span
+          >
+          <button
+            v-else
+            type="button"
+            class="btn-link"
+            :disabled="bindingLinuxDO"
+            @click="bindLinuxDO"
+          >
+            {{ bindingLinuxDO ? '等待授权…' : '绑定' }}
+          </button>
+        </div>
         <div class="security-row">
           <div>
             <span class="info-label">密码</span>
