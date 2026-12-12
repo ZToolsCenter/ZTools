@@ -251,6 +251,6 @@ pnpm build:unpack       # 打包但不生成安装包（调试用）
 
 **如果这个项目对你有帮助，请给个 Star ⭐️**
 
-Made with ❤️ by [lzx8589561](https://github.com/lzx8589561)
+Made with ❤️ by [ZToolsCenter](https://github.com/ZToolsCenter)
 
 </div>
