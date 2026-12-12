@@ -34,10 +34,8 @@ export class PluginScreenAPI extends MainWindowClient {
    * @returns 无返回值。
    */
   private setupIPC(): void {
-    // 屏幕截图
-    ipcMain.handle('screen-capture', (_event, restoreShowWindow?: boolean) =>
-      screenCapture(this.mainWindow || undefined, restoreShowWindow !== false)
-    )
+    // 截图请求统一负责隐藏主窗口，并保持隐藏状态。
+    ipcMain.handle('screen-capture', () => screenCapture(this.mainWindow || undefined))
 
     // 获取主显示器信息
     ipcMain.on('get-primary-display', (event) => {

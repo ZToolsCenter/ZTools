@@ -50,7 +50,7 @@ describe('截图前的主窗口隐藏', () => {
     Object.defineProperty(process, 'platform', platform)
   })
 
-  it('合成同步完成后取新帧，按需在截图取消后保持隐藏', async () => {
+  it('正常截图请求在合成同步完成后取新帧，取消后保持隐藏', async () => {
     const window = createWindow(true)
     mocks.hideForCapture.mockImplementation((_handle, hide) => {
       hide()
@@ -58,9 +58,7 @@ describe('截图前的主窗口隐藏', () => {
       return true
     })
 
-    await expect(
-      screenCapture(window as BrowserWindow, false, { autoConfirm: false })
-    ).resolves.toEqual({
+    await expect(screenCapture(window as BrowserWindow, { autoConfirm: false })).resolves.toEqual({
       image: '',
       bounds: undefined
     })
@@ -85,7 +83,8 @@ describe('截图前的主窗口隐藏', () => {
     expect(window.hide).toHaveBeenCalledOnce()
     expect(mocks.wait).toHaveBeenCalledWith(225)
     expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
-    expect(mocks.showWindow).toHaveBeenCalledOnce()
+    expect(window.isVisible()).toBe(false)
+    expect(mocks.showWindow).not.toHaveBeenCalled()
   })
 
   it('窗口原本隐藏时直接取帧，仍允许快捷取帧优化', async () => {

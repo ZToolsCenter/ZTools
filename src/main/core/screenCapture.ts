@@ -5,7 +5,6 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { ScreenCapture, ScreenCaptureOptions, WindowManager as NativeWindowManager } from './native'
-import windowManager from '../managers/windowManager'
 
 // 原生截图（Windows/macOS：覆盖层选区 + 编辑态工具栏/标注/翻译）
 export const screenWindow = (
@@ -173,54 +172,44 @@ const MAC_WINDOW_DISMISS_SETTLE_MS = 250
 const WINDOWS_WINDOW_DISMISS_FALLBACK_MS = 225
 
 /**
- * 隐藏主窗口并完成平台所需的合成同步后启动截图。
- * @param mainWindow 截图期间需要隐藏的主窗口；省略或已隐藏时直接取帧。
- * @param restoreShowWindow 截图结束后是否恢复之前可见的主窗口。
+ * 隐藏主窗口并完成平台所需的合成同步后启动截图，结束后保持主窗口隐藏。
+ * @param mainWindow 截图前需要隐藏的主窗口；省略或已隐藏时直接取帧。
  * @param options 原生截图选项（如 autoConfirm）。
  * @returns 截图完成后的图像与选区，取消时图像为空串。
  * @throws 隐藏窗口或启动原生截图失败时拒绝 Promise。
  */
 export async function screenCapture(
   mainWindow?: BrowserWindow,
-  restoreShowWindow: boolean = true,
   options?: ScreenCaptureOptions
 ): Promise<{ image: string; bounds?: { x: number; y: number; width: number; height: number } }> {
   const visibleWindow =
     mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined
   const isWindows = process.platform === 'win32'
 
-  try {
-    // Windows 只为截图触发的这次隐藏关闭过渡，再等待 DWM 提交隐藏后的画面。
-    if (visibleWindow) {
-      const composed =
-        isWindows &&
-        NativeWindowManager.hideNativeWindowForScreenshot(
-          visibleWindow.getNativeWindowHandle(),
-          () => visibleWindow.hide()
-        )
-      if (!composed && !visibleWindow.isDestroyed() && visibleWindow.isVisible()) {
+  // Windows 只为截图触发的这次隐藏关闭过渡，再等待 DWM 提交隐藏后的画面。
+  if (visibleWindow) {
+    const composed =
+      isWindows &&
+      NativeWindowManager.hideNativeWindowForScreenshot(visibleWindow.getNativeWindowHandle(), () =>
         visibleWindow.hide()
-      }
-
-      // DWM 同步失败时回退到等待动画结束。macOS 沿用原有的合成等待。
-      if (isWindows && !composed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
-      if (process.platform === 'darwin') await delay(MAC_WINDOW_DISMISS_SETTLE_MS)
+      )
+    if (!composed && !visibleWindow.isDestroyed() && visibleWindow.isVisible()) {
+      visibleWindow.hide()
     }
 
-    // Windows 主动隐藏窗口后必须重新取帧，避免复用仍含有主窗口的预截图。
-    const captureOptions =
-      isWindows && visibleWindow ? { ...options, usePrimedFrame: false } : options
-    return await new Promise((resolve) => {
-      if (isWindows || process.platform === 'darwin') {
-        screenWindow((image, bounds) => resolve({ image, bounds }), captureOptions)
-      } else {
-        handleLinuxScreenShot((image) => resolve({ image, bounds: undefined }))
-      }
-    })
-  } finally {
-    // 截图成功、取消或启动失败时，都按调用方要求还原窗口。
-    if (restoreShowWindow && visibleWindow && !visibleWindow.isDestroyed()) {
-      windowManager.showWindow()
-    }
+    // DWM 同步失败时回退到等待动画结束。macOS 沿用原有的合成等待。
+    if (isWindows && !composed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+    if (process.platform === 'darwin') await delay(MAC_WINDOW_DISMISS_SETTLE_MS)
   }
+
+  // Windows 主动隐藏窗口后必须重新取帧，避免复用仍含有主窗口的预截图。
+  const captureOptions =
+    isWindows && visibleWindow ? { ...options, usePrimedFrame: false } : options
+  return new Promise((resolve) => {
+    if (isWindows || process.platform === 'darwin') {
+      screenWindow((image, bounds) => resolve({ image, bounds }), captureOptions)
+    } else {
+      handleLinuxScreenShot((image) => resolve({ image, bounds: undefined }))
+    }
+  })
 }

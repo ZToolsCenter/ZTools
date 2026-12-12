@@ -231,7 +231,7 @@ async function handleScreenshot(ctx: SystemCommandContext): Promise<any> {
 
   try {
     // autoConfirm=false：选区确定后进入编辑态，由用户标注/确认后再出图
-    const result = await screenCapture(ctx.mainWindow || undefined, false, { autoConfirm: false })
+    const result = await screenCapture(ctx.mainWindow || undefined, { autoConfirm: false })
     if (!result.image) {
       return { success: false, error: '未获取到截图内容' }
     }
