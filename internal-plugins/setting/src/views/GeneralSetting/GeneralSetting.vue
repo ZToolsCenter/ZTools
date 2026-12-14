@@ -217,7 +217,8 @@ const floatingBallDoubleClickCommand = ref('')
 const superPanelEnabled = ref(false)
 const superPanelMouseButton = ref<MouseButtonType>('middle')
 const superPanelLongPressMs = ref(500)
-const superPanelBlockedApps = ref<Array<{ app: string; bundleId?: string; label?: string }>>([])
+type BlockedApp = { app: string; bundleId?: string; label?: string }
+const superPanelBlockedApps = ref<BlockedApp[]>([])
 
 const router = useRouter()
 
@@ -949,7 +950,7 @@ async function handleAddBlockedApp(): Promise<void> {
       '[Setting] saveSettings 前, blockedApps:',
       JSON.stringify(superPanelBlockedApps.value)
     )
-    await saveSettings()
+    await saveSettings(superPanelBlockedApps.value.map((item) => ({ ...item })))
     console.log('[Setting] saveSettings 完成, 开始调用 updateSuperPanelBlockedApps')
     await window.ztools.internal.updateSuperPanelBlockedApps(
       superPanelBlockedApps.value.map((item) => ({ ...item }))
@@ -964,7 +965,7 @@ async function handleAddBlockedApp(): Promise<void> {
 async function handleRemoveBlockedApp(index: number): Promise<void> {
   try {
     superPanelBlockedApps.value.splice(index, 1)
-    await saveSettings()
+    await saveSettings(superPanelBlockedApps.value.map((item) => ({ ...item })))
     await window.ztools.internal.updateSuperPanelBlockedApps(
       superPanelBlockedApps.value.map((item) => ({ ...item }))
     )
@@ -1482,13 +1483,16 @@ async function loadSettings(): Promise<void> {
  * 合并保存通用设置，保留其他页面管理的字段。
  * @returns 设置保存完成后结束的 Promise
  */
-async function saveSettings(): Promise<void> {
+async function saveSettings(blockedApps?: BlockedApp[]): Promise<void> {
   try {
     // 只有自定义头像才保存到数据库，默认头像不保存
     const avatarToSave = avatar.value === defaultAvatar ? undefined : avatar.value
 
-    // 先读取现有设置，保留本页不管理的字段（如 builtinAppShortcutsEnabled）
+    // 先读取现有设置，保留本页不管理的字段（如 builtinAppShortcutsEnabled）。
+    // 普通设置保存不能用页面中的旧屏蔽列表覆盖超级面板刚写入的记录；
+    // 只有添加/移除屏蔽应用时才显式传入新列表。
     const existing = (await window.ztools.internal.dbGet('settings-general')) || {}
+    const nextBlockedApps = blockedApps ?? existing.superPanelBlockedApps ?? []
 
     await window.ztools.internal.dbPut('settings-general', {
       ...existing,
@@ -1521,7 +1525,7 @@ async function saveSettings(): Promise<void> {
       superPanelEnabled: superPanelEnabled.value,
       superPanelMouseButton: superPanelMouseButton.value,
       superPanelLongPressMs: superPanelLongPressMs.value,
-      superPanelBlockedApps: superPanelBlockedApps.value.map((item) => ({ ...item })),
+      superPanelBlockedApps: nextBlockedApps.map((item: BlockedApp) => ({ ...item })),
       wakeupBlacklist: wakeupBlacklist.value.map((item) => ({ ...item })),
       ignoreHotkeysOnFullscreen: ignoreHotkeysOnFullscreen.value,
       superPanelTranslateEnabled: superPanelTranslateEnabled.value,
@@ -1539,8 +1543,19 @@ async function saveSettings(): Promise<void> {
       terminal: terminal.value,
       terminalCustomCommand: terminalCustomCommand.value
     })
+    superPanelBlockedApps.value = nextBlockedApps.map((item: BlockedApp) => ({ ...item }))
   } catch (error) {
     console.error('保存设置失败:', error)
+  }
+}
+
+// 从超级面板屏蔽应用后，设置窗口重新获得焦点时同步最新列表。
+async function refreshBlockedAppsOnFocus(): Promise<void> {
+  try {
+    const data = await window.ztools.internal.dbGet('settings-general')
+    superPanelBlockedApps.value = data?.superPanelBlockedApps ?? []
+  } catch (error) {
+    console.error('刷新超级面板屏蔽列表失败:', error)
   }
 }
 
@@ -1557,11 +1572,13 @@ async function initializeSettings(): Promise<void> {
 // 初始化时加载设置
 onMounted(() => {
   document.addEventListener('click', handleQuickActionsClickOutside)
+  window.addEventListener('focus', refreshBlockedAppsOnFocus)
   void initializeSettings()
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', handleQuickActionsClickOutside)
+  window.removeEventListener('focus', refreshBlockedAppsOnFocus)
 
   // 离开设置时取消尚未确认的窗口预览。
   if (previewedWindowBackgroundMode) {
