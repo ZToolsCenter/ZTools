@@ -5,6 +5,7 @@ import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandS
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
 import type { WindowBackground } from '@shared/windowBackground'
 import type { WindowBlurPayload } from '@shared/windowBlur'
+import { isWindowInsideBlurCoverage } from '@shared/windowBlur'
 
 /**
  * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
@@ -19,110 +20,195 @@ function applyWindowBackground(background: Partial<WindowBackground>): void {
   }
 }
 
-// 拖动跟随：约 30fps 的定位更新间隔（毫秒）。
-const BLUR_FOLLOW_INTERVAL_MS = 1000 / 30
+// 快照覆盖区域左上角的屏幕坐标（CSS px）：背景图层必须摆在这里才能与桌面逐像素重合。
+let blurOrigin: { x: number; y: number } | null = null
+// 最近一次快照的桌面尺寸与出血量：窗口移动或尺寸变化时据此重新铺放。
+let blurMetrics: { width: number; height: number; bleed: number } | null = null
+// 主进程推送的权威窗口位置：X11 拖拽时 window.screenX 会落后于合成帧，铺放一律用它。
+let blurWindowPos: { x: number; y: number; width: number; height: number } | null = null
 
-// 拖动跟随基准：最近一次快照应用时的窗口屏幕坐标与背景定位。
-let blurFollowBase: {
-  screenX: number
-  screenY: number
-  positionX: number
-  positionY: number
-} | null = null
-// 拖动跟随的 requestAnimationFrame 句柄。
-let blurFollowRaf = 0
-// 上次实际更新背景定位的时间戳，用于 30fps 节流。
-let blurFollowLastApplied = 0
-
-// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出血模糊后的桌面。
-ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+/**
+ * 清除根元素上的模糊图层变量。
+ * @returns 无返回值
+ */
+function clearWindowBlurStyles(): void {
   const root = document.documentElement
-  if (!payload) {
-    stopBlurFollow()
+  root.removeAttribute('data-window-blur')
+  root.style.removeProperty('--window-blur-image')
+  root.style.removeProperty('--window-blur-left')
+  root.style.removeProperty('--window-blur-top')
+  root.style.removeProperty('--window-blur-width')
+  root.style.removeProperty('--window-blur-height')
+  root.style.removeProperty('--window-blur-radius')
+  blurOrigin = null
+  blurMetrics = null
+  blurWindowPos = null
+}
+
+/**
+ * 按屏幕坐标摆放模糊层：层向左上各扩展出血量，覆盖「桌面 + 出血」的真实尺寸后摆回原位。
+ * X11 下 CSS px 即物理像素，尺寸直接取快照尺寸，位置直接取窗口屏幕坐标。
+ * 窗口被拖出快照覆盖的范围（例如拖到另一块显示器）时先隐藏旧背景，
+ * 等主进程按新屏幕重新截屏再显示，避免露出错位的画面。
+ * @returns 无返回值；没有快照时直接返回
+ */
+function layoutWindowBlur(): void {
+  if (!blurOrigin || !blurMetrics) return
+  const root = document.documentElement
+  const { bleed, width, height } = blurMetrics
+  const pos = currentWindowPos()
+  const inside = isWindowInsideBlurCoverage(
+    { x: pos.x, y: pos.y, width: pos.width, height: pos.height },
+    {
+      // blurOrigin 已包含出血：覆盖范围就是「显示器 + 四周出血」这一整块快照。
+      left: blurOrigin.x,
+      top: blurOrigin.y,
+      right: blurOrigin.x + width + bleed * 2,
+      bottom: blurOrigin.y + height + bleed * 2
+    }
+  )
+  if (!inside) {
     root.removeAttribute('data-window-blur')
-    root.style.removeProperty('--window-blur-image')
-    root.style.removeProperty('--window-blur-size')
-    root.style.removeProperty('--window-blur-position')
-    root.style.removeProperty('--window-blur-bleed')
-    root.style.removeProperty('--window-blur-radius')
+    return
+  }
+  // 窗口移动后按新的窗口位置对齐同一块桌面画面。
+  root.setAttribute('data-window-blur', 'on')
+  // 图层相对窗口定位：快照左上角 - 窗口左上角（窗口坐标即图层坐标系原点）。
+  root.style.setProperty('--window-blur-left', `${blurOrigin.x - pos.x}px`)
+  root.style.setProperty('--window-blur-top', `${blurOrigin.y - pos.y}px`)
+  root.style.setProperty('--window-blur-width', `${width + bleed * 2}px`)
+  root.style.setProperty('--window-blur-height', `${height + bleed * 2}px`)
+}
+
+// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出模糊后的桌面。
+ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+  if (!payload) {
+    clearWindowBlurStyles()
     ipcRenderer.send('window-blur-applied', token)
     return
   }
+  const root = document.documentElement
 
   // 先解码图片，确保窗口显示那一帧就带上模糊背景。
   const image = new Image()
   image.src = payload.image
   const apply = (): void => {
-    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
-    root.style.setProperty(
-      '--window-blur-size',
-      `${payload.backgroundWidth}px ${payload.backgroundHeight}px`
-    )
-    root.style.setProperty(
-      '--window-blur-position',
-      `${payload.positionX}px ${payload.positionY}px`
-    )
-    root.style.setProperty('--window-blur-bleed', `${payload.bleed}px`)
-    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
-    root.setAttribute('data-window-blur', 'on')
-    // 以当前快照定位为基准，拖动时据此增量更新背景位置。
-    blurFollowBase = {
-      screenX: Math.round(window.screenX),
-      screenY: Math.round(window.screenY),
-      positionX: payload.positionX,
-      positionY: payload.positionY
+    blurMetrics = {
+      width: payload.backgroundWidth,
+      height: payload.backgroundHeight,
+      bleed: payload.bleed
     }
-    startBlurFollow()
+    // 主进程给出的是快照覆盖区域的左上角，背景直接摆在该屏幕位置。
+    blurOrigin = { x: payload.originX, y: payload.originY }
+    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
+    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
+    // 是否显示由 layoutWindowBlur 按覆盖范围决定：跨屏瞬间旧快照可能已不再覆盖窗口。
+    layoutWindowBlur()
     ipcRenderer.send('window-blur-applied', token)
   }
-
   // 解码失败也照常应用（图片本身可能仍可显示），避免主进程一直等待超时。
   image.decode().then(apply, apply)
 })
 
 /**
- * 停止拖动跟随循环，并清空基准位置。
- * @returns 无返回值
+ * 取窗口当前的屏幕位置与尺寸：优先用主进程推送的权威值，缺失时退回渲染层自身读数。
+ * @returns 窗口的屏幕矩形（CSS px）
  */
-function stopBlurFollow(): void {
-  blurFollowBase = null
-  if (blurFollowRaf) {
-    cancelAnimationFrame(blurFollowRaf)
-    blurFollowRaf = 0
+function currentWindowPos(): { x: number; y: number; width: number; height: number } {
+  if (blurWindowPos) return blurWindowPos
+  return {
+    x: window.screenX,
+    y: window.screenY,
+    width: window.innerWidth,
+    height: window.innerHeight
   }
 }
 
 /**
- * 拖动跟随帧循环：按约 30fps 读取窗口在屏幕上的位置，增量更新背景定位。
- * 不重新截屏，仅靠 CSS 变量移动背景图片，因此拖动时零闪烁。
- * @returns 无返回值
+ * 判断背景是否仍覆盖当前窗口。
+ * @returns 窗口完整落在快照覆盖区域内时为 true
  */
-function blurFollowTick(): void {
-  blurFollowRaf = 0
-  if (!blurFollowBase) return
-  const now = performance.now()
-  if (now - blurFollowLastApplied >= BLUR_FOLLOW_INTERVAL_MS) {
-    const dx = Math.round(window.screenX) - blurFollowBase.screenX
-    const dy = Math.round(window.screenY) - blurFollowBase.screenY
-    if (dx !== 0 || dy !== 0) {
-      document.documentElement.style.setProperty(
-        '--window-blur-position',
-        `${blurFollowBase.positionX - dx}px ${blurFollowBase.positionY - dy}px`
-      )
-      blurFollowLastApplied = now
+function isBlurCovering(): boolean {
+  if (!blurOrigin || !blurMetrics) return false
+  const { bleed, width, height } = blurMetrics
+  const pos = currentWindowPos()
+  return isWindowInsideBlurCoverage(
+    { x: pos.x, y: pos.y, width: pos.width, height: pos.height },
+    {
+      // blurOrigin 已包含出血：覆盖范围就是「显示器 + 四周出血」这一整块快照。
+      left: blurOrigin.x,
+      top: blurOrigin.y,
+      right: blurOrigin.x + width + bleed * 2,
+      bottom: blurOrigin.y + height + bleed * 2
     }
+  )
+}
+
+// 拖动时按帧跟随：只在窗口位置或覆盖判定真正变化时才写样式，避免每帧都触发重排。
+let lastLayoutKey = ''
+// 主进程在每次窗口移动时推送真实位置：收到即铺放，不等下一帧，避免背景落后于窗口。
+ipcRenderer.on(
+  'update-window-blur-position',
+  (_event, position: { x: number; y: number; width: number; height: number }) => {
+    blurWindowPos = position
+    if (!blurOrigin || !blurMetrics) return
+    lastLayoutKey = ''
+    layoutWindowBlur()
   }
-  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+)
+
+let layoutRaf = 0
+/**
+ * 逐帧检测窗口位置变化并重新铺放背景；X11 拖动不会派发 resize/move，只能主动轮询。
+ * @returns 无返回值
+ */
+function followWindowBlur(): void {
+  if (!blurOrigin || !blurMetrics) {
+    layoutRaf = requestAnimationFrame(followWindowBlur)
+    return
+  }
+  const pos = currentWindowPos()
+  const key = `${pos.x},${pos.y},${pos.width},${pos.height},${isBlurCovering()}`
+  if (key !== lastLayoutKey) {
+    lastLayoutKey = key
+    layoutWindowBlur()
+  }
+  layoutRaf = requestAnimationFrame(followWindowBlur)
 }
 
 /**
- * 启动拖动跟随循环（已在运行时不重复启动）。
+ * 立即按当前位置重新铺放背景（窗口尺寸变化后使用）。
  * @returns 无返回值
  */
-function startBlurFollow(): void {
-  if (blurFollowRaf) return
-  blurFollowLastApplied = 0
-  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+function scheduleLayoutWindowBlur(): void {
+  lastLayoutKey = ''
+  layoutWindowBlur()
+}
+
+window.addEventListener('resize', scheduleLayoutWindowBlur)
+window.addEventListener('focus', scheduleLayoutWindowBlur)
+if (!layoutRaf) layoutRaf = requestAnimationFrame(followWindowBlur)
+
+// Linux 毛玻璃状态上报：尺寸或主题变化后通知主进程刷新背景。
+// 原生 hide/show 不会改变页面可见性，因此显示状态只由主进程判定。
+if (process.platform === 'linux' && process.isMainFrame) {
+  window.addEventListener('DOMContentLoaded', () => {
+    /**
+     * 上报内容尺寸与主题，并申请刷新背景。
+     * @returns 无返回值
+     */
+    const report = (): void => {
+      ipcRenderer.send('window-blur:refresh', {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dark: window.matchMedia('(prefers-color-scheme: dark)').matches
+      })
+    }
+
+    report()
+    window.addEventListener('resize', report)
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', report)
+  })
 }
 
 // Linux 同样由宿主透明窗口承载明暗叠色，需要把叠色变量应用到页面根节点。

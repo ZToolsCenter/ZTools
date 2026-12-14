@@ -31,6 +31,7 @@ import pluginManager from './managers/pluginManager'
 import windowManager from './managers/windowManager'
 import superPanelManager from './core/superPanelManager'
 import { normalizeWindowBackground, type WindowBackground } from '@shared/windowBackground'
+import { refreshWindowBlur, registerWindowBlurIpc } from './utils/windowBlur'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
 // Linux 使用透明窗口承载明暗叠色，因此与 macOS/Windows 一样支持窗口背景设置。
@@ -123,6 +124,9 @@ export function updateWindowBackground(
 }
 
 if (supportsWindowBackground) ipcMain.handle('get-window-background', readWindowBackground)
+
+// Linux 毛玻璃：渲染层上报内容尺寸/主题变化，主进程据此重新截屏并重画背景。
+registerWindowBlurIpc(() => api.dbGet('settings-general'))
 
 // macOS 在 ready 事件前隐藏 Dock 图标，避免应用启动期间短暂显示。
 if (platform.isMacOS) {
@@ -355,6 +359,10 @@ app.whenReady().then(async () => {
       windowManager.scheduleMainWindowSleep()
       superPanelManager.refreshSleepSettings()
       if (supportsWindowBackground) broadcastWindowBackground(readWindowBackground())
+      // 模糊开关、半径或叠色变化后，已显示的主窗口立即按新设置重画（关闭时由这次刷新清掉背景）。
+      if (platform.isLinux) {
+        void refreshWindowBlur(mainWindow, () => api.dbGet('settings-general'))
+      }
     })
     pluginManager.init(
       () => windowManager.getMainWindow(),

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
+  BrowserWindow: { fromWebContents: vi.fn() },
   desktopCapturer: { getSources: vi.fn() },
   ipcMain: { on: vi.fn(), removeListener: vi.fn() },
+  nativeTheme: { shouldUseDarkColors: true },
   screen: { getDisplayMatching: vi.fn() }
 }))
 
@@ -39,25 +41,37 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('computeBlurPosition', () => {
-  it('按窗口相对显示器原点偏移，并叠加出血补偿', async () => {
-    setPlatform('linux')
-    const { computeBlurPosition } = await import('../../src/main/utils/windowBlur')
-    // 窗口在显示器内 (200,100)，出血 56：background-position = 56 - 偏移
-    expect(computeBlurPosition({ x: 200, y: 100 }, { x: 0, y: 0 }, 56)).toEqual({
-      positionX: -144,
-      positionY: -44
+describe('normalizeWindowBlurSettings', () => {
+  it('缺省开启并使用默认半径，非法值回落到默认', async () => {
+    const { normalizeWindowBlurSettings, DEFAULT_WINDOW_BLUR_RADIUS } =
+      await import('@shared/windowBlur')
+    expect(normalizeWindowBlurSettings(undefined)).toEqual({
+      enabled: true,
+      radius: DEFAULT_WINDOW_BLUR_RADIUS
     })
+    expect(normalizeWindowBlurSettings({ radius: Number.NaN }).radius).toBe(
+      DEFAULT_WINDOW_BLUR_RADIUS
+    )
   })
 
-  it('多显示器时以显示器原点为基准计算', async () => {
-    setPlatform('linux')
-    const { computeBlurPosition } = await import('../../src/main/utils/windowBlur')
-    // 显示器从 x=2560 开始，窗口在其内偏移 100：56 - 100 = -44
-    expect(computeBlurPosition({ x: 2660, y: 60 }, { x: 2560, y: 0 }, 56)).toEqual({
-      positionX: -44,
-      positionY: -4
-    })
+  it('半径裁剪到可调范围，显式关闭时保持关闭', async () => {
+    const { normalizeWindowBlurSettings, MAX_WINDOW_BLUR_RADIUS, MIN_WINDOW_BLUR_RADIUS } =
+      await import('@shared/windowBlur')
+    expect(normalizeWindowBlurSettings({ radius: 1000 }).radius).toBe(MAX_WINDOW_BLUR_RADIUS)
+    expect(normalizeWindowBlurSettings({ radius: 1 }).radius).toBe(MIN_WINDOW_BLUR_RADIUS)
+    expect(normalizeWindowBlurSettings({ enabled: false }).enabled).toBe(false)
+  })
+})
+
+describe('shouldRefreshWindowBlur', () => {
+  it('尺寸、可见性或主题变化都需要重新截屏', async () => {
+    const { shouldRefreshWindowBlur } = await import('@shared/windowBlur')
+    const base = { visible: true, width: 800, height: 61, dark: true }
+    expect(shouldRefreshWindowBlur(base, { ...base })).toBe(false)
+    expect(shouldRefreshWindowBlur(base, { ...base, width: 900 })).toBe(true)
+    expect(shouldRefreshWindowBlur(base, { ...base, height: 400 })).toBe(true)
+    expect(shouldRefreshWindowBlur(base, { ...base, dark: false })).toBe(true)
+    expect(shouldRefreshWindowBlur(base, { ...base, visible: false })).toBe(true)
   })
 })
 
@@ -109,5 +123,217 @@ describe('isWindowBlurSupported', () => {
     setPlatform('win32')
     const { isWindowBlurSupported } = await import('../../src/main/utils/windowBlur')
     expect(isWindowBlurSupported()).toBe(false)
+  })
+})
+
+describe('applyWindowBlurOnShow', () => {
+  /**
+   * 构造足够支撑截屏流程的窗口替身，并记录 hide 调用时刻的可见状态。
+   * @param visible 初始是否可见
+   * @returns 窗口替身与调用记录
+   */
+  function createWindow(visible: boolean): {
+    window: Electron.BrowserWindow
+    calls: string[]
+  } {
+    const calls: string[] = []
+    const send = vi.fn()
+    const window = {
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      isMinimized: () => false,
+      hide: vi.fn(() => {
+        calls.push('hide')
+        visible = false
+      }),
+      show: vi.fn(() => {
+        calls.push('show')
+        visible = true
+      }),
+      getBounds: () => ({ x: 300, y: 200, width: 800, height: 61 }),
+      getContentSize: () => [800, 61],
+      webContents: { isDestroyed: () => false, isLoading: () => false, send }
+    } as unknown as Electron.BrowserWindow
+    return { window, calls }
+  }
+
+  it('窗口可见时先隐藏、等合成器撤销后才截屏，最后不自行显示', async () => {
+    setPlatform('linux')
+    const { desktopCapturer } = await import('electron')
+    const thumbnail = {
+      isEmpty: () => false,
+      getSize: () => ({ width: 1024, height: 576 }),
+      toJPEG: () => Buffer.from('jpeg')
+    }
+    vi.mocked(desktopCapturer.getSources).mockResolvedValue([
+      { display_id: '1', id: 'screen:1:0', thumbnail }
+    ] as never)
+    const { screen } = await import('electron')
+    vi.mocked(screen.getDisplayMatching).mockReturnValue({
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      size: { width: 1920, height: 1080 },
+      scaleFactor: 1
+    } as never)
+
+    const { applyWindowBlurOnShow } = await import('../../src/main/utils/windowBlur')
+    const { window, calls } = createWindow(true)
+    // 高不透明度（65%）也必须保留毛玻璃：只有完全不透明才该跳过截屏。
+    const settings = (): {
+      windowBlur: { enabled: boolean; radius: number }
+      macWindowBackground: { dark: string }
+    } => ({
+      windowBlur: { enabled: true, radius: 18 },
+      macWindowBackground: { dark: '#303133a6' }
+    })
+
+    await applyWindowBlurOnShow(window, settings)
+
+    // 关键顺序：先隐藏才允许截屏，且截屏时窗口必须已经不可见。
+    expect(calls).toEqual(['hide'])
+    expect(window.show).not.toHaveBeenCalled()
+    expect(desktopCapturer.getSources).toHaveBeenCalled()
+    // 快照携带截屏那一刻的窗口屏幕坐标，渲染层据此对齐。
+    expect(window.webContents.send).toHaveBeenCalledWith(
+      'update-window-blur',
+      expect.objectContaining({
+        windowX: 300,
+        windowY: 200,
+        backgroundWidth: 1920,
+        backgroundHeight: 1080,
+        radius: 18
+      }),
+      expect.any(Number)
+    )
+  })
+
+  it('模糊关闭时不下发快照，只清除背景', async () => {
+    setPlatform('linux')
+    const { desktopCapturer } = await import('electron')
+    vi.mocked(desktopCapturer.getSources).mockClear()
+
+    const { applyWindowBlurOnShow } = await import('../../src/main/utils/windowBlur')
+    const { window } = createWindow(false)
+    await applyWindowBlurOnShow(window, () => ({
+      windowBlur: { enabled: false, radius: 18 }
+    }))
+
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+    expect(window.webContents.send).toHaveBeenCalledWith(
+      'update-window-blur',
+      null,
+      expect.any(Number)
+    )
+  })
+})
+
+describe('isWindowInsideBlurCoverage', () => {
+  it('窗口完整落在快照覆盖区域内时为 true', async () => {
+    const { isWindowInsideBlurCoverage } = await import('@shared/windowBlur')
+    const coverage = { left: -72, top: -72, right: 1992, bottom: 1152 }
+    expect(isWindowInsideBlurCoverage({ x: 0, y: 0, width: 800, height: 61 }, coverage)).toBe(true)
+    expect(isWindowInsideBlurCoverage({ x: 1100, y: 1000, width: 800, height: 61 }, coverage)).toBe(
+      true
+    )
+  })
+
+  it('拖到另一块显示器后不再覆盖，返回 false', async () => {
+    const { isWindowInsideBlurCoverage } = await import('@shared/windowBlur')
+    const coverage = { left: -72, top: -72, right: 1992, bottom: 1152 }
+    // 第二块屏从 x=1920 开始：窗口右缘已超出快照覆盖范围
+    expect(isWindowInsideBlurCoverage({ x: 2000, y: 300, width: 800, height: 61 }, coverage)).toBe(
+      false
+    )
+  })
+})
+
+describe('handleWindowMoved', () => {
+  /**
+   * 构造可见窗口替身，可切换所在显示器。
+   * @returns 窗口替身与显示器切换函数
+   */
+  function setup(): {
+    window: Electron.BrowserWindow
+    moveTo: (displayId: number, x: number) => void
+    getSources: ReturnType<typeof vi.fn>
+  } {
+    setPlatform('linux')
+    let displayId = 1
+    let x = 300
+    const bounds = (): Electron.Rectangle => ({ x, y: 200, width: 800, height: 61 })
+    let visible = false
+    const window = {
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      isMinimized: () => false,
+      hide: () => {
+        visible = false
+      },
+      getBounds: bounds,
+      getContentSize: () => [800, 61],
+      webContents: { isDestroyed: () => false, isLoading: () => false, send: vi.fn() }
+    } as unknown as Electron.BrowserWindow
+    return {
+      window,
+      show: () => {
+        visible = true
+      },
+      moveTo: (nextId, nextX) => {
+        displayId = nextId
+        x = nextX
+      },
+      getSources: { displayId: () => displayId } as never
+    }
+  }
+
+  it('跨到另一块显示器后重新截屏', async () => {
+    const { screen, desktopCapturer } = await import('electron')
+    const ctx = setup()
+    vi.mocked(screen.getDisplayMatching).mockImplementation(
+      () =>
+        ({
+          id: ctx.getSources.displayId(),
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          size: { width: 1920, height: 1080 },
+          scaleFactor: 1
+        }) as never
+    )
+    vi.mocked(desktopCapturer.getSources).mockResolvedValue([
+      {
+        display_id: '1',
+        id: 'screen:1:0',
+        thumbnail: {
+          isEmpty: () => false,
+          getSize: () => ({ width: 1024, height: 576 }),
+          toJPEG: () => Buffer.from('jpeg')
+        }
+      }
+    ] as never)
+
+    const { applyWindowBlurOnShow, handleWindowMoved } =
+      await import('../../src/main/utils/windowBlur')
+    const settings = (): { windowBlur: { enabled: boolean; radius: number } } => ({
+      windowBlur: { enabled: true, radius: 18 }
+    })
+    await applyWindowBlurOnShow(ctx.window, settings)
+    ctx.show()
+    vi.mocked(desktopCapturer.getSources).mockClear()
+
+    // 同一块显示器内移动：只需平移背景，不重新截屏。
+    ctx.moveTo(1, 500)
+    handleWindowMoved(ctx.window, settings)
+    // 拖动期间每个 move 都推送真实位置，渲染层据此逐帧跟随，避免背景落后于窗口。
+    expect(ctx.window.webContents.send).toHaveBeenCalledWith(
+      'update-window-blur-position',
+      expect.objectContaining({ x: 500, y: 200 })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+
+    // 跨到另一块显示器：旧快照不再覆盖窗口，必须重新截屏。
+    ctx.moveTo(2, 2200)
+    handleWindowMoved(ctx.window, settings)
+    await new Promise((resolve) => setTimeout(resolve, 260))
+    expect(desktopCapturer.getSources).toHaveBeenCalled()
   })
 })

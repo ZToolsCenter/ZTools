@@ -40,9 +40,9 @@
   background-color: #f4f4f4;
 }
 
-/* Linux 没有系统窗口材质：使用与主题一致的实色，避免 36% 透明色叠在默认白底上导致文字发灰 */
+/* Linux 没有系统窗口材质：标题栏用与正文一致的半透明叠色，不再遮挡毛玻璃 */
 .os-linux {
-  --titlebar-bg: #f4f4f4;
+  --titlebar-bg: var(--window-background-light, #f4f4f4a6);
 }
 
 /* 暗色模式 */
@@ -83,9 +83,9 @@
     background-color: #303133;
   }
 
-  /* Linux 暗色模式同样使用实色，避免透明色叠在白色窗口底上让文字发灰。 */
+  /* Linux 暗色模式下标题栏同样用半透明叠色。 */
   .os-linux {
-    --titlebar-bg: #303133;
+    --titlebar-bg: var(--window-background-dark, #303133a6);
   }
 }
 
