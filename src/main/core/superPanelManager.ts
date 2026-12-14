@@ -26,7 +26,7 @@ import { getCommandService, registerCommandHost } from './commands/runtime'
 import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandService'
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
-import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
+import { applyWindowBlurOnShow, clearWindowBlur, handleWindowMoved } from '../utils/windowBlur'
 
 // 超级面板窗口尺寸
 const SUPER_PANEL_WIDTH = 250
@@ -495,10 +495,17 @@ class SuperPanelManager extends MainWindowClient {
     // 只跟踪真正的显示与隐藏，忽略 macOS 迁移 Space 时的临时切换。
     win.on('hide', () => {
       if (!this.isPreparingMacSpace) this.sleep.hide()
+      // Linux：隐藏后释放本面板的快照，不给下一次唤出留下过期的画面。
+      if (platform.isLinux) clearWindowBlur(win)
     })
     win.on('show', () => {
       if (!this.isPreparingMacSpace) this.sleep.reset()
     })
+
+    // Linux 毛玻璃：面板被拖到其它显示器时按新屏幕重新截屏。
+    if (platform.isLinux) {
+      win.on('move', () => handleWindowMoved(win, () => databaseAPI.dbGet('settings-general')))
+    }
 
     // 失去焦点时关闭
     win.on('blur', () => {
@@ -594,9 +601,9 @@ class SuperPanelManager extends MainWindowClient {
       this.isPreparingMacSpace = false
     }
     if (win.isDestroyed()) return
-    // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
+    // Linux：透明窗口先显示，随后截取桌面作为毛玻璃背景，避免截到面板自身。
     if (platform.isLinux) {
-      void this.showPanelWindowWithBlur(win)
+      this.showPanelWindowWithBlur(win)
       return
     }
     win.show()
@@ -604,19 +611,16 @@ class SuperPanelManager extends MainWindowClient {
   }
 
   /**
-   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示超级面板。
+   * Linux 半透明背景：面板隐藏时先截取它下方的桌面（含刚收起的主窗口），再显示面板。
    * @param win 超级面板窗口
-   * @returns 显示流程结束后 resolve 的 Promise
+   * @returns 无返回值
    */
-  private async showPanelWindowWithBlur(win: BrowserWindow): Promise<void> {
-    try {
-      await applyWindowBlurBeforeShow(win)
-    } catch (error) {
-      console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
-    }
-    if (win.isDestroyed()) return
-    win.show()
-    win.focus()
+  private showPanelWindowWithBlur(win: BrowserWindow): void {
+    void applyWindowBlurOnShow(win, () => databaseAPI.dbGet('settings-general')).then(() => {
+      if (win.isDestroyed()) return
+      win.show()
+      win.focus()
+    })
   }
 
   /**

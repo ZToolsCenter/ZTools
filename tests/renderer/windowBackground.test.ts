@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { getDefaultWindowBackground, normalizeWindowBackground } from '@shared/windowBackground'
 
 describe('getDefaultWindowBackground', () => {
-  it('Linux 默认使用不透明实色，由透明窗口和用户 alpha 共同实现半透明', () => {
+  it('Linux 默认半透明，透明窗口才能透出模糊后的桌面', () => {
     expect(getDefaultWindowBackground('linux')).toEqual({
-      light: '#f4f4f4ff',
-      dark: '#303133ff'
+      light: '#f4f4f4a6',
+      dark: '#303133a6'
     })
   })
 
