@@ -6,8 +6,42 @@ import { pipeline } from 'node:stream/promises'
 import ffmpegDownloadHtml from '../../../resources/ffmpeg.html?asset'
 import { getExtendsPath } from './appData/appDataPaths'
 import { getFFmpegPackage, unpackFFmpegPackage } from './ffmpegPackage'
+import type { FFmpegWorkerInput } from './ffmpegWorker'
+import createFFmpegWorker from './ffmpegWorker?nodeWorker'
 
 const DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
+const UNPACK_TIMEOUT_MS = 5 * 60_000
+
+/**
+ * 将 Windows 的校验和 XZ 解码交给一次性线程，退出后再允许发布或清理文件。
+ * @param input 已下载的安装包、校验信息和本次暂存目录。
+ * @returns 线程退出后可供验证的程序路径。
+ * @throws 解包失败、线程异常退出或超时时抛错。
+ */
+function unpackInWorker(input: FFmpegWorkerInput): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const worker = createFFmpegWorker({ workerData: input })
+    let result: string | Error | undefined
+    const timeout = setTimeout(() => {
+      result = new Error('FFmpeg 解包超时')
+      void worker.terminate()
+    }, UNPACK_TIMEOUT_MS)
+
+    // 等待退出而不是收到消息就清理，防止 Windows 上仍有文件句柄未关闭。
+    worker.once('message', (value: string | Error) => {
+      result ??= value
+    })
+    worker.once('error', (error) => {
+      result = error
+    })
+    worker.once('exit', (code) => {
+      clearTimeout(timeout)
+      if (result instanceof Error) reject(result)
+      else if (code !== 0 || !result) reject(new Error(`FFmpeg 解包线程异常退出 (${code})`))
+      else resolve(result)
+    })
+  })
+}
 
 class FFmpegManager {
   private downloadWindow: BrowserWindow | null = null
@@ -68,7 +102,12 @@ class FFmpegManager {
       await this.streamDownload(archive.url, downloadPath)
 
       this.updateProgressText('正在校验并解包 FFmpeg…')
-      const executable = await unpackFFmpegPackage(archive, downloadPath, stagingDir)
+      // Windows 的 WASM 解码会占用 CPU，macOS 沿用异步 gzip 流。
+      const executable = archive.entry
+        ? await unpackInWorker({ archive, archivePath: downloadPath, stagingDir })
+        : await unpackFFmpegPackage(archive, downloadPath, stagingDir)
+
+      // 只有可实际运行的二进制才会替换正式文件。
       if (process.platform !== 'win32') await fs.chmod(executable, 0o755)
       await this.verifyFFmpegBinary(executable)
       await fs.rename(executable, ffmpegPath)

@@ -68,6 +68,7 @@
     "uiohook-napi": "^1.5.4",
     "winreg": "^1.2.5",
     "ws": "^8.20.0",
+    "xz-decompress": "0.2.3",
     "yaml": "^2.8.2"
   },
   "devDependencies": {
