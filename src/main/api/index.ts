@@ -114,7 +114,11 @@ class APIManager {
   public init(mainWindow: BrowserWindow, pluginManager: PluginManager): void {
     this.pluginManager = pluginManager
 
-    const currentWindow = () => windowManager.getMainWindow()
+    /**
+     * 提供窗口管理器当前可用的宿主窗口。
+     * @returns 当前主窗口，销毁后返回 null。
+     */
+    const currentWindow = (): BrowserWindow | null => windowManager.getMainWindow()
 
     // 初始化共享API
     databaseAPI.init(pluginManager)
@@ -136,7 +140,6 @@ class APIManager {
     settingsAPI.init(currentWindow, pluginManager)
     storageAPI.init()
     systemAPI.init(currentWindow)
-    systemSettingsAPI.init()
     syncAPI.init(currentWindow, pluginManager)
     localShortcutsAPI.init(currentWindow)
     localShortcutsAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
@@ -231,6 +234,8 @@ class APIManager {
       },
       mainWindow.webContents
     )
+    // 静态目录先可用，本机索引加载完成后重新发布搜索快照。
+    systemSettingsAPI.init(() => commandService.invalidate())
     appsAPI.setCatalogProvider(
       () => commandService.getCatalog(),
       () => commandService.invalidate()

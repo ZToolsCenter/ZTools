@@ -14,11 +14,13 @@ import {
 import { UwpManager } from '../../core/native'
 import { pluginFeatureAPI } from '../plugin/feature'
 import databaseAPI from '../shared/database'
-import { WINDOWS_SETTINGS } from '../../core/systemSettings/windowsSettings.js'
+import { launchWindowsSettingTarget } from '../../core/commandLauncher/windowsLauncher'
+import { INDEXED_SETTING_PREFIX } from '../../core/systemSettings/windowsSettingsCatalog'
+import { systemSettingsAPI } from './systemSettings'
 import { executeSystemCommand } from './systemCommands'
 import { findCommandIndex, filterOutCommand, hasCommand } from './commandMatchers'
 import { shouldKeepMainWindowHiddenForLaunch, type PluginLaunchSource } from '@shared/pluginLaunch'
-import type { CommandCatalog } from '../../../shared/commandService'
+import type { CommandCatalogListing } from '../../core/commands/catalogRead'
 
 /**
  * 上次匹配状态接口
@@ -45,7 +47,7 @@ interface UwpAppsScanResult {
  * 应用管理API - 主程序专用
  */
 export class AppsAPI extends MainWindowClient {
-  private catalogProvider?: () => Promise<CommandCatalog>
+  private catalogProvider?: () => Promise<CommandCatalogListing>
   private catalogInvalidator?: () => void
 
   /**
@@ -54,7 +56,10 @@ export class AppsAPI extends MainWindowClient {
    * @param invalidate 目录来源变化回调
    * @returns 无返回值
    */
-  public setCatalogProvider(provider: () => Promise<CommandCatalog>, invalidate: () => void): void {
+  public setCatalogProvider(
+    provider: () => Promise<CommandCatalogListing>,
+    invalidate: () => void
+  ): void {
     this.catalogProvider = provider
     this.catalogInvalidator = invalidate
   }
@@ -804,7 +809,11 @@ export class AppsAPI extends MainWindowClient {
             }
             return
           }
-          // 统一走 launchApp（内部处理 uwp: / 协议链接 / 普通应用等）
+          // 索引入口只能使用主进程已验证的目标，失效时不回退到通用命令执行。
+          const target = systemSettingsAPI.getLaunchTarget(appPath)
+          if (target) return launchWindowsSettingTarget(target)
+          if (appPath.startsWith(INDEXED_SETTING_PREFIX))
+            throw new Error('此 Windows 设置当前不可用')
           await launchApp(appPath, confirmDialog)
         })()
 
@@ -981,15 +990,18 @@ export class AppsAPI extends MainWindowClient {
         } else {
           // 如果不是普通应用，尝试从系统设置中查找
           if (process.platform === 'win32') {
-            const setting = WINDOWS_SETTINGS.find((s: any) => s.uri === appPath)
+            const setting = systemSettingsAPI.findSetting(appPath, cmdName)
 
             if (setting) {
               appInfo = {
                 name: cmdName || setting.name,
                 path: setting.uri,
                 icon: setting.icon,
-                type: 'system-setting',
-                category: setting.category
+                type: 'direct',
+                subType: 'system-setting',
+                settingUri: setting.uri,
+                category: setting.category,
+                confirmDialog: setting.confirmDialog
               }
             }
           }

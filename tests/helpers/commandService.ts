@@ -2,6 +2,7 @@ import { vi } from 'vitest'
 import { CommandService } from '../../src/main/core/commands/service'
 import { CommandSearchEngine } from '../../src/main/core/commands/engine'
 import { buildCommandCatalog } from '../../src/main/core/commands/catalog'
+import { readCommandCatalog } from '../../src/main/core/commands/catalogRead'
 import type { CommandCatalogInput } from '../../src/shared/commandService'
 import type { CommandServiceDependencies } from '../../src/main/core/commands/service'
 
@@ -50,8 +51,9 @@ export function commandServiceFixture(
   const worker: CommandServiceDependencies['worker'] = {
     publish: vi.fn(async (data) => {
       engine = new CommandSearchEngine(buildCommandCatalog(data))
-      return engine.catalog
     }),
+    readCatalog: async (operation) =>
+      structuredClone(readCommandCatalog(engine.catalog, operation)),
     query: vi.fn(async (request, state) => engine.query(request, state)),
     validateCommand: vi.fn(async (ruleId, context) => engine.validateCommand(ruleId, context))
   }

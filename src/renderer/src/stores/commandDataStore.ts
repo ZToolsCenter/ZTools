@@ -26,7 +26,10 @@ export type SearchResult = Command
  */
 function decorate(command: Command): Command {
   if (command.path === 'special:last-match') return { ...command, icon: arrowBackwardIcon }
-  if (command.subType === 'system-setting') return { ...command, icon: settingsFillIcon }
+  // 保留 Windows 索引提供的图标，旧历史记录和无图标项使用内置资源。
+  if (!command.icon && (command.subType === 'system-setting' || command.settingUri)) {
+    return { ...command, icon: settingsFillIcon }
+  }
   return command
 }
 

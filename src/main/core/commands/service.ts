@@ -2,13 +2,13 @@ import {
   emptyCommandSearchResult,
   getRecommendationPinKey,
   type Command,
-  type CommandCatalog,
   type CommandCatalogInput,
   type CommandContext,
   type CommandExecutionRequest,
   type CommandExecutionResult,
   type CommandHomeState,
   type CommandMatchContext,
+  type CommandMatchResult,
   type CommandRankState,
   type CommandSearchRequest,
   type CommandSearchResult,
@@ -18,12 +18,13 @@ import {
   type RecommendationOperation
 } from '../../../shared/commandService'
 import type { SearchWorkerClient } from './workerClient'
+import type { CatalogReadInput, CatalogReadResult, CommandCatalogListing } from './catalogRead'
 import { applyPanelMutation, normalizePanelState } from './panelState'
 import type { PanelMutation, PanelMutationResult } from '../../../shared/commandService'
 import { normalizeSearchText } from './searchNormalization'
 
 export interface CommandServiceDependencies {
-  worker: Pick<SearchWorkerClient, 'publish' | 'query' | 'validateCommand'>
+  worker: Pick<SearchWorkerClient, 'publish' | 'query' | 'validateCommand' | 'readCatalog'>
   sources: () => Promise<CommandCatalogInput>
   read: (key: string) => any
   write: (key: string, value: any) => void
@@ -45,7 +46,6 @@ interface SearchSession {
  * 主进程指令业务入口，按调用方隔离查询、动态回调及启动上下文。
  */
 export class CommandService {
-  private catalog: CommandCatalog = { commands: [], rules: [], canonical: [], plugins: [] }
   private catalogGeneration = 0
   private dirty = true
   private building: Promise<void> | undefined
@@ -91,9 +91,9 @@ export class CommandService {
       while (this.dirty) {
         const generation = this.catalogGeneration
         const input = await this.dependencies.sources()
-        const catalog = await this.dependencies.worker.publish(input)
+        await this.dependencies.worker.publish(input)
+        // 只有当前版本的索引就绪时才结束重建。
         if (generation !== this.catalogGeneration) continue
-        this.catalog = catalog
         this.dirty = false
       }
     })()
@@ -101,6 +101,24 @@ export class CommandService {
       await this.building
     } finally {
       this.building = undefined
+    }
+  }
+
+  /**
+   * 从当前目录读取所需数据，目录换代时丢弃旧响应。
+   * @param operation 目录视图或查找条件
+   * @returns 当前目录版本的读取结果
+   * @throws 线程读取或目录构建失败时抛错
+   */
+  private async readCatalog<T extends CatalogReadInput>(
+    operation: T
+  ): Promise<CatalogReadResult<T>> {
+    for (;;) {
+      await this.ensureCatalog()
+      if (this.dirty) continue
+      const generation = this.catalogGeneration
+      const result = await this.dependencies.worker.readCatalog(operation)
+      if (generation === this.catalogGeneration) return result
     }
   }
 
@@ -165,7 +183,7 @@ export class CommandService {
   }
 
   /**
-   * 查询静态结果并分别流式发布动态插件结果。
+   * 使用最新目录查询静态结果，仅为仍有效的输入流式发布动态插件结果。
    * @param owner 调用方身份，由主进程提供
    * @param request 查询和完整输入快照
    * @param update 动态结果通知适配器
@@ -183,27 +201,33 @@ export class CommandService {
     clearTimeout(previous?.timer)
     const session: SearchSession = {
       requestId: request.requestId,
-      request: structuredClone(request),
-      update
+      request: structuredClone(request)
     }
     this.sessions.set(key, session)
     try {
-      await this.ensureCatalog()
-      // 等待目录期间可能已有更新的输入，失效任务不再进入 Worker 队列。
-      if (!this.current(key, session)) return emptyCommandSearchResult(request)
-      const generation = this.catalogGeneration
-      const matches = await this.dependencies.worker.query(
-        {
-          target: session.request.target,
-          context: this.matchContext(session.request.context),
-          intent: session.request.intent,
-          showRecommendations: session.request.showRecommendations,
-          includeMainPush: !!update && (!request.intent || request.intent === 'search')
-        },
-        this.rankState()
-      )
-      if (!this.current(key, session) || generation !== this.catalogGeneration)
-        return emptyCommandSearchResult(request)
+      let matches: CommandMatchResult
+      for (;;) {
+        await this.ensureCatalog()
+        // 等待目录期间可能已有更新的输入，失效任务不再进入 Worker 队列。
+        if (this.sessions.get(key) !== session) return emptyCommandSearchResult(request)
+        if (this.dirty) continue
+        const generation = this.catalogGeneration
+        matches = await this.dependencies.worker.query(
+          {
+            target: session.request.target,
+            context: this.matchContext(session.request.context),
+            intent: session.request.intent,
+            showRecommendations: session.request.showRecommendations,
+            includeMainPush: !!update && (!request.intent || request.intent === 'search')
+          },
+          this.rankState()
+        )
+        // 后台扫描可能在查询期间更新目录。只重查仍在显示的输入，不发布旧快照。
+        if (this.sessions.get(key) !== session) return emptyCommandSearchResult(request)
+        if (generation === this.catalogGeneration) break
+      }
+      // 订阅只绑定最终快照，不复用目录换代时已撤销的动态回调。
+      session.update = update
       const result = { ...matches, sessionId: request.sessionId, requestId: request.requestId }
       session.result = result
       const snapshots = this.snapshots.get(key) || new Map<number, SearchSession>()
@@ -390,11 +414,6 @@ export class CommandService {
               ...session.result.mainPushCandidates
             ].find((item) => item.resultId === request.resultId)
           : request.command
-      const available = [
-        ...this.catalog.commands,
-        ...this.catalog.rules,
-        ...this.catalog.canonical
-      ].filter((item) => !item.disabled)
       const context = structuredClone(
         session?.request.context ||
           request.context || {
@@ -414,29 +433,14 @@ export class CommandService {
         if (targets.size > 1)
           return { success: false, error: '多个指令同名，请使用「插件名称/指令名称」精确指定' }
         command = exact.panelResults[0]
-      } else {
-        // 旧面板把缺省功能代码保存为空字符串，与目录中的缺省值视为同一身份。
-        command =
-          available.find(
-            (item) =>
-              selected &&
-              (selected.ruleId
-                ? item.ruleId === selected.ruleId && item.name === selected.name
-                : item.path === selected.path &&
-                  (item.featureCode || '') === (selected.featureCode || '') &&
-                  item.name === selected.name)
-          ) ||
-          (selected?.ruleId
-            ? available.find((item) => item.ruleId === selected.ruleId)
-            : undefined) ||
-          (!request.resultId && selected
-            ? available.find(
-                (item) =>
-                  item.path === selected.path &&
-                  (item.featureCode || '') === (selected.featureCode || '')
-              )
-            : undefined)
-        if (!command && selected?.type === 'file')
+      } else if (selected) {
+        // 只取当前目录中仍可用的目标，再按原搜索上下文校验匹配型指令。
+        command = await this.readCatalog({
+          type: 'resolve',
+          selected,
+          allowFeatureFallback: !request.resultId
+        })
+        if (!command && selected.type === 'file')
           command = this.state().history.find(
             (item) => item.type === 'file' && item.path === selected.path
           )
@@ -516,77 +520,44 @@ export class CommandService {
   }
 
   /**
-   * 将旧持久化名称恢复为当前目录项，路径升级和别名删除不丢失操作身份。
-   * @param records 持久化指令
-   * @returns 当前可用的显示指令
-   */
-  private reconcile(records: Command[]): Command[] {
-    const available = [
-      ...this.catalog.commands,
-      ...this.catalog.rules,
-      ...this.catalog.canonical
-    ].filter((item) => !item.disabled)
-    return records.flatMap<Command>((record) => {
-      if (record.path === 'special:last-match') return [{ ...record, type: 'builtin' as const }]
-      if (record.type === 'file') return [record]
-      const same = (item: Command): boolean =>
-        record.type === 'plugin'
-          ? (record.pluginName
-              ? item.pluginName === record.pluginName
-              : item.path === record.path) && item.featureCode === record.featureCode
-          : item.path === record.path
-      const command =
-        available.find((item) => same(item) && item.name === record.name) || available.find(same)
-      return command ? [{ ...command, persistedName: record.name }] : []
-    })
-  }
-
-  /**
-   * 返回经过目录校验的历史、固定与推荐置顶快照。
+   * 返回经过当前目录校验的历史、固定与推荐置顶快照。
    * @returns 主页状态
+   * @throws 目录构建或主页指令读取失败时抛错
    */
   async getHome(): Promise<CommandHomeState> {
-    await this.ensureCatalog()
+    // 先迁移旧面板身份，再向搜索线程批量恢复持久化记录。
     this.getPanelState()
-    const state = this.state()
-    const panel = state.superPanelPinned.flatMap((item) => {
-      if (!item.isFolder) return this.reconcile([item])
-      const items = this.reconcile(item.items || [])
-      return items.length > 1 ? [{ ...item, items }] : items
-    })
-    return structuredClone({
-      history: this.reconcile(state.history),
-      pinned: this.reconcile(state.pinned),
-      superPanelPinned: panel,
-      recommendationPins: state.recommendationPins
-    })
+    for (;;) {
+      const state = this.state()
+      const { history, pinned, superPanelPinned } = state
+      const records = await this.readCatalog({
+        type: 'home',
+        records: { history, pinned, superPanelPinned }
+      })
+      // 异步读取期间发生的状态变更应反映在本次主页快照中。
+      if (state === this.userState) {
+        return { ...records, recommendationPins: structuredClone(state.recommendationPins) }
+      }
+    }
   }
 
   /**
-   * 提供设置页需要的原始指令，搜索 UI 无需拿到完整索引。
-   * @returns 完整目录快照
+   * 按需读取设置页需要的原始指令及插件信息。
+   * @returns 原始指令和插件列表
+   * @throws 目录构建或读取失败时抛错
    */
-  async getCatalog(): Promise<CommandCatalog> {
-    await this.ensureCatalog()
-    return structuredClone(this.catalog)
+  getCatalog(): Promise<CommandCatalogListing> {
+    return this.readCatalog({ type: 'listing' })
   }
 
   /**
    * 精确预解析快捷键名称，不执行第三方规则或剪贴板操作。
    * @param target 配置的名称
    * @returns 可能命中的可用目录表示
+   * @throws 目录构建或读取失败时抛错
    */
-  async getTargetCandidates(target: string): Promise<Command[]> {
-    await this.ensureCatalog()
-    const parts = target.split('/').map((part) => part.trim())
-    return [...this.catalog.commands, ...this.catalog.rules].filter(
-      (item) =>
-        !item.disabled &&
-        (parts.length === 2
-          ? (item.pluginName === parts[0] || item.pluginTitle === parts[0]) &&
-            item.name === parts[1]
-          : item.name === parts[0])
-    )
+  getTargetCandidates(target: string): Promise<Command[]> {
+    return this.readCatalog({ type: 'candidates', target })
   }
 
   /**
