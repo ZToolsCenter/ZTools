@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { PanelMutation } from '../../../shared/commandService'
+import { getPanelItemKey, type PanelMutation } from '../../../shared/commandService'
 
 /**
  * 生成与面板显示一致的项目身份。
@@ -7,7 +7,7 @@ import type { PanelMutation } from '../../../shared/commandService'
  * @returns 稳定项目键
  */
 export function panelItemKey(item: any): string {
-  return item.isFolder ? `folder-${item.id}` : `${item.path}-${item.featureCode || ''}-${item.name}`
+  return getPanelItemKey(item)
 }
 
 /**
@@ -52,6 +52,31 @@ export function normalizePanelState(items: any[]): any[] {
  */
 export function applyPanelMutation(items: any[], operation: PanelMutation): any[] {
   const next = normalizePanelState(items)
+  // 新增操作不要求源项已存在，先完成校验与插入再交给统一归一化。
+  if (operation.action === 'add') {
+    const item = operation.item
+    if (!item || item.isFolder || typeof item.path !== 'string' || typeof item.name !== 'string')
+      throw new Error('面板指令无效或存在嵌套文件夹')
+    // 固定项按统一身份键去重，兼容文件夹内与顶层拓扑。
+    const key = panelItemKey(item)
+    const exists = next.some((entry) => {
+      const children = entry.isFolder ? entry.items || [] : [entry]
+      return children.some((child: any) => panelItemKey(child) === key)
+    })
+    if (exists) throw new Error('同一指令不能重复固定')
+    if (operation.containerKey) {
+      const container = next.find((entry) => panelItemKey(entry) === operation.containerKey)
+      if (!container?.isFolder) throw new Error('目标文件夹不存在')
+      const before = container.items.findIndex(
+        (child: any) => panelItemKey(child) === operation.beforeKey
+      )
+      container.items.splice(before < 0 ? container.items.length : before, 0, { ...item })
+    } else {
+      const before = next.findIndex((entry) => panelItemKey(entry) === operation.beforeKey)
+      next.splice(before < 0 ? next.length : before, 0, { ...item })
+    }
+    return normalizePanelState(next)
+  }
   const key = operation.action === 'move' ? operation.sourceKey : operation.key
   let sourceFolder: any
   let source: any
