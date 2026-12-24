@@ -45,7 +45,7 @@ body::-webkit-scrollbar {
 
 /* Linux 使用透明窗口，正文叠色随用户设置的明暗背景色与不透明度变化。 */
 .os-linux:root {
-  --bg-color: var(--window-background-light, #f4f4f4ff);
+  --bg-color: var(--window-background-light, #f4f4f4a6);
 }
 
 /* Linux 透明窗口：body 让位给模糊层与着色层，着色层承载 RGBA 叠色。 */
@@ -148,7 +148,7 @@ body::-webkit-scrollbar {
 
   /* Linux 暗色模式下正文叠色同样跟随用户设置。 */
   .os-linux:root {
-    --bg-color: var(--window-background-dark, #303133ff);
+    --bg-color: var(--window-background-dark, #303133a6);
   }
 
   /* Windows 暗色模式下根据 data-material 属性应用不同材质样式 */

@@ -26,7 +26,7 @@ import { getCommandService, registerCommandHost } from './commands/runtime'
 import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandService'
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
-import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
+import { applyWindowBlurOnShow, clearWindowBlur, handleWindowMoved } from '../utils/windowBlur'
 import { recordWindowHide, recordWindowShow } from './screenCapture'
 
 // 超级面板窗口尺寸
@@ -560,9 +560,9 @@ class SuperPanelManager extends MainWindowClient {
       win.loadFile(getRendererPath('super-panel.html'))
     }
 
-    // 窗口加载完成后显示
+    // 首帧就绪后进入显示流程，Linux 还需等待页面加载和背景快照。
     win.once('ready-to-show', () => {
-      this.showPanelWindow(win)
+      void this.showPanelWindow(win)
     })
 
     // 只跟踪真正的显示与隐藏，忽略 macOS 迁移 Space 时的临时切换。
@@ -570,10 +570,17 @@ class SuperPanelManager extends MainWindowClient {
       // 面板自身失焦或被代码隐藏后截取时，强制取新帧避免残影。
       recordWindowHide(win)
       if (!this.isPreparingMacSpace) this.sleep.hide()
+      // Linux：隐藏后释放本面板的快照，不给下一次唤出留下过期的画面。
+      if (platform.isLinux) clearWindowBlur(win)
     })
     win.on('show', () => {
       if (!this.isPreparingMacSpace) this.sleep.reset()
     })
+
+    // Linux 毛玻璃：面板被拖到其它显示器时按新屏幕重新截屏。
+    if (platform.isLinux) {
+      win.on('move', () => handleWindowMoved(win, () => databaseAPI.dbGet('settings-general')))
+    }
 
     // 失去焦点时关闭
     win.on('blur', () => {
@@ -643,7 +650,7 @@ class SuperPanelManager extends MainWindowClient {
       // 复用已有窗口：更新位置并显示
       const { position } = this.adjustPosition(x, y)
       this.superPanelWindow.setPosition(position.x, position.y)
-      this.showPanelWindow(this.superPanelWindow)
+      void this.showPanelWindow(this.superPanelWindow)
     } else {
       // 创建新窗口
       this.superPanelWindow = this.createWindow(x, y)
@@ -652,11 +659,11 @@ class SuperPanelManager extends MainWindowClient {
 
   /**
    * 统一新建和缓存面板的 Space 迁移与显示，迁移期间不处理失焦隐藏。
-   * @param win 已完成加载且即将显示的超级面板。
-   * @returns 无返回值。
+   * @param win 即将显示的新建或缓存面板。
+   * @returns 面板显示或窗口已销毁后结束的 Promise。
    * @throws Electron 显示面板失败时抛出原始错误。
    */
-  private showPanelWindow(win: BrowserWindow): void {
+  private async showPanelWindow(win: BrowserWindow): Promise<void> {
     this.isPreparingMacSpace = true
     try {
       // 主窗口和超级面板使用同一策略，避免缓存面板停留在旧桌面。
@@ -669,29 +676,25 @@ class SuperPanelManager extends MainWindowClient {
       this.isPreparingMacSpace = false
     }
     if (win.isDestroyed()) return
-    // 记录首次显示时刻，供截图入口判断预抓帧是否早于该窗口出现。
-    recordWindowShow(win)
-    // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
     if (platform.isLinux) {
-      void this.showPanelWindowWithBlur(win)
-      return
-    }
-    win.show()
-    win.focus()
-  }
+      // ready-to-show 可能早于加载结束，此时毛玻璃逻辑会跳过首次截屏。
+      if (win.webContents.isLoading()) {
+        await new Promise<void>((resolve) => win.webContents.once('did-stop-loading', resolve))
+        if (win.isDestroyed()) return
+      }
 
-  /**
-   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示超级面板。
-   * @param win 超级面板窗口
-   * @returns 显示流程结束后 resolve 的 Promise
-   */
-  private async showPanelWindowWithBlur(win: BrowserWindow): Promise<void> {
-    try {
-      await applyWindowBlurBeforeShow(win)
-    } catch (error) {
-      console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
+      // 面板保持隐藏，避免 X11 将面板自身截入毛玻璃背景。
+      try {
+        await applyWindowBlurOnShow(win, () => databaseAPI.dbGet('settings-general'))
+      } catch (error) {
+        // 背景抓取失败时仍允许用户打开面板。
+        console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
+      }
+      if (win.isDestroyed()) return
     }
-    if (win.isDestroyed()) return
+
+    // 背景准备期间的预抓帧仍然干净，等到真正显示前再记录时刻。
+    recordWindowShow(win)
     win.show()
     win.focus()
   }

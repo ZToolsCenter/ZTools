@@ -36,6 +36,11 @@ import {
   normalizeWindowBackground,
   type WindowBackground
 } from '@shared/windowBackground'
+import {
+  MAX_WINDOW_BLUR_RADIUS,
+  MIN_WINDOW_BLUR_RADIUS,
+  normalizeWindowBlurSettings
+} from '@shared/windowBlur'
 
 const { success, error, info } = useToast()
 
@@ -338,6 +343,9 @@ const proxyUrl = ref('')
 
 let windowBackgroundDefaults = getDefaultWindowBackground(platform.value)
 const windowBackground = ref({ ...windowBackgroundDefaults })
+// Linux 毛玻璃：是否启用截屏模糊，以及模糊强度（CSS px）。
+const windowBlurEnabled = ref(true)
+const windowBlurRadius = ref(18)
 const windowBackgroundOptions = [
   { mode: 'light', label: '明亮模式窗口背景色' },
   { mode: 'dark', label: '暗黑模式窗口背景色' }
@@ -1153,6 +1161,31 @@ async function resetWindowBackground(mode: keyof WindowBackground): Promise<void
   await saveWindowBackground(mode, null)
 }
 
+/**
+ * 保存 Linux 毛玻璃开关与强度；已显示的主窗口会在主进程下一次截屏时按新值重画。
+ * @param options 变更项
+ * @returns 保存完成后结束的 Promise
+ */
+async function saveWindowBlur(options?: { enabled?: boolean; radius?: number }): Promise<void> {
+  if (options?.enabled !== undefined) windowBlurEnabled.value = options.enabled
+  if (options?.radius !== undefined) {
+    windowBlurRadius.value = Math.min(
+      MAX_WINDOW_BLUR_RADIUS,
+      Math.max(MIN_WINDOW_BLUR_RADIUS, Math.round(options.radius))
+    )
+  }
+  await saveSettings()
+}
+
+/**
+ * 提交模糊强度滑块，写入范围内取整后的半径。
+ * @param event 滑块变更事件
+ * @returns 保存完成后结束的 Promise
+ */
+async function changeWindowBlurRadius(event: Event): Promise<void> {
+  await saveWindowBlur({ radius: (event.target as HTMLInputElement).valueAsNumber })
+}
+
 // 处理托盘图标显示变化
 async function handleTrayIconChange(): Promise<void> {
   try {
@@ -1396,6 +1429,9 @@ async function loadSettings(): Promise<void> {
       ...windowBackgroundDefaults,
       ...normalizeWindowBackground(data?.macWindowBackground)
     }
+    const blurSettings = normalizeWindowBlurSettings(data?.windowBlur)
+    windowBlurEnabled.value = blurSettings.enabled
+    windowBlurRadius.value = blurSettings.radius
 
     if (data) {
       opacity.value = data.opacity ?? 1
@@ -1492,6 +1528,7 @@ async function saveSettings(): Promise<void> {
 
     await window.ztools.internal.dbPut('settings-general', {
       ...existing,
+      windowBlur: { enabled: windowBlurEnabled.value, radius: windowBlurRadius.value },
       opacity: opacity.value,
       compactMainWindowHeader: compactMainWindowHeader.value,
       mainWindowSleepEnabled: mainWindowSleepEnabled.value,
@@ -1823,9 +1860,44 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <p v-if="platform === 'linux'" class="setting-desc linux-blur-hint">
-        降低不透明度会为窗口加上毛玻璃模糊（X11 桌面），拖动时背景会跟着窗口移动。
-      </p>
+      <template v-if="platform === 'linux'">
+        <div class="setting-item">
+          <div class="setting-label">
+            <span>毛玻璃模糊</span>
+            <span class="setting-desc">唤出窗口时截取它下方的桌面并模糊；Wayland 会话不支持</span>
+          </div>
+          <div class="setting-control">
+            <label class="toggle">
+              <input
+                v-model="windowBlurEnabled"
+                type="checkbox"
+                aria-label="毛玻璃模糊"
+                @change="saveWindowBlur({ enabled: windowBlurEnabled })"
+              />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div v-if="windowBlurEnabled" class="setting-item">
+          <div class="setting-label">
+            <span>模糊强度</span>
+            <span class="setting-desc">数值越大越模糊，文字与图标保持清晰可读</span>
+          </div>
+          <div class="setting-control window-background-opacity">
+            <input
+              :value="windowBlurRadius"
+              :min="MIN_WINDOW_BLUR_RADIUS"
+              :max="MAX_WINDOW_BLUR_RADIUS"
+              aria-label="模糊强度"
+              type="range"
+              @input="windowBlurRadius = ($event.target as HTMLInputElement).valueAsNumber"
+              @change="changeWindowBlurRadius"
+            />
+            <span aria-hidden="true">{{ windowBlurRadius }}px</span>
+          </div>
+        </div>
+      </template>
 
       <div class="setting-item wallpaper-setting-item">
         <div class="setting-label">
