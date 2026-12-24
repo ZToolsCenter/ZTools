@@ -153,49 +153,137 @@ export const handleLinuxScreenShot = (cb: (image: string) => void): void => {
   }
 }
 
-// 只据此判断预抓帧是否可用，不延迟截图。
-const MAC_SKIP_PRIME_AFTER_HIDE_MS = 250
-const macWindowHiddenAt = new WeakMap<BrowserWindow, number>()
+/** 截图入口可额外传入的宿主窗口，用于隐藏超级面板等与主窗口分离的面板。 */
+export interface ScreenCaptureHostOptions extends ScreenCaptureOptions {
+  /** 截图前需要一并隐藏并参与取帧判断的窗口。 */
+  hostWindows?: Array<BrowserWindow | null | undefined>
+}
+
+// 宿主刚隐藏的短暂窗口期强制取新帧，避免命中包含旧窗口的预抓帧。
+const WINDOW_HIDE_FRESH_FRAME_MS = 250
+// 宿主隐藏后需经历的关闭动画与平台合成最短稳定时长。
+const HIDDEN_HOST_SETTLE_MS = 250
+// 原生预抓帧的 TTL，与原生实现保持一致的 2 秒。
+const PRIMED_FRAME_TTL_MS = 2000
+const windowHiddenAt = new WeakMap<BrowserWindow, number>()
+// 记录隐藏后已完成平台合成同步或已被干净预抓帧覆盖的时刻。
+const windowHideSettledAt = new WeakMap<BrowserWindow, number>()
+// 记录每次成功预抓帧时明确覆盖的宿主窗口。
+const cleanPrimedAt = new WeakMap<BrowserWindow, number>()
+// 记录窗口首次显示的时刻，用于识别预抓帧之后才创建的新宿主。
+const windowFirstShownAt = new WeakMap<BrowserWindow, number>()
+// 最近一次成功预抓帧的时间，供预抓帧之后才创建的面板复用。
+let lastCleanPrimedAt: number | null = null
 
 /**
- * 记录宿主隐藏事件，覆盖失焦、插件主动隐藏和截图入口自身的 hide()。
- * @param window 本次隐藏的主窗口。
+ * 记录宿主窗口隐藏事件，覆盖失焦、插件主动隐藏和截图入口自身的 hide()。
+ * @param window 本次隐藏的宿主窗口（主窗口或超级面板）。
  * @returns 无返回值。
  */
-export function recordMacWindowHide(window: BrowserWindow): void {
-  macWindowHiddenAt.set(window, performance.now())
+export function recordWindowHide(window: BrowserWindow): void {
+  windowHiddenAt.set(window, performance.now())
+  // 每次新的隐藏都需要重新等待完成合成后才允许抓帧或复用预抓帧。
+  windowHideSettledAt.delete(window)
 }
 
+/** 兼容旧调用名：记录主窗口隐藏时刻，供取帧判断使用。 */
+export const recordMacWindowHide = recordWindowHide
+
 /**
- * 判断本次截图是否仍可能命中隐藏前的预抓帧。
- * @param window 尚未销毁的主窗口。
- * @returns 主窗口刚隐藏时返回 true。
+ * 记录窗口首次显示的时刻，用于判断预抓帧是否早于该窗口出现。
+ * @param window 本次显示的宿主窗口。
+ * @returns 无返回值。
  */
-function wasMacWindowRecentlyHidden(window: BrowserWindow): boolean {
-  const hiddenAt = macWindowHiddenAt.get(window)
-  return hiddenAt !== undefined && performance.now() - hiddenAt < MAC_SKIP_PRIME_AFTER_HIDE_MS
+export function recordWindowShow(window: BrowserWindow): void {
+  // 每次重新显示都从这次显示开始计算，避免沿用显示前抓取或更早的预抓帧。
+  windowFirstShownAt.set(window, performance.now())
+  cleanPrimedAt.delete(window)
 }
 
 /**
- * 在快捷键触发时缓存桌面，跳过仍可能包含 macOS 主窗口的帧。
+ * 判断本次截图是否仍可能命中窗口隐藏前的预抓帧。
+ * @param window 尚未销毁的宿主窗口。
+ * @returns 窗口刚隐藏时返回 true。
+ */
+function wasWindowRecentlyHidden(window: BrowserWindow): boolean {
+  const hiddenAt = windowHiddenAt.get(window)
+  return hiddenAt !== undefined && performance.now() - hiddenAt < WINDOW_HIDE_FRESH_FRAME_MS
+}
+
+/**
+ * 判断宿主窗口是否在最近一次隐藏后尚未完成平台合成同步。
+ * @param window 尚未销毁的宿主窗口。
+ * @returns 存在尚未完成隐藏同步的 hide 记录时返回 true。
+ */
+function wasWindowHiddenUnsettled(window: BrowserWindow): boolean {
+  const hiddenAt = windowHiddenAt.get(window)
+  if (hiddenAt === undefined) return false
+  const settledAt = windowHideSettledAt.get(window)
+  return settledAt === undefined || settledAt < hiddenAt
+}
+
+/**
+ * 判断宿主窗口当前是否已被有效期内的干净预抓帧覆盖。
+ * @param window 尚未销毁的宿主窗口。
+ * @returns 预抓帧仍可复用且抓取时该窗口尚未显示时返回 true。
+ */
+function isCoveredByCleanPrimedFrame(window: BrowserWindow): boolean {
+  const now = performance.now()
+  const primedAt = cleanPrimedAt.get(window)
+  if (primedAt !== undefined && now - primedAt < PRIMED_FRAME_TTL_MS) return true
+  // 预抓帧之后才显示的窗口（如首次创建的超级面板）同样不会出现在该帧里。
+  const shownAt = windowFirstShownAt.get(window)
+  return (
+    lastCleanPrimedAt !== null &&
+    shownAt !== undefined &&
+    shownAt > lastCleanPrimedAt &&
+    now - lastCleanPrimedAt < PRIMED_FRAME_TTL_MS
+  )
+}
+
+/**
+ * 标记窗口的隐藏已完成平台合成同步或已被干净预抓帧覆盖。
+ * @param windows 本次已完成隐藏同步的宿主窗口。
+ * @returns 无返回值。
+ */
+function markWindowsHideSettled(windows: BrowserWindow[]): void {
+  const settledAt = performance.now()
+  for (const window of windows) {
+    windowHideSettledAt.set(window, settledAt)
+  }
+}
+
+/**
+ * 在快捷键或面板触发时缓存桌面，跳过仍可能包含宿主窗口的帧。
  * @param mainWindow 当前主窗口，休眠时可能不存在。
+ * @param hostWindows 需要一并参与可见性与隐藏时间判断的额外宿主窗口。
  * @returns 是否成功预抓取。
  */
-export const primeScreenCaptureFrame = (mainWindow?: BrowserWindow): boolean => {
+export const primeScreenCaptureFrame = (
+  mainWindow?: BrowserWindow,
+  hostWindows?: Array<BrowserWindow | null | undefined>
+): boolean => {
   if (process.platform !== 'win32' && process.platform !== 'darwin') {
     return false
   }
-  if (
-    process.platform === 'darwin' &&
-    mainWindow &&
-    !mainWindow.isDestroyed() &&
-    (mainWindow.isVisible() || wasMacWindowRecentlyHidden(mainWindow))
-  ) {
+
+  const hosts = [mainWindow, ...(hostWindows || [])].filter(
+    (window): window is BrowserWindow => !!window && !window.isDestroyed()
+  )
+  // 任一宿主窗口仍可见或刚隐藏时，预抓帧都可能包含该窗口或被系统延迟合成污染。
+  if (hosts.some((window) => window.isVisible() || wasWindowRecentlyHidden(window))) {
     return false
   }
 
   try {
-    return ScreenCapture.prime()
+    const primed = ScreenCapture.prime()
+    if (primed) {
+      const primedAt = performance.now()
+      lastCleanPrimedAt = primedAt
+      // 本次预抓发生在各宿主显示之前，随后宿主隐藏不应使该帧被判定为含窗口画面。
+      for (const host of hosts) cleanPrimedAt.set(host, primedAt)
+    }
+    return primed
   } catch (error) {
     console.warn('[ScreenCapture] 预抓取屏幕失败:', error)
     return false
@@ -205,44 +293,161 @@ export const primeScreenCaptureFrame = (mainWindow?: BrowserWindow): boolean => 
 const WINDOWS_WINDOW_DISMISS_FALLBACK_MS = 225
 
 /**
- * 隐藏主窗口并完成平台所需的合成同步后启动截图，结束后保持主窗口隐藏。
+ * 计算已隐藏宿主距离最后一次隐藏时刻还差多少毫秒才满隐藏稳定时长。
+ * @param windows 已隐藏的宿主窗口。
+ * @returns 仍需等待的毫秒数，无窗口或均已满稳定时长时返回 0。
+ */
+function getRemainingHideSettleMs(windows: BrowserWindow[]): number {
+  const now = performance.now()
+  let remainingMs = 0
+  for (const window of windows) {
+    const hiddenAt = windowHiddenAt.get(window)
+    // 缺少隐藏记录时保守补满整段稳定时长，已等待更久的宿主不再重复等待。
+    const waitMs =
+      hiddenAt === undefined ? HIDDEN_HOST_SETTLE_MS : HIDDEN_HOST_SETTLE_MS - (now - hiddenAt)
+    if (waitMs > remainingMs) remainingMs = waitMs
+  }
+  return Math.ceil(remainingMs)
+}
+
+/**
+ * 等待已隐藏宿主经过关闭动画与平台合成所需的稳定窗口期。
+ * @param windows 需要完成隐藏稳定等待的宿主窗口。
+ * @returns 所有窗口满足隐藏稳定时长后结束的 Promise。
+ */
+async function waitForHiddenHostsSettle(windows: BrowserWindow[]): Promise<void> {
+  const remainingMs = getRemainingHideSettleMs(windows)
+  if (remainingMs > 0) await delay(remainingMs)
+}
+
+/**
+ * 在 Windows 上同步隐藏可见宿主，并等待前置隐藏的宿主完成关闭动画与 DWM 合成。
+ * @param visibleWindows 进入截图流程时仍可见、需要关闭过渡隐藏的宿主窗口。
+ * @param hiddenHostsNeedingSettle 已普通 hide() 但尚未完成隐藏稳定同步的额外宿主窗口。
+ * @returns 所有宿主完成隐藏同步后结束的 Promise。
+ * @throws 隐藏窗口操作抛出异常时拒绝 Promise。
+ */
+async function settleWindowsHostsForCapture(
+  visibleWindows: BrowserWindow[],
+  hiddenHostsNeedingSettle: BrowserWindow[]
+): Promise<void> {
+  let allComposed = true
+  for (const window of visibleWindows) {
+    if (window.isDestroyed()) continue
+    // 仍可见窗口在停用过渡期间执行 hide，避免新启动的关闭动画残留屏幕像素。
+    const composed = NativeWindowManager.hideNativeWindowForScreenshot(
+      window.getNativeWindowHandle(),
+      () => {
+        if (!window.isDestroyed() && window.isVisible()) window.hide()
+      }
+    )
+    if (!composed) {
+      allComposed = false
+      if (!window.isDestroyed() && window.isVisible()) window.hide()
+    }
+  }
+
+  // 普通 hide() 的窗口 IsWindowVisible 会提前变 false，但 DWM 淡出动画仍在播放，单次 DwmFlush 等不到动画结束。
+  await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
+
+  // 动画窗口期结束后再触发 DWM 合成确认；若等待期间窗口被重新唤起则一并隐藏。
+  for (const window of hiddenHostsNeedingSettle) {
+    if (window.isDestroyed()) continue
+    const composed = NativeWindowManager.hideNativeWindowForScreenshot(
+      window.getNativeWindowHandle(),
+      () => {
+        if (!window.isDestroyed() && window.isVisible()) window.hide()
+      }
+    )
+    if (!composed) allComposed = false
+  }
+
+  // DWM 同步失败时回退到额外等待关闭动画结束。
+  if (!allComposed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+  markWindowsHideSettled(hiddenHostsNeedingSettle)
+}
+
+/**
+ * 隐藏主窗口及额外宿主窗口并完成平台所需的合成同步后启动截图，结束后保持隐藏。
  * @param mainWindow 截图前需要隐藏的主窗口，macOS 刚隐藏时也要重新取帧。
- * @param options 原生截图选项（如 autoConfirm）。
+ * @param options 原生截图选项（如 autoConfirm）以及需要一并隐藏的宿主窗口。
  * @returns 截图完成后的图像与选区，取消时图像为空串。
  * @throws 隐藏窗口或启动原生截图失败时拒绝 Promise。
  */
 export async function screenCapture(
   mainWindow?: BrowserWindow,
-  options?: ScreenCaptureOptions
+  options?: ScreenCaptureHostOptions
 ): Promise<{ image: string; bounds?: { x: number; y: number; width: number; height: number } }> {
-  const host = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
-  const visibleWindow = host?.isVisible() ? host : undefined
+  const { hostWindows, ...captureOptions } = options ?? {}
+  const mainHost = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+  // 额外宿主窗口（如超级面板）需要额外参与前置隐藏后的合成等待。
+  const extraHosts = Array.from(
+    new Set(
+      (hostWindows || []).filter(
+        (window): window is BrowserWindow =>
+          !!window && !window.isDestroyed() && window !== mainHost
+      )
+    )
+  )
+  // 主窗口与额外宿主去重后统一参与可见性判断与隐藏。
+  const hosts = Array.from(
+    new Set([mainHost, ...extraHosts].filter((window): window is BrowserWindow => !!window))
+  )
+  const visibleWindows = hosts.filter((window) => window.isVisible())
   const isWindows = process.platform === 'win32'
   const isMac = process.platform === 'darwin'
-  const needsFreshFrame = !!visibleWindow || (isMac && !!host && wasMacWindowRecentlyHidden(host))
+  // 调用方明确禁用预抓帧时，已隐藏的额外宿主一律等待隐藏完成后再取新帧。
+  const allowPrimedHostFrame = captureOptions.usePrimedFrame !== false
+  // 额外宿主可能在启动截图前已被 hide()，只要未完成平台合成同步都需等待。
+  const hiddenHostsNeedingSettle = extraHosts.filter(
+    (window) =>
+      !window.isVisible() &&
+      wasWindowHiddenUnsettled(window) &&
+      !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window))
+  )
+  const needsFreshFrame =
+    visibleWindows.length > 0 ||
+    hiddenHostsNeedingSettle.length > 0 ||
+    // 主窗口沿用原有规则；额外宿主近期隐藏时，干净预抓帧仍可复用。
+    hosts.some(
+      (window) =>
+        wasWindowRecentlyHidden(window) &&
+        (window === mainHost || !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window)))
+    )
 
-  // macOS 在隐藏前清空内容和阴影，随后直接抓取桌面。
-  if (visibleWindow && isMac) {
-    hideMacPanelImmediately(visibleWindow)
-  } else if (visibleWindow) {
-    // Windows 只为截图触发的这次隐藏关闭过渡，再等待 DWM 提交隐藏后的画面。
-    const composed =
-      isWindows &&
-      NativeWindowManager.hideNativeWindowForScreenshot(visibleWindow.getNativeWindowHandle(), () =>
-        visibleWindow.hide()
-      )
-    if (!composed && !visibleWindow.isDestroyed() && visibleWindow.isVisible()) {
-      visibleWindow.hide()
+  // macOS 在隐藏每个宿主前清空内容和阴影；前置隐藏的额外宿主按剩余稳定时长等待后再抓帧。
+  if (isMac) {
+    for (const window of visibleWindows) {
+      hideMacPanelImmediately(window)
     }
-
-    // DWM 同步失败时回退到等待动画结束。
-    if (isWindows && !composed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+    await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
+    // 等待期间若面板被再次唤起，抓帧前重新清除并隐藏，避免面板重新出现在新帧里。
+    for (const window of extraHosts) {
+      if (!window.isDestroyed() && window.isVisible()) hideMacPanelImmediately(window)
+    }
+    markWindowsHideSettled(hiddenHostsNeedingSettle)
+  } else if (isWindows) {
+    // Windows 同步隐藏可见宿主，并让前置隐藏的额外宿主等满关闭动画窗口期且完成 DWM 同步后再取帧。
+    if (visibleWindows.length > 0 || hiddenHostsNeedingSettle.length > 0) {
+      await settleWindowsHostsForCapture(visibleWindows, hiddenHostsNeedingSettle)
+    }
+  } else {
+    // Linux 没有原生合成同步，直接隐藏所有可见宿主并等待隐藏稳定后调用系统截图工具。
+    const hadVisibleExtraHost = visibleWindows.some((window) => window !== mainHost)
+    for (const window of visibleWindows) {
+      if (!window.isDestroyed() && window.isVisible()) window.hide()
+    }
+    if (hadVisibleExtraHost) await delay(HIDDEN_HOST_SETTLE_MS)
+    await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
+    markWindowsHideSettled(hiddenHostsNeedingSettle)
   }
 
-  const captureOptions = needsFreshFrame ? { ...options, usePrimedFrame: false } : options
+  const captureOptionsWithFrame = needsFreshFrame
+    ? { ...captureOptions, usePrimedFrame: false }
+    : captureOptions
   return new Promise((resolve) => {
     if (isWindows || isMac) {
-      screenWindow((image, bounds) => resolve({ image, bounds }), captureOptions)
+      screenWindow((image, bounds) => resolve({ image, bounds }), captureOptionsWithFrame)
     } else {
       handleLinuxScreenShot((image) => resolve({ image, bounds: undefined }))
     }

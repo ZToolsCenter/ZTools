@@ -17,8 +17,11 @@ import {
 } from '@/views/ShortcutsSetting/ShortcutsSetting'
 import { COMMAND_ALIASES_KEY, normalizeCommandAliases } from '@shared/commandShared'
 import type { CommandAliasEntry, CommandAliasStore } from '@shared/commandShared'
+import { getPanelItemKey } from '@shared/commandService'
 import { formatShortcutForDisplay } from '@shared/shortcut'
 import AliasMappingDialog from './components/AliasMappingDialog.vue'
+import SuperPanelSetting from './components/SuperPanelSetting.vue'
+import SuperPanelPicker from './components/SuperPanelPicker.vue'
 
 const { success, error, warning, confirm } = useToast()
 
@@ -232,9 +235,19 @@ const showAliasSearchEmptyState = computed(
   () => !loading.value && aliasRows.value.length > 0 && filteredAliasRows.value.length === 0
 )
 
-const showShortcutEditor = computed(() => showEditor.value && activeTab.value !== 'alias')
+const superPanelSettingRef = ref<InstanceType<typeof SuperPanelSetting> | null>(null)
+const superPanelPickerOpen = ref(false)
+const superPanelPickerContainerKey = ref<string | null>(null)
+const superPanelPinnedKeys = ref<Set<string>>(new Set())
+const superPanelFolders = ref<Array<{ label: string; value: string }>>([])
+
+const showShortcutEditor = computed(
+  () => showEditor.value && activeTab.value !== 'alias' && activeTab.value !== 'superPanel'
+)
 const showAliasEditor = computed(() => aliasDialogVisible.value && activeTab.value === 'alias')
-const showDetailPanel = computed(() => showShortcutEditor.value || showAliasEditor.value)
+const showDetailPanel = computed(
+  () => showShortcutEditor.value || showAliasEditor.value || superPanelPickerOpen.value
+)
 
 const showEditor = ref(false)
 const editingShortcut = ref<GlobalShortcut | null>(null)
@@ -401,13 +414,86 @@ async function loadShortcuts(): Promise<void> {
 function switchToTab(tab: ShortcutsSettingTab): void {
   activeTab.value = tab
 
+  // 切换 tab 时收起其他页面的详情层，避免多个详情面板同时占用内容区。
+  if (tab !== 'superPanel' || superPanelPickerOpen.value) closeSuperPanelPicker()
+
   // alias 编辑器与快捷键编辑器共用详情面板，切换 tab 时需要互斥清理另一侧状态
   if (tab === 'alias') {
     closeEditor()
+    closeAliasDialog()
     return
   }
 
+  closeEditor()
   closeAliasDialog()
+}
+
+/**
+ * 打开超级面板添加内容详情层，并预先读取已固定内容用于过滤与文件夹选择。
+ * @param containerKey 可选的目标文件夹键。
+ * @returns 无返回值。
+ */
+function openSuperPanelPicker(containerKey?: string): void {
+  openSuperPanelPickerAsync(containerKey).catch((err) => {
+    console.error('打开超级面板内容选择器失败:', err)
+  })
+}
+
+/** 记录最近一次打开选择器的请求序号，用于丢弃异步读取期间已过期的结果。 */
+let superPanelPickerRequestId = 0
+
+/**
+ * 异步读取面板内容后打开添加内容详情层。
+ * @param containerKey 可选的目标文件夹键。
+ * @returns 详情层打开完成后结束的 Promise。
+ */
+async function openSuperPanelPickerAsync(containerKey?: string): Promise<void> {
+  const requestId = ++superPanelPickerRequestId
+  closeEditor()
+  closeAliasDialog()
+  superPanelPickerContainerKey.value = containerKey || null
+  let items: any[] = []
+  try {
+    items = (await window.ztools.internal.getSuperPanelState()) || []
+  } catch (err) {
+    console.error('读取面板内容失败:', err)
+  }
+  // 读取期间已切换 tab、关闭面板或发起了更新的打开请求时不再打开详情层。
+  if (requestId !== superPanelPickerRequestId || activeTab.value !== 'superPanel') {
+    return
+  }
+  const keys = new Set<string>()
+  const folders: Array<{ label: string; value: string }> = []
+  for (const item of items) {
+    if (item?.isFolder) {
+      folders.push({ label: item.name, value: getPanelItemKey(item) })
+      for (const child of item.items || []) keys.add(getPanelItemKey(child))
+    } else if (item) {
+      keys.add(getPanelItemKey(item))
+    }
+  }
+  superPanelPinnedKeys.value = keys
+  superPanelFolders.value = folders
+  superPanelPickerOpen.value = true
+}
+
+/**
+ * 关闭超级面板添加内容详情层。
+ * @returns 无返回值。
+ */
+function closeSuperPanelPicker(): void {
+  superPanelPickerRequestId++
+  superPanelPickerOpen.value = false
+  superPanelPickerContainerKey.value = null
+}
+
+/**
+ * 处理添加内容成功，刷新超级面板内容列表并收起详情层。
+ * @returns 无返回值。
+ */
+function handleSuperPanelAdded(): void {
+  closeSuperPanelPicker()
+  void superPanelSettingRef.value?.loadPanelItems()
 }
 
 async function handleToggleBuiltInShortcut(
@@ -967,10 +1053,16 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
             >
               指令别名
             </button>
+            <button
+              :class="['tab-btn', { active: activeTab === 'superPanel' }]"
+              @click="switchToTab('superPanel')"
+            >
+              超级面板
+            </button>
           </div>
         </div>
 
-        <div class="panel-header">
+        <div v-if="activeTab !== 'superPanel'" class="panel-header">
           <button class="btn" @click="showAddEditor">{{ addButtonLabel }}</button>
         </div>
 
@@ -1031,6 +1123,10 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
             <div class="empty-text">未找到匹配映射</div>
             <div class="empty-hint">换个关键词试试</div>
           </div>
+        </div>
+
+        <div v-else-if="activeTab === 'superPanel'" class="shortcut-list super-panel-tab">
+          <SuperPanelSetting ref="superPanelSettingRef" @add="openSuperPanelPicker" />
         </div>
 
         <div v-else class="shortcut-list">
@@ -1177,6 +1273,18 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
         :is-app-shortcut="activeTab === 'app'"
         @back="closeEditor"
         @save="handleSave"
+      />
+    </Transition>
+
+    <Transition name="command-editor-slide">
+      <!-- 超级面板添加内容面板 -->
+      <SuperPanelPicker
+        v-if="superPanelPickerOpen"
+        :pinned-keys="superPanelPinnedKeys"
+        :folders="superPanelFolders"
+        :initial-container-key="superPanelPickerContainerKey"
+        @back="closeSuperPanelPicker"
+        @added="handleSuperPanelAdded"
       />
     </Transition>
 

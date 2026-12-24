@@ -231,6 +231,7 @@ export type PanelMutation =
       beforeKey?: string
       containerKey?: string
     }
+  | { action: 'add'; item: any; beforeKey?: string; containerKey?: string }
   | { action: 'remove' | 'ungroup' | 'new-folder'; key: string }
   | { action: 'rename'; key: string; name: string }
 
@@ -238,6 +239,17 @@ export interface PanelMutationResult {
   success: boolean
   items: any[]
   error?: string
+}
+
+/**
+ * 生成与超级面板显示一致的项目身份键。
+ * @param item 指令或文件夹项目
+ * @returns 顶层与文件夹内通用的稳定项目键
+ */
+export function getPanelItemKey(item: any): string {
+  return item?.isFolder
+    ? `folder-${item.id}`
+    : `${item?.path}-${item?.featureCode || ''}-${item?.name}`
 }
 
 export interface CommandServiceClient {

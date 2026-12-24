@@ -743,11 +743,20 @@ export class AppsAPI extends MainWindowClient {
         // 检查是否为 system 插件（特殊处理：执行系统命令而不是创建视图）
         if (pluginConfig?.name === 'system') {
           console.log('[Commands] 检测到 system 插件，执行系统命令:', featureCode)
+          // 从超级面板启动的系统指令（如截图）需要把面板窗口纳入隐藏范围。
+          const isSuperPanelLaunch = launchSource === 'super-panel'
+          // 动态引入避免与 superPanelManager 形成静态循环依赖，仅在面板启动时获取面板窗口。
+          const superPanelManager = isSuperPanelLaunch
+            ? (await import('../../core/superPanelManager')).default
+            : null
+          const hostWindow = superPanelManager?.getWindow() ?? null
           const result = await executeSystemCommand(
             featureCode || '',
             {
               mainWindow: this.mainWindow,
-              pluginManager: this.pluginManager
+              pluginManager: this.pluginManager,
+              isSuperPanelLaunch,
+              hostWindow
             },
             param
           )

@@ -8,7 +8,7 @@ import {
   getCommandId
 } from '@shared/commandShared'
 
-export type ShortcutsSettingTab = 'global' | 'app' | 'alias'
+export type ShortcutsSettingTab = 'global' | 'app' | 'alias' | 'superPanel'
 
 export type ShortcutsSettingCommandCmdType = 'text' | 'regex' | 'over' | 'img' | 'files' | 'window'
 
