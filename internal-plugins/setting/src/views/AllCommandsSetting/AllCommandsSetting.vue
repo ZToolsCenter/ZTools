@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { useInfiniteScroll } from '@vueuse/core'
+import { computed, onMounted, ref, watch } from 'vue'
 import settingsFillIcon from '@/assets/image/settings-fill.png'
 import { weightedSearch } from '@/utils'
 import {
@@ -42,6 +43,8 @@ type MatchCmd = {
 }
 
 export interface Command {
+  resultId: string
+  targetId?: string
   name: string
   path?: string
   icon?: string
@@ -142,6 +145,11 @@ function isDirectAppCommandDisabled(cmd: Command): boolean {
   return disabledCommands.value.includes(nextId) || disabledCommands.value.includes(legacyId)
 }
 
+/**
+ * 独立切换应用或设置任务，兼容旧版按名称禁用的记录。
+ * @param cmd 操作菜单所属的原始指令
+ * @returns 保存新的禁用列表后结束的 Promise
+ */
 async function toggleDirectAppCommandDisabled(cmd: Command): Promise<void> {
   const nextId = getCommandId(cmd)
   const legacyId = getLegacyDirectAppCommandId(cmd.name, cmd.cmdType || 'text')
@@ -150,7 +158,22 @@ async function toggleDirectAppCommandDisabled(cmd: Command): Promise<void> {
   const isDisabled = nextIndex !== -1 || legacyIndex !== -1
 
   if (isDisabled) {
-    disabledCommands.value = disabledCommands.value.filter((id) => id !== nextId && id !== legacyId)
+    const remaining = new Set(disabledCommands.value)
+    remaining.delete(nextId)
+    remaining.delete(legacyId)
+    // 仅在用户启用旧版同名任务时拆分配置，其他同名入口仍保持禁用。
+    if (cmd.subType === 'system-setting' && legacyIndex !== -1) {
+      for (const other of commands.value) {
+        if (
+          other.subType !== 'system-setting' ||
+          other.name !== cmd.name ||
+          other.path === cmd.path
+        )
+          continue
+        remaining.add(getCommandId(other))
+      }
+    }
+    disabledCommands.value = Array.from(remaining)
   } else {
     disabledCommands.value = [...disabledCommands.value.filter((id) => id !== legacyId), nextId]
   }
@@ -515,6 +538,76 @@ const filteredSystemCommands = computed(() =>
   ])
 )
 
+const SYSTEM_COMMAND_BATCH_SIZE = 40
+const commandsContent = ref<HTMLElement | null>(null)
+const systemCommandLimit = ref(SYSTEM_COMMAND_BATCH_SIZE)
+const toggledGroups = ref(new Set<string>())
+
+// 先检索再按目标归组，同一页的命中任务不会分散到多个滚动批次。
+const systemGroups = computed(() => {
+  const groups = new Map<string, Command[]>()
+  for (const cmd of filteredSystemCommands.value) {
+    const key = cmd.subType === 'system-setting' ? cmd.targetId || cmd.resultId : cmd.resultId
+    const group = groups.get(key)
+    if (group) group.push(cmd)
+    else groups.set(key, [cmd])
+  }
+  return Array.from(groups, ([key, items]) => ({ key, items }))
+})
+
+// 第一条本身就是可操作的指令，展开时只补充其余命中项。
+const visibleSystemGroups = computed(() =>
+  systemGroups.value.slice(0, systemCommandLimit.value).map(({ key, items }) => {
+    const expanded = isSearching.value !== toggledGroups.value.has(key)
+    return { key, expanded, count: items.length, rows: expanded ? items : items.slice(0, 1) }
+  })
+)
+
+/**
+ * 切换当前功能，搜索时默认展开，浏览时默认折叠。
+ * @param key 当前快照中的功能标识
+ * @returns 无返回值
+ */
+function toggleSystemGroup(key: string): void {
+  // 只记录偏离默认展开状态的功能，不改变指令的启用状态。
+  if (toggledGroups.value.has(key)) toggledGroups.value.delete(key)
+  else toggledGroups.value.add(key)
+}
+
+/**
+ * 将下一批已匹配功能追加到列表末尾。
+ * @returns 无返回值
+ */
+function loadMoreSystemCommands(): void {
+  // 将上限限制为当前结果数，避免超过最后一批。
+  systemCommandLimit.value = Math.min(
+    systemCommandLimit.value + SYSTEM_COMMAND_BATCH_SIZE,
+    systemGroups.value.length
+  )
+}
+
+const { reset: recheckSystemScroll } = useInfiniteScroll(commandsContent, loadMoreSystemCommands, {
+  distance: 240,
+  canLoadMore: () =>
+    !loading.value &&
+    activeTab.value === 'text' &&
+    systemCommandLimit.value < systemGroups.value.length
+})
+
+/**
+ * 在来源、搜索或标签页变化后复位右侧滚动列表。
+ * @returns 无返回值
+ */
+function resetSystemCommandList(): void {
+  // 先复位批次和滚动位置，再让滚动监听在新列表渲染后重新测量。
+  toggledGroups.value.clear()
+  systemCommandLimit.value = SYSTEM_COMMAND_BATCH_SIZE
+  if (commandsContent.value) commandsContent.value.scrollTop = 0
+  recheckSystemScroll()
+}
+
+watch([activeSource, normalizedSearchQuery, activeTab], resetSystemCommandList)
+
 // 搜索过滤后的分组功能（按指令名过滤）
 const filteredGroupedFeatures = computed(() => {
   const query = (searchQuery.value || '').trim().toLowerCase()
@@ -736,7 +829,7 @@ onMounted(async () => {
       </div>
 
       <!-- 指令列表 -->
-      <div class="commands-content">
+      <div ref="commandsContent" class="commands-content">
         <!-- 未选择来源 -->
         <div v-if="!activeSource" class="empty-state">
           <div class="i-z-search empty-icon" />
@@ -750,7 +843,7 @@ onMounted(async () => {
             <p>暂无功能指令</p>
           </div>
 
-          <!-- 系统应用/设置/本地启动：单个显示 -->
+          <!-- 同一设置目标共享一组，每个任务仍拥有独立的操作菜单。 -->
           <template
             v-if="
               activeSource?.subType === 'app' ||
@@ -758,18 +851,38 @@ onMounted(async () => {
               activeSource?.subType === 'local-shortcut'
             "
           >
-            <CommandCard v-for="(cmd, index) in filteredSystemCommands" :key="index" :command="cmd">
-              <template #action>
-                <TagDropdown
-                  :menu-items="getAppMenuItems(cmd)"
-                  @select="(key) => handleAppMenuSelect(key, cmd)"
-                >
-                  <button class="card-more-btn" title="更多操作">
-                    <div class="i-z-more font-size-16px" />
+            <template v-for="group in visibleSystemGroups" :key="group.key">
+              <CommandCard
+                v-for="(cmd, index) in group.rows"
+                :key="cmd.resultId"
+                :command="cmd"
+                :class="{ 'group-child': index > 0 }"
+              >
+                <template #group>
+                  <button
+                    v-if="index === 0 && group.count > 1"
+                    class="group-toggle"
+                    :aria-expanded="group.expanded"
+                    :aria-label="`${group.expanded ? '收起' : '展开'}${cmd.name}相关指令`"
+                    :title="group.expanded ? '收起相关指令' : '展开相关指令'"
+                    @click="toggleSystemGroup(group.key)"
+                  >
+                    {{ group.count }} 条
+                    <span class="i-z-chevron-down font-size-14px" />
                   </button>
-                </TagDropdown>
-              </template>
-            </CommandCard>
+                </template>
+                <template #action>
+                  <TagDropdown
+                    :menu-items="getAppMenuItems(cmd)"
+                    @select="(key) => handleAppMenuSelect(key, cmd)"
+                  >
+                    <button class="card-more-btn" title="更多操作">
+                      <div class="i-z-more font-size-16px" />
+                    </button>
+                  </TagDropdown>
+                </template>
+              </CommandCard>
+            </template>
           </template>
 
           <!-- 插件：按 feature 分组显示 -->
@@ -1108,6 +1221,35 @@ onMounted(async () => {
 .command-card:hover {
   background: var(--hover-bg);
   transform: translateX(2px);
+}
+
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.group-toggle:hover {
+  background: var(--hover-bg);
+  color: var(--primary-color);
+}
+
+.group-toggle[aria-expanded='true'] span {
+  transform: rotate(180deg);
+}
+
+.group-child {
+  margin-left: 24px;
+  border-left: 2px solid var(--primary-light-bg);
 }
 
 /* Feature 卡片 */

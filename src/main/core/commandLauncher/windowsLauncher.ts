@@ -3,6 +3,7 @@ import path from 'path'
 import { dialog, shell } from 'electron'
 import { UwpManager, WindowsShellLauncher } from '../native'
 import type { ConfirmDialogOptions } from './types'
+import type { WindowsSettingTarget } from '../systemSettings/windowsSettingsTargets'
 
 type ElectronShellFallback = 'openPath' | 'openExternal'
 
@@ -124,6 +125,34 @@ function execCommand(command: string, args: string[] = []): void {
 
   // 不等待子进程，让 Node.js 可以继续执行
   subprocess.unref()
+}
+
+/**
+ * 启动来自本机设置索引的已校验入口。
+ * @param target 主进程目录中已经校验的系统设置目标。
+ * @returns 系统接受启动请求后结束的 Promise。
+ * @throws Shell 打开失败或进程无法启动时拒绝。
+ */
+export async function launchWindowsSettingTarget(target: WindowsSettingTarget): Promise<void> {
+  if (target.kind === 'uri') {
+    await openApplicationViaExplorer(target.uri, 'openExternal')
+    return
+  }
+
+  // 使用绝对路径与独立参数启动，系统索引的内容不经过命令解释器。
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(target.file, target.args, {
+      cwd: path.win32.dirname(target.file),
+      detached: true,
+      stdio: 'ignore',
+      shell: false
+    })
+    child.once('error', reject)
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
+  })
 }
 
 /**

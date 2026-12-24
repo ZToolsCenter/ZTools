@@ -1,7 +1,13 @@
 import { protocol } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
-import { IconExtractor } from './native/index'
+import settingsFallbackIcon from '../../renderer/src/assets/image/settings-fill.png?asset'
+import { IconExtractor, WindowsSettingsNative } from './native/index'
+import {
+  WINDOWS_CONTROL_PANEL_ICON,
+  WINDOWS_SETTINGS_APP_ICON,
+  WINDOWS_SETTING_ICON_PREFIX
+} from './systemSettings/windowsSettingsTargets'
 
 /** 图标内存缓存（LRU 淘汰，Map 按插入顺序迭代） */
 const iconMemoryCache = new Map<string, Buffer>()
@@ -46,6 +52,31 @@ function isPngBuffer(buffer: Buffer): boolean {
 }
 
 /**
+ * 限制图标协议的设置资源入口，只允许已知 Shell 项和 Windows 系统模块。
+ * @param raw 协议请求中的图标源。
+ * @returns 可交给原生提取器的来源，非法来源返回 undefined。
+ */
+function getWindowsSettingIconSource(raw: string): string | undefined {
+  if (process.platform !== 'win32') return undefined
+  const source = raw.toLowerCase()
+  if (source === WINDOWS_SETTINGS_APP_ICON.toLowerCase()) return WINDOWS_SETTINGS_APP_ICON
+  if (source === WINDOWS_CONTROL_PANEL_ICON.toLowerCase()) return WINDOWS_CONTROL_PANEL_ICON
+
+  // 图标 URL 可由渲染进程构造，只允许独立模块名或索引中的诊断资源路径。
+  const systemRoot = (process.env.SystemRoot || 'C:\\Windows').toLowerCase()
+  const diagnostics =
+    /^@?%(?:systemroot|windir)%\\(diagnostics\\(?:system|scheduled)\\[a-z0-9]+\\diagpackage\.dll,-?\d{1,10})$/.exec(
+      source
+    )
+  if (diagnostics) return path.win32.join(systemRoot, diagnostics[1])
+  const directory = path.win32.join(systemRoot, 'system32') + '\\'
+  let file = source.replace(/^@?(?:(?:%systemroot%|%windir%)\\system32\\)?/, '')
+  if (file.startsWith(directory)) file = file.slice(directory.length)
+  if (!/^[a-z0-9_][a-z0-9_.-]*\.(?:dll|exe|cpl|msc)(?:,-?\d{1,10})?$/.test(file)) return undefined
+  return directory + file
+}
+
+/**
  * 根据图标源类型读取原图或提取系统图标，并统一返回 PNG Buffer。
  *
  * @param iconPath 图片、快捷方式或可执行文件路径。
@@ -53,6 +84,18 @@ function isPngBuffer(buffer: Buffer): boolean {
  * @throws 图片读取及原生图标提取都失败时抛出。
  */
 async function extractIcon(iconPath: string): Promise<Buffer> {
+  if (iconPath.startsWith(WINDOWS_SETTING_ICON_PREFIX)) {
+    const source = getWindowsSettingIconSource(iconPath.slice(WINDOWS_SETTING_ICON_PREFIX.length))
+    if (source) {
+      try {
+        const image = await WindowsSettingsNative.getIcon(source)
+        if (image && isPngBuffer(image)) return image
+      } catch {
+        // 原生图标不可用时，仍为当前条目提供内置图标。
+      }
+    }
+    return fs.readFile(settingsFallbackIcon)
+  }
   if (path.extname(iconPath).toLowerCase() === '.png') {
     try {
       // UWP 的 manifest 图标是图片本身，直接读取可避免得到“PNG 文件类型”通用图标。

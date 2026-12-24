@@ -66,12 +66,11 @@ test('Linux X11 主窗口唤出时按桌面位置铺放毛玻璃快照，调低�
       return {
         imageSet: style.getPropertyValue('--window-blur-image').trim().startsWith('url('),
         radius: style.getPropertyValue('--window-blur-radius').trim(),
-        // 模糊层按屏幕坐标摆放：左上角应位于窗口位置向左上各减一个出血量。
+        // CSS 偏移以窗口左上角为原点，允许背景延伸到窗口外。
         left: Number.parseFloat(root.style.getPropertyValue('--window-blur-left')),
         top: Number.parseFloat(root.style.getPropertyValue('--window-blur-top')),
         width: root.style.getPropertyValue('--window-blur-width').trim(),
         height: root.style.getPropertyValue('--window-blur-height').trim(),
-        screen: [window.screenX, window.screenY],
         tintBackground: tintLayer ? getComputedStyle(tintLayer).backgroundColor : 'missing'
       }
     })
@@ -79,9 +78,15 @@ test('Linux X11 主窗口唤出时按桌面位置铺放毛玻璃快照，调低�
     expect(snapshot.radius).toBe('18px')
     expect(snapshot.width).toMatch(/^\d+px$/)
     expect(snapshot.height).toMatch(/^\d+px$/)
-    // 出血量固定 72px：模糊层左上角始终比窗口左上角各多出一个出血量。
-    expect(snapshot.left).toBe(snapshot.screen[0] - 72)
-    expect(snapshot.top).toBe(snapshot.screen[1] - 72)
+    // 将窗口内偏移还原为桌面坐标，快照应从所在显示器左上角向外延伸 72px。
+    const host = await instance.browserWindow(page)
+    const bounds = await host.evaluate((win) => win.getBounds())
+    const display = await instance.evaluate(
+      ({ screen }, rect) => screen.getDisplayMatching(rect).bounds,
+      bounds
+    )
+    expect(bounds.x + snapshot.left).toBe(display.x - 72)
+    expect(bounds.y + snapshot.top).toBe(display.y - 72)
     // 着色层承载半透明叠色，模糊层在其下透出。
     expect(snapshot.tintBackground).toBe('rgba(48, 49, 51, 0.5)')
     // 拿到快照后模糊层应可见。

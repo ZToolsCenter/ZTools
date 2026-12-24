@@ -94,6 +94,7 @@ onUnmounted(() => {
         </slot>
       </div>
     </div>
+    <slot name="group" />
     <div v-if="$slots.action" class="command-actions">
       <slot name="action"></slot>
     </div>
@@ -174,13 +175,16 @@ onUnmounted(() => {
 }
 
 .meta-tag {
+  flex-shrink: 0;
   padding: 2px 8px;
   background: var(--control-bg);
   border-radius: 4px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .meta-path {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -193,7 +197,8 @@ onUnmounted(() => {
   transition: opacity 0.15s;
 }
 
-.command-card:hover .command-actions {
+.command-card:hover .command-actions,
+.command-card:focus-within .command-actions {
   opacity: 1;
 }
 

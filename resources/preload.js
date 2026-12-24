@@ -1739,6 +1739,10 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:update-super-panel-config', config),
     updateSuperPanelBlockedApps: async (blockedApps) =>
       await electron.ipcRenderer.invoke('internal:update-super-panel-blocked-apps', blockedApps),
+    getSuperPanelState: async () =>
+      await electron.ipcRenderer.invoke('internal:get-super-panel-state'),
+    mutateSuperPanelPinned: async (operation) =>
+      await electron.ipcRenderer.invoke('internal:mutate-super-panel-pinned', operation),
     getCurrentWindowInfo: async () =>
       await electron.ipcRenderer.invoke('internal:get-current-window-info'),
 
@@ -1762,6 +1766,13 @@ window.ztools = {
     unpinSuperPanelCommand: async (path, featureCode) =>
       await electron.ipcRenderer.invoke('super-panel:unpin-command', path, featureCode),
     getSuperPanelPinned: async () => await electron.ipcRenderer.invoke('super-panel:get-pinned'),
+    onSuperPanelPinnedChanged: (callback) => {
+      const handler = (_event) => {
+        if (typeof callback === 'function') callback()
+      }
+      electron.ipcRenderer.on('super-panel-pinned-changed', handler)
+      return () => electron.ipcRenderer.removeListener('super-panel-pinned-changed', handler)
+    },
 
     // ==================== AI 供应商管理 API ====================
     aiProviders: {

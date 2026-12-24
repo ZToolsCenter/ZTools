@@ -170,6 +170,11 @@ interface NativeAddon {
   launchViaExplorer: (options: ExplorerLaunchOptions) => Promise<ExplorerLaunchResult>
   getFileIcon: (filePath: string) => Promise<Buffer>
   resolveMuiStrings: (refs: string[]) => { [ref: string]: string }
+  resolveWindowsSettingStrings?: (refs: string[]) => Promise<(string | null)[]>
+  getWindowsSettingsEnvironment?: (
+    conditions: string[]
+  ) => Promise<{ language: number; applies: boolean[] }>
+  getWindowsSettingIcon?: (source: string) => Promise<Buffer | null>
   scanWindowsShortcuts: (
     scanPaths: string[],
     rootScanPaths: string[],
@@ -1446,6 +1451,37 @@ export class IconExtractor {
       throw new TypeError('filePath must be a non-empty string')
     }
     return (addon as NativeAddon).getFileIcon(filePath)
+  }
+}
+
+export const WindowsSettingsNative = {
+  /**
+   * 读取系统界面语言并批量判断设置条件。
+   * @param conditions Windows 索引条件。
+   * @returns 界面语言和与输入对齐的条件结果，旧版原生模块返回 undefined。
+   */
+  getEnvironment(
+    conditions: string[]
+  ): Promise<{ language: number; applies: boolean[] }> | undefined {
+    return (addon as NativeAddon | null)?.getWindowsSettingsEnvironment?.(conditions)
+  },
+
+  /**
+   * 在原生工作线程解析本地化资源。
+   * @param refs Windows 索引的间接字符串引用。
+   * @returns 与输入对齐的字符串，旧版原生模块返回 undefined。
+   */
+  resolveStrings(refs: string[]): Promise<(string | null)[]> | undefined {
+    return (addon as NativeAddon | null)?.resolveWindowsSettingStrings?.(refs)
+  },
+
+  /**
+   * 在原生工作线程读取 Windows 设置图标。
+   * @param source 受原生层校验的 Shell 项或系统模块资源。
+   * @returns PNG 内容，不可用时返回 null 或 undefined。
+   */
+  getIcon(source: string): Promise<Buffer | null> | undefined {
+    return (addon as NativeAddon | null)?.getWindowsSettingIcon?.(source)
   }
 }
 

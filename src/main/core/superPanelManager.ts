@@ -27,6 +27,7 @@ import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandSe
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
 import { applyWindowBlurOnShow, clearWindowBlur, handleWindowMoved } from '../utils/windowBlur'
+import { recordWindowHide, recordWindowShow } from './screenCapture'
 
 // 超级面板窗口尺寸
 const SUPER_PANEL_WIDTH = 250
@@ -54,6 +55,13 @@ interface SuperPanelConfig {
   mouseButton: 'middle' | 'right' | 'back' | 'forward'
   longPressMs: number
   blockedApps: BlockedApp[]
+}
+
+/** 设置页可更新的超级面板触发方式配置。 */
+export interface SuperPanelTriggerConfigUpdate {
+  enabled?: boolean
+  mouseButton?: string
+  longPressMs?: number
 }
 
 /**
@@ -120,24 +128,85 @@ class SuperPanelManager extends MainWindowClient {
   }
 
   /**
-   * 设置变更时调用（从设置页面触发）
+   * 设置变更时调用（从设置页面触发），未提供的字段沿用当前值。
+   * @param config 超级面板触发方式与行为配置。
+   * @returns 无返回值。
    */
-  updateConfig(config: { enabled: boolean; mouseButton: string; longPressMs: number }): void {
-    this.config = {
-      enabled: config.enabled,
-      mouseButton: config.mouseButton as SuperPanelConfig['mouseButton'],
-      longPressMs: config.longPressMs,
+  updateConfig(config: SuperPanelTriggerConfigUpdate): void {
+    const next: SuperPanelConfig = {
+      enabled: config.enabled ?? this.config.enabled,
+      mouseButton: (config.mouseButton ??
+        this.config.mouseButton) as SuperPanelConfig['mouseButton'],
+      longPressMs: config.longPressMs ?? this.config.longPressMs,
       blockedApps: this.config.blockedApps
     }
+    const monitorChanged =
+      next.enabled !== this.config.enabled ||
+      next.mouseButton !== this.config.mouseButton ||
+      next.longPressMs !== this.config.longPressMs
+    this.config = next
 
-    if (this.config.enabled) {
-      this.startMonitor()
-    } else {
-      this.stopMonitor()
-      this.hideWindow()
+    if (monitorChanged) {
+      if (this.config.enabled) {
+        this.startMonitor()
+      } else {
+        this.stopMonitor()
+        this.hideWindow()
+      }
     }
 
     console.log('[SuperPanel] 超级面板配置已更新:', this.config)
+  }
+
+  /**
+   * 获取当前超级面板窗口，供截图流程在启动前隐藏面板并取新帧。
+   * @returns 存活的面板窗口，未创建或已销毁时返回 null。
+   */
+  getWindow(): BrowserWindow | null {
+    return this.superPanelWindow && !this.superPanelWindow.isDestroyed()
+      ? this.superPanelWindow
+      : null
+  }
+
+  /**
+   * 读取包含文件夹结构的超级面板内容列表。
+   * @returns 规范化后的面板项目树。
+   */
+  getPanelItems(): any[] {
+    try {
+      return getCommandService().getPanelState()
+    } catch (error) {
+      console.error('[SuperPanel] 读取面板内容失败:', error)
+      return []
+    }
+  }
+
+  /**
+   * 在设置页执行面板内容操作，并同步刷新主窗口与已打开的面板。
+   * @param operation 新增、排序、文件夹或删除操作。
+   * @returns 操作结果与最新完整列表。
+   */
+  mutatePanel(operation: any): { success: boolean; items: any[]; error?: string } {
+    const result = getCommandService().panelMutation(operation)
+    if (result.success) {
+      this.notifyPanelChanged()
+      if (
+        this.superPanelWindow &&
+        !this.superPanelWindow.isDestroyed() &&
+        this.superPanelWindow.isVisible()
+      ) {
+        this.loadPinnedCommands()
+      }
+    }
+    return result
+  }
+
+  /**
+   * 通知主渲染进程固定内容已变化。
+   * @returns 无返回值。
+   */
+  notifyPanelChanged(): void {
+    this.mainWindow?.webContents.send('super-panel-pinned-changed')
   }
 
   /**
@@ -359,21 +428,25 @@ class SuperPanelManager extends MainWindowClient {
     try {
       const lastSequence = clipboardManager.getLastCopiedSequence()
 
-      // 2. 超级面板触发前，临时提升 macOS 剪贴板轮询频率
-      if (process.platform === 'darwin') {
-        ClipboardMonitor.setClipboardPollingBoost(20, 400)
+      // 2. 弹出前固定模拟复制选区以构建面板上下文（Linux 不支持模拟复制时跳过）。
+      let lastCopiedContent: LastCopiedContent | null = null
+      if (process.platform !== 'linux') {
+        // 超级面板触发前，临时提升 macOS 剪贴板轮询频率
+        if (process.platform === 'darwin') {
+          ClipboardMonitor.setClipboardPollingBoost(20, 400)
+        }
+
+        // 3. 模拟复制（Cmd+C on macOS, Ctrl+C on Windows）
+        const modifier = process.platform === 'darwin' ? 'meta' : 'ctrl'
+        WindowManager.simulateKeyboardTap('c', modifier)
+
+        // 4. 等待剪贴板监听捕获本次复制事件
+        lastCopiedContent = await clipboardManager.getLastCopiedContent(
+          CLIPBOARD_WAIT_MS,
+          lastSequence
+        )
+        if (triggerId !== this.panelRequestId) return
       }
-
-      // 3. 模拟复制（Cmd+C on macOS, Ctrl+C on Windows）
-      const modifier = process.platform === 'darwin' ? 'meta' : 'ctrl'
-      WindowManager.simulateKeyboardTap('c', modifier)
-
-      // 4. 等待剪贴板监听捕获本次复制事件
-      const lastCopiedContent = await clipboardManager.getLastCopiedContent(
-        CLIPBOARD_WAIT_MS,
-        lastSequence
-      )
-      if (triggerId !== this.panelRequestId) return
       const newContent = this.convertLastCopiedContent(lastCopiedContent)
       const hasNewContent = !!newContent
 
@@ -487,13 +560,15 @@ class SuperPanelManager extends MainWindowClient {
       win.loadFile(getRendererPath('super-panel.html'))
     }
 
-    // 窗口加载完成后显示
+    // 首帧就绪后进入显示流程，Linux 还需等待页面加载和背景快照。
     win.once('ready-to-show', () => {
-      this.showPanelWindow(win)
+      void this.showPanelWindow(win)
     })
 
     // 只跟踪真正的显示与隐藏，忽略 macOS 迁移 Space 时的临时切换。
     win.on('hide', () => {
+      // 面板自身失焦或被代码隐藏后截取时，强制取新帧避免残影。
+      recordWindowHide(win)
       if (!this.isPreparingMacSpace) this.sleep.hide()
       // Linux：隐藏后释放本面板的快照，不给下一次唤出留下过期的画面。
       if (platform.isLinux) clearWindowBlur(win)
@@ -575,7 +650,7 @@ class SuperPanelManager extends MainWindowClient {
       // 复用已有窗口：更新位置并显示
       const { position } = this.adjustPosition(x, y)
       this.superPanelWindow.setPosition(position.x, position.y)
-      this.showPanelWindow(this.superPanelWindow)
+      void this.showPanelWindow(this.superPanelWindow)
     } else {
       // 创建新窗口
       this.superPanelWindow = this.createWindow(x, y)
@@ -584,11 +659,11 @@ class SuperPanelManager extends MainWindowClient {
 
   /**
    * 统一新建和缓存面板的 Space 迁移与显示，迁移期间不处理失焦隐藏。
-   * @param win 已完成加载且即将显示的超级面板。
-   * @returns 无返回值。
+   * @param win 即将显示的新建或缓存面板。
+   * @returns 面板显示或窗口已销毁后结束的 Promise。
    * @throws Electron 显示面板失败时抛出原始错误。
    */
-  private showPanelWindow(win: BrowserWindow): void {
+  private async showPanelWindow(win: BrowserWindow): Promise<void> {
     this.isPreparingMacSpace = true
     try {
       // 主窗口和超级面板使用同一策略，避免缓存面板停留在旧桌面。
@@ -601,26 +676,27 @@ class SuperPanelManager extends MainWindowClient {
       this.isPreparingMacSpace = false
     }
     if (win.isDestroyed()) return
-    // Linux：透明窗口先显示，随后截取桌面作为毛玻璃背景，避免截到面板自身。
     if (platform.isLinux) {
-      this.showPanelWindowWithBlur(win)
-      return
+      // ready-to-show 可能早于加载结束，此时毛玻璃逻辑会跳过首次截屏。
+      if (win.webContents.isLoading()) {
+        await new Promise<void>((resolve) => win.webContents.once('did-stop-loading', resolve))
+        if (win.isDestroyed()) return
+      }
+
+      // 面板保持隐藏，避免 X11 将面板自身截入毛玻璃背景。
+      try {
+        await applyWindowBlurOnShow(win, () => databaseAPI.dbGet('settings-general'))
+      } catch (error) {
+        // 背景抓取失败时仍允许用户打开面板。
+        console.warn('[SuperPanel] 应用毛玻璃模糊失败:', error)
+      }
+      if (win.isDestroyed()) return
     }
+
+    // 背景准备期间的预抓帧仍然干净，等到真正显示前再记录时刻。
+    recordWindowShow(win)
     win.show()
     win.focus()
-  }
-
-  /**
-   * Linux 半透明背景：面板隐藏时先截取它下方的桌面（含刚收起的主窗口），再显示面板。
-   * @param win 超级面板窗口
-   * @returns 无返回值
-   */
-  private showPanelWindowWithBlur(win: BrowserWindow): void {
-    void applyWindowBlurOnShow(win, () => databaseAPI.dbGet('settings-general')).then(() => {
-      if (win.isDestroyed()) return
-      win.show()
-      win.focus()
-    })
   }
 
   /**
@@ -654,12 +730,16 @@ class SuperPanelManager extends MainWindowClient {
   }
 
   /**
-   * 隐藏超级面板窗口
+   * 隐藏超级面板窗口，仅在面板可见时记录隐藏时刻供截图取帧判断。
    */
   hideWindow(): void {
-    if (this.superPanelWindow && !this.superPanelWindow.isDestroyed()) {
-      this.superPanelWindow.hide()
+    const win = this.superPanelWindow
+    if (!win || win.isDestroyed()) return
+    // 已隐藏时再次调用只确保状态，避免重置隐藏时刻导致截图重复等待。
+    if (win.isVisible()) {
+      recordWindowHide(win)
     }
+    win.hide()
   }
 
   /**
@@ -875,13 +955,11 @@ class SuperPanelManager extends MainWindowClient {
     })
 
     // 更新超级面板固定列表顺序
-    ipcMain.handle('super-panel:mutate-pinned', (_event, operation) =>
-      getCommandService().panelMutation(operation)
-    )
+    ipcMain.handle('super-panel:mutate-pinned', (_event, operation) => this.mutatePanel(operation))
     ipcMain.handle('super-panel:update-pinned-order', (_event, commands: any[]) => {
       try {
         databaseAPI.dbPut('super-panel-pinned', normalizePanelState(commands))
-        this.mainWindow?.webContents.send('super-panel-pinned-changed')
+        this.notifyPanelChanged()
         return { success: true }
       } catch (error) {
         console.error('[SuperPanel] 更新超级面板固定列表顺序失败:', error)
@@ -914,7 +992,7 @@ class SuperPanelManager extends MainWindowClient {
         this.loadPinnedCommands()
         console.log('[SuperPanel] 已重新加载固定列表')
 
-        this.mainWindow?.webContents.send('super-panel-pinned-changed')
+        this.notifyPanelChanged()
 
         return { success: true }
       } catch (error) {
@@ -958,7 +1036,7 @@ class SuperPanelManager extends MainWindowClient {
           })
           databaseAPI.dbPut('super-panel-pinned', pinnedCommands)
           this.loadPinnedCommands()
-          this.mainWindow?.webContents.send('super-panel-pinned-changed')
+          this.notifyPanelChanged()
         }
 
         return { success: true }

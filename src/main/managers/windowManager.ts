@@ -1669,7 +1669,7 @@ class WindowManager {
       // 首次 show 在原生激活过程中执行，show 事件仍负责恢复渲染页输入状态。
       this.showWindowsHotkeyWindow(window)
     } else if (platform.isLinux && !window.isVisible()) {
-      // Linux：先清掉旧画面再显示，显示后立即截取桌面作为毛玻璃背景。
+      // Linux 在主窗口仍隐藏时截取桌面，避免将窗口自身拍入毛玻璃背景。
       void this.showWindowWithBlur(window, options, request)
     } else {
       this.forceActivateWindow(options.doubleTap)

@@ -31,7 +31,9 @@ test('万条名称在真实 IPC 与 Worker 链路中返回完整排名并记录�
     })
     const page = await app.firstWindow()
     await expect(page.locator('.search-input')).toBeVisible()
-    const report = await page.evaluate(async (dataRoot) => {
+    const report = await page.evaluate(async () => {
+      // 基准只查询，不启动这些指令。夹具路径与 Windows 临时目录长度无关。
+      const fixturePrefix = 'ztools-benchmark-fixture/'
       const labels = [
         '微信',
         '微信 OCR',
@@ -44,12 +46,11 @@ test('万条名称在真实 IPC 与 Worker 链路中返回完整排名并记录�
         '长截图',
         '重行长乐重行长乐'
       ]
-      // 所有启动目标均为临时路径，仅进行名称查询，绝不执行这些合成目标。
       const saved = await window.ztools.dbPut(
         'local-shortcuts',
         Array.from({ length: 10000 }, (_, i) => ({
           name: labels[i % labels.length] + String(i).padStart(5, '0'),
-          path: dataRoot + '/fixture/' + i,
+          path: fixturePrefix + i,
           type: 'file'
         }))
       )
@@ -77,7 +78,7 @@ test('万条名称在真实 IPC 与 Worker 链路中返回完整排名并记录�
           if (result.error) throw new Error(result.error)
           if (i >= 5) samples.push(performance.now() - started)
           hits = result.bestSearchResults.filter((item) =>
-            item.path.startsWith(dataRoot + '/fixture/')
+            item.path.startsWith(fixturePrefix)
           ).length
           // 基准没有展示生命周期，消费完立即释放执行快照，避免测量结果保留成本。
           window.ztools.commands.releaseSearch(result.sessionId, result.requestId)
@@ -86,7 +87,7 @@ test('万条名称在真实 IPC 与 Worker 链路中返回完整排名并记录�
         results[kind] = { hits, p50: samples[12], p95: samples[23], p99: samples[24] }
       }
       return { fixtureNames: 10000, catalogNames, samplesPerCategory: 25, results }
-    }, dataRoot)
+    })
     expect(report.results.chinese.hits).toBe(2000)
     expect(report.results.full.hits).toBe(2000)
     expect(report.results.alternative.hits).toBe(1000)

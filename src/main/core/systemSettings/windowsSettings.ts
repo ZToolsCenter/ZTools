@@ -4,8 +4,11 @@ import { MS_SETTINGS_URIS } from './msSettingsUris'
 export interface SystemSetting {
   name: string
   uri: string
+  /** 同一启动目标的首个目录入口，仅用于功能聚合。 */
+  featureUri?: string
   category: string
   icon?: string
+  keywords?: string[]
   confirmDialog?: ConfirmDialogOptions // 确认对话框配置
 }
 
@@ -59,7 +62,8 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   {
     name: '网络连接',
     uri: 'ncpa.cpl',
-    category: '网络'
+    category: '网络',
+    keywords: ['网卡', '网络适配器', 'network adapter', 'network connections']
   },
   {
     name: '电源选项',
@@ -74,7 +78,16 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   {
     name: '用户账户',
     uri: 'netplwiz.exe',
-    category: '账户'
+    category: '账户',
+    keywords: [
+      '密码',
+      '自动登录',
+      '免密码登录',
+      '用户帐户',
+      'netplwiz',
+      'userpasswords2',
+      'automatic sign-in'
+    ]
   },
   {
     name: '日期和时间',
