@@ -157,16 +157,16 @@ function handleItemClick(option: ZRadioOption): void {
         :disabled="disabled || option.disabled"
         :class="
           cn(
-            'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-transparent data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+            'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
             itemClass
           )
         "
       >
         <span
-          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent)] group-data-[state=checked]:bg-[var(--z-accent)] group-data-[state=checked]:shadow-none"
+          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
-            <span class="size-[6px] rounded-full bg-[var(--z-accent-fg)]" />
+            <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />
           </RadioGroupIndicator>
         </span>
 
@@ -210,16 +210,16 @@ function handleItemClick(option: ZRadioOption): void {
         :disabled="disabled || option.disabled"
         :class="
           cn(
-            'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] cursor-pointer select-none outline-none transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-card-border)] data-[state=checked]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
+            'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] cursor-pointer select-none outline-none transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
             itemClass
           )
         "
       >
         <span
-          class="mt-[2px] inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent)] group-data-[state=checked]:bg-[var(--z-accent)] group-data-[state=checked]:shadow-none"
+          class="mt-[2px] inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
-            <span class="size-[6px] rounded-full bg-[var(--z-accent-fg)]" />
+            <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />
           </RadioGroupIndicator>
         </span>
 
@@ -257,7 +257,7 @@ function handleItemClick(option: ZRadioOption): void {
         :disabled="disabled || option.disabled"
         :class="
           cn(
-            'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-transparent data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+            'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
             itemClass
           )
         "
@@ -335,10 +335,10 @@ function handleItemClick(option: ZRadioOption): void {
         <RadioGroupItem
           :value="String(index)"
           :disabled="disabled || option.disabled"
-          class="mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] outline-none cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent)] data-[state=checked]:bg-[var(--z-accent)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed"
+          class="mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] outline-none cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
-            <span class="size-[6px] rounded-full bg-[var(--z-accent-fg)]" />
+            <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />
           </RadioGroupIndicator>
         </RadioGroupItem>
         <span class="min-w-0">

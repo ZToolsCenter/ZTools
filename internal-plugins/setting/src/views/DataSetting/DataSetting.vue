@@ -621,7 +621,8 @@ onUnmounted(() => {
             tabindex="0"
             class="flex items-center gap-2 px-3.5 py-2.5 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
             :class="
-              selectedDocKey === docItem.key && 'border-transparent bg-[var(--z-selection-bg)]'
+              selectedDocKey === docItem.key &&
+              'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
             "
             @click="viewDocContent(docItem.key)"
             @keydown.enter.self="viewDocContent(docItem.key)"
@@ -635,7 +636,7 @@ onUnmounted(() => {
             <ZTooltip content="导出文档" side="top">
               <ZButton
                 variant="icon"
-                class="hover:enabled:bg-[var(--primary-light-bg)] hover:enabled:text-[var(--z-accent)]"
+                class="hover:enabled:text-[var(--z-accent)]"
                 aria-label="导出文档"
                 @click.stop="exportDocContent(docItem)"
               >

@@ -111,7 +111,7 @@ function setTooltipVisible(visible: boolean): void {
         as="div"
         class="relative w-full h-[4px] rounded-full bg-[color-mix(in_srgb,var(--z-fg)_12%,transparent)] overflow-hidden transition-colors duration-150 group-hover:bg-[color-mix(in_srgb,var(--z-fg)_16%,transparent)]"
       >
-        <SliderRange as="div" class="absolute h-full rounded-full bg-[var(--z-accent)]" />
+        <SliderRange as="div" class="absolute h-full rounded-full bg-[var(--z-accent-solid)]" />
       </SliderTrack>
       <SliderThumb
         :id="id"
@@ -125,7 +125,7 @@ function setTooltipVisible(visible: boolean): void {
       v-if="showTooltip"
       v-show="tooltipVisible"
       :style="{ left: tooltipPosition }"
-      class="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[var(--z-accent)] px-2 py-[3px] font-mono text-[11.5px] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-sm)] after:content-[''] after:absolute after:-bottom-[4px] after:left-1/2 after:-translate-x-1/2 after:w-0 after:h-0 after:border-l-[4px] after:border-l-transparent after:border-r-[4px] after:border-r-transparent after:border-t-[4px] after:border-t-[var(--z-accent)]"
+      class="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[var(--z-accent-solid)] px-2 py-[3px] font-mono text-[11.5px] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-sm)] after:content-[''] after:absolute after:-bottom-[4px] after:left-1/2 after:-translate-x-1/2 after:w-0 after:h-0 after:border-l-[4px] after:border-l-transparent after:border-r-[4px] after:border-r-transparent after:border-t-[4px] after:border-t-[var(--z-accent-solid)]"
     >
       {{ formatter(modelValue) }}
     </div>

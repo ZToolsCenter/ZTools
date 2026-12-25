@@ -381,7 +381,7 @@ watch(
                 <CalendarCellTrigger
                   :day="weekDate"
                   :month="month.value"
-                  class="relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] font-mono text-[12px] tabular-nums text-[var(--z-fg)] select-none outline-none transition-[background-color,color,border-color,box-shadow] duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] [&[data-outside-view]:not([data-selected])]:text-[var(--z-fg-muted)] [&[data-outside-view]:not([data-selected])]:opacity-40 [&[data-outside-view]:not([data-selected])]:hover:opacity-75 [&[data-today]:not([data-selected])]:border [&[data-today]:not([data-selected])]:border-solid [&[data-today]:not([data-selected])]:border-[var(--z-accent-border)] [&[data-today]:not([data-selected])]:font-semibold [&[data-today]:not([data-selected])]:text-[var(--z-accent)] data-[selected]:border-transparent data-[selected]:bg-[var(--z-accent)] data-[selected]:font-semibold data-[selected]:text-[var(--z-accent-fg)] data-[selected]:opacity-100 data-[selected]:shadow-[var(--z-shadow-xs)] data-[selected]:hover:bg-[var(--z-accent-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-30"
+                  class="relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] font-mono text-[12px] tabular-nums text-[var(--z-fg)] select-none outline-none transition-[background-color,color,border-color,box-shadow] duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] [&[data-outside-view]:not([data-selected])]:text-[var(--z-fg-muted)] [&[data-outside-view]:not([data-selected])]:opacity-40 [&[data-outside-view]:not([data-selected])]:hover:opacity-75 [&[data-today]:not([data-selected])]:border [&[data-today]:not([data-selected])]:border-solid [&[data-today]:not([data-selected])]:border-[var(--z-accent-border)] [&[data-today]:not([data-selected])]:font-semibold [&[data-today]:not([data-selected])]:text-[var(--z-accent)] data-[selected]:border-transparent data-[selected]:bg-[var(--z-accent-solid)] data-[selected]:font-semibold data-[selected]:text-[var(--z-accent-solid-fg)] data-[selected]:opacity-100 data-[selected]:shadow-[var(--z-shadow-xs)] data-[selected]:hover:bg-[var(--z-accent-solid-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-30"
                 />
               </CalendarCell>
             </CalendarGridRow>
@@ -421,7 +421,7 @@ watch(
                 cn(
                   'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 font-mono text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
                   selectedHour === hour &&
-                    'bg-[var(--z-accent)] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-hover)]'
+                    'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
                 )
               "
               @click="selectHour(hour)"
@@ -447,7 +447,7 @@ watch(
                 cn(
                   'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 font-mono text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
                   selectedMinute === minute &&
-                    'bg-[var(--z-accent)] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-hover)]'
+                    'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
                 )
               "
               @click="selectMinute(minute)"

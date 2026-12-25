@@ -1,12 +1,26 @@
 <template>
   <ZTooltipProvider>
     <!-- 间距工具类使用 `!` 覆盖此窗口 HTML 中的全局 margin/padding 重置。 -->
-    <div :class="['titlebar flex h-[52px] w-full items-center gap-2 overflow-visible px-2! [&.darwin]:pl-[90px]! [-webkit-app-region:drag]', platform, { 'is-compact': compactWindowHeader }]">
+    <div
+      :class="[
+        'titlebar flex h-[52px] w-full items-center gap-2 overflow-visible px-2! [&.darwin]:pl-[90px]! [-webkit-app-region:drag]',
+        platform,
+        { 'is-compact': compactWindowHeader }
+      ]"
+    >
       <!-- macOS 不显示自定义交通灯，使用系统原生的 -->
 
       <!-- 插件图标和名称 -->
-      <div class="plugin-info flex shrink-0 items-center gap-2 overflow-visible" @dblclick="handleDblClick">
-        <div :class="['logo-container relative flex size-[35px] items-center justify-center overflow-visible', { 'ai-active': aiRequestStatus !== 'idle' }]">
+      <div
+        class="plugin-info flex shrink-0 items-center gap-2 overflow-visible"
+        @dblclick="handleDblClick"
+      >
+        <div
+          :class="[
+            'logo-container relative flex size-[35px] items-center justify-center overflow-visible',
+            { 'ai-active': aiRequestStatus !== 'idle' }
+          ]"
+        >
           <!-- AI 状态动画层 -->
           <div v-if="aiRequestStatus !== 'idle'" class="ai-animation-layer">
             <!-- 蒙版层 -->
@@ -25,11 +39,18 @@
             alt="Plugin Logo"
           />
         </div>
-        <span v-if="pluginName" class="plugin-name max-w-[120px] truncate text-[13px] font-medium text-(--titlebar-text) select-none">{{ pluginName }}</span>
+        <span
+          v-if="pluginName"
+          class="plugin-name max-w-[120px] truncate text-[13px] font-medium text-(--titlebar-text) select-none"
+          >{{ pluginName }}</span
+        >
       </div>
 
       <!-- 搜索栏 -->
-      <div v-if="subInputVisible" class="search-container min-w-0 max-w-[300px] flex-1 [-webkit-app-region:no-drag]">
+      <div
+        v-if="subInputVisible"
+        class="search-container min-w-0 max-w-[300px] flex-1 [-webkit-app-region:no-drag]"
+      >
         <input
           ref="searchInputRef"
           v-model="searchQuery"
@@ -116,13 +137,18 @@
             :class="[
               'toolbar-btn !rounded-[6px] [-webkit-app-region:no-drag]',
               isPinned
-                ? 'active !bg-[var(--z-accent-soft)] !text-[var(--z-accent)] hover:enabled:!bg-[var(--z-accent-soft)] hover:enabled:!text-[var(--z-accent)]'
+                ? 'active !bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:enabled:!bg-[var(--z-selection-bg)] hover:enabled:!text-[var(--z-accent)]'
                 : '!text-(--titlebar-icon) hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)'
             ]"
             aria-label="置顶窗口"
             @click="togglePin"
           >
-            <ZIcon name="pin" :size="16" :stroke-width="1.5" :class="{ 'fill-current': isPinned }" />
+            <ZIcon
+              name="pin"
+              :size="16"
+              :stroke-width="1.5"
+              :class="{ 'fill-current': isPinned }"
+            />
           </ZButton>
         </ZTooltip>
 
@@ -141,7 +167,10 @@
       </div>
 
       <!-- Windows / Linux 窗口控制按钮（macOS 使用系统交通灯） -->
-      <div v-if="platform !== 'darwin'" class="window-controls ml-2! flex gap-1 [-webkit-app-region:no-drag]">
+      <div
+        v-if="platform !== 'darwin'"
+        class="window-controls ml-2! flex gap-1 [-webkit-app-region:no-drag]"
+      >
         <ZButton
           variant="icon"
           size="icon-sm"

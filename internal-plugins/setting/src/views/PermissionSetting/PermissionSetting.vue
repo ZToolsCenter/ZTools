@@ -689,7 +689,7 @@ onUnmounted(() => {
               class="api-pill rounded-[6px] border border-solid px-2.5 py-1 transition-colors duration-150"
               :class="
                 request.selected.includes(api)
-                  ? 'border-transparent bg-[var(--z-selection-bg)]'
+                  ? 'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
                   : 'border-[var(--z-control-border)] bg-[var(--z-control)] hover:bg-[var(--z-control-hover)]'
               "
               @change="togglePendingApi(request, api, $event)"

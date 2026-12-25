@@ -42,7 +42,7 @@ const VARIANT_CLASSES: Record<ZButtonVariant, string> = {
   default: DEFAULT_OUTLINE_CLASSES,
   primary: DEFAULT_OUTLINE_CLASSES,
   solid:
-    'border border-solid border-transparent bg-[var(--z-accent)] text-[var(--z-accent-fg)] shadow-[0_1px_2px_color-mix(in_srgb,var(--z-accent)_30%,transparent),inset_0_1px_0_rgba(255,255,255,0.22)] hover:enabled:bg-[var(--z-accent-hover)] hover:enabled:border-transparent hover:enabled:text-[var(--z-accent-fg)] active:enabled:brightness-[0.93] active:enabled:scale-[0.985]',
+    'border border-solid border-transparent bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-accent-solid-hover)] hover:enabled:border-transparent hover:enabled:text-[var(--z-accent-solid-fg)] active:enabled:bg-[var(--z-accent-solid-active)] active:enabled:scale-[0.985]',
   ghost:
     'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985]',
   icon: 'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.96]',

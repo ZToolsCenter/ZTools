@@ -1,7 +1,7 @@
 <template>
   <div v-if="apps.length > 0" class="collapsible-section mb-1 flex flex-col">
     <div
-      class="section-header group m-0 flex min-h-7 items-center justify-between rounded-[6px] px-3 py-0.5 outline-none"
+      class="section-header group m-0 flex min-h-[30px] items-center justify-between rounded-[6px] px-3 py-0.5 outline-none"
       :class="{
         'clickable cursor-pointer [&:hover]:bg-(--hover-bg) focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]':
           canExpand
@@ -13,16 +13,16 @@
       @keydown.enter.prevent="canExpand ? toggleExpand() : undefined"
       @keydown.space.prevent="canExpand ? toggleExpand() : undefined"
     >
-      <div class="section-title p-0 text-[14.5px] leading-6 font-semibold">{{ title }}</div>
+      <div class="section-title p-0 text-[14px] leading-6 font-bold">{{ title }}</div>
       <div
         v-if="canExpand"
-        class="expand-btn-text text-[14px] whitespace-nowrap opacity-60 select-none group-[&:hover]:opacity-100"
+        class="expand-btn-text text-[13px] font-normal whitespace-nowrap select-none"
       >
         {{ isExpanded ? '收起' : `展开 (${apps.length})` }}
       </div>
     </div>
     <!-- 统一使用 CommandList，通过 draggable prop 控制 -->
-    <div class="list-content mt-0.5">
+    <div class="list-content mt-1">
       <AppList
         :apps="visibleApps"
         :selected-index="selectedIndex"
@@ -41,6 +41,7 @@
 <script setup lang="ts">
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import type { Command } from '../../stores/commandDataStore'
+import { GRID_COLUMNS } from '../search/navigationGrid'
 import AppList from './CommandList.vue'
 
 interface Props {
@@ -61,7 +62,7 @@ const props = withDefaults(defineProps<Props>(), {
   emptyText: '',
   draggable: false,
   expanded: false,
-  itemsPerRow: 9,
+  itemsPerRow: GRID_COLUMNS,
   defaultVisibleRows: 1, // 默认显示1行
   searchQuery: '',
   showPinnedIndicator: false
@@ -124,3 +125,34 @@ function handleAppsUpdate(newOrder: Command[]): void {
   }
 }
 </script>
+
+<style scoped>
+.section-title {
+  font-family: var(--z-font-sans);
+  color: rgba(0, 0, 0, 0.72);
+}
+
+.expand-btn-text {
+  font-family: var(--z-font-sans);
+  color: rgba(0, 0, 0, 0.55);
+  transition: color 0.15s ease;
+}
+
+.section-header.clickable:hover .expand-btn-text {
+  color: rgba(0, 0, 0, 0.85);
+}
+
+@media (prefers-color-scheme: dark) {
+  .section-title {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .expand-btn-text {
+    color: rgba(255, 255, 255, 0.65);
+  }
+
+  .section-header.clickable:hover .expand-btn-text {
+    color: rgba(255, 255, 255, 0.9);
+  }
+}
+</style>

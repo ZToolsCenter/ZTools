@@ -2,6 +2,7 @@ export { cn } from './utils/cn'
 export { renderSafeMarkdown } from './utils/markdown'
 export {
   PRIMARY_COLOR_PALETTE,
+  PRIMARY_SOLID_PALETTE,
   adjustColorForTheme,
   applyAcrylicOverlay,
   applyCustomColor,
@@ -14,6 +15,8 @@ export {
   normalizeTheme,
   resolveContrastForeground,
   resolvePrimaryColorHex,
+  resolvePrimarySolidColorHex,
+  resolvePrimarySolidForeground,
   type DesktopOS,
   type PrimaryColorName,
   type ThemeMode,

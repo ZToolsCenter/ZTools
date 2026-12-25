@@ -1,16 +1,20 @@
 import {
   PRIMARY_COLOR_PALETTE,
+  PRIMARY_SOLID_PALETTE,
   adjustColorForTheme as adjustColorForThemeShared,
   normalizePrimaryColor,
   normalizeTheme,
   resolveContrastForeground,
   resolvePrimaryColorHex as resolvePrimaryColorHexShared,
+  resolvePrimarySolidColorHex as resolvePrimarySolidColorHexShared,
+  resolvePrimarySolidForeground as resolvePrimarySolidForegroundShared,
   type PrimaryColorName,
   type ThemeMode
 } from '@shared/theme'
 
 export {
   PRIMARY_COLOR_PALETTE,
+  PRIMARY_SOLID_PALETTE,
   normalizePrimaryColor,
   normalizeTheme,
   resolveContrastForeground,
@@ -59,6 +63,40 @@ export function resolvePrimaryColorHex(
 }
 
 /**
+ * 解析指定主题色用于主按钮与实心控件的沉稳填充十六进制色值。
+ *
+ * @param primaryColor 主题色名称。
+ * @param customColor 自定义十六进制颜色（仅 custom 时生效）。
+ * @param dark 是否为暗色模式，缺省时跟随当前窗口媒体查询。
+ * @returns 实心强调色十六进制字符串。
+ */
+export function resolvePrimarySolidColorHex(
+  primaryColor: PrimaryColorName,
+  customColor?: string,
+  dark: boolean = isDarkColorScheme()
+): string {
+  // 复用共享实心强调色解析算法，保留浏览器环境下的明暗默认值。
+  return resolvePrimarySolidColorHexShared(primaryColor, customColor, dark)
+}
+
+/**
+ * 解析实心强调色控件上的高对比度文字前景色。
+ *
+ * @param primaryColor 主题色名称。
+ * @param customColor 自定义十六进制颜色（仅 custom 时生效）。
+ * @param dark 是否为暗色模式，缺省时跟随当前窗口媒体查询。
+ * @returns 十六进制前景色字符串（#111827 或 #ffffff）。
+ */
+export function resolvePrimarySolidForeground(
+  primaryColor: PrimaryColorName,
+  customColor?: string,
+  dark: boolean = isDarkColorScheme()
+): '#111827' | '#ffffff' {
+  // 复用共享实心前景色策略，确保与主进程弹窗和跨窗浮层完全一致。
+  return resolvePrimarySolidForegroundShared(primaryColor, customColor, dark)
+}
+
+/**
  * 按当前明暗环境轻度矫正自定义颜色，防止极亮或极暗色不可读。
  *
  * @param color 原始十六进制颜色。
@@ -71,7 +109,7 @@ export function adjustColorForTheme(color: string, dark: boolean = isDarkColorSc
 }
 
 /**
- * 将自定义主题色写入根节点 CSS 变量，并同步更新主按钮高对比度前景色。
+ * 将自定义主题色写入根节点 CSS 变量，并同步更新强调色与实心控件高对比度前景色。
  *
  * @param color 十六进制自定义颜色。
  * @param dark 可选明暗模式覆盖，缺省时跟随系统媒体查询。
@@ -79,13 +117,15 @@ export function adjustColorForTheme(color: string, dark: boolean = isDarkColorSc
  */
 export function applyCustomColor(color: string, dark: boolean = isDarkColorScheme()): void {
   if (!color) return
-  // 同步写入新令牌与兼容变量，确保未迁移与已迁移组件保持一致。
+  // 同步写入强调色、沉稳实心色与兼容变量，确保未迁移与已迁移组件保持一致。
   const adjusted = adjustColorForTheme(color, dark)
   const foreground = resolveContrastForeground(adjusted)
   document.documentElement.style.setProperty('--z-accent', adjusted)
   document.documentElement.style.setProperty('--primary-color', adjusted)
   document.documentElement.style.setProperty('--z-accent-fg', foreground)
   document.documentElement.style.setProperty('--text-on-primary', foreground)
+  document.documentElement.style.setProperty('--z-accent-solid', adjusted)
+  document.documentElement.style.setProperty('--z-accent-solid-fg', foreground)
 }
 
 /**
@@ -99,6 +139,8 @@ export function clearCustomColorOverride(): void {
   document.documentElement.style.removeProperty('--primary-color')
   document.documentElement.style.removeProperty('--z-accent-fg')
   document.documentElement.style.removeProperty('--text-on-primary')
+  document.documentElement.style.removeProperty('--z-accent-solid')
+  document.documentElement.style.removeProperty('--z-accent-solid-fg')
 }
 
 /**

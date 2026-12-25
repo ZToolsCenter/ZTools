@@ -331,9 +331,10 @@ class InternalApiRequestDialogManager {
             transition: border-color 0.15s ease-out, background-color 0.15s ease-out;
           }
           .api-chip:has(input:checked) {
-            border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+            background: var(--selection-bg);
+            border-color: var(--selection-border);
           }
-          .api-chip:hover { border-color: var(--primary); }
+          .api-chip:hover { border-color: var(--border-strong); }
           .api-chip input[type='checkbox'] {
             appearance: none;
             -webkit-appearance: none;
@@ -353,13 +354,13 @@ class InternalApiRequestDialogManager {
             border-color: var(--border-strong);
           }
           .api-chip input[type='checkbox']:checked {
-            background: var(--primary);
-            border-color: var(--primary);
+            background: var(--primary-solid);
+            border-color: var(--primary-solid);
             box-shadow: none;
           }
           .api-chip input[type='checkbox']:checked:hover {
-            background: var(--primary-hover);
-            border-color: var(--primary-hover);
+            background: var(--primary-solid-hover);
+            border-color: var(--primary-solid-hover);
           }
           .api-chip input[type='checkbox']:checked::after {
             content: '';
@@ -368,8 +369,8 @@ class InternalApiRequestDialogManager {
             top: 1.5px;
             width: 5px;
             height: 8.5px;
-            border-right: 2px solid var(--primary-fg);
-            border-bottom: 2px solid var(--primary-fg);
+            border-right: 2px solid var(--primary-solid-fg);
+            border-bottom: 2px solid var(--primary-solid-fg);
             border-bottom-right-radius: 1px;
             transform: rotate(42deg);
           }

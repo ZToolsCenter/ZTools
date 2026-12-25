@@ -548,7 +548,7 @@ async function handleOAuthLoginSuccess(
 }
 
 .menu-item:hover:not(.active) {
-  background: var(--z-control-hover);
+  background: var(--z-hover);
 }
 
 .menu-item:hover:not(.active) .menu-icon {
@@ -599,7 +599,7 @@ async function handleOAuthLoginSuccess(
 }
 
 .sidebar-footer:not(.active):hover {
-  background: var(--z-surface-hover);
+  background: var(--z-hover);
 }
 
 .sidebar-footer.active {
@@ -690,7 +690,7 @@ async function handleOAuthLoginSuccess(
 }
 
 .notification-dock:hover {
-  background: var(--z-control-hover);
+  background: var(--z-hover);
   color: var(--z-fg);
 }
 

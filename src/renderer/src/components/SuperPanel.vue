@@ -1957,8 +1957,8 @@ onUnmounted(() => {
 .translation-label {
   font-size: 10px;
   font-weight: 600;
-  color: var(--text-on-primary);
-  background: var(--primary-color);
+  color: var(--z-accent-solid-fg);
+  background: var(--z-accent-solid);
   border-radius: 3px;
   padding: 1px 4px;
   flex-shrink: 0;

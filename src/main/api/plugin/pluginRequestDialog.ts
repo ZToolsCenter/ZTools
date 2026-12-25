@@ -3,6 +3,8 @@ import {
   normalizePrimaryColor,
   resolveContrastForeground,
   resolvePrimaryColorHex,
+  resolvePrimarySolidColorHex,
+  resolvePrimarySolidForeground,
   type PrimaryColorName
 } from '../../../shared/theme'
 
@@ -27,6 +29,8 @@ interface GeneralThemeSettings {
 interface DialogAccentTokens {
   accent: string
   foreground: '#111827' | '#ffffff'
+  solid: string
+  solidForeground: '#111827' | '#ffffff'
 }
 
 let readGeneralThemeSettings: (() => GeneralThemeSettings | null) | null = null
@@ -51,9 +55,10 @@ const badgePaths = {
 }
 
 /**
- * 解析当前用户主题色及高对比度前景色，读取失败时回退默认翡翠绿主题。
- * @param isDark 是否处于深色模式
- * @returns 主按钮背景色与 WCAG 自动前景色
+ * 解析当前用户主题色、沉稳实心主按钮色与高对比度前景色，读取失败时回退默认翡翠绿主题。
+ *
+ * @param isDark 是否处于深色模式。
+ * @returns 弹窗强调色、实心按钮色与对应前景色集合。
  */
 function resolveDialogThemeAccent(isDark: boolean): DialogAccentTokens {
   let primaryColor: PrimaryColorName = 'green'
@@ -70,11 +75,14 @@ function resolveDialogThemeAccent(isDark: boolean): DialogAccentTokens {
     // 读取失败时沿用默认主题色。
   }
 
-  // 复用共享主题模块计算主题色与 WCAG 高对比度前景色。
+  // 复用共享主题模块计算强调色及沉稳实心主按钮色，与渲染进程设计系统保持一致。
   const accent = resolvePrimaryColorHex(primaryColor, customColor, isDark)
+  const solid = resolvePrimarySolidColorHex(primaryColor, customColor, isDark)
   return {
     accent,
-    foreground: resolveContrastForeground(accent)
+    foreground: resolveContrastForeground(accent),
+    solid,
+    solidForeground: resolvePrimarySolidForeground(primaryColor, customColor, isDark)
   }
 }
 
@@ -127,8 +135,8 @@ export function renderPluginRequestDialog(
   const { marker, testId, title, subtitle, badge, body, footer, styles, script, dataImages } =
     content
   const imagePolicy = dataImages ? '; img-src data:' : ''
-  // 动态计算用户主题色与 WCAG 自动前景色，确保浅色/纯白自定义主题同样清晰可读。
-  const { accent, foreground } = resolveDialogThemeAccent(isDark)
+  // 动态计算用户主题色与沉稳实心主按钮色，确保明暗及自定义主题均清晰协调。
+  const { accent, foreground, solid, solidForeground } = resolveDialogThemeAccent(isDark)
 
   return `
     <!DOCTYPE html>
@@ -141,8 +149,8 @@ export function renderPluginRequestDialog(
       <style>
         :root {
           color-scheme: ${isDark ? 'dark' : 'light'};
-          --font-sans: 'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
-          --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', ui-monospace, Menlo, Consolas, monospace;
+          --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+          --font-mono: 'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
           --bg: ${isDark ? '#303133' : '#f4f4f4'};
           --card-bg: ${isDark ? 'rgba(255,255,255,0.045)' : '#ffffff'};
           --surface-subtle: ${isDark ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.032)'};
@@ -160,9 +168,15 @@ export function renderPluginRequestDialog(
           --primary: ${accent};
           --primary-fg: ${foreground};
           --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'var(--primary-fg) 10%' : 'black 10%'});
+          --primary-solid: ${solid};
+          --primary-solid-fg: ${solidForeground};
+          --primary-solid-hover: color-mix(in srgb, var(--primary-solid), ${isDark ? 'white 11%' : 'black 9%'});
+          --primary-solid-active: color-mix(in srgb, var(--primary-solid), ${isDark ? 'black 11%' : 'black 17%'});
           --primary-soft: color-mix(in srgb, var(--primary) ${isDark ? '16%' : '12%'}, transparent);
           --primary-border: color-mix(in srgb, var(--primary) ${isDark ? '34%' : '30%'}, transparent);
           --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '26%'}, transparent);
+          --selection-bg: ${isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.075)'};
+          --selection-border: ${isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.11)'};
           --danger: ${isDark ? '#f87171' : '#ef4444'};
           --danger-hover: ${isDark ? 'rgba(248,113,113,0.16)' : '#fee2e2'};
           --danger-border: ${isDark ? 'rgba(248,113,113,0.36)' : '#fca5a5'};
@@ -177,7 +191,6 @@ export function renderPluginRequestDialog(
         }
         body {
           font-family: var(--font-sans);
-          font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
           background: var(--bg);
@@ -303,12 +316,13 @@ export function renderPluginRequestDialog(
         }
         .btn-secondary:active:not(:disabled) { background: var(--control-active); }
         .btn-approve {
-          background: var(--primary);
-          color: var(--primary-fg);
+          background: var(--primary-solid);
+          color: var(--primary-solid-fg);
           font-weight: 600;
-          box-shadow: 0 1px 2px color-mix(in srgb, var(--primary) 30%, transparent), inset 0 1px 0 rgba(255,255,255,0.22);
+          box-shadow: 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.18);
         }
-        .btn-approve:hover:not(:disabled) { background: var(--primary-hover); }
+        .btn-approve:hover:not(:disabled) { background: var(--primary-solid-hover); }
+        .btn-approve:active:not(:disabled) { background: var(--primary-solid-active); }
         .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
         @media (prefers-reduced-motion: reduce) {
           .btn { transition: none; }

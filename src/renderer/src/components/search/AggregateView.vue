@@ -115,6 +115,7 @@ import { computed } from 'vue'
 import type { MainPushGroup, MainPushItem } from '../../composables/useMainPushResults'
 import CollapsibleList from '../common/CollapsibleList.vue'
 import MainPushList from '../common/MainPushList.vue'
+import { GRID_COLUMNS } from './navigationGrid'
 
 interface Props {
   searchQuery: string
@@ -174,7 +175,11 @@ const hasSearchContent = computed(() => {
   return !!(props.searchQuery.trim() || props.pastedImage || props.pastedText || props.pastedFiles)
 })
 
-// 计算指定类型在列表中的绝对索引
+/**
+ * 计算指定分组在网格列表中的当前选中绝对索引。
+ * @param sectionType 分组类型标识
+ * @returns 分组内的绝对索引，未命中时返回 -1
+ */
 function getAbsoluteIndexForSection(sectionType: string): number {
   const grid = props.navigationGrid
   if (grid.length === 0 || props.selectedRow >= grid.length) {
@@ -196,7 +201,7 @@ function getAbsoluteIndexForSection(sectionType: string): number {
   }
 
   // 计算相对于起始行的索引
-  return (props.selectedRow - startRow) * 9 + props.selectedCol
+  return (props.selectedRow - startRow) * GRID_COLUMNS + props.selectedCol
 }
 
 // 获取 mainPush 分组的选中索引

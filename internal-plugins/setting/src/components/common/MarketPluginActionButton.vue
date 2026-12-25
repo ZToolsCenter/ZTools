@@ -50,7 +50,7 @@ defineEmits<{ open: []; download: [] }>()
 }
 
 .open-btn:hover:not(:disabled) {
-  background: var(--z-accent-soft);
+  background: var(--z-control-hover);
 }
 
 .download-btn {
@@ -58,6 +58,6 @@ defineEmits<{ open: []; download: [] }>()
 }
 
 .download-btn:hover:not(:disabled) {
-  background: var(--z-accent-soft);
+  background: var(--z-control-hover);
 }
 </style>

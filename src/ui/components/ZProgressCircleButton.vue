@@ -48,7 +48,7 @@ const resolvedTitle = computed(() =>
 
 const buttonClass = computed(() =>
   cn(
-    'progress-circle-button relative rounded-full border-0 p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-accent-soft)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-accent-soft)]',
+    'progress-circle-button relative rounded-full border-0 p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-control-active)]',
     {
       active: props.active,
       indeterminate: props.active && normalizedProgress.value === null

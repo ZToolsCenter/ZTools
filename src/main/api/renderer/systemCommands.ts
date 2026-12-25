@@ -316,8 +316,7 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
     background: rgba(0, 0, 0, 0.75);
     color: #fff;
     font-family:
-      'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont,
-      'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI', Roboto, sans-serif;
+      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -355,7 +354,7 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
   .value {
     color: rgba(255, 255, 255, 0.95);
     font-size: 13px;
-    font-family: 'JetBrains Mono Variable', 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+    font-family: 'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
     text-align: right;
     word-break: break-all;
   }

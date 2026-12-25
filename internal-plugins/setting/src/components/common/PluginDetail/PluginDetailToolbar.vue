@@ -137,7 +137,7 @@ function handleSettingsMenuSelect(key: string): void {
         class="ml-0.5"
         :class="
           isPinned &&
-          '!bg-[var(--z-accent-soft)] !text-[var(--z-accent)] hover:!bg-[var(--z-accent-soft)]'
+          '!bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:!bg-[var(--z-selection-bg)]'
         "
         :aria-label="isPinned ? '取消置顶' : '置顶'"
         @click="emit('toggle-pin')"

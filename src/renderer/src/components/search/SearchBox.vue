@@ -2,7 +2,10 @@
   <div
     ref="searchBoxRef"
     class="search-box relative z-10 flex h-[58px] w-full items-center gap-2 overflow-hidden rounded-none px-3 py-[5px] select-none"
-    :class="{ 'is-compact': windowStore.compactMainWindowHeader }"
+    :class="{
+      'is-compact': windowStore.compactMainWindowHeader,
+      'is-plugin-mode': currentView === 'plugin'
+    }"
     :style="{ height: `${mainWindowHeaderHeight}px` }"
     @mousedown="handleMouseDown"
     @dblclick="handleDoubleClick"
@@ -13,7 +16,10 @@
       <!-- 输入框优先进入键盘焦点顺序，避免原生唤醒先聚焦关闭按钮。 -->
       <!-- 主搜索界面始终显示，插件模式下受 subInputVisible 控制 -->
       <!-- order-1 将标签和粘贴内容保留在输入框左侧。 -->
-      <div v-if="currentView !== 'plugin' || windowStore.subInputVisible" class="input-wrapper relative order-1 flex min-w-0 flex-1 items-center">
+      <div
+        v-if="currentView !== 'plugin' || windowStore.subInputVisible"
+        class="input-wrapper relative order-1 flex min-w-0 flex-1 items-center"
+      >
         <span ref="measureRef" class="measure-text"></span>
         <!-- 独立的占位符显示 -->
         <div v-if="!modelValue && !isComposing" class="placeholder-text">
@@ -24,7 +30,7 @@
           type="text"
           :value="modelValue"
           placeholder=""
-          class="search-input h-12 w-auto border-none bg-transparent text-[22px] leading-[1.3] outline-none select-text [-webkit-app-region:no-drag]"
+          class="search-input h-12 w-auto border-none bg-transparent leading-[1.3] outline-none select-text [-webkit-app-region:no-drag]"
           @input="onInput"
           @compositionstart="onCompositionStart"
           @compositionend="onCompositionEnd"
@@ -41,14 +47,14 @@
       <!-- 插件模式胶囊标签 -->
       <div
         v-if="currentView === 'plugin' && windowStore.currentPlugin"
-        class="plugin-tag inline-flex max-w-[280px] shrink-0 items-center overflow-hidden rounded-[20px] pr-1 select-none"
+        class="plugin-tag inline-flex h-8 max-w-[280px] shrink-0 items-center overflow-hidden rounded-full pr-1 select-none"
         :class="{ 'has-cmd': windowStore.currentPlugin.cmdName }"
       >
-        <div class="plugin-tag-left flex items-center gap-1.5 p-2">
+        <div class="plugin-tag-left flex h-full min-w-0 items-center gap-1.5">
           <ZAdaptiveIcon
             v-if="windowStore.currentPlugin.logo"
             :src="windowStore.currentPlugin.logo"
-            class="plugin-tag-icon size-5 shrink-0 rounded-[4px]"
+            class="plugin-tag-icon size-[20px] shrink-0 rounded-[5px]"
             :force-adaptive="false"
             draggable="false"
           />
@@ -63,42 +69,74 @@
           <ZButton
             variant="icon"
             aria-label="返回搜索"
-            class="plugin-tag-close !size-5 !rounded-full !border-0 !bg-transparent !p-0 text-(--text-color) opacity-[0.35] [-webkit-app-region:no-drag] hover:enabled:opacity-75"
+            class="plugin-tag-close size-[22px] rounded-full border-0 bg-transparent p-0 [-webkit-app-region:no-drag]"
             @click.stop="handleClosePlugin"
           >
-            <ZIcon name="close" :size="10" :stroke-width="18 / 7" class="scale-[1.4]" />
+            <ZIcon name="close" :size="13" :stroke-width="1.65" />
           </ZButton>
         </ZTooltip>
       </div>
       <!-- 粘贴的图片缩略图 -->
-      <div v-if="pastedImage" class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-(--control-bg) select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]">
-        <img :src="pastedImage" class="h-auto max-h-full w-auto max-w-full object-contain" alt="粘贴的图片" />
+      <div
+        v-if="pastedImage"
+        class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-(--control-bg) select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]"
+      >
+        <img
+          :src="pastedImage"
+          class="h-auto max-h-full w-auto max-w-full object-contain"
+          alt="粘贴的图片"
+        />
       </div>
       <!-- 粘贴的文件显示 -->
-      <div v-if="pastedFiles && pastedFiles.length > 0" class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]">
-        <div class="file-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80">
+      <div
+        v-if="pastedFiles && pastedFiles.length > 0"
+        class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+      >
+        <div
+          class="file-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80"
+        >
           <ZIcon name="file" :size="16" :stroke-width="2" />
         </div>
         <div class="file-info flex min-w-0 flex-1 items-center gap-1">
-          <span class="file-name truncate text-[13px] font-medium text-(--text-color)">{{ getFirstFileName(pastedFiles) }}</span>
-          <span v-if="pastedFiles.length > 1" class="file-count shrink-0 rounded-[10px] px-1.5 py-0.5 text-[12px] font-semibold text-(--primary-color) [background:color-mix(in_srgb,var(--primary-color)_10%,transparent)]">{{ pastedFiles.length }}</span>
+          <span class="file-name truncate text-[13px] font-medium text-(--text-color)">{{
+            getFirstFileName(pastedFiles)
+          }}</span>
+          <span
+            v-if="pastedFiles.length > 1"
+            class="file-count shrink-0 rounded-[10px] px-1.5 py-0.5 text-[12px] font-semibold text-(--primary-color) [background:color-mix(in_srgb,var(--primary-color)_10%,transparent)]"
+            >{{ pastedFiles.length }}</span
+          >
         </div>
       </div>
       <!-- 粘贴的文本显示 -->
-      <div v-if="pastedText" class="pasted-text relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]" @click="handlePastedTextClick">
-        <div class="text-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80">
+      <div
+        v-if="pastedText"
+        class="pasted-text relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+        @click="handlePastedTextClick"
+      >
+        <div
+          class="text-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80"
+        >
           <ZIcon name="text" :size="16" :stroke-width="2" />
         </div>
         <div class="text-info flex min-w-0 flex-1 items-center gap-1">
-          <span class="text-content truncate text-[13px] font-medium text-(--text-color)">{{ truncatedPastedText }}</span>
+          <span class="text-content truncate text-[13px] font-medium text-(--text-color)">{{
+            truncatedPastedText
+          }}</span>
         </div>
       </div>
     </div>
 
     <!-- 操作栏 -->
-    <div ref="searchActionsRef" class="search-actions flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]">
+    <div
+      ref="searchActionsRef"
+      class="search-actions flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]"
+    >
       <!-- Tab 键功能提示 -->
-      <div v-if="tabHintText && currentView !== 'plugin' && modelValue" class="tab-target-hint flex items-center gap-[5px] whitespace-nowrap select-none">
+      <div
+        v-if="tabHintText && currentView !== 'plugin' && modelValue"
+        class="tab-target-hint flex items-center gap-[5px] whitespace-nowrap select-none"
+      >
         <span class="tab-target-text">{{ tabHintText }}</span>
         <ZKbd class="tab-target-key">Tab</ZKbd>
       </div>
@@ -115,7 +153,10 @@
             @click="handleUpdateClick"
           >
             <UpdateIcon />
-            <span class="update-text text-[12.5px] leading-none font-medium tracking-[-0.01em] whitespace-nowrap">发现新版本</span>
+            <span
+              class="update-text text-[12.5px] leading-none font-medium tracking-[-0.01em] whitespace-nowrap"
+              >发现新版本</span
+            >
           </ZButton>
         </ZTooltip>
         <ZSeparator
@@ -415,7 +456,8 @@ const updateActionTitle = computed(() => {
   const version = windowStore.availableUpdateInfo.version?.trim()
   if (!version) return '发现新版本，点击更新'
   // 统一版本号前缀展示，避免重复拼接 v。
-  const normalizedVersion = version.startsWith('v') || version.startsWith('V') ? version : `v${version}`
+  const normalizedVersion =
+    version.startsWith('v') || version.startsWith('V') ? version : `v${version}`
   return `发现新版本 ${normalizedVersion}，点击更新`
 })
 
@@ -1083,7 +1125,15 @@ watch(
   }
 )
 
-// 监听 currentPlugin 变化（可能改变占位符，但不影响宽度计算）
+// 监听视图模式与紧凑顶部栏切换，字号变化后需按最新样式重测输入框宽度
+watch(
+  () => [props.currentView, windowStore.compactMainWindowHeader],
+  () => {
+    updateInputWidth()
+  }
+)
+
+// 监听 currentPlugin 变化，刷新输入框宽度与插件更新状态
 watch(
   () => windowStore.currentPlugin,
   () => {
@@ -1375,6 +1425,12 @@ defineExpose({
   font-size: 19px;
 }
 
+.search-box.is-compact.is-plugin-mode .measure-text,
+.search-box.is-compact.is-plugin-mode .placeholder-text,
+.search-box.is-compact.is-plugin-mode .search-input {
+  font-size: 16px;
+}
+
 .search-box.is-compact .search-input {
   height: 38px;
 }
@@ -1397,13 +1453,13 @@ defineExpose({
 }
 
 .search-box.is-compact .plugin-tag-left {
-  height: 32px;
+  height: 100%;
   gap: 5px;
-  padding: 6px 7px;
+  padding: 0 5px;
 }
 
 .search-box.is-compact .plugin-tag.has-cmd .plugin-tag-left {
-  padding-right: 18px;
+  padding: 0 18px 0 5px;
 }
 
 .search-box.is-compact .plugin-tag-icon {
@@ -1412,17 +1468,17 @@ defineExpose({
 }
 
 .search-box.is-compact .plugin-tag-title {
-  font-size: 15px;
+  font-size: 14.5px;
 }
 
 .search-box.is-compact .plugin-tag-cmd {
   font-size: 13px;
-  padding-inline: 3px;
+  padding: 0 2px;
 }
 
 .search-box.is-compact .plugin-tag-close {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 .search-box.is-compact .search-btn,
@@ -1520,8 +1576,25 @@ defineExpose({
   font-family: var(--z-font-sans);
 }
 
+/* 插件模式下子输入框对齐 uTools 字号与占位符层次 */
+.search-box.is-plugin-mode .measure-text,
+.search-box.is-plugin-mode .placeholder-text,
+.search-box.is-plugin-mode .search-input {
+  font-size: 18px;
+}
+
+.search-box.is-plugin-mode .placeholder-text {
+  font-weight: 300;
+  color: rgba(0, 0, 0, 0.44);
+}
+
+.search-box.is-plugin-mode .search-input {
+  font-weight: 400;
+}
+
 @media (prefers-color-scheme: dark) {
-  .placeholder-text {
+  .placeholder-text,
+  .search-box.is-plugin-mode .placeholder-text {
     color: rgba(255, 255, 255, 0.46);
   }
 
@@ -1533,100 +1606,133 @@ defineExpose({
 /* 移除了原生 placeholder 样式，因为现在使用独立的占位符元素 */
 
 .plugin-tag {
-  background: rgba(0, 0, 0, 0.06);
+  height: 32px;
+  border: none;
+  border-radius: 16px;
+  padding-right: 4px;
+  background: rgba(0, 0, 0, 0.065);
   -webkit-app-region: no-drag;
-  transition: all 0.2s;
+  transition: background-color 0.18s ease;
   cursor: default;
 }
 
 .plugin-tag:hover {
-  background: rgba(0, 0, 0, 0.09);
+  background: rgba(0, 0, 0, 0.095);
 }
 
-/* 有 cmd 时：右侧区域使用更淡的背景 */
+/* 有 cmd 时对齐 uTools 双段极性：右侧整体更亮，左侧斜切段略深 */
 .plugin-tag.has-cmd {
-  background: rgba(0, 0, 0, 0.03);
+  background: rgba(255, 255, 255, 0.62);
 }
 
 .plugin-tag.has-cmd:hover {
-  background: rgba(0, 0, 0, 0.05);
+  background: rgba(255, 255, 255, 0.78);
 }
 
 /* 左侧区域：icon + 标题 */
-/* 有 cmd 时，左侧使用更深的背景 + 斜切右边缘 */
+.plugin-tag-left {
+  height: 100%;
+  padding: 0 6px;
+}
+
+/* 有 cmd 时，左侧使用更深底色 + 13px 斜切右边缘 */
 .plugin-tag.has-cmd .plugin-tag-left {
-  background: rgba(0, 0, 0, 0.07);
-  padding-right: 20px;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  background: rgba(0, 0, 0, 0.055);
+  padding: 0 20px 0 6px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 13px) 100%, 0 100%);
 }
 
 .plugin-tag-title {
   font-size: 16px;
-  color: var(--text-color);
-  font-weight: 600;
+  font-weight: 400;
+  line-height: 1.2;
+  font-family: var(--z-font-sans);
+  color: rgba(0, 0, 0, 0.88);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1;
 }
 
 .plugin-tag-cmd {
   font-size: 14px;
-  color: var(--text-color);
-  font-weight: 600;
-  padding: 0 4px;
+  font-weight: 400;
+  line-height: 1.2;
+  font-family: var(--z-font-sans);
+  color: rgba(0, 0, 0, 0.72);
+  padding: 0 3px 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1;
-  opacity: 0.65;
+  min-width: 0;
+}
+
+.plugin-tag-close {
+  width: 22px;
+  height: 22px;
+  color: rgba(0, 0, 0, 0.45);
+  background: transparent;
 }
 
 .plugin-tag-close:focus {
   outline: none;
 }
 
-.plugin-tag-close:hover {
+.plugin-tag-close:hover:enabled {
+  color: rgba(0, 0, 0, 0.8);
   background: rgba(0, 0, 0, 0.08);
 }
 
-.plugin-tag-close:active {
-  transform: scale(0.9);
+.plugin-tag-close:active:enabled {
+  background: rgba(0, 0, 0, 0.12);
+  transform: scale(0.92);
 }
 
 @media (prefers-color-scheme: dark) {
   .plugin-tag {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.11);
   }
 
   .plugin-tag:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.15);
   }
 
   .plugin-tag.has-cmd {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.155);
   }
 
   .plugin-tag.has-cmd:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.185);
   }
 
   .plugin-tag.has-cmd .plugin-tag-left {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(0, 0, 0, 0.22);
   }
 
-  .plugin-tag-close:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .plugin-tag-title {
+    color: rgba(255, 255, 255, 0.89);
+  }
+
+  .plugin-tag-cmd {
+    color: rgba(255, 255, 255, 0.76);
+  }
+
+  .plugin-tag-close {
+    color: rgba(255, 255, 255, 0.52);
+  }
+
+  .plugin-tag-close:hover:enabled {
+    color: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .plugin-tag-close:active:enabled {
+    background: rgba(255, 255, 255, 0.16);
   }
 }
-
-
 
 .pasted-image-thumbnail {
   border: 1px solid rgba(0, 0, 0, 0.15);
 }
-
-
 
 /* 文件粘贴：实线描边（与图片一致） */
 .pasted-files {

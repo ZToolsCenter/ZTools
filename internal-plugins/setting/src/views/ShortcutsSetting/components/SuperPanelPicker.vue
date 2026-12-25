@@ -302,7 +302,7 @@ onMounted(() => {
             type="button"
             :class="
               !targetContainerKey
-                ? '!border-transparent !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
+                ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
                 : ''
             "
             @click="targetContainerKey = null"
@@ -316,7 +316,7 @@ onMounted(() => {
             type="button"
             :class="
               targetContainerKey === folder.value
-                ? '!border-transparent !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
+                ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
                 : ''
             "
             @click="targetContainerKey = folder.value"

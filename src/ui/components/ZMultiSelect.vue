@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
           +{{ overflowCount }}
         </span>
       </template>
-      <span v-else class="truncate text-left text-[var(--z-fg-muted)]">
+      <span v-else class="truncate text-left text-[var(--z-fg-placeholder)]">
         {{ placeholder }}
       </span>
     </div>

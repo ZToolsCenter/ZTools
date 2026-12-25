@@ -23,24 +23,10 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
     background-color: var(--bg-color);
   }
 
-  /* 除 Mica 外保留历史视图使用的主题交互背景变量。 */
-  html.os-windows[data-material='acrylic'] body {
-    --active-bg: color-mix(in srgb, var(--primary-color) 20%, white);
-    --hover-bg: color-mix(in srgb, var(--primary-color) 12%, white);
-  }
-
   #app {
     overflow: hidden !important; /* 完全隐藏滚动条 */
     max-width: 100%; /* 限制最大宽度 */
     height: 100%;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    /* 除 Mica 外保留暗色历史视图的主题交互背景变量。 */
-    html.os-windows[data-material='acrylic'] body {
-      --active-bg: color-mix(in srgb, var(--primary-color) 12%, #303133);
-      --hover-bg: color-mix(in srgb, var(--primary-color) 5%, #303133);
-    }
   }
 }
 

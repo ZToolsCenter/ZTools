@@ -17,7 +17,9 @@ import {
   applyWindowMaterial,
   normalizePrimaryColor,
   resolveContrastForeground,
-  resolvePrimaryColorHex
+  resolvePrimaryColorHex,
+  resolvePrimarySolidColorHex,
+  resolvePrimarySolidForeground
 } from '@ui/utils/theme'
 import { createPaintWaiter } from '@renderer/utils/waitForPaint'
 
@@ -77,14 +79,18 @@ function applyWindowTheme(isDark: boolean, primaryColor?: string, customColor?: 
   root.style.colorScheme = isDark ? 'dark' : 'light'
   applyPrimaryColor(normalized, customColor, isDark)
 
-  // 统一通过 WCAG 对比度算法解析强调色前景色，保证菜单与组件浮层观感一致。
+  // 统一同步亮/暗强调色与沉稳实心强调色变量，保证菜单与组件浮层观感一致。
   const resolvedAccent = resolvePrimaryColorHex(normalized, customColor, isDark)
   const resolvedAccentFg = resolveContrastForeground(resolvedAccent)
+  const resolvedAccentSolid = resolvePrimarySolidColorHex(normalized, customColor, isDark)
+  const resolvedAccentSolidFg = resolvePrimarySolidForeground(normalized, customColor, isDark)
   const { style } = root
   style.setProperty('--z-accent', resolvedAccent)
   style.setProperty('--primary-color', resolvedAccent)
   style.setProperty('--z-accent-fg', resolvedAccentFg)
   style.setProperty('--text-on-primary', resolvedAccentFg)
+  style.setProperty('--z-accent-solid', resolvedAccentSolid)
+  style.setProperty('--z-accent-solid-fg', resolvedAccentSolidFg)
 }
 
 /**
@@ -436,8 +442,9 @@ onBeforeUnmount(unsubscribe)
 html.light .floating-popover-surface {
   color-scheme: light;
   --z-fg: #333333;
-  --z-fg-secondary: #616161;
-  --z-fg-muted: #6e6e73;
+  --z-fg-secondary: #666666;
+  --z-fg-muted: #858585;
+  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-card-border: rgba(0, 0, 0, 0.09);
   --z-divider: rgba(0, 0, 0, 0.075);
   --z-control: #ffffff;
@@ -447,11 +454,14 @@ html.light .floating-popover-surface {
   --z-control-hover: rgba(0, 0, 0, 0.05);
   --z-control-active: rgba(0, 0, 0, 0.085);
   --z-danger: #ef4444;
-  --z-selection-bg: color-mix(in srgb, var(--z-accent) 11%, rgba(0, 0, 0, 0.035));
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
   --z-popover: rgb(
     from color-mix(in srgb, var(--window-background-light, #f5f5f7) 34%, #ffffff) r g b / 1
   );
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
   --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
@@ -460,9 +470,10 @@ html.light .floating-popover-surface {
 
 html.dark .floating-popover-surface {
   color-scheme: dark;
-  --z-fg: #f3f4f6;
-  --z-fg-secondary: #bfc0c3;
-  --z-fg-muted: #9ca3af;
+  --z-fg: #f2f2f2;
+  --z-fg-secondary: #adadad;
+  --z-fg-muted: #8c8c8c;
+  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-card-border: rgba(255, 255, 255, 0.11);
   --z-divider: rgba(255, 255, 255, 0.08);
   --z-control: rgba(255, 255, 255, 0.07);
@@ -472,11 +483,14 @@ html.dark .floating-popover-surface {
   --z-control-hover: rgba(255, 255, 255, 0.11);
   --z-control-active: rgba(255, 255, 255, 0.155);
   --z-danger: #f87171;
-  --z-selection-bg: color-mix(in srgb, var(--z-accent) 14%, rgba(255, 255, 255, 0.075));
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
   --z-popover: rgb(
     from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 50%, #333437) r g b / 1
   );
   --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
   --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);

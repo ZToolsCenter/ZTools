@@ -195,7 +195,7 @@ function openRepository(): void {
             v-if="plugin.author && plugin.homepage"
             variant="ghost"
             size="xs"
-            class="!h-auto !px-1.5 !py-0.5 text-[14px] font-medium text-[var(--z-accent)] hover:enabled:bg-[var(--z-accent-soft)] hover:enabled:text-[var(--z-accent)]"
+            class="!h-auto !px-1.5 !py-0.5 text-[14px] font-medium text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)]"
             @click="openHomepage"
           >
             {{ plugin.author }}

@@ -4,7 +4,7 @@
     <Draggable
       v-if="props.draggable"
       v-model="localApps"
-      class="app-grid grid grid-cols-[repeat(9,1fr)] gap-0"
+      class="app-grid grid grid-cols-[repeat(8,1fr)] gap-0"
       :item-key="(item: any) => `${item.name}|${item.path}|${item.featureCode || ''}`"
       :animation="200"
       ghost-class="ghost"
@@ -25,21 +25,21 @@
             :delay-duration="450"
             content-class="whitespace-pre-line"
           >
-            <div class="flex w-full flex-col items-center px-1 py-2">
-              <div class="app-icon-wrap relative mb-1.5">
+            <div class="flex w-full flex-col items-center px-1.5 pt-2 pb-1.5">
+              <div class="app-icon-wrap relative mb-2">
                 <!-- 图片图标 (base64) -->
                 <ZAdaptiveIcon
                   v-if="app.icon && !hasIconError(app)"
                   :src="app.icon"
                   loading="lazy"
-                  class="app-icon size-8 shrink-0 rounded-[6px]"
+                  class="app-icon size-9 shrink-0 rounded-[8px]"
                   draggable="false"
                   @error="(e) => onIconError(e, app)"
                 />
                 <!-- 占位图标（无图标或加载失败时显示） -->
                 <div
                   v-else
-                  class="app-icon-placeholder flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
+                  class="app-icon-placeholder flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
                 >
                   {{ app.name.charAt(0).toUpperCase() }}
                 </div>
@@ -50,7 +50,7 @@
                 >
                 <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
                   <span
-                    class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-(--primary-color) text-(--text-on-primary) shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                    class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
                     @pointermove.stop
                   >
                     <ZIcon name="pin" :size="12" />
@@ -59,7 +59,7 @@
               </div>
               <!-- eslint-disable vue/no-v-html -->
               <span
-                class="app-name line-clamp-2 h-8 w-full px-1 text-center text-[12px] leading-4 font-medium break-all text-(--text-color) [line-clamp:2]"
+                class="app-name line-clamp-2 h-[34px] w-full px-1 text-center text-[13px] leading-[17px] font-normal break-all [line-clamp:2]"
                 v-html="getHighlightedName(app)"
               ></span>
               <!-- eslint-enable vue/no-v-html -->
@@ -69,7 +69,7 @@
       </template>
     </Draggable>
     <!-- 普通列表 -->
-    <div v-if="!props.draggable" class="app-grid grid grid-cols-[repeat(9,1fr)] gap-0">
+    <div v-if="!props.draggable" class="app-grid grid grid-cols-[repeat(8,1fr)] gap-0">
       <ZTooltip
         v-for="(app, index) in apps"
         :key="`${app.path}-${app.featureCode || ''}-${app.name}`"
@@ -79,26 +79,26 @@
       >
         <div
           :ref="(el) => setItemRef(el, index)"
-          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 py-2 select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
+          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1.5 pt-2 pb-1.5 select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
           :class="{ selected: index === selectedIndex }"
           draggable="false"
           @click="$emit('select', app)"
           @contextmenu.prevent="$emit('contextmenu', app, $event)"
         >
-          <div class="app-icon-wrap relative mb-1.5">
+          <div class="app-icon-wrap relative mb-2">
             <!-- 图片图标 (base64) -->
             <ZAdaptiveIcon
               v-if="app.icon && !hasIconError(app)"
               :src="app.icon"
               loading="lazy"
-              class="app-icon size-8 shrink-0 rounded-[6px]"
+              class="app-icon size-9 shrink-0 rounded-[8px]"
               draggable="false"
               @error="(e) => onIconError(e, app)"
             />
             <!-- 占位图标（无图标或加载失败时显示） -->
             <div
               v-else
-              class="app-icon-placeholder flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
+              class="app-icon-placeholder flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
             >
               {{ app.name.charAt(0).toUpperCase() }}
             </div>
@@ -109,7 +109,7 @@
             >
             <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
               <span
-                class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-(--primary-color) text-(--text-on-primary) shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
                 @pointermove.stop
               >
                 <ZIcon name="pin" :size="12" />
@@ -118,7 +118,7 @@
           </div>
           <!-- eslint-disable vue/no-v-html -->
           <span
-            class="app-name line-clamp-2 h-8 w-full px-1 text-center text-[12px] leading-4 font-medium break-all text-(--text-color) [line-clamp:2]"
+            class="app-name line-clamp-2 h-[34px] w-full px-1 text-center text-[13px] leading-[17px] font-normal break-all [line-clamp:2]"
             v-html="getHighlightedName(app)"
           ></span>
           <!-- eslint-enable vue/no-v-html -->
@@ -307,6 +307,18 @@ defineExpose({
 :deep(.app-item[draggable] .app-icon-placeholder),
 :deep(.app-item[draggable] .app-name) {
   pointer-events: none;
+}
+
+/* 应用名称排版（对齐 uTools 清晰度与亮暗层次） */
+.app-name {
+  font-family: var(--z-font-sans);
+  color: rgba(0, 0, 0, 0.88);
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-name {
+    color: rgba(255, 255, 255, 0.94);
+  }
 }
 
 /* 高亮样式 */

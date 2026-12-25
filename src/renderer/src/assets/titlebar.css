@@ -27,7 +27,7 @@
   --input-border: rgba(0, 0, 0, 0.1);
   --input-focus: #059669;
   --input-focus-bg: rgba(0, 0, 0, 0.08);
-  --hover-bg: #f9fafb;
+  --hover-bg: rgba(0, 0, 0, 0.05);
   --primary-color: #059669;
 }
 
@@ -71,7 +71,7 @@
     --input-border: rgba(0, 0, 0, 0.3);
     --input-focus: #34d399;
     --input-focus-bg: rgba(0, 0, 0, 0.3);
-    --hover-bg: #374151;
+    --hover-bg: rgba(255, 255, 255, 0.06);
     --primary-color: #34d399;
   }
 

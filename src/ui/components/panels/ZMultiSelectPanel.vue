@@ -154,7 +154,7 @@ function handleListboxUpdate(rawKeys: unknown): void {
           class="group/item relative flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-[6px] text-[13px] leading-[1.35] text-[var(--z-fg)] select-none outline-none transition-colors duration-100 motion-reduce:transition-none data-[highlighted]:bg-[var(--z-selection-bg)] data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
         >
           <span
-            class="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-accent-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]/item:border-[var(--z-accent)] group-data-[state=checked]/item:bg-[var(--z-accent)] group-data-[state=checked]/item:shadow-none"
+            class="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-accent-solid-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]/item:border-[var(--z-accent-solid)] group-data-[state=checked]/item:bg-[var(--z-accent-solid)] group-data-[state=checked]/item:shadow-none"
           >
             <ListboxItemIndicator class="inline-flex items-center justify-center text-current">
               <Check class="size-3" :stroke-width="2.75" />

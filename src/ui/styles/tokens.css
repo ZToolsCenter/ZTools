@@ -4,10 +4,6 @@
    Preserves Windows 11 Acrylic/Mica, macOS Vibrancy, and Linux Blur/Tint.
    ========================================================================== */
 
-@import '@fontsource-variable/inter';
-@import '@fontsource-variable/jetbrains-mono';
-@import '@luzixu/mi-sans';
-
 @theme inline {
   /* Semantic Surface Layers */
   --color-canvas: var(--z-canvas);
@@ -27,6 +23,7 @@
   --color-fg: var(--z-fg);
   --color-fg-secondary: var(--z-fg-secondary);
   --color-fg-muted: var(--z-fg-muted);
+  --color-fg-placeholder: var(--z-fg-placeholder);
 
   /* Borders & Dividers (1px hairline) */
   --color-border: var(--z-border);
@@ -40,6 +37,10 @@
   --color-accent-soft: var(--z-accent-soft);
   --color-accent-border: var(--z-accent-border);
   --color-accent-fg: var(--z-accent-fg);
+  --color-accent-solid: var(--z-accent-solid);
+  --color-accent-solid-hover: var(--z-accent-solid-hover);
+  --color-accent-solid-active: var(--z-accent-solid-active);
+  --color-accent-solid-fg: var(--z-accent-solid-fg);
 
   /* Selection States */
   --color-selection: var(--z-selection-bg);
@@ -83,15 +84,13 @@
 :root {
   color-scheme: light;
   --z-font-sans:
-    'Inter Variable', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont, 'PingFang SC',
-    'Microsoft YaHei UI', 'Segoe UI', Roboto, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --z-font-mono:
-    'JetBrains Mono Variable', 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', ui-monospace,
-    Consolas, 'MiSans VF', monospace;
+    'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
 
   --z-canvas: #f4f4f4;
   --z-fg: #333333;
-  --z-fg-secondary: #616161;
+  --z-fg-secondary: #666666;
   --z-border: rgba(0, 0, 0, 0.09);
   --z-divider: rgba(0, 0, 0, 0.075);
   --z-surface: #ffffff;
@@ -104,12 +103,15 @@
   --z-control-border: rgba(0, 0, 0, 0.12);
   --z-border-strong: rgba(0, 0, 0, 0.22);
   --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --z-hover: #f9fafb;
-  --z-active: #ecfdf5;
+  --z-hover: rgba(0, 0, 0, 0.04);
+  --z-active: rgba(0, 0, 0, 0.075);
   --z-accent: #059669;
+  --z-accent-solid: #059669;
+  --z-accent-solid-fg: #ffffff;
   --z-input: #f4f4f4;
   --z-input-focus: #ecfdf5;
-  --z-fg-muted: #6e6e73;
+  --z-fg-muted: #858585;
+  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-shadow-color: rgba(0, 0, 0, 0.1);
   --z-accent-fg: #ffffff;
   --z-highlight: #ea580c;
@@ -142,20 +144,15 @@
   --z-dialog-border: rgba(0, 0, 0, 0.1);
 
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
   --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
 
-  /* Unified Glass Selection System (light solid default) */
-  --z-selection-base: rgba(0, 0, 0, 0.035);
-  --z-selection-accent-mix: 11%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.08);
-  --z-selection-bg: color-mix(
-    in srgb,
-    var(--z-accent) var(--z-selection-accent-mix),
-    var(--z-selection-base)
-  );
-  --z-selection-border: color-mix(in srgb, var(--z-accent) 26%, var(--z-selection-border-base));
+  /* Unified Pure-Neutral Glass Selection System (light solid default) */
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
 
   --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   --z-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -216,9 +213,10 @@
   --z-border-strong: rgba(0, 0, 0, 0.19);
   --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.78);
   --z-divider: rgba(0, 0, 0, 0.065);
-  --z-selection-base: rgba(255, 255, 255, 0.52);
-  --z-selection-accent-mix: 12%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.08);
+  --z-hover: rgba(0, 0, 0, 0.045);
+  --z-active: rgba(0, 0, 0, 0.08);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
 }
 
 /* Tier 1: Linux 透明模糊 */
@@ -235,9 +233,10 @@
   --z-border-strong: rgba(0, 0, 0, 0.2);
   --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --z-divider: rgba(0, 0, 0, 0.07);
-  --z-selection-base: rgba(255, 255, 255, 0.56);
-  --z-selection-accent-mix: 12%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.085);
+  --z-hover: rgba(0, 0, 0, 0.045);
+  --z-active: rgba(0, 0, 0, 0.08);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
 }
 
 /* Tier 3: Windows 11 Mica (Fluent 2 云母) */
@@ -254,12 +253,11 @@
   --z-border-strong: rgba(0, 0, 0, 0.18);
   --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.88);
   --z-hover: rgba(0, 0, 0, 0.04);
-  --z-active: rgba(0, 0, 0, 0.06);
+  --z-active: rgba(0, 0, 0, 0.075);
   --z-divider: rgba(0, 0, 0, 0.06);
   --z-highlight: rgba(234, 88, 12, 0.9);
-  --z-selection-base: rgba(255, 255, 255, 0.72);
-  --z-selection-accent-mix: 12%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.075);
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.1);
 }
 
 /* Tier 1: Windows 11 Acrylic (亚克力毛玻璃) */
@@ -275,13 +273,12 @@
   --z-control-border: rgba(0, 0, 0, 0.11);
   --z-border-strong: rgba(0, 0, 0, 0.2);
   --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  --z-hover: rgba(0, 0, 0, 0.05);
+  --z-hover: rgba(0, 0, 0, 0.045);
   --z-active: rgba(0, 0, 0, 0.08);
   --z-divider: rgba(0, 0, 0, 0.07);
   --z-highlight: rgba(234, 88, 12, 0.9);
-  --z-selection-base: rgba(255, 255, 255, 0.56);
-  --z-selection-accent-mix: 12%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.085);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
 }
 
 /* Tier 4: Windows 关闭特效 / 实色模式 (Win10 与无特效降级) */
@@ -305,47 +302,50 @@
     from color-mix(in srgb, var(--window-background-light, #f4f4f4) 22%, #ffffff) r g b / 1
   );
   --z-dialog-border: rgba(0, 0, 0, 0.11);
-  --z-selection-base: rgba(0, 0, 0, 0.035);
-  --z-selection-accent-mix: 11%;
-  --z-selection-border-base: rgba(0, 0, 0, 0.08);
+  --z-hover: rgba(0, 0, 0, 0.04);
+  --z-active: rgba(0, 0, 0, 0.075);
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
 }
 
 .theme-blue {
   --z-accent: #0284c7;
+  --z-accent-solid: #0284c7;
 }
 
 .theme-purple {
   --z-accent: #7c3aed;
+  --z-accent-solid: #7c3aed;
 }
 
 .theme-green {
   --z-accent: #059669;
+  --z-accent-solid: #059669;
 }
 
 .theme-orange {
   --z-accent: #ea580c;
+  --z-accent-solid: #d95308;
 }
 
 .theme-red {
   --z-accent: #dc2626;
+  --z-accent-solid: #dc2626;
 }
 
 .theme-pink {
   --z-accent: #db2777;
+  --z-accent-solid: #db2777;
 }
 
 /* 主题类也挂载在 body，需在该作用域重算派生色。 */
 body {
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
   --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
-  --z-selection-bg: color-mix(
-    in srgb,
-    var(--z-accent) var(--z-selection-accent-mix),
-    var(--z-selection-base)
-  );
-  --z-selection-border: color-mix(in srgb, var(--z-accent) 26%, var(--z-selection-border-base));
   --primary-color: var(--z-accent);
   --primary-hover: var(--z-accent-hover);
   --primary-light-bg: var(--z-accent-soft);
@@ -355,8 +355,8 @@ body {
   :root {
     color-scheme: dark;
     --z-canvas: #303133;
-    --z-fg: #f3f4f6;
-    --z-fg-secondary: #bfc0c3;
+    --z-fg: #f2f2f2;
+    --z-fg-secondary: #adadad;
     --z-border: rgba(255, 255, 255, 0.1);
     --z-divider: rgba(255, 255, 255, 0.08);
     --z-surface: rgba(255, 255, 255, 0.045);
@@ -369,12 +369,15 @@ body {
     --z-control-border: rgba(255, 255, 255, 0.12);
     --z-border-strong: rgba(255, 255, 255, 0.22);
     --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
-    --z-hover: #374151;
-    --z-active: rgba(52, 211, 153, 0.12);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
     --z-accent: #34d399;
+    --z-accent-solid: #059669;
+    --z-accent-solid-fg: #ffffff;
     --z-input: #374151;
     --z-input-focus: #4b5563;
-    --z-fg-muted: #9ca3af;
+    --z-fg-muted: #8c8c8c;
+    --z-fg-placeholder: rgba(255, 255, 255, 0.35);
     --z-shadow-color: rgba(0, 0, 0, 0.35);
     --z-accent-fg: #0b1116;
     --z-highlight: #fb923c;
@@ -412,19 +415,14 @@ body {
       0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
       inset 0 1px 0 rgba(255, 255, 255, 0.11);
     --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
     --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
     --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
     --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-    --z-selection-base: rgba(255, 255, 255, 0.075);
-    --z-selection-accent-mix: 14%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.11);
-    --z-selection-bg: color-mix(
-      in srgb,
-      var(--z-accent) var(--z-selection-accent-mix),
-      var(--z-selection-base)
-    );
-    --z-selection-border: color-mix(in srgb, var(--z-accent) 30%, var(--z-selection-border-base));
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
   }
 
   /* Dark Tier 2: macOS Vibrancy */
@@ -441,9 +439,10 @@ body {
     --z-border-strong: rgba(255, 255, 255, 0.22);
     --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --z-divider: rgba(255, 255, 255, 0.075);
-    --z-selection-base: rgba(255, 255, 255, 0.09);
-    --z-selection-accent-mix: 14%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.12);
+    --z-hover: rgba(255, 255, 255, 0.06);
+    --z-active: rgba(255, 255, 255, 0.12);
+    --z-selection-bg: rgba(255, 255, 255, 0.12);
+    --z-selection-border: rgba(255, 255, 255, 0.16);
   }
 
   /* Dark Tier 1: Linux 透明模糊 */
@@ -460,9 +459,10 @@ body {
     --z-border-strong: rgba(255, 255, 255, 0.22);
     --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
     --z-divider: rgba(255, 255, 255, 0.07);
-    --z-selection-base: rgba(255, 255, 255, 0.075);
-    --z-selection-accent-mix: 14%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.115);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
   }
 
   /* Dark Tier 3: Windows 11 Mica */
@@ -479,12 +479,11 @@ body {
     --z-border-strong: rgba(255, 255, 255, 0.2);
     --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     --z-hover: rgba(255, 255, 255, 0.05);
-    --z-active: rgba(255, 255, 255, 0.08);
+    --z-active: rgba(255, 255, 255, 0.105);
     --z-divider: rgba(255, 255, 255, 0.075);
     --z-highlight: rgba(251, 146, 60, 0.85);
-    --z-selection-base: rgba(255, 255, 255, 0.07);
-    --z-selection-accent-mix: 13%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.105);
+    --z-selection-bg: rgba(255, 255, 255, 0.105);
+    --z-selection-border: rgba(255, 255, 255, 0.145);
   }
 
   /* Dark Tier 1: Windows 11 Acrylic */
@@ -500,8 +499,8 @@ body {
     --z-control-border: rgba(255, 255, 255, 0.115);
     --z-border-strong: rgba(255, 255, 255, 0.22);
     --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
-    --z-hover: rgba(255, 255, 255, 0.05);
-    --z-active: rgba(255, 255, 255, 0.08);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
     --z-divider: rgba(255, 255, 255, 0.07);
     --z-popover: rgb(
       from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 50%, #272729) r g b / 1
@@ -510,9 +509,8 @@ body {
       from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
     );
     --z-highlight: rgba(251, 146, 60, 0.85);
-    --z-selection-base: rgba(255, 255, 255, 0.075);
-    --z-selection-accent-mix: 14%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.115);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
   }
 
   /* Dark Tier 4: Windows 关闭特效 / 实色模式 */
@@ -536,46 +534,49 @@ body {
       from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
     );
     --z-dialog-border: rgba(255, 255, 255, 0.12);
-    --z-selection-base: rgba(255, 255, 255, 0.08);
-    --z-selection-accent-mix: 14%;
-    --z-selection-border-base: rgba(255, 255, 255, 0.12);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
   }
 
   .theme-blue {
     --z-accent: #38bdf8;
+    --z-accent-solid: #0284c7;
   }
 
   .theme-purple {
     --z-accent: #a78bfa;
+    --z-accent-solid: #7c3aed;
   }
 
   .theme-green {
     --z-accent: #34d399;
+    --z-accent-solid: #059669;
   }
 
   .theme-orange {
     --z-accent: #fb923c;
+    --z-accent-solid: #d95308;
   }
 
   .theme-red {
     --z-accent: #f87171;
+    --z-accent-solid: #dc2626;
   }
 
   .theme-pink {
     --z-accent: #f472b6;
+    --z-accent-solid: #db2777;
   }
 
   body {
     --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
     --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
     --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
-    --z-selection-bg: color-mix(
-      in srgb,
-      var(--z-accent) var(--z-selection-accent-mix),
-      var(--z-selection-base)
-    );
-    --z-selection-border: color-mix(in srgb, var(--z-accent) 30%, var(--z-selection-border-base));
   }
 }
 
@@ -608,7 +609,6 @@ body {
     width: 100%;
     height: 100%;
     font-family: var(--z-font-sans);
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     color: var(--z-fg);
     user-select: none;
     -webkit-user-select: none;
@@ -616,6 +616,15 @@ body {
     -moz-osx-font-smoothing: grayscale;
     scrollbar-width: none;
     -ms-overflow-style: none;
+  }
+
+  /* 表单控件统一继承正文无衬线字体，避免缺少 Preflight 时回退为浏览器默认控件字体。 */
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    font-family: inherit;
   }
 
   /* 仅允许输入控件与显式声明的可复制内容块选中文本，其余桌面 UI 保持不可选中。 */
@@ -697,12 +706,6 @@ body {
     }
   }
 
-  /* 默认的 active-bg 和 hover-bg（非 Windows 材质模式） */
-  html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acrylic']) body:where(:not(:has(> #titlebar-app))) {
-    --active-bg: color-mix(in srgb, var(--primary-color) 20%, white);
-    --hover-bg: color-mix(in srgb, var(--primary-color) 12%, white);
-  }
-
   /* 文本选择样式 - 半透明主题色叠层，兼容亮暗与原生毛玻璃表面 */
   ::selection {
     background: color-mix(in srgb, var(--z-accent) 28%, transparent);
@@ -712,14 +715,6 @@ body {
   ::-moz-selection {
     background: color-mix(in srgb, var(--z-accent) 28%, transparent);
     color: var(--z-fg);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    /* 暗色模式下默认的 active-bg 和 hover-bg（非 Windows 材质模式） */
-    html:not(.os-windows[data-material='mica']):not(.os-windows[data-material='acrylic']) body:where(:not(:has(> #titlebar-app))) {
-      --active-bg: color-mix(in srgb, var(--primary-color) 12%, #303133);
-      --hover-bg: color-mix(in srgb, var(--primary-color) 5%, #303133);
-    }
   }
 }
 

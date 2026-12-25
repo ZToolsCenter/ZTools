@@ -390,7 +390,7 @@ function handleConfirm(): void {
               maxlength="7"
               spellcheck="false"
               autocomplete="off"
-              class="w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[12px] tracking-[0.02em] tabular-nums text-[var(--z-fg)] outline-none placeholder:text-[var(--z-fg-muted)]"
+              class="w-full min-w-0 border-0 bg-transparent p-0 font-mono text-[12px] tracking-[0.02em] tabular-nums text-[var(--z-fg)] outline-none placeholder:text-[var(--z-fg-placeholder)]"
               @input="handleHexRawInput"
               @blur="commitDraftOrReset"
               @keydown.enter="commitDraftOrReset"

@@ -9,7 +9,7 @@ export type ThemeMode = 'system' | 'light' | 'dark'
 export type PrimaryColorName = 'blue' | 'purple' | 'green' | 'orange' | 'red' | 'pink' | 'custom'
 
 /**
- * 唯一真相源：亮/暗模式下的预设主题色表。
+ * 唯一真相源：亮/暗模式下的预设主题色表（用于细线条、文字链接、激活图标、焦点环与 3px 指示条）。
  */
 export const PRIMARY_COLOR_PALETTE: Record<
   'light' | 'dark',
@@ -31,6 +31,18 @@ export const PRIMARY_COLOR_PALETTE: Record<
     red: '#f87171',
     pink: '#f472b6'
   }
+}
+
+/**
+ * 唯一真相源：沉稳实心强调色表（亮/暗模式统一，配纯白文字，用于主按钮与实心交互控件）。
+ */
+export const PRIMARY_SOLID_PALETTE: Record<Exclude<PrimaryColorName, 'custom'>, string> = {
+  blue: '#0284c7',
+  purple: '#7c3aed',
+  green: '#059669',
+  orange: '#d95308',
+  red: '#dc2626',
+  pink: '#db2777'
 }
 
 const VALID_PRIMARY_COLORS = new Set<PrimaryColorName>([
@@ -108,6 +120,56 @@ export function resolvePrimaryColorHex(
   }
   const palette = PRIMARY_COLOR_PALETTE[dark ? 'dark' : 'light']
   return primaryColor !== 'custom' ? palette[primaryColor] : palette.green
+}
+
+/**
+ * 解析指定主题色用于主按钮与实心控件的沉稳填充十六进制色值。
+ *
+ * @param primaryColor 主题色名称。
+ * @param customColor 自定义十六进制颜色（仅 custom 时生效）。
+ * @param dark 是否为暗色模式。
+ * @returns 实心强调色十六进制字符串。
+ */
+export function resolvePrimarySolidColorHex(
+  primaryColor: PrimaryColorName,
+  customColor?: string,
+  dark: boolean = false
+): string {
+  // 自定义色忠实保留用户色相并按明暗环境做极端亮度兜底。
+  if (
+    primaryColor === 'custom' &&
+    typeof customColor === 'string' &&
+    /^#[\da-f]{6}$/i.test(customColor)
+  ) {
+    return adjustColorForTheme(customColor, dark)
+  }
+  return primaryColor !== 'custom'
+    ? PRIMARY_SOLID_PALETTE[primaryColor]
+    : PRIMARY_SOLID_PALETTE.green
+}
+
+/**
+ * 解析实心强调色控件上的高对比度文字前景色。
+ *
+ * @param primaryColor 主题色名称。
+ * @param customColor 自定义十六进制颜色（仅 custom 时生效）。
+ * @param dark 是否为暗色模式。
+ * @returns 预设沉稳色统一返回纯白（#ffffff），自定义色按 WCAG 对比度自动择优。
+ */
+export function resolvePrimarySolidForeground(
+  primaryColor: PrimaryColorName,
+  customColor?: string,
+  dark: boolean = false
+): '#111827' | '#ffffff' {
+  // 六套预设实心色均针对白字校准；仅自定义色动态按 WCAG 对比度兜底（如亮黄自动配深字）。
+  if (
+    primaryColor === 'custom' &&
+    typeof customColor === 'string' &&
+    /^#[\da-f]{6}$/i.test(customColor)
+  ) {
+    return resolveContrastForeground(resolvePrimarySolidColorHex(primaryColor, customColor, dark))
+  }
+  return '#ffffff'
 }
 
 /**

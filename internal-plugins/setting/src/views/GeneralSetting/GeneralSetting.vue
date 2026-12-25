@@ -2342,7 +2342,7 @@ onUnmounted(() => {
               size="xs"
               :class="
                 tabTargetCommand === 'AI助手/AI对话'
-                  ? '!border-transparent !bg-[var(--z-selection-bg)] !text-[var(--z-fg)] !shadow-none'
+                  ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !text-[var(--z-fg)] !shadow-none'
                   : ''
               "
               @click="applyTabTargetPreset('AI助手/AI对话')"

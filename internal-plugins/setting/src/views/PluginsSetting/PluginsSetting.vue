@@ -1113,7 +1113,7 @@ async function handleInstallFromNpm(data: {
                   variant="icon"
                   :class="
                     isPluginPinned(plugin.path) &&
-                    '!bg-[var(--z-accent-soft)] !text-[var(--z-accent)] hover:!bg-[var(--z-accent-soft)]'
+                    '!bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:!bg-[var(--z-selection-bg)]'
                   "
                   :aria-label="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
                   @click.stop="togglePin(plugin)"

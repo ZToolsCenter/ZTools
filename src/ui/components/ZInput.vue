@@ -145,7 +145,7 @@ defineExpose({ focus, select, inputEl })
       :maxlength="maxlength"
       :class="
         cn(
-          'appearance-none border-0 bg-transparent p-0 m-0 font-[inherit] text-[inherit] leading-normal w-full min-w-0 flex-1 text-[var(--z-fg)] placeholder:text-[var(--z-fg-muted)] outline-none [&::-webkit-search-cancel-button]:hidden',
+          'appearance-none border-0 bg-transparent p-0 m-0 font-[inherit] text-[inherit] leading-normal w-full min-w-0 flex-1 text-[var(--z-fg)] placeholder:text-[var(--z-fg-placeholder)] outline-none [&::-webkit-search-cancel-button]:hidden',
           inputClass
         )
       "

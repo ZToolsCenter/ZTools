@@ -228,7 +228,7 @@ watch(
               cn(
                 'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 font-mono text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
                 selectedHour === hour &&
-                  'bg-[var(--z-accent)] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-hover)]'
+                  'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
               )
             "
             @click="selectHour(hour)"
@@ -254,7 +254,7 @@ watch(
               cn(
                 'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 font-mono text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
                 selectedMinute === minute &&
-                  'bg-[var(--z-accent)] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-hover)]'
+                  'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
               )
             "
             @click="selectMinute(minute)"

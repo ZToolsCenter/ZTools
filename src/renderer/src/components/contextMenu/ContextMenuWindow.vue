@@ -476,32 +476,32 @@ onBeforeUnmount(() => {
 html.light .glass-context-menu {
   color-scheme: light;
   --z-fg: #333333;
-  --z-fg-secondary: #616161;
-  --z-fg-muted: #6e6e73;
+  --z-fg-secondary: #666666;
+  --z-fg-muted: #858585;
+  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-card-border: rgba(0, 0, 0, 0.09);
   --z-divider: rgba(0, 0, 0, 0.075);
   --z-danger: #ef4444;
   --z-danger-soft: rgba(239, 68, 68, 0.12);
-  --z-selection-base: rgba(0, 0, 0, 0.045);
-  --z-selection-bg: color-mix(in srgb, var(--z-accent) 13%, var(--z-selection-base));
-  --z-selection-border: color-mix(in srgb, var(--z-accent) 26%, rgba(0, 0, 0, 0.08));
-  --z-checked-bg: color-mix(in srgb, var(--z-accent) 7%, rgba(0, 0, 0, 0.02));
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+  --z-checked-bg: rgba(0, 0, 0, 0.035);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 html.dark .glass-context-menu {
   color-scheme: dark;
-  --z-fg: #f3f4f6;
-  --z-fg-secondary: #bfc0c3;
-  --z-fg-muted: #9ca3af;
+  --z-fg: #f2f2f2;
+  --z-fg-secondary: #adadad;
+  --z-fg-muted: #8c8c8c;
+  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-card-border: rgba(255, 255, 255, 0.11);
   --z-divider: rgba(255, 255, 255, 0.08);
   --z-danger: #f87171;
   --z-danger-soft: rgba(248, 113, 113, 0.18);
-  --z-selection-base: rgba(255, 255, 255, 0.085);
-  --z-selection-bg: color-mix(in srgb, var(--z-accent) 18%, var(--z-selection-base));
-  --z-selection-border: color-mix(in srgb, var(--z-accent) 30%, rgba(255, 255, 255, 0.12));
-  --z-checked-bg: color-mix(in srgb, var(--z-accent) 10%, rgba(255, 255, 255, 0.035));
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+  --z-checked-bg: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 

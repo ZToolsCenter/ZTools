@@ -446,7 +446,7 @@ onMounted(() => {
               <ZTooltip :content="shortcut.alias ? '修改别名' : '设置别名'">
                 <ZButton
                   variant="icon"
-                  class="hover:enabled:bg-[var(--primary-light-bg)] hover:enabled:text-[var(--z-accent)]"
+                  class="hover:enabled:text-[var(--z-accent)]"
                   :aria-label="shortcut.alias ? '修改别名' : '设置别名'"
                   @click.stop="startEdit(shortcut)"
                 >
@@ -456,7 +456,7 @@ onMounted(() => {
               <ZTooltip content="打开">
                 <ZButton
                   variant="icon"
-                  class="hover:enabled:bg-[var(--primary-light-bg)] hover:enabled:text-[var(--z-accent)]"
+                  class="hover:enabled:text-[var(--z-accent)]"
                   aria-label="打开"
                   @click.stop="handleOpen(shortcut)"
                 >

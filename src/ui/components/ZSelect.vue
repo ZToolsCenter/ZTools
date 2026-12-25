@@ -41,7 +41,7 @@ const TRIGGER_SIZE_CLASSES: Record<ZSelectSize, string> = {
 }
 
 const TRIGGER_BASE_CLASSES =
-  'group appearance-none font-[inherit] leading-none inline-flex w-full items-center justify-between gap-2 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed data-[placeholder]:text-[var(--z-fg-muted)]'
+  'group appearance-none font-[inherit] leading-none inline-flex w-full items-center justify-between gap-2 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed data-[placeholder]:text-[var(--z-fg-placeholder)]'
 
 const emit = defineEmits<{
   'update:modelValue': [value: ZSelectValue]

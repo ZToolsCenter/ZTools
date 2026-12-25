@@ -10,10 +10,10 @@
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <circle cx="10" cy="10" r="9" class="fill-[var(--z-accent)]" />
+      <circle cx="10" cy="10" r="9" class="fill-[var(--z-accent-solid)]" />
       <!-- 向上升级箭头主体 -->
       <path
-        class="update-icon-arrow stroke-[var(--z-accent-fg)]"
+        class="update-icon-arrow stroke-[var(--z-accent-solid-fg)]"
         d="M10 13.5V6.75M10 6.75L7 9.75M10 6.75L13 9.75"
         stroke-width="2"
         stroke-linecap="round"

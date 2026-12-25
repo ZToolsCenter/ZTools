@@ -19,7 +19,14 @@
       aria-hidden="true"
       class="size-1.5 shrink-0 rounded-full bg-[var(--z-accent)] animate-pulse motion-reduce:animate-none"
     />
-    <span class="truncate">{{ displayHotkey }}</span>
+    <span
+      :class="[
+        'truncate',
+        isPlaceholder && 'font-sans font-normal tracking-normal text-[var(--z-fg-placeholder)]'
+      ]"
+    >
+      {{ displayHotkey }}
+    </span>
   </div>
 </template>
 
@@ -146,6 +153,8 @@ function getModifierName(code: string): string {
       return ''
   }
 }
+
+const isPlaceholder = computed(() => !isRecording.value && !props.modelValue)
 
 const displayHotkey = computed(() => {
   if (isRecording.value) {

@@ -374,7 +374,7 @@ watch(
           <TimeFieldInput
             v-else
             :part="segment.part"
-            class="rounded-[3px] px-[2px] py-[2px] caret-transparent outline-none transition-colors duration-100 focus:bg-[var(--z-accent)] focus:text-[var(--z-accent-fg)] data-[placeholder]:text-[var(--z-fg-muted)]"
+            class="rounded-[3px] px-[2px] py-[2px] caret-transparent outline-none transition-colors duration-100 focus:bg-[var(--z-accent-solid)] focus:text-[var(--z-accent-solid-fg)] data-[placeholder]:text-[var(--z-fg-placeholder)]"
           >
             {{ segment.value }}
           </TimeFieldInput>
@@ -387,7 +387,7 @@ watch(
         type="button"
         :disabled="disabled"
         :aria-label="ariaLabel || placeholder"
-        class="appearance-none m-0 h-full min-w-0 flex-1 cursor-text truncate border-0 bg-transparent p-0 text-left font-sans text-[13px] text-[var(--z-fg-muted)] outline-none"
+        class="appearance-none m-0 h-full min-w-0 flex-1 cursor-text truncate border-0 bg-transparent p-0 text-left font-sans text-[13px] text-[var(--z-fg-placeholder)] outline-none"
         @mousedown.stop.prevent="activateFieldEditing"
         @focus="activateFieldEditing"
         @click="activateFieldEditing"

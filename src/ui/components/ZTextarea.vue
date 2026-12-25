@@ -73,7 +73,7 @@ defineExpose({ focus, select, textareaEl })
     :readonly="readonly"
     :class="
       cn(
-        'appearance-none font-[inherit] block w-full rounded-[6px] px-3 py-2 text-[13px] leading-relaxed border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] placeholder:text-[var(--z-fg-muted)] shadow-[var(--z-control-shadow)] outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] focus:bg-[var(--z-control)] focus:border-[var(--z-accent)] focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+        'appearance-none font-[inherit] block w-full rounded-[6px] px-3 py-2 text-[13px] leading-relaxed border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] placeholder:text-[var(--z-fg-placeholder)] shadow-[var(--z-control-shadow)] outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] focus:bg-[var(--z-control)] focus:border-[var(--z-accent)] focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
         props.class
       )
     "

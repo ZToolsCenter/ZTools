@@ -272,7 +272,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
             :class="
               selectedCommandId === item.commandId
                 ? 'bg-[var(--z-selection-bg)] hover:enabled:bg-[var(--z-selection-bg)]'
-                : 'hover:enabled:bg-[var(--z-control-hover)]'
+                : 'hover:enabled:bg-[var(--z-hover)]'
             "
             @click="handleSelectTarget(item)"
           >
@@ -323,7 +323,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
             v-for="plugin in filteredPlugins"
             :key="plugin.pluginName"
             variant="ghost"
-            class="plugin-selector-item group flex h-auto w-full shrink-0 items-center justify-start gap-2.5 rounded-[8px] py-2 pr-2 pl-2.5 text-left font-normal whitespace-normal text-[var(--z-fg)] hover:enabled:bg-[var(--z-control-hover)] active:enabled:scale-100"
+            class="plugin-selector-item group flex h-auto w-full shrink-0 items-center justify-start gap-2.5 rounded-[8px] py-2 pr-2 pl-2.5 text-left font-normal whitespace-normal text-[var(--z-fg)] hover:enabled:bg-[var(--z-hover)] active:enabled:scale-100"
             @click="handleSelectPlugin(plugin.pluginName)"
           >
             <ZIconBox

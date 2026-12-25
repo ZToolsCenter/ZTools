@@ -318,8 +318,7 @@ class ToastManager {
             -webkit-user-select: none;
           }
           body {
-            font-family: 'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
-            font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             -webkit-app-region: no-drag;

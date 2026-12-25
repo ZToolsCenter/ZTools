@@ -834,8 +834,8 @@ onMounted(async () => {
             class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
             :class="
               activeSource?.subType === source.subType
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource({ subType: source.subType, name: source.name })"
           >
@@ -867,8 +867,8 @@ onMounted(async () => {
             class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
             :class="
               activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource(plugin)"
           >
@@ -915,8 +915,8 @@ onMounted(async () => {
             class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
             :class="
               activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource(plugin)"
           >
