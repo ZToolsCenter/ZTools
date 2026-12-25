@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { ZAdaptiveIcon, ZTooltip } from '@ui'
 import { onMounted, onUnmounted, ref } from 'vue'
-import { AdaptiveIcon } from '@/components'
 
 interface Command {
   name: string
@@ -11,6 +11,8 @@ interface Command {
   settingUri?: string
   needsIconFilter?: boolean
 }
+
+defineOptions({ inheritAttrs: false })
 
 defineProps<{
   command: Command
@@ -49,56 +51,63 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <div ref="cardRef" class="card command-card" :title="command.path || ''">
-    <div class="command-icon">
-      <!-- 未进入可视区域时显示轻量占位符 -->
-      <div v-if="!isVisible" class="icon-placeholder icon-lazy-placeholder">
-        {{ command.name.charAt(0).toUpperCase() }}
-      </div>
-      <template v-else>
-        <span v-if="command.icon && command.icon.length <= 2" class="icon-emoji">
-          {{ command.icon }}
-        </span>
-        <!-- 特殊图标使用渐变背景 -->
-        <div
-          v-else-if="command.icon && !hasError && command.needsIconFilter"
-          class="adaptive-icon"
-          :style="{ '--icon-url': `url(${command.icon})` }"
-        ></div>
-        <!-- 普通图标 -->
-        <AdaptiveIcon
-          v-else-if="command.icon && !hasError"
-          :src="command.icon"
-          draggable="false"
-          @error="handleIconError"
-        />
-        <div v-else class="icon-placeholder">
+  <ZTooltip :content="command.path || ''">
+    <div
+      ref="cardRef"
+      class="card command-card"
+      :data-command-path="command.path || undefined"
+      v-bind="$attrs"
+    >
+      <div class="command-icon">
+        <!-- 未进入可视区域时显示轻量占位符 -->
+        <div v-if="!isVisible" class="icon-placeholder icon-lazy-placeholder">
           {{ command.name.charAt(0).toUpperCase() }}
         </div>
-      </template>
-    </div>
-    <div class="command-details">
-      <div class="command-title">{{ command.name }}</div>
-      <div class="command-meta">
-        <slot name="meta">
-          <template v-if="command.subType === 'app'">
-            <span class="meta-path">{{ command.path }}</span>
-          </template>
-          <template v-else-if="command.subType === 'system-setting'">
-            <span v-if="command.category" class="meta-tag">{{ command.category }}</span>
-            <span class="meta-path">{{ command.settingUri || command.path }}</span>
-          </template>
-          <template v-else-if="command.subType === 'local-shortcut'">
-            <span class="meta-path">{{ command.path }}</span>
-          </template>
-        </slot>
+        <template v-else>
+          <span v-if="command.icon && command.icon.length <= 2" class="icon-emoji">
+            {{ command.icon }}
+          </span>
+          <!-- 特殊图标使用渐变背景 -->
+          <div
+            v-else-if="command.icon && !hasError && command.needsIconFilter"
+            class="adaptive-icon"
+            :style="{ '--icon-url': `url(${command.icon})` }"
+          ></div>
+          <!-- 普通图标 -->
+          <ZAdaptiveIcon
+            v-else-if="command.icon && !hasError"
+            :src="command.icon"
+            draggable="false"
+            @error="handleIconError"
+          />
+          <div v-else class="icon-placeholder">
+            {{ command.name.charAt(0).toUpperCase() }}
+          </div>
+        </template>
+      </div>
+      <div class="command-details">
+        <div class="command-title">{{ command.name }}</div>
+        <div class="command-meta">
+          <slot name="meta">
+            <template v-if="command.subType === 'app'">
+              <span class="meta-path">{{ command.path }}</span>
+            </template>
+            <template v-else-if="command.subType === 'system-setting'">
+              <span v-if="command.category" class="meta-tag">{{ command.category }}</span>
+              <span class="meta-path">{{ command.settingUri || command.path }}</span>
+            </template>
+            <template v-else-if="command.subType === 'local-shortcut'">
+              <span class="meta-path">{{ command.path }}</span>
+            </template>
+          </slot>
+        </div>
+      </div>
+      <slot name="group" />
+      <div v-if="$slots.action" class="command-actions">
+        <slot name="action"></slot>
       </div>
     </div>
-    <slot name="group" />
-    <div v-if="$slots.action" class="command-actions">
-      <slot name="action"></slot>
-    </div>
-  </div>
+  </ZTooltip>
 </template>
 
 <style scoped>
@@ -198,7 +207,8 @@ onUnmounted(() => {
 }
 
 .command-card:hover .command-actions,
-.command-card:focus-within .command-actions {
+.command-card:focus-within .command-actions,
+.command-card:has([data-state='open']) .command-actions {
   opacity: 1;
 }
 

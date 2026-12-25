@@ -2,6 +2,8 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { GlassContextMenuBridge } from '@shared/contextMenu'
+import type { FloatingPopoverCallerBridge } from '@shared/floatingPopover'
 import type { WindowBackground } from '@shared/windowBackground'
 import type {
   OfficialSyncPurchaseInput,
@@ -58,6 +60,9 @@ declare global {
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>
         dbGet: (key: string) => Promise<any>
+        patchGeneralSettings: (
+          patch: Record<string, unknown>
+        ) => Promise<{ ok?: boolean; message?: string }>
 
         // 插件管理
         getPlugins: () => Promise<
@@ -397,6 +402,10 @@ declare global {
 
         // 窗口和设置
         setWindowOpacity: (opacity: number) => Promise<void>
+        getWindowBackground: () => Promise<Partial<WindowBackground>>
+        onUpdateWindowBackground: (
+          callback: (background: Partial<WindowBackground>) => void
+        ) => () => void
         updateWindowBackground: (
           mode: keyof WindowBackground,
           color: string | null,
@@ -449,10 +458,17 @@ declare global {
         updateFloatingBallDoubleClickCommand: (command: string) => Promise<void>
         setTheme: (theme: string) => Promise<void>
         updatePrimaryColor: (primaryColor: string, customColor?: string) => Promise<void>
+        showGlassContextMenu: GlassContextMenuBridge['showGlassContextMenu']
+        closeGlassContextMenu: GlassContextMenuBridge['closeGlassContextMenu']
+        openFloatingPopover: FloatingPopoverCallerBridge['openFloatingPopover']
+        syncFloatingPopover: FloatingPopoverCallerBridge['syncFloatingPopover']
+        closeFloatingPopover: FloatingPopoverCallerBridge['closeFloatingPopover']
+        onFloatingPopoverEvent: FloatingPopoverCallerBridge['onFloatingPopoverEvent']
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
         setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+        onFloatingBallEnabledChanged: (callback: (enabled: boolean) => void) => () => void
         setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
         getFloatingBallLetter: () => Promise<string>
         setLaunchAtLogin: (enable: boolean) => Promise<void>

@@ -95,11 +95,17 @@ export class UpdaterAPI extends MainWindowClient {
     ipcMain.on('updater:close-window', () => this.closeUpdateWindow())
     ipcMain.on('updater:window-ready', () => {
       const info = this.availableUpdateInfo ?? this.downloadedUpdateInfo
-      if (this.updateWindow && info) {
-        this.updateWindow.webContents.send('update-info', {
-          ...info,
-          downloadStatus: this.getDownloadStatus()
-        })
+      if (this.updateWindow && !this.updateWindow.isDestroyed()) {
+        if (info) {
+          this.updateWindow.webContents.send('update-info', {
+            ...info,
+            downloadStatus: this.getDownloadStatus()
+          })
+        }
+        // 等渲染层挂载并同步数据后再显示，避免首次冷启动露出空白透明亚克力窗口。
+        if (!this.updateWindow.isVisible()) {
+          this.updateWindow.show()
+        }
       }
     })
   }
@@ -405,6 +411,7 @@ export class UpdaterAPI extends MainWindowClient {
       height,
       x: Math.round(workArea.x + (workArea.width - width) / 2),
       y: Math.round(workArea.y + (workArea.height - height) / 2),
+      show: false,
       frame: false,
       resizable: false,
       maximizable: false,
@@ -436,7 +443,12 @@ export class UpdaterAPI extends MainWindowClient {
       void this.updateWindow.loadFile(getRendererPath('updater.html'))
     }
 
-    this.updateWindow.once('ready-to-show', () => this.updateWindow?.show())
+    // 兜底显示：若页面加载异常导致未触发 updater:window-ready，仍在加载失败时展示窗口便于排查。
+    this.updateWindow.webContents.once('did-fail-load', () => {
+      if (this.updateWindow && !this.updateWindow.isDestroyed() && !this.updateWindow.isVisible()) {
+        this.updateWindow.show()
+      }
+    })
     this.updateWindow.on('closed', () => {
       this.updateWindow = null
     })

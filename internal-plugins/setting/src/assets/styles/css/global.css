@@ -1,665 +1,137 @@
-/* 全局禁用滚动条（只针对 html 和 body，不影响内部组件） */
-html,
-body {
-  overflow: hidden !important;
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE and Edge */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@source '../../../../../../src/ui';
+@import '@ui/styles/tokens.css';
+
+/* 设置页面透出宿主绘制的材质与叠色，L1/L2/L3 表面令牌统一由 tokens.css 4 档矩阵驱动。 */
+.os-mac:root,
+.os-linux:root,
+.os-windows:root,
+html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
+  --z-canvas: transparent;
 }
 
-/* 隐藏 body 的滚动条 */
-html::-webkit-scrollbar,
-body::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-}
-
-:root {
-  --bg-color: #f4f4f4;
-  --text-color: #333333;
-  --text-secondary: #616161;
-  --border-color: #e5e7eb;
-  --divider-color: rgba(0, 0, 0, 0.1);
-  --card-bg: rgba(0, 0, 0, 0.015);
-  --control-bg: rgba(0, 0, 0, 0.035);
-  --control-border: rgba(0, 0, 0, 0.1);
-  --hover-bg: #f9fafb;
-  --active-bg: #ecfdf5;
-  --primary-color: #059669;
-  --input-bg: #f4f4f4;
-  --input-border: #e5e7eb;
-  --input-focus-bg: #ecfdf5;
-  --placeholder-color: #616161;
-  --shadow-color: rgba(0, 0, 0, 0.1);
-  --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  --text-on-primary: #ffffff;
-  --highlight-color: #ea580c;
-  --danger-color: #ef4444;
-  --warning-color: #f59e0b;
-  --success-color: #10b981;
-  --purple-color: #8b5cf6;
-  --purple-light-bg: #f3e8ff;
-  --purple-border: #d8b4fe;
-  --success-light-bg: #ecfdf5;
-  --success-border: #a7f3d0;
-  --warning-light-bg: #fef3c7;
-  --warning-border: #fcd34d;
-  --danger-light-bg: #fee2e2;
-  --danger-border: #fca5a5;
-  --dialog-bg: #f4f4f4;
-}
-
-/* macOS 由宿主绘制窗口材质和叠色，设置页面直接透出宿主背景。 */
-.os-mac:root {
-  --bg-color: transparent;
-}
-
-/* Windows 下默认使用普通背景色 */
-.os-windows:root {
-  --bg-color: #f4f4f4;
-}
-
-/* Linux 宿主使用透明窗口，设置页正文透出宿主窗口的明暗叠色。 */
-.os-linux:root {
-  --bg-color: transparent;
-}
-
-/* Windows 下根据 data-material 属性应用不同材质样式 */
-.os-windows[data-material='mica'] {
-  --bg-color: transparent;
-  --card-bg: rgba(255, 255, 255, 0.5); /* 增加白度，更实一点 */
-  --control-bg: rgba(255, 255, 255, 0.6); /* 输入框背景更明显 */
-  --hover-bg: rgba(0, 0, 0, 0.04);
-  --active-bg: rgba(0, 0, 0, 0.06);
-  --divider-color: rgba(0, 0, 0, 0.06);
-  --highlight-color: rgba(234, 88, 12, 0.9);
-}
-
-/* 正文透出宿主叠色，无亚克力时仍保留实色控件。 */
-.os-windows:is([data-material='acrylic'], [data-material='none']):root {
-  --bg-color: transparent;
-}
-
-.os-windows:not([data-material='mica'], [data-material='acrylic']):root {
-  --card-bg: white;
-  --control-bg: white;
-}
-
-/* 主题色定义 - 亮色模式 */
-.theme-blue {
-  --primary-color: #0284c7;
-}
-
-.theme-purple {
-  --primary-color: #7c3aed;
-}
-
-.theme-green {
-  --primary-color: #059669;
-}
-
-.theme-orange {
-  --primary-color: #ea580c;
-}
-
-.theme-red {
-  --primary-color: #dc2626;
-}
-
-.theme-pink {
-  --primary-color: #db2777;
-}
-
-.skeleton-block {
-  --skeleton-base: color-mix(in srgb, var(--text-color) 10%, transparent);
-  --skeleton-highlight: color-mix(in srgb, var(--text-color) 4%, transparent);
-  display: block;
-  background: linear-gradient(
-    100deg,
-    var(--skeleton-base) 42%,
-    var(--skeleton-highlight) 50%,
-    var(--skeleton-base) 58%
-  );
-  background-size: 240% 100%;
-  animation: skeleton-shimmer 1.6s ease-in-out infinite;
-}
-
-@keyframes skeleton-shimmer {
-  from {
-    background-position: 100% 0;
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
   }
-  to {
-    background-position: 0 0;
+
+  .os-windows:not([data-material='mica']) body {
+    background-color: var(--bg-color);
+  }
+
+  /* 除 Mica 外保留历史视图使用的主题交互背景变量。 */
+  html.os-windows[data-material='acrylic'] body {
+    --active-bg: color-mix(in srgb, var(--primary-color) 20%, white);
+    --hover-bg: color-mix(in srgb, var(--primary-color) 12%, white);
+  }
+
+  #app {
+    overflow: hidden !important; /* 完全隐藏滚动条 */
+    max-width: 100%; /* 限制最大宽度 */
+    height: 100%;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    /* 除 Mica 外保留暗色历史视图的主题交互背景变量。 */
+    html.os-windows[data-material='acrylic'] body {
+      --active-bg: color-mix(in srgb, var(--primary-color) 12%, #303133);
+      --hover-bg: color-mix(in srgb, var(--primary-color) 5%, #303133);
+    }
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-block {
-    animation: none;
-    background: var(--skeleton-base);
-  }
-}
+@layer components {
+  /* ==================== 通用控件样式规范（供保留的图标按钮与卡片复用） ==================== */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-color: #303133;
-    --text-color: #f3f4f6;
-    --text-secondary: #bfc0c3;
-    --border-color: #374151;
-    --divider-color: rgba(255, 255, 255, 0.1);
-    --card-bg: rgba(255, 255, 255, 0.04);
-    --control-bg: rgba(255, 255, 255, 0.04);
-    --control-border: rgba(255, 255, 255, 0.1);
-    --hover-bg: #374151;
-    --active-bg: rgba(52, 211, 153, 0.12);
-    --primary-color: #34d399;
-    --input-bg: #374151;
-    --input-border: #374151;
-    --input-focus-bg: #4b5563;
-    --placeholder-color: #b8b8b8;
-    --shadow-color: rgba(0, 0, 0, 0.3);
-    --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    --text-on-primary: #ffffff;
-    --highlight-color: #fb923c;
-    --danger-color: #f87171;
-    --warning-color: #fbbf24;
-    --success-color: #34d399;
-    --purple-color: #a78bfa;
-    --purple-light-bg: rgba(139, 92, 246, 0.2);
-    --purple-border: rgba(139, 92, 246, 0.4);
-    --success-light-bg: rgba(52, 211, 153, 0.2);
-    --success-border: rgba(52, 211, 153, 0.4);
-    --warning-light-bg: rgba(251, 191, 36, 0.2);
-    --warning-border: rgba(251, 191, 36, 0.4);
-    --danger-light-bg: rgba(248, 113, 113, 0.2);
-    --danger-border: rgba(248, 113, 113, 0.4);
-    --dialog-bg: #303133;
+  /* 小图标按钮（无边框，透明背景）- 用于已安装插件页面和插件市场 */
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--z-fg-secondary);
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease-out,
+      color 0.15s ease-out;
+    flex-shrink: 0;
   }
 
-  /* Windows 暗色模式下默认使用普通背景色 */
-  .os-windows:root {
-    --bg-color: #303133;
+  .icon-btn:hover:not(:disabled) {
+    background: var(--z-control-hover);
+    color: var(--z-fg);
   }
 
-  /* Windows 暗色模式下根据 data-material 属性应用不同材质样式 */
-  .os-windows[data-material='mica'] {
-    --bg-color: transparent;
-    --card-bg: rgba(255, 255, 255, 0.04);
-    --control-bg: rgba(255, 255, 255, 0.06);
-    --hover-bg: rgba(255, 255, 255, 0.05);
-    --active-bg: rgba(255, 255, 255, 0.08);
-    --divider-color: rgba(255, 255, 255, 0.08);
-    --highlight-color: rgba(251, 146, 60, 0.85);
+  .icon-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
-  .os-windows:not([data-material='mica'], [data-material='acrylic']):root {
-    --card-bg: #3a3a3c;
-    --control-bg: #48484a;
+  /* 卡片基础类 */
+  .card {
+    border-radius: 10px;
+    padding: 12px;
+    background: var(--z-surface);
+    border: 1px solid var(--z-card-border);
+    box-shadow: var(--z-card-shadow);
+    transition:
+      background-color 0.15s ease-out,
+      border-color 0.15s ease-out;
+    user-select: none;
   }
 
-  /* 主题色定义 - 暗色模式 */
-  /* 主题色定义 - 暗色模式 */
-  .theme-blue {
-    --primary-color: #38bdf8;
+  .card:hover {
+    background: var(--z-surface-hover);
+    border-color: var(--z-control-border);
   }
 
-  .theme-purple {
-    --primary-color: #a78bfa;
-  }
+  /* 全局自适应图标样式 - 主题色渐变 */
+  /* 使用 mask + linear-gradient 实现真正的颜色渐变 */
 
-  .theme-green {
-    --primary-color: #34d399;
-  }
-
-  .theme-orange {
-    --primary-color: #fb923c;
-  }
-
-  .theme-red {
-    --primary-color: #f87171;
-  }
-
-  .theme-pink {
-    --primary-color: #f472b6;
-  }
-}
-
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-/* 注意：html 和 body 的 overflow 设置已在文件开头全局定义 */
-
-body {
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color: var(--text-color);
-
-  /* 使用 color-mix 计算 hover 和 light-bg */
-  /* 必须定义在 body 上，以便在 theme-xxx 类改变 --primary-color 时重新计算 */
-  --primary-hover: color-mix(in srgb, var(--primary-color), black 10%);
-  --primary-light-bg: color-mix(in srgb, var(--primary-color), white 80%);
-}
-
-.os-windows:not([data-material='mica']) body {
-  background-color: var(--bg-color);
-}
-
-/* 除 Mica 外使用与主题色匹配的交互背景。 */
-html:not(.os-windows[data-material='mica']) body {
-  --active-bg: color-mix(in srgb, var(--primary-color) 20%, white);
-  --hover-bg: color-mix(in srgb, var(--primary-color) 12%, white);
-}
-
-/* 文本选择样式 - 使用主题色 */
-::selection {
-  background: color-mix(in srgb, var(--primary-color) 35%, white);
-  color: var(--text-color);
-}
-
-::-moz-selection {
-  background: color-mix(in srgb, var(--primary-color) 35%, white);
-  color: var(--text-color);
-}
-
-#app {
-  overflow: hidden !important; /* 完全隐藏滚动条 */
-  max-width: 100%; /* 限制最大宽度 */
-  height: 100%;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    /* 暗色模式下的计算逻辑 */
-    --primary-hover: color-mix(in srgb, var(--primary-color), white 10%);
-    --primary-light-bg: color-mix(in srgb, var(--primary-color), transparent 92%);
-  }
-
-  /* 除 Mica 外使用暗色主题的交互背景。 */
-  html:not(.os-windows[data-material='mica']) body {
-    --active-bg: color-mix(in srgb, var(--primary-color) 12%, #303133);
-    --hover-bg: color-mix(in srgb, var(--primary-color) 5%, #303133);
-  }
-
-  /* 暗色模式下的文本选择样式 */
-  ::selection {
-    background: color-mix(in srgb, var(--primary-color) 40%, #303133);
-    color: var(--text-color);
-  }
-
-  ::-moz-selection {
-    background: color-mix(in srgb, var(--primary-color) 40%, #303133);
-    color: var(--text-color);
-  }
-}
-
-/* ==================== 通用控件样式规范 ==================== */
-
-/* 按钮基础类 */
-.btn {
-  padding: 6px 16px;
-  border: 2px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-  outline: none;
-  user-select: none;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 按钮尺寸变体 */
-.btn-sm {
-  padding: 4px 12px;
-  font-size: 12px;
-}
-
-.btn-md {
-  padding: 6px 14px;
-  font-size: 13px;
-}
-
-.btn-lg {
-  padding: 10px 20px;
-  font-size: 15px;
-}
-
-.btn-icon {
-  padding: 6px;
-  min-width: 32px;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-icon svg {
-  display: block;
-  flex-shrink: 0;
-}
-
-/* 小图标按钮（无边框，透明背景）- 用于已安装插件页面和插件市场 */
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.2s;
-  flex-shrink: 0;
-}
-
-.icon-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* 按钮类型变体 - 默认悬浮时显示主题色 */
-.btn:hover:not(:disabled) {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  color: var(--primary-color);
-}
-
-.btn:active:not(:disabled) {
-  background: var(--active-bg);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  color: var(--primary-color);
-}
-
-.btn-primary:active:not(:disabled) {
-  background: var(--active-bg);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: var(--danger-light-bg);
-  border-color: color-mix(in srgb, var(--danger-color), black 15%);
-  color: var(--danger-color);
-}
-
-.btn-warning:hover:not(:disabled) {
-  background: var(--warning-light-bg);
-  border-color: color-mix(in srgb, var(--warning-color), black 15%);
-  color: var(--warning-color);
-}
-
-.btn-success:hover:not(:disabled) {
-  background: var(--success-light-bg);
-  border-color: color-mix(in srgb, var(--success-color), black 15%);
-  color: var(--success-color);
-}
-
-.btn-purple:hover:not(:disabled) {
-  background: var(--purple-light-bg);
-  border-color: color-mix(in srgb, var(--purple-color), black 15%);
-  color: var(--purple-color);
-}
-
-/* 实心按钮变体 - 默认使用实心主题色，符合控件设计规范 */
-.btn-solid {
-  background: var(--primary-color);
-  border: 2px solid var(--primary-color);
-  border-radius: 6px;
-  padding: 6px 16px;
-  color: #ffffff;
-  font-weight: 500;
-}
-
-.btn-solid:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-color), black 10%);
-  border-color: color-mix(in srgb, var(--primary-color), black 10%);
-  color: #ffffff;
-}
-
-.btn-solid:active:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-color), black 20%);
-  border-color: color-mix(in srgb, var(--primary-color), black 20%);
-}
-
-/* 输入框基础类 */
-.input {
-  width: 100%;
-  padding: 6px 16px;
-  border: 2px solid var(--control-border);
-  border-radius: 6px;
-  font-size: 14px;
-  transition: all 0.2s;
-  outline: none;
-  background: var(--control-bg);
-  color: var(--text-color);
-}
-
-.input::placeholder {
-  color: var(--placeholder-color);
-}
-
-.input:hover {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.input:focus {
-  background: var(--active-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  box-shadow: 0 0 0 3px var(--primary-light-bg);
-}
-
-/* 下拉框 */
-.select {
-  width: 100%;
-  padding: 6px 16px;
-  border: 2px solid var(--control-border);
-  border-radius: 6px;
-  font-size: 14px;
-  transition: all 0.2s;
-  outline: none;
-  background: var(--control-bg);
-  color: var(--text-color);
-  cursor: pointer;
-  color-scheme: light dark;
-}
-
-.select:hover {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.select:focus {
-  background: var(--active-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  box-shadow: 0 0 0 3px var(--primary-light-bg);
-}
-
-.select option {
-  background-color: var(--bg-color);
-  color: var(--text-color);
-}
-
-/* 开关基础类 */
-.toggle {
-  position: relative;
-  display: inline-block;
-  width: 44px;
-  height: 24px;
-}
-
-.toggle input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: var(--control-bg);
-  border: 2px solid var(--control-border);
-  transition: all 0.3s;
-  border-radius: 24px;
-  box-sizing: border-box;
-}
-
-.toggle-slider:hover {
-  background-color: var(--hover-bg);
-}
-
-.toggle-slider:hover::before {
-  transform: scale(1.15);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.toggle-slider::before {
-  position: absolute;
-  content: '';
-  height: 16px;
-  width: 16px;
-  left: 2px;
-  bottom: 2px;
-  background-color: var(--text-color);
-  transition: all 0.3s;
-  border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.toggle input:checked + .toggle-slider {
-  background-color: color-mix(in srgb, var(--primary-color), black 15%);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.toggle input:checked + .toggle-slider:hover {
-  background-color: color-mix(in srgb, var(--primary-color), black 25%);
-  border-color: color-mix(in srgb, var(--primary-color), black 25%);
-}
-
-.toggle input:checked + .toggle-slider:hover::before {
-  transform: translateX(20px) scale(1.15);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.toggle input:checked + .toggle-slider::before {
-  transform: translateX(20px);
-  background-color: white;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.toggle input:focus + .toggle-slider {
-  box-shadow: 0 0 0 3px var(--primary-light-bg);
-}
-
-/* 卡片基础类 */
-.card {
-  border-radius: 8px;
-  padding: 12px;
-  background: var(--card-bg);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  transition: all 0.2s;
-  user-select: none;
-}
-
-.card:hover {
-  background: var(--hover-bg);
-}
-
-.card.clickable {
-  cursor: pointer;
-}
-
-/* 全局自适应图标样式 - 主题色渐变 */
-/* 使用 mask + linear-gradient 实现真正的颜色渐变 */
-
-.adaptive-icon {
-  /* 使用图标作为蒙版 */
-  -webkit-mask-image: var(--icon-url);
-  mask-image: var(--icon-url);
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-}
-
-/* 亮色模式：从主题色到极浅主题色的渐变 */
-@media (prefers-color-scheme: light) {
   .adaptive-icon {
-    background: linear-gradient(
-      135deg,
-      var(--primary-color) 0%,
-      color-mix(in srgb, var(--primary-color) 10%, white) 100%
-    );
-    opacity: 0.88;
+    /* 使用图标作为蒙版 */
+    -webkit-mask-image: var(--icon-url);
+    mask-image: var(--icon-url);
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
   }
-}
 
-/* 暗色模式：从主题色到极浅主题色的渐变 */
-@media (prefers-color-scheme: dark) {
-  .adaptive-icon {
-    background: linear-gradient(
-      135deg,
-      var(--primary-color) 0%,
-      color-mix(in srgb, var(--primary-color) 15%, white) 100%
-    );
-    opacity: 0.92;
+  /* 亮色模式：从主题色到极浅主题色的渐变 */
+  @media (prefers-color-scheme: light) {
+    .adaptive-icon {
+      background: linear-gradient(
+        135deg,
+        var(--primary-color) 0%,
+        color-mix(in srgb, var(--primary-color) 10%, white) 100%
+      );
+      opacity: 0.88;
+    }
   }
-}
 
-/* 不同主题的色相旋转值 */
-.theme-blue {
-  --adaptive-icon-hue: 180deg;
-}
-
-.theme-purple {
-  --adaptive-icon-hue: 260deg;
-}
-
-.theme-green {
-  --adaptive-icon-hue: 100deg;
-}
-
-.theme-orange {
-  --adaptive-icon-hue: 20deg;
-}
-
-.theme-red {
-  --adaptive-icon-hue: 350deg;
-}
-
-.theme-pink {
-  --adaptive-icon-hue: 310deg;
-}
-
-/* 未加载主题类名前使用默认绿色主题 */
-:root {
-  --adaptive-icon-hue: 100deg;
+  /* 暗色模式：从主题色到极浅主题色的渐变 */
+  @media (prefers-color-scheme: dark) {
+    .adaptive-icon {
+      background: linear-gradient(
+        135deg,
+        var(--primary-color) 0%,
+        color-mix(in srgb, var(--primary-color) 15%, white) 100%
+      );
+      opacity: 0.92;
+    }
+  }
 }
 
 /* 滚动条样式由 src/main/core/globalStyles.ts 通过 insertCSS 统一注入 */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZBadge, ZButton } from '@ui'
 import { computed, onActivated, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
@@ -82,30 +83,47 @@ onActivated(loadSubscription)
 </script>
 
 <template>
-  <div class="subscription-row">
-    <div class="subscription-copy">
-      <div class="subscription-heading">
-        <span class="subscription-label">开通状态</span>
-        <span v-if="!uid" class="subscription-status">登录后查看</span>
-        <span
-          v-else-if="subscription && !loadError"
-          class="subscription-status"
-          :class="{ active: canRenew }"
-        >
+  <div
+    class="flex items-center justify-between gap-4 border-t border-solid border-[var(--z-divider)] pt-3"
+  >
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[13px] font-medium text-[var(--z-fg)]">开通状态</span>
+        <ZBadge v-if="!uid" tone="neutral">登录后查看</ZBadge>
+        <ZBadge v-else-if="subscription && !loadError" :tone="canRenew ? 'accent' : 'neutral'">
           {{ statusLabels[subscription.status] }}
+        </ZBadge>
+        <span v-else class="text-[12px] text-[var(--z-fg-secondary)]" role="status">
+          {{ loadError ? '状态获取失败' : '正在查询…' }}
         </span>
-        <span v-else class="subscription-status" role="status">{{
-          loadError ? '状态获取失败' : '正在查询…'
-        }}</span>
       </div>
-      <p v-if="dateLabel && !loadError" class="subscription-dates">{{ dateLabel }}（北京时间）</p>
+      <p
+        v-if="dateLabel && !loadError"
+        class="mt-1 mb-0 text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
+      >
+        {{ dateLabel }}（北京时间）
+      </p>
     </div>
-    <button v-if="loadError" type="button" class="subscription-action" @click="loadSubscription">
+    <ZButton
+      v-if="loadError"
+      variant="ghost"
+      size="sm"
+      type="button"
+      class="shrink-0 text-[var(--z-accent)] hover:underline hover:underline-offset-2"
+      @click="loadSubscription"
+    >
       重试
-    </button>
-    <button v-else-if="subscription" type="button" class="subscription-action" @click="openDialog">
+    </ZButton>
+    <ZButton
+      v-else-if="subscription"
+      variant="primary"
+      size="sm"
+      type="button"
+      class="shrink-0"
+      @click="openDialog"
+    >
       {{ action }}
-    </button>
+    </ZButton>
   </div>
 
   <OfficialSyncSubscriptionDialog
@@ -118,58 +136,3 @@ onActivated(loadSubscription)
     @purchased="completePurchase"
   />
 </template>
-
-<style scoped>
-.subscription-row,
-.subscription-heading {
-  display: flex;
-  align-items: center;
-}
-
-.subscription-row {
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.subscription-heading {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.subscription-label {
-  color: var(--text-color);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.subscription-status {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.subscription-status.active {
-  color: var(--primary-color);
-}
-
-.subscription-dates {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.subscription-action {
-  flex-shrink: 0;
-  border: 0;
-  padding: 4px 0;
-  background: transparent;
-  color: var(--primary-color);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.subscription-action:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-</style>

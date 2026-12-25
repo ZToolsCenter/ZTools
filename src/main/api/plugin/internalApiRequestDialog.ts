@@ -306,37 +306,84 @@ class InternalApiRequestDialogManager {
         badge: 'shield',
         styles: `
           .reason-block {
-            background: var(--control-bg);
+            background: var(--surface-subtle);
+            border: 1px solid var(--divider);
             border-radius: 8px;
-            padding: 10px 12px;
+            padding: 9px 12px;
             font-size: 12px;
             color: var(--text-secondary);
             line-height: 1.6;
             margin-bottom: 12px;
+            user-select: text;
+            -webkit-user-select: text;
           }
           .section-label { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
           .api-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
           .api-chip {
-            display: flex; align-items: center; gap: 9px;
+            display: flex; align-items: center; gap: 10px;
             background: var(--card-bg);
             border: 1px solid var(--border);
             border-radius: 8px;
+            box-shadow: var(--card-shadow);
             padding: 9px 12px;
             cursor: pointer;
             user-select: none;
-            transition: border-color 0.15s;
+            transition: border-color 0.15s ease-out, background-color 0.15s ease-out;
+          }
+          .api-chip:has(input:checked) {
+            border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
           }
           .api-chip:hover { border-color: var(--primary); }
           .api-chip input[type='checkbox'] {
-            width: 15px; height: 15px;
-            accent-color: var(--primary);
+            appearance: none;
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 5px;
+            border: 1px solid var(--control-border);
+            background: var(--control-bg);
+            box-shadow: var(--control-shadow);
+            position: relative;
             cursor: pointer;
             flex-shrink: 0;
+            transition: background-color 0.15s ease-out, border-color 0.15s ease-out, box-shadow 0.15s ease-out;
+          }
+          .api-chip input[type='checkbox']:hover {
+            background: var(--control-hover);
+            border-color: var(--border-strong);
+          }
+          .api-chip input[type='checkbox']:checked {
+            background: var(--primary);
+            border-color: var(--primary);
+            box-shadow: none;
+          }
+          .api-chip input[type='checkbox']:checked:hover {
+            background: var(--primary-hover);
+            border-color: var(--primary-hover);
+          }
+          .api-chip input[type='checkbox']:checked::after {
+            content: '';
+            position: absolute;
+            left: 4.5px;
+            top: 1.5px;
+            width: 5px;
+            height: 8.5px;
+            border-right: 2px solid var(--primary-fg);
+            border-bottom: 2px solid var(--primary-fg);
+            border-bottom-right-radius: 1px;
+            transform: rotate(42deg);
+          }
+          .api-chip input[type='checkbox']:focus-visible {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2.5px var(--primary-ring);
           }
           .api-chip-name {
-            font-family: 'SF Mono', Menlo, Consolas, monospace;
+            font-family: var(--font-mono);
             font-size: 12px;
             word-break: break-all;
+            user-select: text;
+            -webkit-user-select: text;
           }
           .risk-note {
             margin-top: 12px;
@@ -347,20 +394,38 @@ class InternalApiRequestDialogManager {
           }
           .btn-later {
             margin-right: auto;
-            background: none; border: none;
+            background: transparent;
+            border-color: transparent;
             color: var(--text-secondary);
-            font-size: 12px;
-            cursor: pointer;
-            padding: 6px 8px;
-            border-radius: 6px;
+            padding: 0 10px;
           }
-          .btn-later:hover { color: var(--text); background: var(--control-bg); }
+          .btn-later:hover:not(:disabled) {
+            color: var(--text);
+            background: var(--control-hover);
+          }
+          .btn-later:active:not(:disabled) {
+            background: var(--control-active);
+          }
           .btn-reject {
-            background: none;
-            border-color: var(--border);
+            background: var(--control-bg);
+            border-color: var(--danger-border);
+            color: var(--danger);
+            box-shadow: var(--control-shadow);
+          }
+          .btn-reject:hover:not(:disabled) {
+            background: var(--danger-hover);
+            border-color: var(--danger-border);
             color: var(--danger);
           }
-          .btn-reject:hover { background: var(--danger-hover); }
+          .btn-reject:active:not(:disabled) {
+            background: color-mix(in srgb, var(--danger) 22%, transparent);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .api-chip,
+            .api-chip input[type='checkbox'] {
+              transition: none;
+            }
+          }
       `,
         body: `
           ${safeReason ? `<div class="reason-block">申请说明：${safeReason}</div>` : ''}
@@ -369,9 +434,9 @@ class InternalApiRequestDialogManager {
           <div class="risk-note">高级 API 可读写 ZTools 设置、管理插件或执行其他高权限操作，请仅授权你信任的插件。授权立即生效，可随时在设置的「高级权限」页移除。</div>
       `,
         footer: `
-          <button class="btn-later" data-testid="popup-later">稍后处理</button>
-          <button class="btn btn-reject" data-testid="popup-reject">拒绝</button>
-          <button class="btn btn-approve" data-testid="popup-approve" disabled>批准所选</button>
+          <button type="button" class="btn btn-later" data-testid="popup-later">稍后处理</button>
+          <button type="button" class="btn btn-reject" data-testid="popup-reject">拒绝</button>
+          <button type="button" class="btn btn-approve" data-testid="popup-approve" disabled>批准所选</button>
       `,
         script: `
           const { ipcRenderer } = require('electron')

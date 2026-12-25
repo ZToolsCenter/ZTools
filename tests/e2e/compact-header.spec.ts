@@ -164,13 +164,14 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     // 通过真实设置控件切换，确保 Vue 保存和内部 IPC 链路同时生效。
     const checked = await executeInSettings(
       electronApp,
-      `(() => {
+      `(async () => {
         const item = Array.from(document.querySelectorAll('.setting-item'))
           .find((element) => element.textContent?.includes('紧凑顶部栏'))
-        const input = item?.querySelector('input[type="checkbox"]')
-        if (!(input instanceof HTMLInputElement)) throw new Error('未找到紧凑顶部栏开关')
-        input.click()
-        return input.checked
+        const toggle = item?.querySelector('[role="switch"]')
+        if (!(toggle instanceof HTMLButtonElement)) throw new Error('未找到紧凑顶部栏开关')
+        toggle.click()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        return toggle.getAttribute('aria-checked') === 'true'
       })()`
     )
     expect(checked).toBe(true)
@@ -392,13 +393,18 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
     await expect(page.locator('.search-input')).toBeVisible()
     await expect(page.locator('.search-box')).toHaveCSS('height', '44px')
     if (process.platform === 'win32' && Number(os.release().split('.')[2]) >= 22000) {
-      // 搜索列表可能已因最近使用展开；重新进入空结果搜索，确认紧凑模式没有 64px 补偿。
-      await page.locator('.search-input').fill('ztools-e2e-no-result-96a2')
-      await expect
-        .poll(async () => Math.abs((await page.evaluate(() => innerHeight)) - 44))
-        .toBeLessThanOrEqual(
+      // 搜索列表可能已因最近使用展开；输入超过内置 over 指令 maxLength(50) 的空结果查询，确认紧凑模式没有 64px 补偿。
+      const noResultQuery = 'ztools-e2e-no-result-96a2-exceed-over-max-length-limit-0001'
+      const restartedInput = page.locator('.search-input')
+      await expect(restartedInput).toBeFocused()
+      await expect(async () => {
+        if ((await restartedInput.inputValue()) !== noResultQuery) {
+          await restartedInput.fill(noResultQuery)
+        }
+        expect(Math.abs((await page.evaluate(() => innerHeight)) - 44)).toBeLessThanOrEqual(
           (await page.evaluate(() => Number.isInteger(devicePixelRatio))) ? 1 : 2
         )
+      }).toPass({ timeout: 5_000 })
     }
   } finally {
     await electronApp?.close()

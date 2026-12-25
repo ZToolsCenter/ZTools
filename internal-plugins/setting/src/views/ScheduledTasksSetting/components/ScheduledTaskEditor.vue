@@ -1,4 +1,17 @@
 <script setup lang="ts">
+import {
+  ZAlert,
+  ZButton,
+  ZCard,
+  ZDateTimePicker,
+  ZInput,
+  ZSwitch,
+  ZTabs,
+  ZTimePicker,
+  ZToggleGroup,
+  type ZTabItem,
+  type ZToggleGroupValue
+} from '@ui'
 import { computed, ref, watch } from 'vue'
 import CommandEditorLayout from '@/views/ShortcutsSetting/components/CommandEditorLayout.vue'
 import CommandTargetSelector from '@/views/ShortcutsSetting/components/CommandTargetSelector.vue'
@@ -20,6 +33,10 @@ const KIND_OPTIONS: Array<{ value: ScheduleKind; label: string }> = [
   { value: 'once', label: '仅一次' },
   { value: 'cron', label: 'Cron' }
 ]
+const kindTabItems: ZTabItem[] = KIND_OPTIONS.map((option) => ({
+  value: option.value,
+  label: option.label
+}))
 
 const props = defineProps<{
   task?: ScheduledTaskView | null
@@ -99,6 +116,20 @@ watch(
 )
 
 /**
+ * 响应分段标签切换并同步定时任务的触发频率类型。
+ *
+ * @param value ZTabs 选中的触发类型键值。
+ * @returns 无返回值。
+ */
+function handleKindChange(value: string): void {
+  // 校验键值属于合法触发类型后再更新状态。
+  const matched = KIND_OPTIONS.find((option) => option.value === value)
+  if (matched) {
+    kind.value = matched.value
+  }
+}
+
+/**
  * 按系统本地时间显示 Cron 运行时间。
  * @param at 运行时间戳
  * @returns 可读时间
@@ -108,14 +139,16 @@ function formatPreview(at: number): string {
 }
 
 /**
- * 切换周选择器中的某一天。
- * @param day 星期值，0 为周日
- * @returns 无返回值
+ * 同步周多选按钮组返回的星期数组，仅保留合法的星期数字值。
+ *
+ * @param value ZToggleGroup 回传的选中值集合。
+ * @returns 无返回值。
  */
-function toggleDay(day: number): void {
-  days.value = days.value.includes(day)
-    ? days.value.filter((item) => item !== day)
-    : [...days.value, day]
+function handleDaysChange(value: ZToggleGroupValue | ZToggleGroupValue[] | undefined): void {
+  // 多选组件始终回传数组，过滤出数字星期值以保持既有边界行为（允许清空并由 canSave 校验）。
+  days.value = Array.isArray(value)
+    ? value.filter((item): item is number => typeof item === 'number')
+    : []
 }
 
 /**
@@ -175,10 +208,10 @@ function handleSave(): void {
   <CommandEditorLayout :title="task ? '编辑定时任务' : '添加定时任务'" @back="emit('back')">
     <div class="form-item">
       <label class="form-label" for="scheduled-task-name">名称</label>
-      <input
+      <ZInput
         id="scheduled-task-name"
         v-model="name"
-        class="input"
+        class="box-border"
         type="text"
         placeholder="可选，默认显示目标指令"
       />
@@ -186,75 +219,108 @@ function handleSave(): void {
 
     <div class="form-item">
       <label class="form-label">运行时间</label>
-      <div class="kind-group">
-        <button
-          v-for="option in KIND_OPTIONS"
-          :key="option.value"
-          type="button"
-          :class="['kind-btn', { active: kind === option.value }]"
-          @click="kind = option.value"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+      <ZTabs
+        :model-value="kind"
+        :items="kindTabItems"
+        size="sm"
+        aria-label="运行时间类型"
+        class="kind-group grid w-full grid-cols-5 [&_.tab-btn]:h-[28px] [&_.tab-btn]:min-w-0 [&_.tab-btn]:px-1 [&_.tab-btn]:text-[12.5px]"
+        @update:model-value="handleKindChange"
+      />
 
-      <div v-if="kind === 'weekly'" class="weekday-group">
-        <button
-          v-for="day in WEEKDAY_OPTIONS"
-          :key="day.value"
-          type="button"
-          :class="['kind-btn', { active: days.includes(day.value) }]"
-          @click="toggleDay(day.value)"
-        >
-          {{ day.label }}
-        </button>
-      </div>
+      <ZToggleGroup
+        v-if="kind === 'weekly'"
+        :model-value="days"
+        :options="WEEKDAY_OPTIONS"
+        type="multiple"
+        size="sm"
+        aria-label="重复星期"
+        class="weekday-group mt-2.5 flex"
+        @update:model-value="handleDaysChange"
+      />
 
-      <input
+      <ZTimePicker
         v-if="kind === 'daily' || kind === 'weekly'"
         v-model="time"
-        class="input schedule-input"
-        type="time"
+        aria-label="运行时间"
+        class="mt-2.5 box-border max-w-[300px]"
       />
-      <input
+      <ZDateTimePicker
         v-else-if="kind === 'once'"
         v-model="onceAt"
-        class="input schedule-input"
-        type="datetime-local"
+        aria-label="单次运行时间"
+        class="mt-2.5 box-border max-w-[300px]"
       />
-      <div v-else-if="kind === 'cron'" class="cron-fields">
-        <label for="scheduled-task-cron">Cron 表达式</label>
-        <input
+      <div v-else-if="kind === 'cron'" class="mt-3 grid gap-2">
+        <label
+          for="scheduled-task-cron"
+          class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+        >
+          Cron 表达式
+        </label>
+        <ZInput
           id="scheduled-task-cron"
           v-model="expression"
-          class="input"
-          type="text"
           maxlength="256"
+          class="box-border font-mono text-[12.5px]"
+          type="text"
           placeholder="分 时 日 月 周，例如 0 9 * * 1-5"
         />
-        <label for="scheduled-task-start">开始时间（本机时间，可选）</label>
-        <input id="scheduled-task-start" v-model="startAt" class="input" type="datetime-local" />
-        <label for="scheduled-task-end">结束时间（本机时间，可选）</label>
-        <input id="scheduled-task-end" v-model="endAt" class="input" type="datetime-local" />
-        <span v-if="preview?.error" class="form-notice danger" role="alert">{{
-          preview.error
-        }}</span>
-        <div v-else-if="preview" class="cron-preview">
-          <span>接下来的运行时间</span>
-          <ol v-if="preview.times.length">
+        <label
+          for="scheduled-task-start"
+          class="mt-1 text-[12px] font-medium text-[var(--z-fg-secondary)]"
+        >
+          开始时间（本机时间，可选）
+        </label>
+        <ZDateTimePicker
+          id="scheduled-task-start"
+          v-model="startAt"
+          clearable
+          placeholder="可选，选择开始时间"
+          class="box-border"
+        />
+        <label
+          for="scheduled-task-end"
+          class="mt-1 text-[12px] font-medium text-[var(--z-fg-secondary)]"
+        >
+          结束时间（本机时间，可选）
+        </label>
+        <ZDateTimePicker
+          id="scheduled-task-end"
+          v-model="endAt"
+          clearable
+          placeholder="可选，选择结束时间"
+          class="box-border"
+        />
+        <ZAlert
+          v-if="preview?.error"
+          tone="danger"
+          compact
+          class="mt-1"
+          :description="preview.error"
+        />
+        <div
+          v-else-if="preview"
+          class="cron-preview mt-1 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2.5 text-[12px] text-[var(--z-fg-secondary)]"
+        >
+          <span class="font-medium text-[var(--z-fg)]">接下来的运行时间</span>
+          <ol
+            v-if="preview.times.length"
+            class="mt-1.5 mb-0 space-y-0.5 ps-[20px] font-mono text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
+          >
             <li v-for="at in preview.times" :key="at">{{ formatPreview(at) }}</li>
           </ol>
-          <span v-else class="form-hint">没有可用的下次运行时间</span>
+          <span v-else class="form-hint mt-1 block">没有可用的下次运行时间</span>
         </div>
       </div>
-      <label v-else class="interval-row">
+      <label v-else class="mt-2.5 flex items-center gap-2 text-[13px] text-[var(--z-fg)]">
         每
-        <input
+        <ZInput
           v-model.number="minutes"
-          class="input interval-input"
-          type="number"
           min="1"
           step="1"
+          class="box-border w-[90px] font-mono tabular-nums"
+          type="number"
         />
         分钟运行一次
       </label>
@@ -263,30 +329,38 @@ function handleSave(): void {
     <div v-if="!isPower" class="form-item">
       <div class="form-toggle-row">
         <label class="form-label" for="scheduled-task-catch-up">错过后补执行</label>
-        <label class="toggle">
-          <input id="scheduled-task-catch-up" v-model="catchUp" type="checkbox" />
-          <span class="toggle-slider"></span>
-        </label>
+        <ZSwitch id="scheduled-task-catch-up" v-model="catchUp" aria-label="错过后补跑" />
       </div>
       <span class="form-hint">
         到点时设备休眠或 ZTools 未运行，则在下次恢复后运行一次；关闭时超过 2 分钟即跳过
       </span>
     </div>
 
-    <div v-if="powerRepeatBlocked" class="form-notice danger">
-      关机、重启等电源指令不支持按间隔或 Cron 重复，请选择其他运行时间
-    </div>
-    <div v-else-if="isPower" class="form-notice danger">
-      到点后会直接执行，不再询问，未保存的工作可能丢失。错过时间不会补执行
-    </div>
+    <ZAlert
+      v-if="powerRepeatBlocked"
+      tone="danger"
+      compact
+      class="mt-4"
+      description="关机、重启等电源指令不支持按间隔或 Cron 重复，请选择其他运行时间"
+    />
+    <ZAlert
+      v-else-if="isPower"
+      tone="danger"
+      compact
+      class="mt-4"
+      description="到点后会直接执行，不再询问，未保存的工作可能丢失。错过时间不会补执行"
+    />
 
     <template #target>
-      <div v-if="task?.plugin" class="form-item">
-        <div class="form-label">插件 / 任务标识</div>
-        <div>{{ task.plugin.pluginTitle }} / {{ task.plugin.key }}</div>
-      </div>
+      <ZCard v-if="task?.plugin" padding="md" :hoverable="false" class="space-y-1.5">
+        <div class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">插件 / 任务标识</div>
+        <div class="break-all font-mono text-[13px] font-medium text-[var(--z-fg)]">
+          {{ task.plugin.pluginTitle }} / {{ task.plugin.key }}
+        </div>
+      </ZCard>
       <CommandTargetSelector
         v-else
+        show-selected-card
         :options="targetOptions"
         :selected-command-id="target?.commandId || null"
         :selected-option="target"
@@ -296,89 +370,8 @@ function handleSave(): void {
     </template>
 
     <template #footer>
-      <button class="btn" @click="emit('back')">取消</button>
-      <button class="btn" :disabled="!canSave" @click="handleSave">确定</button>
+      <ZButton @click="emit('back')">取消</ZButton>
+      <ZButton variant="solid" :disabled="!canSave" @click="handleSave">确定</ZButton>
     </template>
   </CommandEditorLayout>
 </template>
-
-<style scoped>
-.form-notice {
-  margin-top: 16px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.form-notice.danger {
-  color: var(--danger-color);
-  background: var(--danger-light-bg);
-  border: 1px solid var(--danger-color);
-}
-
-.kind-group {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
-  gap: 4px;
-}
-
-.weekday-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.weekday-group,
-.schedule-input,
-.interval-row {
-  margin-top: 8px;
-}
-
-.kind-btn {
-  min-width: 28px;
-  padding: 5px 4px;
-  font-size: 13px;
-  color: var(--text-color);
-  background: var(--control-bg);
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.kind-btn.active {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-  border-color: var(--primary-color);
-}
-
-.schedule-input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 300px;
-}
-
-.interval-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--text-color);
-}
-
-.interval-input {
-  width: 90px;
-}
-
-.cron-fields {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.cron-preview ol {
-  margin: 6px 0 0;
-  padding-inline-start: 22px;
-}
-</style>

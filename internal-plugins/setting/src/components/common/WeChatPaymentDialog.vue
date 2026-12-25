@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZButton, ZInput, ZRadioGroup, type ZRadioOption, type ZRadioValue } from '@ui'
 import BaseDialog from './BaseDialog/BaseDialog.vue'
 import { useToast } from '@/components'
 import {
@@ -16,7 +17,33 @@ const zCoinsPerYuan = 10
 const minimumZCoinRecharge = 10
 const maximumZCoinRecharge = 100_000
 const presets = isRecharge ? [minimumZCoinRecharge, 50, 100, 200, 500, 1000] : [5, 10, 20, 50, 100]
+const presetOptions: ZRadioOption[] = presets.map((preset) =>
+  isRecharge
+    ? {
+        value: String(preset),
+        label: `${preset} Z 币`,
+        description: `¥${preset / zCoinsPerYuan}`
+      }
+    : {
+        value: String(preset),
+        label: `¥${preset}`
+      }
+)
 const input = ref(isRecharge ? '100' : '10')
+const selectedPreset = computed<ZRadioValue | undefined>(() =>
+  presetOptions.some((option) => option.value === input.value) ? input.value : undefined
+)
+
+/**
+ * 同步用户选中的预设充值数量或赞助金额。
+ *
+ * @param value ZRadioGroup 派发的预设项键值。
+ * @returns 无返回值。
+ */
+function handlePresetSelect(value: ZRadioValue): void {
+  // 写入输入框字符串值，与自定义输入共享同一数据源。
+  input.value = String(value)
+}
 const order = ref<WeChatCashOrder>()
 const qrImage = ref('')
 const submitting = ref(false)
@@ -46,6 +73,7 @@ onBeforeUnmount(() => {
 
 /**
  * 创建幂等的微信订单，在弹窗显示付款码并跟踪到账结果。
+ *
  * @returns 订单创建和二维码生成完成后的 Promise。
  */
 async function createOrder(): Promise<void> {
@@ -89,6 +117,7 @@ async function createOrder(): Promise<void> {
 
 /**
  * 查询服务端确认的支付状态。
+ *
  * @returns 本次查询完成后结束的 Promise。
  */
 async function pollOrder(): Promise<void> {
@@ -110,6 +139,7 @@ async function pollOrder(): Promise<void> {
 
 /**
  * 保存服务端订单，并在订单结束时清理本机请求编号。
+ *
  * @param next 服务端确认的订单。
  * @returns 订单已结束时返回 true。
  */
@@ -133,188 +163,91 @@ function applyOrder(next: WeChatCashOrder): boolean {
     :subtitle="isRecharge ? '10 Z 币 = 1 元' : undefined"
     :close-on-overlay="!submitting"
     :close-on-escape="!submitting"
+    :show-close="!submitting"
     @close="emit('close')"
   >
-    <div class="wechat-payment">
-      <form v-if="!order" id="wechat-payment-form" @submit.prevent="createOrder">
-        <div
-          class="wechat-presets"
-          :class="{ 'wechat-recharge-presets': isRecharge }"
-          :aria-label="isRecharge ? '充值数量' : '赞助金额'"
-        >
-          <button
-            v-for="preset in presets"
-            :key="preset"
-            type="button"
-            :aria-pressed="input === String(preset)"
-            :disabled="submitting"
-            @click="input = String(preset)"
-          >
-            <template v-if="isRecharge">
-              <span>{{ preset }} Z 币</span>
-              <span class="wechat-preset-price">¥{{ preset / zCoinsPerYuan }}</span>
-            </template>
-            <template v-else>{{ preset }}</template>
-          </button>
-        </div>
-        <label for="wechat-payment-amount">{{ isRecharge ? '充值数量' : '赞助金额（元）' }}</label>
-        <input
-          id="wechat-payment-amount"
-          v-model.trim="input"
-          inputmode="numeric"
-          maxlength="6"
+    <div class="grid gap-3 text-[13px] text-[var(--z-fg)]">
+      <form v-if="!order" id="wechat-payment-form" class="grid gap-3" @submit.prevent="createOrder">
+        <ZRadioGroup
+          :model-value="selectedPreset"
+          :options="presetOptions"
+          variant="pills"
+          :columns="isRecharge ? 3 : 5"
           :disabled="submitting"
+          :aria-label="isRecharge ? '充值数量' : '赞助金额'"
+          item-class="font-mono tabular-nums"
+          @update:model-value="handlePresetSelect"
         />
-        <p>
-          {{
-            valid
-              ? `应付 ¥${amount.toFixed(2)}`
-              : isRecharge
-                ? `可充值 ${minimumZCoinRecharge} 至 ${maximumZCoinRecharge.toLocaleString('en-US')} Z 币`
-                : '请输入 5 至 10,000 元的整数金额'
-          }}
-        </p>
+
+        <div class="grid gap-1.5">
+          <label
+            for="wechat-payment-amount"
+            class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]"
+          >
+            {{ isRecharge ? '充值数量' : '赞助金额（元）' }}
+          </label>
+          <ZInput
+            id="wechat-payment-amount"
+            v-model.trim="input"
+            inputmode="numeric"
+            maxlength="6"
+            class="font-mono tabular-nums"
+            :disabled="submitting"
+          />
+          <p class="m-0 text-[12px] text-[var(--z-fg-secondary)]">
+            {{
+              valid
+                ? `应付 ¥${amount.toFixed(2)}`
+                : isRecharge
+                  ? `可充值 ${minimumZCoinRecharge} 至 ${maximumZCoinRecharge.toLocaleString('en-US')} Z 币`
+                  : '请输入 5 至 10,000 元的整数金额'
+            }}
+          </p>
+        </div>
       </form>
-      <div v-else class="wechat-scan">
-        <p class="wechat-order-amount">
+
+      <div v-else class="grid justify-items-center gap-3 py-1.5 text-center">
+        <p class="m-0 font-mono text-[18px] font-semibold tabular-nums text-[var(--z-fg)]">
           <template v-if="isRecharge">{{ order.zCoinAmount }} Z 币 · </template>¥{{ order.amount }}
         </p>
-        <img v-if="order.status === 'pending' && qrImage" :src="qrImage" alt="微信支付二维码" />
-        <p role="status">{{ status }}</p>
+        <img
+          v-if="order.status === 'pending' && qrImage"
+          :src="qrImage"
+          alt="微信支付二维码"
+          class="size-[196px] rounded-[10px] border border-solid border-[var(--z-card-border)] bg-white p-2 [image-rendering:pixelated]"
+        />
+        <p class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]" role="status">{{ status }}</p>
       </div>
-      <p v-if="error" role="alert" class="wechat-error">{{ error }}</p>
+
+      <p v-if="error" role="alert" class="m-0 text-[12.5px] text-[var(--z-danger)]">{{ error }}</p>
     </div>
+
     <template #footer>
-      <button type="button" class="wechat-button" :disabled="submitting" @click="emit('close')">
+      <ZButton variant="default" type="button" :disabled="submitting" @click="emit('close')">
         关闭
-      </button>
-      <button
+      </ZButton>
+      <ZButton
         v-if="!order"
+        variant="solid"
         type="submit"
         form="wechat-payment-form"
-        class="wechat-button primary"
-        :disabled="!valid || submitting"
+        :loading="submitting"
+        :disabled="!valid"
       >
-        <span class="wechat-button-icon" aria-hidden="true" />
-        {{ submitting ? '创建中…' : '微信支付' }}
-      </button>
+        <span v-if="!submitting" class="wechat-button-icon" aria-hidden="true" />
+        <span>{{ submitting ? '创建中…' : '微信支付' }}</span>
+      </ZButton>
     </template>
   </BaseDialog>
 </template>
 
 <style scoped>
-.wechat-payment,
-.wechat-payment form {
-  display: grid;
-  gap: 10px;
-}
-
-.wechat-payment p {
-  margin: 0;
-  font-size: 13px;
-}
-
-.wechat-scan {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 6px 0;
-  text-align: center;
-}
-
-.wechat-scan .wechat-order-amount {
-  font-size: 18px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.wechat-scan img {
-  width: 196px;
-  height: 196px;
-  border-radius: 8px;
-  image-rendering: pixelated;
-}
-
-.wechat-presets {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.wechat-presets button,
-.wechat-payment input {
-  min-width: 0;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  padding: 8px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font: inherit;
-}
-
-.wechat-presets button[aria-pressed='true'] {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-}
-
-.wechat-recharge-presets {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.wechat-recharge-presets button {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.wechat-preset-price {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-[aria-pressed='true'] .wechat-preset-price {
-  color: inherit;
-}
-
-.wechat-presets button,
-.wechat-button {
-  cursor: pointer;
-}
-
-.wechat-button {
-  border: 0;
-  border-radius: 6px;
-  padding: 8px 14px;
-  background: var(--control-bg);
-  color: var(--text-color);
-}
-
-.wechat-button.primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: var(--primary-color);
-  color: var(--text-on-primary);
-}
-
 .wechat-button-icon {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
   background-color: currentColor;
   mask: url('@/assets/icons/wechat.svg') center / contain no-repeat;
-}
-
-.wechat-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.wechat-error {
-  color: var(--danger-color, #bd3333);
+  -webkit-mask: url('@/assets/icons/wechat.svg') center / contain no-repeat;
 }
 </style>

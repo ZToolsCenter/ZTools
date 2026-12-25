@@ -17,6 +17,9 @@ import windowsIcon from '../../../resources/icons/windows-icon.png?asset'
 
 import api from '../api'
 import databaseAPI from '../api/shared/database'
+import floatingBallManager from '../core/floatingBallManager'
+import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
+import { FloatingOverlayBlurSuppression } from '../utils/floatingOverlay'
 import dndManager from '../core/dndManager.js'
 import doubleTapManager from '../core/doubleTapManager.js'
 import globalInputManager from '../core/globalInputManager.js'
@@ -25,9 +28,9 @@ import { recordMacWindowHide } from '../core/screenCapture'
 import clipboardManager from './clipboardManager'
 
 import { WINDOW_DEFAULT_HEIGHT, WINDOW_WIDTH } from '../common/constants'
-import detachedWindowManager from '../core/detachedWindowManager'
 import {
   applyHostWindowOpacity,
+  broadcastToTrustedHostWindows,
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
@@ -41,7 +44,8 @@ import {
   normalizeCompactMainWindowHeader,
   resolveMainWindowHeaderHeight
 } from '../../shared/mainWindowLayout'
-import { toElectronAccelerator } from '../../shared/shortcut'
+import { formatShortcutForDisplay, toElectronAccelerator } from '../../shared/shortcut'
+import type { GlassContextMenuItem } from '@shared/contextMenu'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
 import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
@@ -145,6 +149,7 @@ class WindowManager {
   private suppressBlurHide: boolean = false // 临时抑制 blur 事件隐藏窗口（文件关联打开等场景）
   // 原生模态对话框关闭前后可能发出排队的 blur/mouseup 事件。
   private modalDialogBlurHideSuppressed: boolean = false
+  private readonly overlayBlurHideSuppression = new FloatingOverlayBlurSuppression()
   private modalDialogBlurHideReleaseTimer: ReturnType<typeof setTimeout> | null = null
   private modalDialogBlurHideSuppressionDepth: number = 0
   private lastBlurHideTime: number = 0 // blur 导致隐藏窗口的时间戳（用于解决托盘点击竞态）
@@ -234,13 +239,47 @@ class WindowManager {
   }
 
   /**
-   * 检查文件关联、模态对话框和 E2E 是否要求保留主窗口。
+   * 检查文件关联、模态对话框、独立浮层和 E2E 是否要求保留主窗口。
    * @returns 需要忽略失焦和窗外点击时返回 true。
    */
   private isBlurHideSuppressed(): boolean {
     return (
-      process.env.ZTOOLS_E2E === '1' || this.suppressBlurHide || this.modalDialogBlurHideSuppressed
+      process.env.ZTOOLS_E2E === '1' ||
+      this.suppressBlurHide ||
+      this.modalDialogBlurHideSuppressed ||
+      this.overlayBlurHideSuppression.active
     )
+  }
+
+  /**
+   * 在独立浮层接管焦点前取得一次主窗口失焦保护。
+   * @returns 仅释放本次保护的函数。
+   */
+  public acquireBlurHideSuppression(): () => void {
+    return this.overlayBlurHideSuppression.acquire()
+  }
+
+  /**
+   * 独立浮层因外部失焦关闭后，重新判断是否需要隐藏主窗口。
+   * @returns 无返回值。
+   */
+  public recheckBlurHideAfterFloatingOverlay(): void {
+    const host = this.mainWindow
+    // 主窗口或插件已接回焦点，以及仍处于焦点保护期时，保留窗口。
+    if (
+      !host ||
+      host.isDestroyed() ||
+      !host.isVisible() ||
+      this.isPreparingMacSpace ||
+      this.transientBlurSuppressTimer ||
+      this.isBlurHideSuppressed() ||
+      host.isFocused() ||
+      pluginManager.isPluginViewFocused()
+    ) {
+      return
+    }
+
+    this.hideWindowAfterBlur()
   }
 
   /**
@@ -669,7 +708,13 @@ class WindowManager {
     const host = this.mainWindow
     // macOS Space 迁移会临时显示和隐藏窗口，只在实际退出时清除悬停。
     installWindowHoverReset(host, () => !this.isPreparingMacSpace)
-    host.on('hide', () => {
+    /**
+     * 主窗口隐藏时回收当前宿主上的悬停、焦点和浮层状态。
+     * @returns 无返回值。
+     */
+    const onHostHidden = (): void => {
+      // 宿主已隐藏，立即取消该宿主的浮层会话。
+      floatingOverlayWindowManager.closeForHiddenHost(host)
       // 插件可能先自行隐藏宿主，再发起截图。保留这次隐藏的时刻供取帧判断。
       if (platform.isMacOS) recordMacWindowHide(host)
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
@@ -677,7 +722,8 @@ class WindowManager {
       this.cancelSummonBlur()
       pluginManager.onMainWindowVisibilityChanged(false)
       this.sleep.hide()
-    })
+    }
+    host.on('hide', onHostHidden)
     host.once('closed', () => {
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
       if (this.mainWindow === host) this.cancelSummonBlur()
@@ -940,7 +986,8 @@ class WindowManager {
   }
 
   /**
-   * 创建系统托盘
+   * 创建系统托盘，绑定窗口切换和平台对应的菜单入口。
+   * @returns 无返回值。
    */
   public createTray(): void {
     // 创建托盘图标
@@ -965,115 +1012,187 @@ class WindowManager {
     // 设置托盘提示文字
     this.tray.setToolTip('ZTools')
 
-    // 创建右键菜单
-    this.createTrayMenu()
+    // 部分 Linux 桌面也会发送左键激活事件。
+    this.tray.on('click', () => {
+      this.toggleWindow()
+    })
 
-    if (platform.isLinux && this.trayMenu) {
-      // Linux 用 StatusNotifierItem：必须显式设置原生菜单，否则托盘不显示菜单
-      this.tray.setContextMenu(this.trayMenu)
-
-      // KDE/XFCE 等会发送激活事件；GNOME 下不触发，属于无害的额外绑定
-      this.tray.on('click', () => {
-        this.toggleWindow()
-      })
+    if (platform.isLinux) {
+      this.refreshTrayMenu()
     } else {
-      // 左键点击：切换窗口显示
-      this.tray.on('click', () => {
-        this.toggleWindow()
-      })
-
-      // 右键点击：显示菜单
       this.tray.on('right-click', () => {
-        if (this.tray && this.trayMenu) {
-          this.tray.popUpContextMenu(this.trayMenu)
-        }
+        void this.showGlassTrayMenu()
       })
     }
   }
 
   /**
-   * 创建托盘菜单
-   *
-   * @returns 无返回值。
+   * 生成托盘操作和开关的最新状态，供各平台渲染菜单。
+   * @returns 包含实时勾选状态和当前唤出快捷键的菜单项。
    */
-  private createTrayMenu(): void {
-    if (!this.tray) return
+  private buildTrayMenuItems(): GlassContextMenuItem[] {
+    // 用实际注册的快捷键生成展示文本，避免注册失败后展示未生效的设置。
+    let shortcut = formatShortcutForDisplay(this.currentShortcut, process.platform)
+    if (platform.isMacOS) {
+      const symbols: Record<string, string> = {
+        Command: '⌘',
+        Cmd: '⌘',
+        CommandOrControl: '⌘',
+        Ctrl: '⌃',
+        Control: '⌃',
+        Option: '⌥',
+        Alt: '⌥',
+        Shift: '⇧'
+      }
+      shortcut = shortcut
+        .split('+')
+        .map((key) => symbols[key] ?? key)
+        .join('+')
+    } else {
+      shortcut = shortcut
+        .replace(/(^|\+)Control(?=\+|$)/g, '$1Ctrl')
+        .replace(/(^|\+)Option(?=\+|$)/g, '$1Alt')
+    }
 
     // Linux 下应用无法可靠抢占全局快捷键，提供入口交给 GNOME 持有。
-    // 该操作会写入用户的自定义快捷键，故做成菜单项而非启动时静默执行。
-    const linuxShortcutItems: Electron.MenuItemConstructorOptions[] = platform.isLinux
+    const linuxShortcutItems: GlassContextMenuItem[] = platform.isLinux
       ? [
+          { id: 'open-super-panel', label: '打开超级面板', icon: 'layers' },
           {
-            label: '打开超级面板',
-            click: () => {
-              // 动态引入，避免与 superPanelManager 形成循环依赖。
-              void import('../core/superPanelManager')
-                .then((module) => module.default.openAtCursor())
-                .catch((error) => console.error('[Tray] 打开超级面板失败:', error))
-            }
-          },
-          {
+            id: 'install-system-shortcut',
             label: '安装系统唤出快捷键…',
-            click: () => {
-              void this.installLinuxShortcut()
-            }
-          },
-          { type: 'separator' as const }
+            icon: 'keyboard'
+          }
         ]
       : []
 
-    // 使用普通菜单项显示游戏模式状态，避免原生 checkbox 为整个菜单预留勾选栏。
-    this.trayMenu = Menu.buildFromTemplate([
-      {
-        label: '显示/隐藏',
-        click: () => {
-          this.toggleWindow()
-        }
-      },
+    return [
+      { id: 'toggle-window', label: '显示 / 隐藏 ZTools', icon: 'search', shortcut },
+      { id: 'open-settings', label: '打开设置', icon: 'settings' },
       ...linuxShortcutItems,
+      { type: 'separator' },
       {
-        label: dndManager.manualEnabled ? '游戏模式 ✓' : '游戏模式',
-        click: () => {
-          dndManager.toggleManual()
-          this.refreshTrayMenu()
-        }
+        id: 'toggle-floating-ball',
+        label: '悬浮球',
+        type: 'checkbox',
+        checked: floatingBallManager.isEnabled()
       },
       {
-        type: 'separator'
+        id: 'toggle-dnd',
+        label: '游戏模式（免打扰）',
+        type: 'checkbox',
+        checked: dndManager.manualEnabled
       },
-      {
-        label: '设置',
-        click: () => {
-          this.showSettings()
-        }
-      },
-      {
-        type: 'separator'
-      },
-      {
-        label: '重启',
-        click: () => {
-          this.isQuitting = true
-          app.relaunch()
-          app.quit()
-        }
-      },
-      {
-        label: '退出',
-        click: () => {
-          this.isQuitting = true
-          app.quit()
-        }
-      }
-    ])
+      { type: 'separator' },
+      { id: 'check-update', label: '检查更新', icon: 'refresh' },
+      { id: 'relaunch', label: '重启 ZTools', icon: 'reset' },
+      { id: 'quit', label: '退出 ZTools', icon: 'power', danger: true }
+    ]
   }
 
-  public refreshTrayMenu(): void {
-    if (!this.tray) return
-    this.createTrayMenu()
-    if (platform.isLinux) {
-      this.tray.setContextMenu(this.trayMenu)
+  /**
+   * 在托盘指针位置打开玻璃菜单并处理选择。
+   * @returns 菜单关闭且已选操作完成后结束的 Promise。
+   */
+  private async showGlassTrayMenu(): Promise<void> {
+    // 托盘没有调用窗口，由菜单独立接收焦点。
+    const id = await floatingOverlayWindowManager.showMenu(
+      null,
+      this.buildTrayMenuItems(),
+      screen.getCursorScreenPoint()
+    )
+    if (id !== null) await this.handleTrayMenuSelection(id)
+  }
+
+  /**
+   * 将玻璃菜单与 Linux 原生菜单的选择交给相同的操作入口。
+   * @param id 选中的托盘菜单项 ID。
+   * @returns 对应操作完成后结束的 Promise。
+   */
+  private async handleTrayMenuSelection(id: string): Promise<void> {
+    try {
+      switch (id) {
+        case 'toggle-window':
+          // 菜单已接管焦点，按窗口可见性切换显示状态。
+          if (this.mainWindow?.isVisible()) this.hideWindow()
+          else this.showWindow({ windowsHotkey: platform.isWindows })
+          break
+        case 'open-settings':
+          await this.showSettings()
+          break
+        case 'open-super-panel': {
+          const { default: superPanelManager } = await import('../core/superPanelManager')
+          await superPanelManager.openAtCursor()
+          break
+        }
+        case 'install-system-shortcut':
+          await this.installLinuxShortcut()
+          break
+        case 'toggle-floating-ball':
+          await floatingBallManager.setEnabled(!floatingBallManager.isEnabled())
+          break
+        case 'toggle-dnd':
+          dndManager.toggleManual()
+          this.refreshTrayMenu()
+          break
+        case 'check-update':
+          await this.checkUpdateFromTray()
+          break
+        case 'relaunch':
+        case 'quit':
+          // 标记应用退出，避免主窗口走常规隐藏流程。
+          this.isQuitting = true
+          if (id === 'relaunch') app.relaunch()
+          app.quit()
+          break
+      }
+    } catch (error) {
+      console.error('[Tray] 执行菜单操作失败:', id, error)
     }
+  }
+
+  /**
+   * 执行手动更新检查，并反馈已是最新版本或检查失败的状态。
+   * @returns 检查完成并展示结果后结束的 Promise。
+   */
+  private async checkUpdateFromTray(): Promise<void> {
+    const { default: updaterAPI } = await import('../api/updater')
+    const result = await updaterAPI.checkUpdate()
+    // 更新服务发现新版本时会直接显示更新窗口。
+    if (result.hasUpdate) return
+
+    await dialog.showMessageBox({
+      type: result.success ? 'info' : 'warning',
+      title: '检查更新',
+      message: result.success ? '当前已是最新版本' : '检查更新失败',
+      detail: result.success ? `当前版本：${app.getVersion()}` : result.error,
+      buttons: ['确定'],
+      noLink: true
+    })
+  }
+
+  /**
+   * 将当前菜单项发布到 Linux StatusNotifierItem 托盘。
+   * @returns 无返回值。
+   */
+  public refreshTrayMenu(): void {
+    if (!platform.isLinux || !this.tray) return
+
+    // Linux 托盘由桌面环境控制，重建原生菜单以同步复选状态。
+    const template = this.buildTrayMenuItems().map((item): Electron.MenuItemConstructorOptions => {
+      if (item.type === 'separator') return { type: 'separator' }
+      const { id, label, shortcut, type, checked } = item
+      return {
+        label: shortcut ? `${label} (${shortcut})` : label,
+        type,
+        checked,
+        click: () => {
+          if (id) void this.handleTrayMenuSelection(id)
+        }
+      }
+    })
+    this.trayMenu = Menu.buildFromTemplate(template)
+    this.tray.setContextMenu(this.trayMenu)
   }
 
   /**
@@ -1138,6 +1257,8 @@ class WindowManager {
       })
       this.currentShortcut = keyToRegister
       this.isDoubleTapMode = true
+      // Linux 菜单由桌面缓存，注册成功后同步新的显示文本。
+      this.refreshTrayMenu()
       console.log(`双击修饰键呼出快捷键 ${keyToRegister} 注册成功`)
       return true
     }
@@ -1178,6 +1299,7 @@ class WindowManager {
       this.shortcutRegistrationError = null
       this.currentShortcut = keyToRegister
       this.isDoubleTapMode = false
+      this.refreshTrayMenu()
       console.log(`快捷键 ${keyToRegister} 注册成功`)
     }
 
@@ -1984,30 +2106,22 @@ class WindowManager {
   }
 
   /**
-   * 广播主题色到所有渲染进程
+   * 将主题色同步到宿主窗口、悬浮球及有权限的插件。
+   * @param primaryColor 主题色名称。
+   * @param customColor 自定义主题色。
+   * @returns 无返回值。
    */
   public broadcastPrimaryColor(primaryColor: string, customColor?: string): void {
     const data = { primaryColor, customColor }
-    // 发送给主窗口
-    this.mainWindow?.webContents.send('update-primary-color', data)
+    // 为尚未加载的浮层缓存颜色，并向存活的宿主窗口发布同一份数据。
+    floatingOverlayWindowManager.setLivePrimaryColor(data)
+    broadcastToTrustedHostWindows('update-primary-color', data)
 
-    // 发送给所有分离窗口
-    detachedWindowManager.broadcastToAllWindows('update-primary-color', data)
+    // 悬浮球使用独立页面，需要单独同步主题配置。
+    floatingBallManager.updateThemeAppearance(data)
 
-    // 通知插件主题信息变更
+    // 通过插件主题订阅通道通知有权限的插件。
     this.notifyThemeInfoChanged()
-  }
-
-  /**
-   * 广播亚克力透明度到所有渲染进程
-   */
-  public broadcastAcrylicOpacity(lightOpacity: number, darkOpacity: number): void {
-    const data = { lightOpacity, darkOpacity }
-    // 发送给主窗口
-    this.mainWindow?.webContents.send('update-acrylic-opacity', data)
-
-    // 发送给所有分离窗口
-    detachedWindowManager.broadcastToAllWindows('update-acrylic-opacity', data)
   }
 
   /**

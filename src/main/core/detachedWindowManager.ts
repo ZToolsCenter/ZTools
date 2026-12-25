@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, screen, WebContentsView } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, screen, WebContentsView } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { v4 as uuidv4 } from 'uuid'
 import databaseAPI from '../api/shared/database'
@@ -19,6 +19,8 @@ import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import { installWindowHoverReset } from '../utils/windowHover'
 import type { AiRequestStatus } from '../../shared/aiRequestStatus'
+import type { GlassContextMenuItem } from '@shared/contextMenu'
+import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 import {
   STANDARD_DETACHED_WINDOW_TITLEBAR_HEIGHT,
   normalizeCompactMainWindowHeader,
@@ -664,7 +666,9 @@ class DetachedWindowManager {
   }
 
   /**
-   * 设置标题栏 IPC 通信
+   * 为指定的独立窗口注册标题栏 IPC 处理器。
+   * @param windowId 独立窗口 ID。
+   * @returns 无返回值。
    */
   private setupTitlebarIPC(windowId: string): void {
     const windowInfo = this.detachedWindowMap.get(windowId)
@@ -745,25 +749,24 @@ class DetachedWindowManager {
       }
     }
 
-    const handleShowPluginMenu = (_event: Electron.IpcMainEvent, menuItems: any[]): void => {
-      // 验证事件来自这个窗口
-      if (_event.sender.id !== win.webContents.id) return
+    /**
+     * 打开独立窗口对应的插件菜单，并把选择回传给标题栏。
+     * @param event 标题栏发出的 IPC 事件。
+     * @param menuItems 标题栏提供的菜单项。
+     * @returns 菜单选择或关闭后结束的 Promise。
+     */
+    const handleShowPluginMenu = async (
+      event: Electron.IpcMainEvent,
+      menuItems: GlassContextMenuItem[]
+    ): Promise<void> => {
+      // 每个窗口都监听此通道，只接受来自自身标题栏的请求。
+      const { sender } = event
+      if (win.isDestroyed() || sender !== win.webContents) return
 
-      // 构建菜单
-      const menu = Menu.buildFromTemplate(
-        menuItems.map((item: any) => ({
-          label: item.label,
-          type: item.type,
-          checked: item.checked,
-          click: () => {
-            // 返回点击结果给标题栏
-            win.webContents.send('detached-menu-result', { id: item.id })
-          }
-        }))
-      )
-
-      // 显示菜单
-      menu.popup({ window: win })
+      const selectedId = await floatingOverlayWindowManager.showMenu(sender, menuItems)
+      if (selectedId !== null && !sender.isDestroyed()) {
+        sender.send('detached-menu-result', { id: selectedId })
+      }
     }
 
     // 监听标题栏发送的窗口控制命令

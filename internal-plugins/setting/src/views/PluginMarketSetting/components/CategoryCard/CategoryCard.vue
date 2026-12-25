@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { ZCard } from '@ui'
+import { ChevronRight } from 'lucide-vue-next'
+
 defineProps<{
   title: string
   description?: string
@@ -12,103 +15,49 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <button type="button" class="card category-card" @click="$emit('click')">
-    <span class="category-card-left">
-      <img v-if="icon" :src="icon" alt="" class="category-icon" draggable="false" />
-      <span class="category-info">
-        <span class="category-title">{{ title }}</span>
-        <span v-if="showDescription && description" class="category-description">
+  <ZCard
+    padding="none"
+    clickable
+    role="button"
+    tabindex="0"
+    class="group card category-card flex h-full w-full items-center justify-between px-[15px] py-[13px] text-start outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+    @click="$emit('click')"
+    @keydown.enter.prevent="$emit('click')"
+    @keydown.space.prevent="$emit('click')"
+  >
+    <span class="flex min-w-0 flex-1 items-center gap-3">
+      <img
+        v-if="icon"
+        :src="icon"
+        alt=""
+        class="size-9 shrink-0 rounded-[8px] object-cover"
+        draggable="false"
+      />
+      <span class="flex min-w-0 flex-col gap-0.5">
+        <span class="category-title text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]">
+          {{ title }}
+        </span>
+        <span
+          v-if="showDescription && description"
+          class="category-description block truncate text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]"
+        >
           {{ description }}
         </span>
       </span>
     </span>
-    <span class="category-card-right">
-      <span v-if="pluginCount !== undefined" class="category-count">{{ pluginCount }}</span>
-      <svg
-        class="category-arrow"
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
+    <span class="ml-3 flex shrink-0 items-center gap-1.5">
+      <span
+        v-if="pluginCount !== undefined"
+        class="inline-flex min-w-[22px] items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--z-fg)_6%,transparent)] px-[7px] py-0.5 font-mono text-[11px] leading-[1.2] font-medium tabular-nums text-[var(--z-fg-secondary)]"
       >
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
+        {{ pluginCount }}
+      </span>
+      <ChevronRight
+        :size="15"
+        :stroke-width="1.75"
+        class="text-[var(--z-fg-secondary)] opacity-65 transition-[transform,opacity] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+        aria-hidden="true"
+      />
     </span>
-  </button>
+  </ZCard>
 </template>
-
-<style scoped>
-.category-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.category-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.category-card-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
-}
-
-.category-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.category-info {
-  min-width: 0;
-}
-
-.category-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.category-description {
-  display: block;
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.category-card-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-left: 12px;
-}
-
-.category-count {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.category-arrow {
-  color: var(--text-secondary);
-  opacity: 0.6;
-}
-</style>

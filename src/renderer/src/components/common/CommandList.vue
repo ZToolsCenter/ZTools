@@ -1,10 +1,10 @@
 <template>
-  <div ref="listRef" class="app-list">
+  <div ref="listRef" class="app-list flex-1 overflow-y-auto px-3">
     <!-- 可拖拽列表 -->
     <Draggable
       v-if="props.draggable"
       v-model="localApps"
-      class="app-grid"
+      class="app-grid grid grid-cols-[repeat(9,1fr)] gap-0"
       :item-key="(item: any) => `${item.name}|${item.path}|${item.featureCode || ''}`"
       :animation="200"
       ghost-class="ghost"
@@ -14,99 +14,134 @@
       <template #item="{ element: app, index }">
         <div
           :ref="(el) => setItemRef(el, index)"
-          class="app-item"
+          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
           :class="{ selected: index === selectedIndex }"
-          :title="getTitleText(app)"
           @click="$emit('select', app)"
-          @contextmenu.prevent="$emit('contextmenu', app)"
+          @contextmenu.prevent="$emit('contextmenu', app, $event)"
         >
-          <div class="app-icon-wrap">
-            <!-- 图片图标 (base64) -->
-            <AdaptiveIcon
-              v-if="app.icon && !hasIconError(app)"
-              :src="app.icon"
-              class="app-icon"
-              draggable="false"
-              @error="(e) => onIconError(e, app)"
-            />
-            <!-- 占位图标（无图标或加载失败时显示） -->
-            <div v-else class="app-icon-placeholder">
-              {{ app.name.charAt(0).toUpperCase() }}
+          <!-- Sortable 需要直接操作 .app-item 根节点。 -->
+          <ZTooltip
+            :content="getTitleText(app)"
+            :delay-duration="450"
+            content-class="whitespace-pre-line"
+          >
+            <div class="flex w-full flex-col items-center px-1 py-2">
+              <div class="app-icon-wrap relative mb-1.5">
+                <!-- 图片图标 (base64) -->
+                <ZAdaptiveIcon
+                  v-if="app.icon && !hasIconError(app)"
+                  :src="app.icon"
+                  loading="lazy"
+                  class="app-icon size-8 shrink-0 rounded-[6px]"
+                  draggable="false"
+                  @error="(e) => onIconError(e, app)"
+                />
+                <!-- 占位图标（无图标或加载失败时显示） -->
+                <div
+                  v-else
+                  class="app-icon-placeholder flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
+                >
+                  {{ app.name.charAt(0).toUpperCase() }}
+                </div>
+                <span
+                  v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
+                  class="app-dev-badge absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+                  >DEV</span
+                >
+                <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
+                  <span
+                    class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-(--primary-color) text-(--text-on-primary) shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                    @pointermove.stop
+                  >
+                    <ZIcon name="pin" :size="12" />
+                  </span>
+                </ZTooltip>
+              </div>
+              <!-- eslint-disable vue/no-v-html -->
+              <span
+                class="app-name line-clamp-2 h-8 w-full px-1 text-center text-[12px] leading-4 font-medium break-all text-(--text-color) [line-clamp:2]"
+                v-html="getHighlightedName(app)"
+              ></span>
+              <!-- eslint-enable vue/no-v-html -->
             </div>
-            <span
-              v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-              class="app-dev-badge"
-              >DEV</span
-            >
-            <span
-              v-if="props.showPinnedIndicator && app.isPinnedInSearch"
-              class="app-pin-badge"
-              title="已置顶"
-            >
-              <PinIcon width="12" height="12" aria-hidden="true" />
-            </span>
-          </div>
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <span class="app-name" v-html="getHighlightedName(app)"></span>
+          </ZTooltip>
         </div>
       </template>
     </Draggable>
     <!-- 普通列表 -->
-    <div v-if="!props.draggable" class="app-grid">
-      <div
+    <div v-if="!props.draggable" class="app-grid grid grid-cols-[repeat(9,1fr)] gap-0">
+      <ZTooltip
         v-for="(app, index) in apps"
         :key="`${app.path}-${app.featureCode || ''}-${app.name}`"
-        :ref="(el) => setItemRef(el, index)"
-        class="app-item"
-        :class="{ selected: index === selectedIndex }"
-        draggable="false"
-        :title="getTitleText(app)"
-        @click="$emit('select', app)"
-        @contextmenu.prevent="$emit('contextmenu', app)"
+        :content="getTitleText(app)"
+        :delay-duration="450"
+        content-class="whitespace-pre-line"
       >
-        <div class="app-icon-wrap">
-          <!-- 图片图标 (base64) -->
-          <AdaptiveIcon
-            v-if="app.icon && !hasIconError(app)"
-            :src="app.icon"
-            class="app-icon"
-            draggable="false"
-            @error="(e) => onIconError(e, app)"
-          />
-          <!-- 占位图标（无图标或加载失败时显示） -->
-          <div v-else class="app-icon-placeholder">
-            {{ app.name.charAt(0).toUpperCase() }}
+        <div
+          :ref="(el) => setItemRef(el, index)"
+          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 py-2 select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
+          :class="{ selected: index === selectedIndex }"
+          draggable="false"
+          @click="$emit('select', app)"
+          @contextmenu.prevent="$emit('contextmenu', app, $event)"
+        >
+          <div class="app-icon-wrap relative mb-1.5">
+            <!-- 图片图标 (base64) -->
+            <ZAdaptiveIcon
+              v-if="app.icon && !hasIconError(app)"
+              :src="app.icon"
+              loading="lazy"
+              class="app-icon size-8 shrink-0 rounded-[6px]"
+              draggable="false"
+              @error="(e) => onIconError(e, app)"
+            />
+            <!-- 占位图标（无图标或加载失败时显示） -->
+            <div
+              v-else
+              class="app-icon-placeholder flex size-8 shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
+            >
+              {{ app.name.charAt(0).toUpperCase() }}
+            </div>
+            <span
+              v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
+              class="app-dev-badge absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+              >DEV</span
+            >
+            <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
+              <span
+                class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-(--primary-color) text-(--text-on-primary) shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                @pointermove.stop
+              >
+                <ZIcon name="pin" :size="12" />
+              </span>
+            </ZTooltip>
           </div>
+          <!-- eslint-disable vue/no-v-html -->
           <span
-            v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-            class="app-dev-badge"
-            >DEV</span
-          >
-          <span
-            v-if="props.showPinnedIndicator && app.isPinnedInSearch"
-            class="app-pin-badge"
-            title="已置顶"
-          >
-            <PinIcon width="12" height="12" aria-hidden="true" />
-          </span>
+            class="app-name line-clamp-2 h-8 w-full px-1 text-center text-[12px] leading-4 font-medium break-all text-(--text-color) [line-clamp:2]"
+            v-html="getHighlightedName(app)"
+          ></span>
+          <!-- eslint-enable vue/no-v-html -->
         </div>
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <span class="app-name" v-html="getHighlightedName(app)"></span>
-      </div>
+      </ZTooltip>
     </div>
-    <div v-if="apps.length === 0" class="empty-state">
+    <div
+      v-if="apps.length === 0"
+      class="empty-state p-10 text-center text-[14px] text-(--text-secondary)"
+    >
       {{ emptyText || '未找到应用' }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 import Draggable from 'vuedraggable'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
-import AdaptiveIcon from '../common/AdaptiveIcon.vue'
-import PinIcon from '@renderer/assets/icons/pin.svg?component'
+import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
+import ZIcon from '@ui/components/ZIcon.vue'
 
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
 
@@ -131,7 +166,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'select', app: CommandListItem): void
-  (e: 'contextmenu', app: CommandListItem): void
+  (e: 'contextmenu', app: CommandListItem, event: MouseEvent): void
   (e: 'update:apps', apps: CommandListItem[]): void
 }>()
 
@@ -241,33 +276,12 @@ defineExpose({
 </script>
 
 <style scoped>
-.app-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 12px;
-}
-
-.app-grid {
-  display: grid;
-  grid-template-columns: repeat(9, 1fr); /* 每行 9 个 */
-  gap: 0; /* 项目之间的间隙 */
-}
-
-.app-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 8px 4px; /* 上下8px，左右4px */
-  border-radius: 8px;
-  cursor: pointer;
-  width: 100%; /* 占满格子宽度 */
-  overflow: hidden;
-  user-select: none; /* 禁止文本选择 */
-}
-
 /* 拖动时的样式 */
 .ghost {
   opacity: 0.5;
+}
+
+.ghost:not(.selected):not(:hover) {
   background: var(--border-color);
 }
 
@@ -287,106 +301,12 @@ defineExpose({
   pointer-events: none;
 }
 
-.app-item:hover {
-  background: var(--hover-bg);
-}
-
-.app-item.selected {
-  background-color: rgb(from var(--active-bg) r g b / min(alpha, 0.8));
-}
-
-.app-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-
-.app-icon-placeholder {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  background: var(--primary-gradient);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-on-primary);
-  font-size: 14px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
-.app-icon-wrap {
-  position: relative;
-  margin-bottom: 6px;
-}
-
-.app-dev-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: #389e0d;
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.app-pin-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  display: inline-flex;
-  width: 16px;
-  height: 16px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 50%;
-  background: var(--primary-color);
-  color: var(--text-on-primary);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
-}
-
-.app-name {
-  font-size: 12px;
-  font-weight: 500; /* 增加字体粗细，提高可读性 */
-  line-height: 16px; /* 固定行高 */
-  color: var(--text-color);
-  text-align: center;
-  width: 100%; /* 占满父容器宽度 */
-  padding: 0 4px; /* 左右留一点边距 */
-  height: 32px; /* 固定高度：16px * 2 = 32px（两行文本） */
-
-  /* 多行文本省略 */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2; /* 最多显示2行 */
-  line-clamp: 2; /* 标准属性 */
-  overflow: hidden;
-  word-break: break-all; /* 允许在任意字符间断行 */
-}
-
 /* 拖拽模式下，图标和文本防止阻止拖动 */
 :deep(.app-item[draggable] .app-icon),
 :deep(.app-item[draggable] .app-icon-emoji),
 :deep(.app-item[draggable] .app-icon-placeholder),
 :deep(.app-item[draggable] .app-name) {
   pointer-events: none;
-}
-
-.empty-state {
-  padding: 40px;
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: 14px;
 }
 
 /* 高亮样式 */

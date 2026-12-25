@@ -1,7 +1,7 @@
 <template>
-  <div class="aggregate-view">
+  <div class="aggregate-view flex flex-col">
     <!-- 无搜索时：历史记录 + 固定列表 + 窗口匹配 -->
-    <div v-if="!hasSearchContent" class="content-section">
+    <div v-if="!hasSearchContent" class="content-section flex-1">
       <!-- 最近使用 -->
       <CollapsibleList
         v-if="showRecentInSearch"
@@ -13,7 +13,7 @@
         :default-visible-rows="recentRows"
         :draggable="false"
         @select="$emit('select', $event)"
-        @contextmenu="(app) => $emit('contextmenu', app, 'history')"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'history', event)"
         @update:expanded="$emit('update:recent-expanded', $event)"
       />
 
@@ -26,13 +26,13 @@
         :default-visible-rows="pinnedRows"
         :draggable="true"
         @select="$emit('select', $event)"
-        @contextmenu="(app) => $emit('contextmenu', app, 'pinned')"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'pinned', event)"
         @update:apps="$emit('update:pinned-order', $event)"
         @update:expanded="$emit('update:pinned-expanded', $event)"
       />
     </div>
     <!-- 有搜索时：搜索结果 -->
-    <div v-if="hasSearchContent" class="search-results">
+    <div v-if="hasSearchContent" class="search-results flex flex-col">
       <!-- 最佳搜索结果（模糊搜索） -->
       <CollapsibleList
         v-if="bestSearchResults.length > 0"
@@ -45,7 +45,7 @@
         :draggable="false"
         :search-query="searchQuery"
         @select="$emit('select', $event)"
-        @contextmenu="(app) => $emit('contextmenu', app, 'search')"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'search', event)"
         @update:expanded="$emit('update:search-results-expanded', $event)"
       />
 
@@ -61,7 +61,7 @@
         :draggable="false"
         :search-query="searchQuery"
         @select="$emit('select', $event)"
-        @contextmenu="(app) => $emit('contextmenu', app, 'search')"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'search', event)"
         @update:expanded="$emit('update:best-matches-expanded', $event)"
       />
 
@@ -77,7 +77,7 @@
         :search-query="searchQuery"
         :show-pinned-indicator="true"
         @select="$emit('select-recommendation', $event)"
-        @contextmenu="(app) => $emit('contextmenu', app, 'recommendation')"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'recommendation', event)"
         @update:expanded="$emit('update:recommendations-expanded', $event)"
       />
 
@@ -95,7 +95,7 @@
         @enter-app="$emit('enter-main-push-app', group)"
       />
     </div>
-    <div class="content-section">
+    <div class="content-section flex-1">
       <!-- 窗口匹配栏 -->
       <CollapsibleList
         v-if="windowMatchedActions.length > 0"
@@ -159,7 +159,7 @@ defineEmits<{
   'select-recommendation': [item: any]
   'select-main-push': [group: MainPushGroup, item: MainPushItem]
   'enter-main-push-app': [group: MainPushGroup]
-  contextmenu: [app: any, source: ContextMenuSource]
+  contextmenu: [app: any, source: ContextMenuSource, event: MouseEvent]
   'update:pinned-order': [apps: any[]]
   'height-changed': []
   'update:recent-expanded': [value: boolean]
@@ -224,19 +224,3 @@ function getMainPushSelectedIndex(featureKey: string): number {
   return props.selectedRow - startRow
 }
 </script>
-
-<style scoped>
-.aggregate-view {
-  display: flex;
-  flex-direction: column;
-}
-
-.content-section {
-  flex: 1;
-}
-
-.search-results {
-  display: flex;
-  flex-direction: column;
-}
-</style>

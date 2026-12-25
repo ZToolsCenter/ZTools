@@ -1,5 +1,4 @@
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import { renderSafeMarkdown } from '@ui'
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
 import { useToast } from '@/components'
 import type { DocItem, PluginItem, PluginUninstallOptions, TabId, TabItem } from './types'
@@ -8,12 +7,6 @@ import {
   normalizeConfigList,
   isMainPushPluginEnabled
 } from '@shared/pluginSettings'
-
-// 配置 marked
-marked.setOptions({
-  breaks: true,
-  gfm: true
-})
 
 export interface UsePluginDetailOptions {
   plugin: Ref<PluginItem>
@@ -49,7 +42,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   const { success, error, confirm, confirmWithExtra } = useToast()
 
   // 插件设置状态
-  const showSettingsDropdown = ref(false)
   const isAutoKill = ref(false)
   const isAutoDetach = ref(false)
   const isAutoStart = ref(false)
@@ -68,16 +60,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   /** 切换字符串列表中的某项 */
   function toggleInList(list: string[], name: string): string[] {
     return list.includes(name) ? list.filter((n) => n !== name) : [...list, name]
-  }
-
-  // 点击外部关闭下拉菜单
-  function handleClickOutside(): void {
-    showSettingsDropdown.value = false
-  }
-
-  // 切换插件设置菜单展开状态
-  function toggleSettingsDropdown(): void {
-    showSettingsDropdown.value = !showSettingsDropdown.value
   }
 
   // 加载插件设置
@@ -213,15 +195,8 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   const memoryLoading = ref(false)
   let memoryUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
-  // 渲染 Markdown：README 来自插件作者，必须消毒后才能交给 v-html，
-  // 设置插件拥有特权 API，未消毒的脚本会直接越权；规则与更新日志保持一致。
-  const renderedMarkdown = computed(() => {
-    if (!readmeContent.value) return ''
-    return DOMPurify.sanitize(marked.parse(readmeContent.value, { async: false }), {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ['style', 'form', 'input', 'button']
-    })
-  })
+  // 渲染 Markdown：README 来自插件作者，统一交由共享安全渲染器解析并消毒。
+  const renderedMarkdown = computed(() => renderSafeMarkdown(readmeContent.value))
 
   // 可用的 Tab
   const availableTabs = computed(() => {
@@ -517,11 +492,9 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     if (isRunning?.value) {
       startMemoryUpdate()
     }
-    document.addEventListener('click', handleClickOutside)
   })
 
   onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside)
     stopMemoryUpdate()
   })
 
@@ -562,14 +535,12 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
 
   return {
     // 设置状态
-    showSettingsDropdown,
     isAutoKill,
     isAutoDetach,
     isAutoStart,
     isMainPushEnabled,
     pluginHasMainPush,
     currentPluginName,
-    toggleSettingsDropdown,
     toggleAutoKill,
     toggleAutoDetach,
     toggleAutoStart,

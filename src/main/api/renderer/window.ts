@@ -2,7 +2,11 @@ import { MainWindowClient, type MainWindowSource } from '../../common/mainWindow
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { WINDOW_WIDTH } from '../../common/constants.js'
 import windowManager from '../../managers/windowManager.js'
-import { applyHostWindowOpacity, getHostWindowMaterial } from '../../utils/windowMaterial'
+import {
+  applyHostWindowOpacity,
+  getHostWindowMaterial,
+  syncAllHostWindowOpacity
+} from '../../utils/windowMaterial'
 
 /**
  * 窗口管理API - 主程序专用
@@ -149,12 +153,13 @@ export class WindowAPI extends MainWindowClient {
   }
 
   /**
-   * 将不透明度应用到支持整窗 alpha 的当前主窗口。
+   * 将不透明度应用到主窗口及支持整窗 alpha 的共享宿主窗口。
    * @param opacity 用户选择的整窗不透明度。
    * @returns 无返回值。
    */
   public setWindowOpacity(opacity: number): void {
-    // 设置 IPC 与启动、唤醒共用同一个原生材质保护。
+    // 主窗口和已注册的弹窗共用相同的原生材质保护。
+    syncAllHostWindowOpacity(opacity)
     if (applyHostWindowOpacity(this.mainWindow, opacity)) {
       console.log('[WindowAPI] 设置窗口不透明度:', opacity)
     }

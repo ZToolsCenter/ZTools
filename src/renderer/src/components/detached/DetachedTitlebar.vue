@@ -1,182 +1,211 @@
 <template>
-  <div :class="['titlebar', platform, { 'is-compact': compactWindowHeader }]">
-    <!-- macOS 不显示自定义交通灯，使用系统原生的 -->
+  <ZTooltipProvider>
+    <!-- 间距工具类使用 `!` 覆盖此窗口 HTML 中的全局 margin/padding 重置。 -->
+    <div :class="['titlebar flex h-[52px] w-full items-center gap-2 overflow-visible px-2! [&.darwin]:pl-[90px]! [-webkit-app-region:drag]', platform, { 'is-compact': compactWindowHeader }]">
+      <!-- macOS 不显示自定义交通灯，使用系统原生的 -->
 
-    <!-- 插件图标和名称 -->
-    <div class="plugin-info" @dblclick="handleDblClick">
-      <div :class="['logo-container', { 'ai-active': aiRequestStatus !== 'idle' }]">
-        <!-- AI 状态动画层 -->
-        <div v-if="aiRequestStatus !== 'idle'" class="ai-animation-layer">
-          <!-- 蒙版层 -->
-          <div class="ai-mask"></div>
-          <!-- AI 文字 -->
-          <div class="ai-text">AI</div>
-          <!-- 发送状态：同心圆向外扩散 -->
-          <div v-if="aiRequestStatus === 'sending'" class="ai-ripple-container"></div>
-          <!-- 接收状态：边缘向内收缩 -->
-          <div v-if="aiRequestStatus === 'receiving'" class="ai-pulse-container"></div>
-        </div>
-        <AdaptiveIcon v-if="pluginLogo" :src="pluginLogo" class="plugin-logo" alt="Plugin Logo" />
-      </div>
-      <span v-if="pluginName" class="plugin-name">{{ pluginName }}</span>
-    </div>
-
-    <!-- 搜索栏 -->
-    <div v-if="subInputVisible" class="search-container">
-      <input
-        ref="searchInputRef"
-        v-model="searchQuery"
-        type="text"
-        class="search-input"
-        placeholder="搜索..."
-        @input="handleSearchInput"
-        @keydown="handleKeydown"
-        @keyup="handleKeyup"
-        @blur="modifierForwarder.clear"
-      />
-    </div>
-
-    <!-- 工具按钮 -->
-    <div class="toolbar">
-      <!-- 当前插件存在市场新版本时显示，展开层向左覆盖以保持右侧工具位置稳定。 -->
-      <div
-        v-if="hasPluginUpdate"
-        class="plugin-upgrade-slot"
-        :class="{
-          expanded: pluginUpdateStatus === 'upgrading' || pluginUpdateStatus === 'error'
-        }"
-      >
-        <div
-          class="plugin-upgrade-control"
-          :class="{
-            upgrading: pluginUpdateStatus === 'upgrading',
-            error: pluginUpdateStatus === 'error'
-          }"
-          :title="pluginUpgradeTitle"
-        >
-          <div class="plugin-upgrade-actions">
-            <button
-              type="button"
-              class="plugin-upgrade-action market-action"
-              :disabled="pluginUpdateStatus === 'upgrading'"
-              @click.stop="handleOpenPluginMarket"
-            >
-              进入市场查看
-            </button>
-            <button
-              type="button"
-              class="plugin-upgrade-action upgrade-now-action"
-              :disabled="pluginUpdateStatus === 'upgrading'"
-              @click.stop="handleUpgradePlugin"
-            >
-              {{ pluginUpgradeActionText }}
-            </button>
+      <!-- 插件图标和名称 -->
+      <div class="plugin-info flex shrink-0 items-center gap-2 overflow-visible" @dblclick="handleDblClick">
+        <div :class="['logo-container relative flex size-[35px] items-center justify-center overflow-visible', { 'ai-active': aiRequestStatus !== 'idle' }]">
+          <!-- AI 状态动画层 -->
+          <div v-if="aiRequestStatus !== 'idle'" class="ai-animation-layer">
+            <!-- 蒙版层 -->
+            <div class="ai-mask"></div>
+            <!-- AI 文字 -->
+            <div class="ai-text">AI</div>
+            <!-- 发送状态：同心圆向外扩散 -->
+            <div v-if="aiRequestStatus === 'sending'" class="ai-ripple-container"></div>
+            <!-- 接收状态：边缘向内收缩 -->
+            <div v-if="aiRequestStatus === 'receiving'" class="ai-pulse-container"></div>
           </div>
-          <button
-            type="button"
-            class="plugin-upgrade-trigger"
-            :aria-label="pluginUpgradeTitle"
-            @click.stop
-          >
-            <PluginUpgradeIcon />
-          </button>
+          <ZAdaptiveIcon
+            v-if="pluginLogo"
+            :src="pluginLogo"
+            class="plugin-logo relative z-0 size-[35px] shrink-0 rounded-[6px] object-contain [transition:border-radius_0.24s_ease]"
+            alt="Plugin Logo"
+          />
         </div>
+        <span v-if="pluginName" class="plugin-name max-w-[120px] truncate text-[13px] font-medium text-(--titlebar-text) select-none">{{ pluginName }}</span>
       </div>
 
-      <!-- 插件设置按钮 -->
-      <button class="toolbar-btn" title="插件设置" @click="showPluginSettings">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-          <!-- 设置图标 -->
-          <path
-            d="M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <path
-            d="M19.4 15C19.2669 15.3016 19.2272 15.6362 19.286 15.9606C19.3448 16.285 19.4995 16.5843 19.73 16.82L19.79 16.88C19.976 17.0657 20.1235 17.2863 20.2241 17.5291C20.3248 17.7719 20.3766 18.0322 20.3766 18.295C20.3766 18.5578 20.3248 18.8181 20.2241 19.0609C20.1235 19.3037 19.976 19.5243 19.79 19.71C19.6043 19.896 19.3837 20.0435 19.1409 20.1441C18.8981 20.2448 18.6378 20.2966 18.375 20.2966C18.1122 20.2966 17.8519 20.2448 17.6091 20.1441C17.3663 20.0435 17.1457 19.896 16.96 19.71L16.9 19.65C16.6643 19.4195 16.365 19.2648 16.0406 19.206C15.7162 19.1472 15.3816 19.1869 15.08 19.32C14.7842 19.4468 14.532 19.6572 14.3543 19.9255C14.1766 20.1938 14.0813 20.5082 14.08 20.83V21C14.08 21.5304 13.8693 22.0391 13.4942 22.4142C13.1191 22.7893 12.6104 23 12.08 23C11.5496 23 11.0409 22.7893 10.6658 22.4142C10.2907 22.0391 10.08 21.5304 10.08 21V20.91C10.0723 20.579 9.96512 20.258 9.77251 19.9887C9.5799 19.7194 9.31074 19.5143 9 19.4C8.69838 19.2669 8.36381 19.2272 8.03941 19.286C7.71502 19.3448 7.41568 19.4995 7.18 19.73L7.12 19.79C6.93425 19.976 6.71368 20.1235 6.47088 20.2241C6.22808 20.3248 5.96783 20.3766 5.705 20.3766C5.44217 20.3766 5.18192 20.3248 4.93912 20.2241C4.69632 20.1235 4.47575 19.976 4.29 19.79C4.10405 19.6043 3.95653 19.3837 3.85588 19.1409C3.75523 18.8981 3.70343 18.6378 3.70343 18.375C3.70343 18.1122 3.75523 17.8519 3.85588 17.6091C3.95653 17.3663 4.10405 17.1457 4.29 16.96L4.35 16.9C4.58054 16.6643 4.73519 16.365 4.794 16.0406C4.85282 15.7162 4.81312 15.3816 4.68 15.08C4.55324 14.7842 4.34276 14.532 4.07447 14.3543C3.80618 14.1766 3.49179 14.0813 3.17 14.08H3C2.46957 14.08 1.96086 13.8693 1.58579 13.4942C1.21071 13.1191 1 12.6104 1 12.08C1 11.5496 1.21071 11.0409 1.58579 10.6658C1.96086 10.2907 2.46957 10.08 3 10.08H3.09C3.42099 10.0723 3.742 9.96512 4.0113 9.77251C4.28059 9.5799 4.48572 9.31074 4.6 9C4.73312 8.69838 4.77282 8.36381 4.714 8.03941C4.65519 7.71502 4.50054 7.41568 4.27 7.18L4.21 7.12C4.02405 6.93425 3.87653 6.71368 3.77588 6.47088C3.67523 6.22808 3.62343 5.96783 3.62343 5.705C3.62343 5.44217 3.67523 5.18192 3.77588 4.93912C3.87653 4.69632 4.02405 4.47575 4.21 4.29C4.39575 4.10405 4.61632 3.95653 4.85912 3.85588C5.10192 3.75523 5.36217 3.70343 5.625 3.70343C5.88783 3.70343 6.14808 3.75523 6.39088 3.85588C6.63368 3.95653 6.85425 4.10405 7.04 4.29L7.1 4.35C7.33568 4.58054 7.63502 4.73519 7.95941 4.794C8.28381 4.85282 8.61838 4.81312 8.92 4.68H9C9.29577 4.55324 9.54802 4.34276 9.72569 4.07447C9.90337 3.80618 9.99872 3.49179 10 3.17V3C10 2.46957 10.2107 1.96086 10.5858 1.58579C10.9609 1.21071 11.4696 1 12 1C12.5304 1 13.0391 1.21071 13.4142 1.58579C13.7893 1.96086 14 2.46957 14 3V3.09C14.0013 3.41179 14.0966 3.72618 14.2743 3.99447C14.452 4.26276 14.7042 4.47324 15 4.6C15.3016 4.73312 15.6362 4.77282 15.9606 4.714C16.285 4.65519 16.5843 4.50054 16.82 4.27L16.88 4.21C17.0657 4.02405 17.2863 3.87653 17.5291 3.77588C17.7719 3.67523 18.0322 3.62343 18.295 3.62343C18.5578 3.62343 18.8181 3.67523 19.0609 3.77588C19.3037 3.87653 19.5243 4.02405 19.71 4.21C19.896 4.39575 20.0435 4.61632 20.1441 4.85912C20.2448 5.10192 20.2966 5.36217 20.2966 5.625C20.2966 5.88783 20.2448 6.14808 20.1441 6.39088C20.0435 6.63368 19.896 6.85425 19.71 7.04L19.65 7.1C19.4195 7.33568 19.2648 7.63502 19.206 7.95941C19.1472 8.28381 19.1869 8.61838 19.32 8.92V9C19.4468 9.29577 19.6572 9.54802 19.9255 9.72569C20.1938 9.90337 20.5082 9.99872 20.83 10H21C21.5304 10 22.0391 10.2107 22.4142 10.5858C22.7893 10.9609 23 11.4696 23 12C23 12.5304 22.7893 13.0391 22.4142 13.4142C22.0391 13.7893 21.5304 14 21 14H20.91C20.5882 14.0013 20.2738 14.0966 20.0055 14.2743C19.7372 14.452 19.5268 14.7042 19.4 15Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
+      <!-- 搜索栏 -->
+      <div v-if="subInputVisible" class="search-container min-w-0 max-w-[300px] flex-1 [-webkit-app-region:no-drag]">
+        <input
+          ref="searchInputRef"
+          v-model="searchQuery"
+          type="text"
+          class="search-input h-[35px] w-full rounded-[6px] border-none bg-(--input-bg) px-2.5! text-[14px] text-(--titlebar-text) outline-none [transition:background_0.2s]"
+          placeholder="搜索..."
+          @input="handleSearchInput"
+          @keydown="handleKeydown"
+          @keyup="handleKeyup"
+          @blur="modifierForwarder.clear"
+        />
+      </div>
 
-      <!-- 置顶按钮 -->
-      <button :class="['toolbar-btn', { active: isPinned }]" title="置顶窗口" @click="togglePin">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-          <!-- 未激活：线性图标 -->
-          <path
-            v-if="!isPinned"
-            d="M16 12V4H17V2H7V4H8V12L6 14V16H11.2V22H12.8V16H18V14L16 12Z"
-            stroke="currentColor"
-            stroke-width="1.5"
-            fill="none"
-          />
-          <!-- 激活：扁平图标 -->
-          <path
-            v-else
-            d="M16 12V4H17V2H7V4H8V12L6 14V16H11.2V22H12.8V16H18V14L16 12Z"
-            fill="currentColor"
-          />
-        </svg>
-      </button>
+      <!-- 工具按钮 -->
+      <div class="toolbar ml-auto! flex items-center gap-1 [-webkit-app-region:no-drag]">
+        <!-- 当前插件存在市场新版本时显示，展开层向左覆盖以保持右侧工具位置稳定。 -->
+        <div
+          v-if="hasPluginUpdate"
+          class="plugin-upgrade-slot"
+          :class="{
+            expanded: pluginUpdateStatus === 'upgrading' || pluginUpdateStatus === 'error'
+          }"
+        >
+          <ZTooltip :content="pluginUpgradeTitle" side="left">
+            <div
+              class="plugin-upgrade-control"
+              :class="{
+                upgrading: pluginUpdateStatus === 'upgrading',
+                error: pluginUpdateStatus === 'error'
+              }"
+            >
+              <div class="plugin-upgrade-actions">
+                <ZButton
+                  variant="ghost"
+                  size="xs"
+                  class="plugin-upgrade-action market-action !h-full !rounded-none !border-0 !px-2.5 !text-[12px] !font-normal !text-(--titlebar-text) [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                  :disabled="pluginUpdateStatus === 'upgrading'"
+                  @click.stop="handleOpenPluginMarket"
+                >
+                  进入市场查看
+                </ZButton>
+                <ZButton
+                  variant="ghost"
+                  size="xs"
+                  class="plugin-upgrade-action upgrade-now-action !h-full !rounded-none !border-y-0 !border-r-0 !px-2.5 !text-[12px] !font-medium [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                  :disabled="pluginUpdateStatus === 'upgrading'"
+                  @click.stop="handleUpgradePlugin"
+                >
+                  <ZSpinner v-if="pluginUpdateStatus === 'upgrading'" size="xs" />
+                  <span>{{ pluginUpgradeActionText }}</span>
+                </ZButton>
+              </div>
+              <ZButton
+                variant="ghost"
+                size="icon-sm"
+                class="plugin-upgrade-trigger !h-full !w-[26px] !rounded-none !border-y-0 !border-r-0 !p-0 !text-[var(--z-accent)] [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                :aria-label="pluginUpgradeTitle"
+                @click.stop
+              >
+                <ZIcon name="plugin-upgrade" :size="17" />
+              </ZButton>
+            </div>
+          </ZTooltip>
+        </div>
 
-      <!-- 开发者工具按钮 -->
-      <button class="toolbar-btn" title="开发者工具" @click="openDevTools">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-          <!-- 代码图标 </> -->
-          <path
-            d="M8 6L2 12L8 18M16 6L22 12L16 18M13 4L11 20"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
+        <!-- 插件设置按钮 -->
+        <ZTooltip content="插件设置" side="left">
+          <ZButton
+            variant="icon"
+            size="icon-sm"
+            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            aria-label="插件设置"
+            @click="showPluginSettings"
+          >
+            <ZIcon name="settings" :size="16" :stroke-width="1.5" />
+          </ZButton>
+        </ZTooltip>
+
+        <!-- 置顶按钮 -->
+        <ZTooltip content="置顶窗口" side="left">
+          <ZButton
+            variant="icon"
+            size="icon-sm"
+            :class="[
+              'toolbar-btn !rounded-[6px] [-webkit-app-region:no-drag]',
+              isPinned
+                ? 'active !bg-[var(--z-accent-soft)] !text-[var(--z-accent)] hover:enabled:!bg-[var(--z-accent-soft)] hover:enabled:!text-[var(--z-accent)]'
+                : '!text-(--titlebar-icon) hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)'
+            ]"
+            aria-label="置顶窗口"
+            @click="togglePin"
+          >
+            <ZIcon name="pin" :size="16" :stroke-width="1.5" :class="{ 'fill-current': isPinned }" />
+          </ZButton>
+        </ZTooltip>
+
+        <!-- 开发者工具按钮 -->
+        <ZTooltip content="开发者工具" side="left">
+          <ZButton
+            variant="icon"
+            size="icon-sm"
+            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            aria-label="开发者工具"
+            @click="openDevTools"
+          >
+            <CodeXml :size="16" :stroke-width="1.5" aria-hidden="true" />
+          </ZButton>
+        </ZTooltip>
+      </div>
+
+      <!-- Windows / Linux 窗口控制按钮（macOS 使用系统交通灯） -->
+      <div v-if="platform !== 'darwin'" class="window-controls ml-2! flex gap-1 [-webkit-app-region:no-drag]">
+        <ZButton
+          variant="icon"
+          size="icon-sm"
+          class="window-btn minimize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          aria-label="最小化"
+          @click="minimize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <path d="M 0 5 L 10 5" stroke="currentColor" stroke-width="1" />
+          </svg>
+        </ZButton>
+        <ZButton
+          variant="icon"
+          size="icon-sm"
+          class="window-btn maximize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          aria-label="最大化"
+          @click="maximize"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <rect
+              width="9"
+              height="9"
+              x="0.5"
+              y="0.5"
+              stroke="currentColor"
+              stroke-width="1"
+              fill="none"
+            />
+          </svg>
+        </ZButton>
+        <ZButton
+          variant="icon"
+          size="icon-sm"
+          class="window-btn close-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--win-close-hover) hover:enabled:!text-white"
+          aria-label="关闭"
+          @click="close"
+        >
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <path d="M 0 0 L 10 10 M 10 0 L 0 10" stroke="currentColor" stroke-width="1" />
+          </svg>
+        </ZButton>
+      </div>
     </div>
-
-    <!-- Windows / Linux 窗口控制按钮（macOS 使用系统交通灯） -->
-    <div v-if="platform !== 'darwin'" class="window-controls">
-      <button class="window-btn minimize-btn" @click="minimize">
-        <svg width="10" height="10" viewBox="0 0 10 10">
-          <path d="M 0 5 L 10 5" stroke="currentColor" stroke-width="1" />
-        </svg>
-      </button>
-      <button class="window-btn maximize-btn" @click="maximize">
-        <svg width="10" height="10" viewBox="0 0 10 10">
-          <rect
-            width="9"
-            height="9"
-            x="0.5"
-            y="0.5"
-            stroke="currentColor"
-            stroke-width="1"
-            fill="none"
-          />
-        </svg>
-      </button>
-      <button class="window-btn close-btn" @click="close">
-        <svg width="10" height="10" viewBox="0 0 10 10">
-          <path d="M 0 0 L 10 10 M 10 0 L 0 10" stroke="currentColor" stroke-width="1" />
-        </svg>
-      </button>
-    </div>
-  </div>
+  </ZTooltipProvider>
 </template>
 
 <script setup lang="ts">
+import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
+import ZTooltip from '@ui/components/ZTooltip.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import PluginUpgradeIcon from '@renderer/assets/icons/plugin-upgrade.svg?component'
+import {
+  applyPrimaryColor as applySharedPrimaryColor,
+  normalizePrimaryColor
+} from '@ui/utils/theme'
+import ZButton from '@ui/components/ZButton.vue'
+import ZIcon from '@ui/components/ZIcon.vue'
+import ZSpinner from '@ui/components/ZSpinner.vue'
+import { CodeXml } from 'lucide-vue-next'
 import { normalizeConfigList } from '@shared/pluginSettings'
 import {
   resolveMainPushMenuState,
   toggleMainPushSetting
 } from '../../composables/useMainPushSetting'
-import AdaptiveIcon from '../common/AdaptiveIcon.vue'
+import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import { CommonKeyboardModifier, readModifiers } from '@renderer/utils/convertKeyboardEvent'
 import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
 import type { AiRequestStatus, AiRequestStatusChange } from '@shared/aiRequestStatus'
@@ -223,6 +252,7 @@ const pluginUpgradeError = ref('')
 let pluginUpdateRequestSequence = 0
 let cleanupPluginUpdateProgressListener: (() => void) | null = null
 let cleanupCompactWindowHeaderListener: (() => void) | null = null
+let cleanupPluginMenuListener: (() => void) | null = null
 
 const hasPluginUpdate = computed(
   () => pluginUpdateName.value === pluginId.value && pluginUpdateStatus.value !== 'idle'
@@ -287,8 +317,21 @@ async function checkCurrentPluginUpdate(): Promise<void> {
 }
 
 /**
+ * 通过宿主非阻塞 Toast 展示错误提示，替代原生阻塞式 alert 弹窗。
+ *
+ * @param message 需要向用户展示的错误文案。
+ * @returns 无返回值。
+ */
+function showErrorToast(message: string): void {
+  // 统一走主进程 toast 通道，避免打断独立窗口交互焦点。
+  if (!message) return
+  void window.ztools.showToast?.(message, { type: 'error' })
+}
+
+/**
  * 从独立标题栏打开当前插件的市场详情页。
- * @returns 操作完成后结束的 Promise
+ *
+ * @returns 操作完成后结束的 Promise。
  */
 async function handleOpenPluginMarket(): Promise<void> {
   const currentPluginName = pluginUpdateName.value
@@ -297,16 +340,17 @@ async function handleOpenPluginMarket(): Promise<void> {
   try {
     const result = await window.ztools.pluginUpdates.openMarket(currentPluginName)
     if (!result.success) {
-      alert(`打开插件市场失败: ${result.error || '未知错误'}`)
+      showErrorToast(`打开插件市场失败: ${result.error || '未知错误'}`)
     }
   } catch (error: unknown) {
-    alert(`打开插件市场失败: ${error instanceof Error ? error.message : '未知错误'}`)
+    showErrorToast(`打开插件市场失败: ${error instanceof Error ? error.message : '未知错误'}`)
   }
 }
 
 /**
  * 从独立标题栏下载并安装当前插件的市场最新版本。
- * @returns 升级完成后结束的 Promise
+ *
+ * @returns 升级完成后结束的 Promise。
  */
 async function handleUpgradePlugin(): Promise<void> {
   const currentPluginName = pluginUpdateName.value
@@ -324,14 +368,14 @@ async function handleUpgradePlugin(): Promise<void> {
     if (!result.success) {
       pluginUpdateStatus.value = 'error'
       pluginUpgradeError.value = result.error || '升级失败'
-      alert(`插件升级失败: ${pluginUpgradeError.value}`)
+      showErrorToast(`插件升级失败: ${pluginUpgradeError.value}`)
     } else {
       resetPluginUpdateState()
     }
   } catch (error: unknown) {
     pluginUpdateStatus.value = 'error'
     pluginUpgradeError.value = error instanceof Error ? error.message : '升级失败'
-    alert(`插件升级失败: ${pluginUpgradeError.value}`)
+    showErrorToast(`插件升级失败: ${pluginUpgradeError.value}`)
   }
 }
 
@@ -355,39 +399,13 @@ function handlePluginUpgradeProgress(payload: PluginMarketDownloadProgress): voi
 }
 
 /**
- * 获取指定主题色在当前明暗模式下对应的颜色值。
- * @param colorName 主题色名称
- * @param isDark 当前是否为暗色模式
- * @returns 可用于 CSS 的十六进制颜色值
+ * 将当前分离窗口的主题色同步到共享设计令牌。
+ *
+ * @returns 无返回值。
  */
-function getThemeColor(colorName: string, isDark: boolean): string {
-  const colors: Record<string, { light: string; dark: string }> = {
-    blue: { light: '#0284c7', dark: '#38bdf8' },
-    purple: { light: '#7c3aed', dark: '#a78bfa' },
-    green: { light: '#059669', dark: '#34d399' },
-    orange: { light: '#ea580c', dark: '#fb923c' },
-    red: { light: '#dc2626', dark: '#f87171' },
-    pink: { light: '#db2777', dark: '#f472b6' }
-  }
-  const color = colors[colorName]
-  if (color) {
-    return isDark ? color.dark : color.light
-  }
-  // 非法或未知名称统一回退到产品默认的绿色。
-  return isDark ? '#34d399' : '#059669'
-}
-
 function applyPrimaryColor(): void {
-  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  let colorValue = ''
-
-  if (primaryColor.value === 'custom') {
-    colorValue = customColor.value
-  } else {
-    colorValue = getThemeColor(primaryColor.value, isDark)
-  }
-
-  document.documentElement.style.setProperty('--primary-color', colorValue)
+  // 委托 @ui 共享主题工具，消除本地色表重复定义。
+  applySharedPrimaryColor(normalizePrimaryColor(primaryColor.value), customColor.value)
 }
 
 /**
@@ -402,19 +420,10 @@ onMounted(async () => {
   cleanupCompactWindowHeaderListener = window.ztools.onUpdateCompactMainWindowHeader((enabled) => {
     compactWindowHeader.value = enabled
   })
-
-  // 检测操作系统并添加类名
-  const userAgent = navigator.userAgent.toLowerCase()
-  const osPlatform = navigator.platform.toLowerCase()
-
-  if (osPlatform.includes('win') || userAgent.includes('windows')) {
-    document.documentElement.classList.add('os-windows')
-  } else if (osPlatform.includes('mac') || userAgent.includes('mac')) {
-    document.documentElement.classList.add('os-mac')
-  } else {
-    // Linux 没有系统窗口材质，用平台类切到实色标题栏，避免半透明色叠白底发灰。
-    document.documentElement.classList.add('os-linux')
-  }
+  cleanupPluginMenuListener = window.electron.ipcRenderer.on(
+    'detached-menu-result',
+    handlePluginMenuSelection
+  )
 
   // 初始化时获取当前窗口材质
   if (window.ztools?.getWindowMaterial) {
@@ -489,7 +498,7 @@ onMounted(async () => {
   })
 
   window.electron.ipcRenderer.on('show-plugin-error', (message: string) => {
-    if (message) window.alert(message)
+    if (message) showErrorToast(message)
   })
 
   // 监听插件设置子输入框占位符
@@ -554,15 +563,23 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(() => {
-  // 释放进度监听并让尚未返回的版本请求失效。
+/**
+ * 在标题栏卸载时释放 IPC 监听，清理键盘和插件更新状态。
+ * @returns 无返回值。
+ */
+function cleanupTitlebar(): void {
+  // 释放长期监听并让尚未返回的版本请求失效。
   cleanupPluginUpdateProgressListener?.()
   cleanupPluginUpdateProgressListener = null
   cleanupCompactWindowHeaderListener?.()
   cleanupCompactWindowHeaderListener = null
+  cleanupPluginMenuListener?.()
+  cleanupPluginMenuListener = null
   pluginUpdateRequestSequence += 1
   modifierForwarder.clear()
-})
+}
+
+onUnmounted(cleanupTitlebar)
 
 // 窗口控制
 function minimize(): void {
@@ -587,7 +604,10 @@ function openDevTools(): void {
   window.electron.ipcRenderer.send('titlebar-action', 'open-devtools')
 }
 
-// 显示插件设置菜单
+/**
+ * 读取当前插件状态并打开独立的设置菜单。
+ * @returns 菜单请求发出后结束的 Promise。
+ */
 async function showPluginSettings(): Promise<void> {
   try {
     console.log('当前插件名称:', pluginName.value)
@@ -633,44 +653,40 @@ async function showPluginSettings(): Promise<void> {
       }
     ]
 
-    // 创建 Promise 来等待菜单结果
-    const result: any = await new Promise((resolve) => {
-      // 注册一次性监听器
-      const cleanup = window.electron.ipcRenderer.on('detached-menu-result', (data: any) => {
-        cleanup() // 移除监听器
-        resolve(data)
-      })
-
-      // 发送菜单请求（使用专用的事件名）
-      window.electron.ipcRenderer.send('show-plugin-menu', menuItems)
-    })
-
-    // 处理菜单选择结果
-    if (result?.id === 'toggle-auto-kill') {
-      // 切换"退出到后台立即结束运行"
-      if (!currentName) {
-        return
-      }
-      const updatedList = outKillPluginList.includes(currentName)
-        ? outKillPluginList.filter((n) => n !== currentName)
-        : [...outKillPluginList, currentName]
-      await window.ztools.dbPut('out-kill-plugin', updatedList)
-      console.log('已更新“退出到后台立即结束运行”配置:', updatedList)
-    } else if (result?.id === 'toggle-auto-detach') {
-      // 切换“自动分离为独立窗口”
-      if (!currentName) {
-        return
-      }
-      const updatedList = autoDetachPluginList.includes(currentName)
-        ? autoDetachPluginList.filter((n) => n !== currentName)
-        : [...autoDetachPluginList, currentName]
-      await window.ztools.dbPut('auto-detach-plugin', updatedList)
-      console.log('已更新"自动分离为独立窗口"配置:', updatedList)
-    } else if (result?.id === 'toggle-main-push') {
-      await toggleMainPushSetting(currentName)
-    }
+    // 结果由标题栏的常驻监听接收，取消菜单时无需回收单次监听。
+    window.electron.ipcRenderer.send('show-plugin-menu', menuItems)
   } catch (error) {
     console.error('显示插件设置菜单失败:', error)
+  }
+}
+
+/**
+ * 将菜单选择应用到当前插件，保留菜单打开期间其他插件的配置变化。
+ * @param selection 主进程回传的菜单命令。
+ * @returns 配置更新完成后结束的 Promise。
+ */
+async function handlePluginMenuSelection(selection: { id: string }): Promise<void> {
+  const currentName = pluginId.value
+  if (!currentName) return
+
+  try {
+    if (selection.id === 'toggle-main-push') {
+      await toggleMainPushSetting(currentName)
+      return
+    }
+
+    // 重新读取最新列表，只切换当前插件对应的条目。
+    let configKey: string
+    if (selection.id === 'toggle-auto-kill') configKey = 'out-kill-plugin'
+    else if (selection.id === 'toggle-auto-detach') configKey = 'auto-detach-plugin'
+    else return
+    const plugins = normalizeConfigList(await window.ztools.dbGet(configKey))
+    const updated = plugins.includes(currentName)
+      ? plugins.filter((name) => name !== currentName)
+      : [...plugins, currentName]
+    await window.ztools.dbPut(configKey, updated)
+  } catch (error) {
+    console.error('更新插件设置失败:', error)
   }
 }
 
@@ -807,21 +823,6 @@ body {
 </style>
 
 <style scoped>
-.titlebar {
-  width: 100%;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  -webkit-app-region: drag;
-  overflow: visible;
-}
-
-.titlebar.darwin {
-  padding-left: 90px; /* 为系统交通灯按钮留空间 */
-}
-
 .titlebar.is-compact {
   height: 40px;
 }
@@ -834,36 +835,6 @@ body {
 
 .titlebar.is-compact .search-input {
   height: 30px;
-}
-
-/* 插件信息 */
-.plugin-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  overflow: visible;
-}
-
-.logo-container {
-  position: relative;
-  width: 35px;
-  height: 35px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
-}
-
-.plugin-logo {
-  position: relative;
-  width: 35px;
-  height: 35px;
-  border-radius: 6px;
-  object-fit: contain;
-  flex-shrink: 0;
-  z-index: 0;
-  transition: border-radius 0.24s ease;
 }
 
 /* AI 调用期间将插件图标裁成圆形，避免圆形状态层外露出矩形四角。 */
@@ -910,7 +881,7 @@ body {
   transform: translate(-50%, -50%);
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary-color, #059669);
+  color: var(--z-accent);
   z-index: 3;
   letter-spacing: 0.5px;
 }
@@ -933,7 +904,7 @@ body {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 2px solid var(--primary-color, #059669);
+  border: 2px solid var(--z-accent);
   position: absolute;
   left: 0;
   top: 0;
@@ -974,7 +945,7 @@ body {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 2px solid var(--primary-color, #059669);
+  border: 2px solid var(--z-accent);
   position: absolute;
   left: 0;
   top: 0;
@@ -998,38 +969,7 @@ body {
 }
 
 /* 插件名称 */
-.plugin-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--titlebar-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 120px;
-  user-select: none;
-}
-
 /* 搜索栏 */
-.search-container {
-  flex: 1;
-  min-width: 0;
-  max-width: 300px;
-  -webkit-app-region: no-drag;
-}
-
-.search-input {
-  width: 100%;
-  height: 35px;
-  padding: 0 10px;
-  background: var(--input-bg);
-  border: none;
-  border-radius: 6px;
-  color: var(--titlebar-text);
-  font-size: 14px;
-  outline: none;
-  transition: background 0.2s;
-}
-
 .search-input::placeholder {
   color: var(--titlebar-icon);
   opacity: 0.5;
@@ -1040,14 +980,6 @@ body {
 }
 
 /* 工具按钮 */
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  -webkit-app-region: no-drag;
-}
-
 .plugin-upgrade-slot {
   position: relative;
   z-index: 4;
@@ -1062,8 +994,8 @@ body {
 .plugin-upgrade-slot:hover,
 .plugin-upgrade-slot:focus-within,
 .plugin-upgrade-slot.expanded {
-  width: 198px;
-  flex-basis: 198px;
+  width: 214px;
+  flex-basis: 214px;
 }
 
 .plugin-upgrade-control {
@@ -1077,7 +1009,7 @@ body {
   justify-content: flex-end;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   transition:
     width 0.16s ease,
@@ -1090,7 +1022,7 @@ body {
 .plugin-upgrade-control:focus-within,
 .plugin-upgrade-control.upgrading,
 .plugin-upgrade-control.error {
-  width: 198px;
+  width: 214px;
   border-color: color-mix(in srgb, var(--titlebar-text) 10%, transparent);
   background: var(--input-bg);
 }
@@ -1113,42 +1045,12 @@ body {
   pointer-events: auto;
 }
 
-.plugin-upgrade-trigger,
-.plugin-upgrade-action {
-  height: 100%;
-  border: none;
-  background: transparent;
-  color: var(--titlebar-text);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
+.plugin-upgrade-action + .plugin-upgrade-action {
+  border-left: 1px solid color-mix(in srgb, var(--titlebar-text) 9%, transparent);
 }
 
 .plugin-upgrade-trigger {
-  width: 26px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 26px;
-  color: var(--primary-color);
   border-left: 1px solid transparent;
-}
-
-.plugin-upgrade-trigger :deep(svg) {
-  width: 17px;
-  height: 17px;
-}
-
-.plugin-upgrade-action {
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-
-.plugin-upgrade-action + .plugin-upgrade-action {
-  border-left: 1px solid color-mix(in srgb, var(--titlebar-text) 9%, transparent);
 }
 
 .plugin-upgrade-control:hover .plugin-upgrade-trigger,
@@ -1158,90 +1060,16 @@ body {
   border-left-color: color-mix(in srgb, var(--titlebar-text) 9%, transparent);
 }
 
-.market-action:hover:not(:disabled),
-.upgrade-now-action:hover:not(:disabled),
-.plugin-upgrade-trigger:hover {
-  background: var(--hover-bg);
-}
-
 .upgrade-now-action {
   min-width: 76px;
-  color: var(--primary-color);
-  font-weight: 500;
+  color: var(--z-accent) !important;
 }
 
 .plugin-upgrade-control.error {
-  border-color: color-mix(in srgb, #dc2626 24%, transparent);
+  border-color: var(--z-danger-border);
 }
 
 .plugin-upgrade-control.error .upgrade-now-action {
-  color: #dc2626;
-}
-
-.plugin-upgrade-action:disabled {
-  cursor: default;
-  opacity: 0.62;
-}
-
-.plugin-upgrade-trigger:focus-visible,
-.plugin-upgrade-action:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: -2px;
-}
-
-.toolbar-btn {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: var(--titlebar-icon);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.toolbar-btn:hover {
-  background: var(--hover-bg);
-  color: var(--titlebar-icon-hover);
-}
-
-.toolbar-btn.active {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-/* Windows 窗口控制按钮 */
-.window-controls {
-  display: flex;
-  gap: 4px;
-  margin-left: 8px;
-  -webkit-app-region: no-drag;
-}
-
-.window-btn {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: var(--titlebar-icon);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.window-btn:hover {
-  background: var(--hover-bg);
-  color: var(--titlebar-icon-hover);
-}
-
-.window-btn.close-btn:hover {
-  background: #ef4444;
-  color: #ffffff;
+  color: var(--z-danger) !important;
 }
 </style>

@@ -128,7 +128,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
     const checkedCount = await executeInSettings(
       electronApp,
       `
-      document.querySelectorAll('.api-pill input:checked').length
+      document.querySelectorAll('.api-pill [role="checkbox"][aria-checked="true"]').length
     `
     )
     expect(checkedCount).toBe(2)
@@ -136,8 +136,8 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
       electronApp,
       `
       (() => {
-        const checkbox = document.querySelector('.api-pill input[value="internal:db-put"]')
-        if (!(checkbox instanceof HTMLInputElement)) throw new Error('未找到待取消的申请项')
+        const checkbox = document.querySelector('.api-pill [role="checkbox"][aria-label="internal:db-put"]')
+        if (!(checkbox instanceof HTMLElement)) throw new Error('未找到待取消的申请项')
         checkbox.click()
       })()
     `
@@ -156,7 +156,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '已知风险，批准')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到批准确认按钮')
         button.click()
@@ -256,7 +256,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         const card = [...document.querySelectorAll('[data-testid="permission-grant-card"]')]
           .find((item) => item.textContent?.includes('e2e-demo-sync'))
         const toggle = card?.querySelector('[data-testid="grant-toggle"]')
-        if (!(toggle instanceof HTMLInputElement)) throw new Error('未找到授权开关')
+        if (!(toggle instanceof HTMLElement)) throw new Error('未找到授权开关')
         toggle.click()
       })()
     `
@@ -285,7 +285,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         const card = [...document.querySelectorAll('[data-testid="permission-grant-card"]')]
           .find((item) => item.textContent?.includes('e2e-demo-sync'))
         const toggle = card?.querySelector('[data-testid="grant-toggle"]')
-        if (!(toggle instanceof HTMLInputElement)) throw new Error('未找到授权开关')
+        if (!(toggle instanceof HTMLElement)) throw new Error('未找到授权开关')
         toggle.click()
       })()
     `
@@ -344,6 +344,63 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
+    // 验证 ZDialog 内的跨窗 ZMultiSelect 可展开、勾选选项并安全收起，不误关闭外层弹窗。
+    await executeInSettings(
+      electronApp,
+      `
+      (() => {
+        const trigger = document.querySelector('[role="dialog"] [role="combobox"]')
+        if (!(trigger instanceof HTMLElement)) throw new Error('未找到手动授权多选触发器')
+        trigger.click()
+      })()
+    `
+    )
+    await expect
+      .poll(
+        () =>
+          electronApp!.evaluate(async ({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows().find(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().includes('floating-overlay.html')
+            )
+            if (!win) return false
+            return win.webContents.executeJavaScript(`(() => {
+              const option = [...document.querySelectorAll('[role="option"]')].find((item) =>
+                item.textContent?.includes('internal:db-get')
+              )
+              if (!(option instanceof HTMLElement)) return false
+              option.click()
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+              return true
+            })()`)
+          }),
+        { timeout: 5_000 }
+      )
+      .toBe(true)
+    await expect
+      .poll(
+        () =>
+          electronApp!.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().includes('floating-overlay.html')
+            )
+          ),
+        { timeout: 5_000 }
+      )
+      .toBe(false)
+    await expect
+      .poll(() =>
+        executeInSettings(
+          electronApp,
+          `Boolean(document.querySelector('[role="dialog"]')?.textContent?.includes('internal:db-get'))`
+        )
+      )
+      .toBe(true)
     await executeInSettings(
       electronApp,
       `
@@ -353,7 +410,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         input.value = 'e2e-full-plugin'
         input.dispatchEvent(new Event('input', { bubbles: true }))
         const toggle = document.querySelector('[data-testid="manual-full-access"]')
-        if (!(toggle instanceof HTMLInputElement)) throw new Error('未找到完全授权开关')
+        if (!(toggle instanceof HTMLElement)) throw new Error('未找到完全授权开关')
         toggle.click()
       })()
     `
@@ -370,7 +427,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '已知风险，继续授权')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到授权确认按钮')
         button.click()
@@ -501,7 +558,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '移除')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到移除确认按钮')
         button.click()

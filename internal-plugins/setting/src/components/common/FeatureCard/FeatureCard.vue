@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { AdaptiveIcon } from '@/components'
+import { ZAdaptiveIcon } from '@ui'
 
 interface Feature {
   name?: string
@@ -55,7 +55,7 @@ onUnmounted(() => {
         </div>
         <template v-else>
           <span v-if="feature.icon.length <= 2" class="icon-emoji">{{ feature.icon }}</span>
-          <AdaptiveIcon
+          <ZAdaptiveIcon
             v-else-if="!hasError"
             :src="feature.icon"
             draggable="false"

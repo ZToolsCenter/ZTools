@@ -1,10 +1,13 @@
-import { BrowserWindow, ipcMain, Menu, screen } from 'electron'
+import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
 import floatingBallHtml from '../../../resources/floatingBall.html?asset'
+import { normalizePrimaryColor, resolvePrimaryColorHex } from '../../ui/utils/theme'
 import databaseAPI from '../api/shared/database'
+import pluginManager from '../managers/pluginManager'
 import windowManager from '../managers/windowManager'
+import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 
 // 悬浮球尺寸
-const BALL_SIZE = 48
+const BALL_SIZE = 56
 
 /**
  * 悬浮球管理器
@@ -15,17 +18,20 @@ class FloatingBallManager {
   private enabled = false
   private letter = 'Z' // 悬浮球显示的文字，默认 Z
   private doubleClickCommand = '' // 悬浮球双击目标指令
+  private appearance: { primaryColor?: string; customColor?: string } = {}
   // 拖拽状态：记录拖拽开始时鼠标相对窗口左上角的偏移
   private dragOffsetX = 0
   private dragOffsetY = 0
 
   /**
-   * 初始化悬浮球管理器
-   * 从数据库加载配置，决定是否创建悬浮球
+   * 注册悬浮球 IPC，加载配置并同步托盘初始状态。
+   * @returns 启动配置应用后结束的 Promise。
    */
   public async init(): Promise<void> {
     this.setupIPC()
-    this.loadConfig()
+    // 加载完成后同步先于悬浮球初始化的 Linux 原生托盘。
+    await this.loadConfig()
+    windowManager.refreshTrayMenu()
   }
 
   /**
@@ -55,7 +61,8 @@ class FloatingBallManager {
   }
 
   /**
-   * 设置 IPC 处理器
+   * 注册悬浮球窗口和设置页使用的 IPC 处理器。
+   * @returns 无返回值。
    */
   private setupIPC(): void {
     // 悬浮球被点击 → 切换主窗口
@@ -68,23 +75,30 @@ class FloatingBallManager {
       this.handleBallDoubleClick()
     })
 
-    // 拖拽开始 → 记录鼠标相对窗口的偏移
-    ipcMain.on(
-      'floating-ball-drag-start',
-      (_event, data: { mouseScreenX: number; mouseScreenY: number }) => {
-        if (!this.ballWindow || this.ballWindow.isDestroyed()) return
-        const [winX, winY] = this.ballWindow.getPosition()
-        this.dragOffsetX = data.mouseScreenX - winX
-        this.dragOffsetY = data.mouseScreenY - winY
-      }
-    )
+    // 在主进程使用同一套 DIP 坐标记录指针与窗口的相对位置。
+    ipcMain.on('floating-ball-drag-start', (event) => {
+      const win = this.ballWindow
+      if (!win || win.isDestroyed() || event.sender !== win.webContents) return
+      const cursor = screen.getCursorScreenPoint()
+      const [winX, winY] = win.getPosition()
+      this.dragOffsetX = cursor.x - winX
+      this.dragOffsetY = cursor.y - winY
+    })
 
-    // 拖拽中 → 移动窗口
-    ipcMain.on('floating-ball-dragging', (_event, data: { screenX: number; screenY: number }) => {
-      if (!this.ballWindow || this.ballWindow.isDestroyed()) return
-      const newX = data.screenX - this.dragOffsetX
-      const newY = data.screenY - this.dragOffsetY
-      this.ballWindow.setPosition(newX, newY, false)
+    // 更新完整边界，避免在 Windows 非整数缩放下反复换算窗口尺寸。
+    ipcMain.on('floating-ball-dragging', (event) => {
+      const win = this.ballWindow
+      if (!win || win.isDestroyed() || event.sender !== win.webContents) return
+      const cursor = screen.getCursorScreenPoint()
+      win.setBounds(
+        {
+          x: Math.round(cursor.x - this.dragOffsetX),
+          y: Math.round(cursor.y - this.dragOffsetY),
+          width: BALL_SIZE,
+          height: BALL_SIZE
+        },
+        false
+      )
     })
 
     // 拖拽结束 → 保存位置
@@ -93,8 +107,8 @@ class FloatingBallManager {
     })
 
     // 右键菜单
-    ipcMain.on('floating-ball-contextmenu', () => {
-      this.showContextMenu()
+    ipcMain.on('floating-ball-contextmenu', (event) => {
+      if (event.sender === this.ballWindow?.webContents) void this.showContextMenu()
     })
 
     // 文件拖放到悬浮球
@@ -137,7 +151,41 @@ class FloatingBallManager {
   }
 
   /**
-   * 创建悬浮球窗口
+   * 将应用主题和主题色同步到悬浮球。
+   * @param data 刚广播的主题色设置，优先于数据库中的值。
+   * @returns 无返回值。
+   */
+  public updateThemeAppearance(data?: { primaryColor?: string; customColor?: string }): void {
+    const win = this.ballWindow
+    if (!win || win.isDestroyed()) return
+
+    // 保留最近的广播值，避免切换明暗时读到尚未写入的旧主题色。
+    if (data) this.appearance = data
+    const settings = databaseAPI.dbGet('settings-general')
+    const isDark = nativeTheme.shouldUseDarkColors
+    const primaryColor = normalizePrimaryColor(
+      this.appearance.primaryColor ?? settings?.primaryColor
+    )
+    const customColor = this.appearance.customColor ?? settings?.customColor
+    win.webContents.send('floating-ball-set-theme', {
+      isDark,
+      primaryColor,
+      customColor,
+      accentColor: resolvePrimaryColorHex(primaryColor, customColor, isDark)
+    })
+  }
+
+  /**
+   * 重新应用主题色在当前明暗模式下的取值。
+   * @returns 无返回值。
+   */
+  private readonly onNativeThemeUpdated = (): void => {
+    this.updateThemeAppearance()
+  }
+
+  /**
+   * 创建悬浮球窗口并绑定外观更新。
+   * @returns 无返回值。
    */
   private createBallWindow(): void {
     if (this.ballWindow && !this.ballWindow.isDestroyed()) {
@@ -172,6 +220,7 @@ class FloatingBallManager {
       skipTaskbar: true,
       focusable: false,
       hasShadow: false,
+      ...(process.platform === 'win32' ? { roundedCorners: false } : {}),
       type: 'panel',
       webPreferences: {
         contextIsolation: false,
@@ -187,15 +236,19 @@ class FloatingBallManager {
       skipTransformProcessType: true
     })
 
-    // 加载悬浮球页面
-    this.ballWindow.loadFile(floatingBallHtml)
-
-    // 页面加载完成后发送配置的文字
-    this.ballWindow.webContents.on('did-finish-load', () => {
-      if (this.ballWindow && !this.ballWindow.isDestroyed()) {
-        this.ballWindow.webContents.send('floating-ball-set-letter', this.letter)
-      }
+    // 等页面绑定接收器后再同步初始外观，后续跟随 Electron 的主题事件。
+    const win = this.ballWindow
+    nativeTheme.on('updated', this.onNativeThemeUpdated)
+    win.webContents.on('did-finish-load', () => {
+      if (win !== this.ballWindow || win.isDestroyed()) return
+      win.webContents.send('floating-ball-set-letter', this.letter)
+      this.updateThemeAppearance()
     })
+    win.on('closed', () => {
+      nativeTheme.removeListener('updated', this.onNativeThemeUpdated)
+      if (win === this.ballWindow) this.ballWindow = null
+    })
+    void win.loadFile(floatingBallHtml)
 
     // 防止窗口被意外关闭
     this.ballWindow.on('close', (event) => {
@@ -292,34 +345,33 @@ class FloatingBallManager {
   }
 
   /**
-   * 显示右键菜单
+   * 打开悬浮球菜单并执行选中的操作。
+   * @returns 选中操作执行或菜单关闭后结束的 Promise。
    */
-  private showContextMenu(): void {
-    if (!this.ballWindow) return
+  private async showContextMenu(): Promise<void> {
+    const win = this.ballWindow
+    if (!win || win.isDestroyed()) return
 
-    const menu = Menu.buildFromTemplate([
-      {
-        label: '显示/隐藏 ZTools',
-        click: () => {
-          this.handleBallClick()
-        }
-      },
+    // 由独立弹窗接收输入，悬浮球窗口仍可维持不可聚焦状态。
+    const selectedId = await floatingOverlayWindowManager.showMenu(win.webContents, [
+      { id: 'toggle-main', label: '显示 / 隐藏 ZTools', icon: 'search' },
+      { id: 'open-settings', label: '打开设置', icon: 'settings' },
       { type: 'separator' },
-      {
-        label: '隐藏悬浮球',
-        click: () => {
-          this.setEnabled(false)
-        }
-      }
+      { id: 'hide-ball', label: '隐藏悬浮球', icon: 'eye-off', danger: true }
     ])
 
-    menu.popup({ window: this.ballWindow })
+    if (selectedId === 'toggle-main') this.handleBallClick()
+    if (selectedId === 'open-settings') await windowManager.showSettings()
+    if (selectedId === 'hide-ball') await this.setEnabled(false)
   }
 
   /**
-   * 设置悬浮球启用/禁用
+   * 切换悬浮球状态并同步设置和托盘菜单。
+   * @param enabled 是否启用悬浮球。
+   * @returns 设置应用完成后返回操作结果的 Promise。
    */
   public async setEnabled(enabled: boolean): Promise<{ success: boolean }> {
+    // 先应用窗口状态，确保托盘勾选与实际运行状态一致。
     this.enabled = enabled
 
     if (enabled) {
@@ -338,6 +390,9 @@ class FloatingBallManager {
       console.error('[FloatingBall] 保存悬浮球设置失败:', error)
     }
 
+    // 将运行状态同步给托盘和已打开或缓存的设置视图。
+    windowManager.refreshTrayMenu()
+    pluginManager.broadcastToPluginWebContents('floating-ball-enabled-changed', enabled)
     return { success: true }
   }
 
@@ -385,9 +440,13 @@ class FloatingBallManager {
   }
 
   /**
-   * 销毁悬浮球窗口
+   * 销毁悬浮球窗口并解绑主题监听。
+   * @returns 无返回值。
    */
   private destroyBallWindow(): void {
+    // 无论窗口是否已被系统回收，都解除全局事件监听。
+    nativeTheme.removeListener('updated', this.onNativeThemeUpdated)
+    this.appearance = {}
     if (this.ballWindow && !this.ballWindow.isDestroyed()) {
       this.enabled = false // 先标记为禁用，避免 close 事件 preventDefault
       // 移除所有事件监听器，防止干扰销毁过程

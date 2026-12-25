@@ -1,0 +1,229 @@
+/* ==========================================================================
+   ZTools Shared Markdown Prose Styles (.z-markdown / .z-markdown-compact)
+   Uses Native Glass --z-* design tokens across Main Renderer and Setting Plugin.
+   ========================================================================== */
+
+@layer components {
+  .z-markdown {
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--z-fg);
+    word-break: break-word;
+  }
+
+  .z-markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .z-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .z-markdown h1,
+  .z-markdown h2,
+  .z-markdown h3,
+  .z-markdown h4 {
+    margin-top: 1em;
+    margin-bottom: 0.5em;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+    color: var(--z-fg);
+  }
+
+  .z-markdown h1 {
+    font-size: 1.5em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--z-divider);
+  }
+
+  .z-markdown h2 {
+    font-size: 1.3em;
+    padding-bottom: 0.25em;
+    border-bottom: 1px solid var(--z-divider);
+  }
+
+  .z-markdown h3,
+  .z-markdown h4 {
+    font-size: 1.12em;
+  }
+
+  .z-markdown p {
+    margin: 0.6rem 0;
+    color: var(--z-fg);
+  }
+
+  .z-markdown strong {
+    font-weight: 600;
+    color: var(--z-fg);
+  }
+
+  .z-markdown a,
+  .z-markdown a:visited {
+    color: var(--z-accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--z-accent) 45%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2.5px;
+    transition:
+      color 0.15s ease,
+      text-decoration-color 0.15s ease;
+  }
+
+  .z-markdown a:hover {
+    color: var(--z-accent-hover);
+    text-decoration-color: currentColor;
+  }
+
+  .z-markdown a:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--z-accent-ring);
+    outline-offset: 2px;
+  }
+
+  .z-markdown img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 6px;
+    margin: 0.85em 0;
+  }
+
+  .z-markdown code {
+    padding: 1.5px 5.5px;
+    border-radius: 4px;
+    border: 1px solid var(--z-divider);
+    background: var(--z-control);
+    font-family: var(--z-font-mono);
+    font-size: 0.88em;
+    color: var(--z-fg);
+  }
+
+  .z-markdown pre {
+    max-width: 100%;
+    overflow-x: auto;
+    margin: 0.85em 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--z-divider);
+    background: var(--z-control);
+  }
+
+  .z-markdown pre code {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 12px;
+  }
+
+  .z-markdown ul {
+    list-style-type: disc;
+    padding-left: 1.35rem;
+    margin: 0.45rem 0;
+  }
+
+  .z-markdown ol {
+    list-style-type: decimal;
+    padding-left: 1.35rem;
+    margin: 0.45rem 0;
+  }
+
+  .z-markdown ul ul {
+    list-style-type: circle;
+    margin: 0.25rem 0;
+  }
+
+  .z-markdown ol ol {
+    list-style-type: lower-alpha;
+    margin: 0.25rem 0;
+  }
+
+  .z-markdown li {
+    margin: 0.25rem 0;
+    color: var(--z-fg);
+  }
+
+  .z-markdown li::marker {
+    color: var(--z-fg-muted);
+  }
+
+  .z-markdown blockquote {
+    margin: 0.85em 0;
+    padding: 0.45em 0.95em;
+    border-left: 3px solid var(--z-border-strong);
+    border-radius: 0 6px 6px 0;
+    background: var(--z-control);
+    color: var(--z-fg-secondary);
+  }
+
+  .z-markdown hr {
+    margin: 1rem 0;
+    border: 0;
+    border-top: 1px solid var(--z-divider);
+  }
+
+  .z-markdown table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin: 0.85em 0;
+  }
+
+  .z-markdown th,
+  .z-markdown td {
+    padding: 7px 12px;
+    border: 1px solid var(--z-divider);
+  }
+
+  .z-markdown th {
+    background: var(--z-control);
+    font-weight: 600;
+  }
+
+  /* 紧凑排版修饰类：用于版本更新日志与客户端更新弹窗等高密度区域。 */
+  .z-markdown.z-markdown-compact h1,
+  .z-markdown.z-markdown-compact h2,
+  .z-markdown.z-markdown-compact h3,
+  .z-markdown.z-markdown-compact h4 {
+    margin: 0.85rem 0 0.4rem;
+  }
+
+  .z-markdown.z-markdown-compact h1 {
+    font-size: 1.15em;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .z-markdown.z-markdown-compact h2 {
+    font-size: 1.06em;
+    padding-bottom: 4px;
+  }
+
+  .z-markdown.z-markdown-compact h3,
+  .z-markdown.z-markdown-compact h4 {
+    font-size: 1em;
+  }
+
+  .z-markdown.z-markdown-compact p {
+    margin: 0.45rem 0;
+  }
+
+  .z-markdown.z-markdown-compact img {
+    margin: 0.6em 0;
+  }
+
+  .z-markdown.z-markdown-compact pre,
+  .z-markdown.z-markdown-compact blockquote,
+  .z-markdown.z-markdown-compact table {
+    margin: 0.6rem 0;
+  }
+
+  .z-markdown.z-markdown-compact hr {
+    margin: 0.85rem 0;
+  }
+
+  .z-markdown.z-markdown-compact th,
+  .z-markdown.z-markdown-compact td {
+    padding: 6px 10px;
+  }
+}

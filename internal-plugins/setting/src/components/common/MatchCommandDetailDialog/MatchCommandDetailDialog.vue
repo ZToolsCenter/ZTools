@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ZBadge, ZButton, ZCollapsible, ZIcon } from '@ui'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { BaseDialog } from '../BaseDialog'
 
 type MatchCommandType = 'regex' | 'over' | 'img' | 'files' | 'window' | string
 
@@ -41,16 +43,17 @@ const rawExpanded = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
 const typeMeta = computed(() => {
+  // 使用已知类型的显示信息，未知类型回退到通用图标。
   const type = props.command?.type || 'unknown'
   const map: Record<string, { label: string; icon: string }> = {
-    regex: { label: '文本匹配', icon: 'i-z-regex' },
-    over: { label: '任意文本', icon: 'i-z-text' },
-    img: { label: '图片匹配', icon: 'i-z-image' },
-    files: { label: '文件匹配', icon: 'i-z-file' },
-    window: { label: '窗口匹配', icon: 'i-z-window' }
+    regex: { label: '文本匹配', icon: 'regex' },
+    over: { label: '任意文本', icon: 'text' },
+    img: { label: '图片匹配', icon: 'image' },
+    files: { label: '文件匹配', icon: 'file' },
+    window: { label: '窗口匹配', icon: 'window' }
   }
 
-  return map[type] || { label: type, icon: 'i-z-info' }
+  return map[type] || { label: type, icon: 'info' }
 })
 
 const commandName = computed(() => props.command?.label || props.command?.name || '匹配指令')
@@ -71,6 +74,7 @@ const ruleRows = computed(() => {
   const rows: Array<{ label: string; value: string }> = []
   const type = command.type
 
+  // 按匹配类型提取可读规则字段，保持不同指令类型的详情结构统一。
   if (type === 'regex') {
     if (primaryRule.value) {
       rows.push({ label: '文本匹配', value: primaryRule.value })
@@ -131,12 +135,24 @@ const rawJson = computed(() => {
 
 const copyText = computed(() => primaryRule.value || rawJson.value)
 
+/**
+ * 收起原始配置面板并关闭匹配指令详情弹窗。
+ *
+ * @returns 无返回值。
+ */
 function close(): void {
+  // 关闭时复位折叠状态，保证下次打开时界面整洁。
   rawExpanded.value = false
   emit('close')
 }
 
+/**
+ * 复制当前主匹配规则或原始 JSON 到系统剪贴板。
+ *
+ * @returns 复制流程结束的 Promise。
+ */
 async function copyRule(): Promise<void> {
+  // 无可复制文本时直接跳过。
   if (!copyText.value) return
   try {
     await navigator.clipboard.writeText(copyText.value)
@@ -150,406 +166,87 @@ async function copyRule(): Promise<void> {
     console.error('复制匹配规则失败:', error)
   }
 }
+
+onBeforeUnmount(() => {
+  if (copiedTimer) {
+    clearTimeout(copiedTimer)
+    copiedTimer = null
+  }
+})
 </script>
 
 <template>
-  <Transition name="match-dialog">
-    <div v-if="visible && command" class="match-dialog-overlay" @click="close">
-      <div class="match-dialog" @click.stop>
-        <div class="dialog-header">
-          <div class="header-chip">
-            <div class="type-icon" :class="typeMeta.icon" />
-            <span class="type-label">{{ typeMeta.label }}</span>
-            <span class="breadcrumb-separator">›</span>
-            <span class="command-label">{{ commandName }}</span>
-          </div>
-          <button class="icon-btn" title="关闭" @click="close">
-            <span>×</span>
-          </button>
-        </div>
+  <BaseDialog
+    :visible="Boolean(visible && command)"
+    :title="commandName"
+    :subtitle="typeMeta.label"
+    max-width="560px"
+    @close="close"
+  >
+    <template #icon>
+      <div
+        class="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)]"
+      >
+        <ZIcon :name="typeMeta.icon" :size="16" />
+      </div>
+    </template>
 
-        <div class="dialog-content">
-          <div v-if="ruleRows.length > 0" class="rule-list">
-            <div v-for="row in ruleRows" :key="row.label" class="rule-row">
-              <div class="rule-label">{{ row.label }}</div>
-              <code>{{ row.value }}</code>
-            </div>
-          </div>
+    <div class="flex flex-col gap-3">
+      <div class="flex items-center gap-2">
+        <ZBadge tone="neutral">{{ typeMeta.label }}</ZBadge>
+        <ZBadge v-if="disabled" tone="danger">已禁用</ZBadge>
+      </div>
 
-          <div class="raw-detail">
-            <button class="raw-summary" type="button" @click="rawExpanded = !rawExpanded">
-              <span>原始配置</span>
-              <span class="raw-summary-arrow" :class="{ expanded: rawExpanded }">›</span>
-            </button>
-            <div class="raw-content" :class="{ expanded: rawExpanded }">
-              <div class="raw-content-inner">
-                <pre>{{ rawJson }}</pre>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="dialog-footer">
-          <div class="footer-actions">
-            <button class="btn btn-secondary" @click="copyRule">
-              {{ copied ? '已复制' : '复制规则' }}
-            </button>
-            <button
-              v-if="showToggleDisabled"
-              class="btn"
-              :class="disabled ? 'btn-primary' : 'btn-danger'"
-              @click="emit('toggle-disabled')"
-            >
-              {{ disabled ? '启用指令' : '禁用指令' }}
-            </button>
-          </div>
+      <div
+        v-if="ruleRows.length > 0"
+        class="overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)] divide-y divide-[var(--z-divider)]"
+      >
+        <div
+          v-for="row in ruleRows"
+          :key="row.label"
+          class="grid grid-cols-1 items-baseline gap-1.5 px-3.5 py-2.5 sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-3"
+        >
+          <span class="text-[12px] font-medium text-[var(--z-fg-secondary)]">
+            {{ row.label }}
+          </span>
+          <code
+            class="overflow-x-auto font-mono text-[12.5px] leading-[1.55] whitespace-pre text-[var(--z-fg)] select-text"
+            >{{ row.value }}</code
+          >
         </div>
       </div>
+
+      <ZCollapsible v-model:open="rawExpanded" class="flex flex-col gap-1.5">
+        <template #trigger="{ open }">
+          <ZButton variant="ghost" size="sm" class="self-start px-1.5 text-[var(--z-fg-secondary)]">
+            <ZIcon
+              name="chevron-right"
+              :size="14"
+              class="transition-transform duration-150 ease-out"
+              :class="open && 'rotate-90'"
+            />
+            <span>原始配置</span>
+          </ZButton>
+        </template>
+        <pre
+          class="m-0 max-h-[180px] overflow-auto rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] p-3 font-mono text-[12px] leading-[1.6] text-[var(--z-fg)] select-text"
+          >{{ rawJson }}</pre
+        >
+      </ZCollapsible>
     </div>
-  </Transition>
+
+    <template #footer>
+      <ZButton variant="default" @click="copyRule">
+        <ZIcon :name="copied ? 'check' : 'copy'" :size="14" />
+        <span>{{ copied ? '已复制' : '复制规则' }}</span>
+      </ZButton>
+      <ZButton
+        v-if="showToggleDisabled"
+        :variant="disabled ? 'solid' : 'danger'"
+        @click="emit('toggle-disabled')"
+      >
+        {{ disabled ? '启用指令' : '禁用指令' }}
+      </ZButton>
+    </template>
+  </BaseDialog>
 </template>
-
-<style scoped>
-.match-dialog-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10001;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.match-dialog {
-  width: min(640px, 90vw);
-  max-height: min(500px, 84vh);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--dialog-bg, var(--bg-color));
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
-  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.24);
-  transform-origin: calc(100% - 28px) 28px;
-  will-change: opacity, transform;
-}
-
-.dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 20px 8px;
-}
-
-.header-chip {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-}
-
-.type-icon {
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--text-color);
-  font-size: 17px;
-}
-
-.type-label {
-  color: var(--text-color);
-  font-size: 16px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.breadcrumb-separator {
-  color: var(--text-secondary);
-  font-size: 20px;
-  line-height: 1;
-}
-
-.command-label {
-  max-width: 260px;
-  padding: 3px 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid var(--control-border);
-  border-radius: 999px;
-  color: var(--text-color);
-  background: var(--bg-color);
-  font-size: 16px;
-}
-
-.icon-btn {
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 22px;
-  line-height: 1;
-}
-
-.icon-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.dialog-content {
-  flex: 1;
-  overflow: auto;
-  padding: 4px 24px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.rule-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.rule-row {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-  align-items: center;
-  min-height: 48px;
-  gap: 14px;
-  padding: 9px 16px;
-  border-radius: 6px;
-  background: var(--control-bg);
-}
-
-.rule-label {
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.rule-row code {
-  overflow-x: auto;
-  padding: 0;
-  color: var(--text-color);
-  font-family: Consolas, Monaco, monospace;
-  font-size: 14px;
-  line-height: 1.5;
-  white-space: pre;
-}
-
-.raw-detail {
-  border: 1px solid transparent;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.raw-summary {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.raw-summary-arrow {
-  display: inline-flex;
-  transition: transform 0.18s ease;
-}
-
-.raw-summary-arrow.expanded {
-  transform: rotate(90deg);
-}
-
-.raw-detail pre {
-  max-height: 180px;
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  color: var(--text-color);
-  background: var(--control-bg);
-  font-family: Consolas, Monaco, monospace;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.raw-content {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 0.22s ease,
-    opacity 0.18s ease;
-}
-
-.raw-content.expanded {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.raw-content-inner {
-  min-height: 0;
-  overflow: hidden;
-}
-
-.dialog-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 8px 24px 18px;
-}
-
-.footer-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.btn {
-  min-width: 96px;
-  padding: 8px 14px;
-  border: 1px solid;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.btn-secondary {
-  background: var(--control-bg);
-  color: var(--text-color);
-  border-color: var(--control-border);
-}
-
-.btn-secondary:hover {
-  background: var(--hover-bg);
-}
-
-.btn-primary {
-  background: var(--control-bg);
-  color: var(--primary-color);
-  border-color: color-mix(in srgb, var(--primary-color), transparent 35%);
-}
-
-.btn-primary:hover {
-  background: var(--primary-light-bg);
-}
-
-.btn-danger {
-  background: var(--control-bg);
-  color: var(--danger-color, #ef4444);
-  border-color: color-mix(in srgb, var(--danger-color, #ef4444), transparent 35%);
-}
-
-.btn-danger:hover {
-  background: var(--danger-light-bg, rgba(239, 68, 68, 0.1));
-}
-
-.match-dialog-enter-active,
-.match-dialog-leave-active {
-  pointer-events: none;
-}
-
-.match-dialog-enter-active {
-  animation: match-dialog-overlay-fade-in 0.25s ease-out forwards;
-}
-
-.match-dialog-leave-active {
-  animation: match-dialog-overlay-fade-out 0.35s ease-in forwards;
-}
-
-.match-dialog-enter-active .match-dialog {
-  animation: match-dialog-scale-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
-
-.match-dialog-leave-active .match-dialog {
-  animation: match-dialog-collapse-to-close 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-@keyframes match-dialog-overlay-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes match-dialog-overlay-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes match-dialog-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.85) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes match-dialog-collapse-to-close {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0);
-  }
-}
-
-@media (max-width: 640px) {
-  .match-dialog-overlay {
-    padding: 12px;
-  }
-
-  .dialog-header,
-  .dialog-content,
-  .dialog-footer {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .header-chip {
-    max-width: 100%;
-  }
-
-  .type-label,
-  .command-label {
-    font-size: 15px;
-  }
-
-  .rule-row {
-    grid-template-columns: 1fr;
-    gap: 6px;
-  }
-}
-</style>

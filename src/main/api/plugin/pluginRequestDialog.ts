@@ -1,4 +1,10 @@
 import { BrowserWindow, nativeTheme, screen, type BrowserWindowConstructorOptions } from 'electron'
+import {
+  normalizePrimaryColor,
+  resolveContrastForeground,
+  resolvePrimaryColorHex,
+  type PrimaryColorName
+} from '../../../shared/theme'
 
 interface PluginRequestDialogContent {
   marker: string
@@ -13,10 +19,63 @@ interface PluginRequestDialogContent {
   dataImages?: boolean
 }
 
+interface GeneralThemeSettings {
+  primaryColor?: unknown
+  customColor?: string
+}
+
+interface DialogAccentTokens {
+  accent: string
+  foreground: '#111827' | '#ffffff'
+}
+
+let readGeneralThemeSettings: (() => GeneralThemeSettings | null) | null = null
+
+// 仅在非 Vitest 单测环境下异步挂接数据库读取器，避免单测在最小 Electron mock 下触发存储初始化。
+if (!process.env.VITEST) {
+  void import('../shared/database')
+    .then((mod) => {
+      const api = mod.default
+      if (api && typeof api.dbGet === 'function') {
+        readGeneralThemeSettings = () =>
+          (api.dbGet('settings-general') as GeneralThemeSettings | null) ?? null
+      }
+    })
+    .catch(() => {})
+}
+
 const badgePaths = {
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   payment: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12 0h4v-4M4 12h16"/>'
+}
+
+/**
+ * 解析当前用户主题色及高对比度前景色，读取失败时回退默认翡翠绿主题。
+ * @param isDark 是否处于深色模式
+ * @returns 主按钮背景色与 WCAG 自动前景色
+ */
+function resolveDialogThemeAccent(isDark: boolean): DialogAccentTokens {
+  let primaryColor: PrimaryColorName = 'green'
+  let customColor: string | undefined
+
+  // 安全读取通用设置，避免主进程早期或单测环境阻断弹窗渲染。
+  try {
+    const settings = readGeneralThemeSettings?.()
+    primaryColor = normalizePrimaryColor(settings?.primaryColor)
+    if (typeof settings?.customColor === 'string') {
+      customColor = settings.customColor
+    }
+  } catch {
+    // 读取失败时沿用默认主题色。
+  }
+
+  // 复用共享主题模块计算主题色与 WCAG 高对比度前景色。
+  const accent = resolvePrimaryColorHex(primaryColor, customColor, isDark)
+  return {
+    accent,
+    foreground: resolveContrastForeground(accent)
+  }
 }
 
 /**
@@ -68,6 +127,8 @@ export function renderPluginRequestDialog(
   const { marker, testId, title, subtitle, badge, body, footer, styles, script, dataImages } =
     content
   const imagePolicy = dataImages ? '; img-src data:' : ''
+  // 动态计算用户主题色与 WCAG 自动前景色，确保浅色/纯白自定义主题同样清晰可读。
+  const { accent, foreground } = resolveDialogThemeAccent(isDark)
 
   return `
     <!DOCTYPE html>
@@ -80,87 +141,185 @@ export function renderPluginRequestDialog(
       <style>
         :root {
           color-scheme: ${isDark ? 'dark' : 'light'};
+          --font-sans: 'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
+          --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'SFMono-Regular', 'Cascadia Code', ui-monospace, Menlo, Consolas, monospace;
           --bg: ${isDark ? '#303133' : '#f4f4f4'};
-          --card-bg: ${isDark ? 'rgba(255,255,255,0.05)' : '#ffffff'};
+          --card-bg: ${isDark ? 'rgba(255,255,255,0.045)' : '#ffffff'};
+          --surface-subtle: ${isDark ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.032)'};
+          --card-shadow: ${isDark ? '0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.055)' : '0 1px 2px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.85)'};
           --text: ${isDark ? '#f3f4f6' : '#333333'};
           --text-secondary: ${isDark ? '#bfc0c3' : '#616161'};
-          --border: ${isDark ? '#374151' : '#e5e7eb'};
-          --primary: ${isDark ? '#34d399' : '#059669'};
-          --primary-hover: ${isDark ? '#10b981' : '#047857'};
+          --border: ${isDark ? 'rgba(255,255,255,0.095)' : 'rgba(0,0,0,0.085)'};
+          --border-strong: ${isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.22)'};
+          --divider: ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.075)'};
+          --control-bg: ${isDark ? 'rgba(255,255,255,0.07)' : '#ffffff'};
+          --control-hover: ${isDark ? 'rgba(255,255,255,0.115)' : '#f5f5f7'};
+          --control-active: ${isDark ? 'rgba(255,255,255,0.155)' : '#ebebee'};
+          --control-border: ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'};
+          --control-shadow: ${isDark ? '0 1px 2px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.075)' : '0 1px 1.5px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.9)'};
+          --primary: ${accent};
+          --primary-fg: ${foreground};
+          --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'var(--primary-fg) 10%' : 'black 10%'});
+          --primary-soft: color-mix(in srgb, var(--primary) ${isDark ? '16%' : '12%'}, transparent);
+          --primary-border: color-mix(in srgb, var(--primary) ${isDark ? '34%' : '30%'}, transparent);
+          --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '26%'}, transparent);
           --danger: ${isDark ? '#f87171' : '#ef4444'};
-          --danger-hover: ${isDark ? 'rgba(248,113,113,0.12)' : '#fee2e2'};
-          --control-bg: ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)'};
+          --danger-hover: ${isDark ? 'rgba(248,113,113,0.16)' : '#fee2e2'};
+          --danger-border: ${isDark ? 'rgba(248,113,113,0.36)' : '#fca5a5'};
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        html, body { width: 100%; height: 100%; overflow: hidden; }
+        html, body {
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          user-select: none;
+          -webkit-user-select: none;
+        }
         body {
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+          font-family: var(--font-sans);
+          font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
           background: var(--bg);
           color: var(--text);
           display: flex;
           flex-direction: column;
-          border-radius: 12px;
+          border: 1px solid ${isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.09)'};
+          box-shadow: inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.72)'};
           -webkit-app-region: no-drag;
         }
+        code, pre, .select-text, [data-selectable='true'] {
+          user-select: text;
+          -webkit-user-select: text;
+        }
+        code, pre {
+          font-family: var(--font-mono);
+        }
         .dialog-header {
-          padding: 20px 24px 14px;
+          padding: 18px 20px 14px;
           display: flex;
           align-items: center;
           gap: 12px;
+          -webkit-app-region: drag;
+          user-select: none;
         }
         .dialog-badge {
-          width: 38px; height: 38px;
+          width: 40px; height: 40px;
           border-radius: 10px;
           display: flex; align-items: center; justify-content: center;
           flex-shrink: 0;
+          border: 1px solid transparent;
+          box-shadow: inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.65)'};
         }
         .dialog-badge.shield {
           color: var(--danger);
-          background: ${isDark ? 'rgba(248,113,113,0.15)' : '#fee2e2'};
+          background: var(--danger-hover);
+          border-color: var(--danger-border);
         }
         .dialog-badge.clock, .dialog-badge.payment {
           color: var(--primary);
-          background: ${isDark ? 'rgba(52,211,153,0.15)' : '#d1fae5'};
+          background: var(--primary-soft);
+          border-color: var(--primary-border);
         }
         .dialog-titles { flex: 1; min-width: 0; }
-        .dialog-title { font-size: 15px; font-weight: 600; }
+        .dialog-title {
+          font-size: 15.5px;
+          font-weight: 600;
+          letter-spacing: -0.015em;
+          line-height: 1.35;
+        }
         .dialog-subtitle {
           font-size: 12px;
+          line-height: 1.45;
           color: var(--text-secondary);
           margin-top: 2px;
           overflow-wrap: anywhere;
         }
         .plugin-name { font-weight: 600; color: var(--text); }
-        .dialog-body { flex: 1; overflow-y: auto; padding: 0 24px; }
+        .dialog-body {
+          flex: 1;
+          overflow-y: auto;
+          padding: 0 20px;
+          -webkit-app-region: no-drag;
+        }
+        .dialog-body::-webkit-scrollbar { width: 10px; height: 10px; }
+        .dialog-body::-webkit-scrollbar-track { background: transparent; margin: 4px 0; }
+        .dialog-body::-webkit-scrollbar-thumb {
+          border: 3px solid transparent;
+          background-clip: content-box;
+          background-color: ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)'};
+          border-radius: 9999px;
+          transition: background-color 0.2s ease, border-width 0.15s ease;
+        }
+        .dialog-body::-webkit-scrollbar-thumb:hover {
+          border-width: 2px;
+          background-color: ${isDark ? 'rgba(255,255,255,0.32)' : 'rgba(0,0,0,0.28)'};
+        }
+        .dialog-body::-webkit-scrollbar-thumb:active {
+          background-color: ${isDark ? 'rgba(255,255,255,0.46)' : 'rgba(0,0,0,0.4)'};
+        }
+        .dialog-body::-webkit-scrollbar-corner { background: transparent; }
         .dialog-footer {
-          padding: 14px 24px 18px;
+          padding: 14px 20px 16px;
           display: flex;
           align-items: center;
           justify-content: flex-end;
           gap: 10px;
-          border-top: 1px solid var(--border);
+          border-top: 1px solid var(--divider);
+          -webkit-app-region: no-drag;
         }
         .btn {
-          border-radius: 8px;
-          font-size: 13px;
-          padding: 8px 18px;
+          height: 32px;
+          border-radius: 6px;
+          font-family: inherit;
+          font-size: 12.5px;
+          font-weight: 500;
+          line-height: 1;
+          padding: 0 14px;
           cursor: pointer;
           border: 1px solid transparent;
-          transition: background 0.15s;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          white-space: nowrap;
+          user-select: none;
+          transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out, transform 0.15s ease-out;
         }
-        .dialog-footer button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-        .btn-secondary { background: none; border-color: var(--border); color: var(--text); }
-        .btn-secondary:hover { background: var(--control-bg); }
-        .btn-approve { background: var(--primary); color: #fff; font-weight: 600; }
-        .btn-approve:hover { background: var(--primary-hover); }
-        .btn-approve:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn:active:not(:disabled) { transform: scale(0.985); }
+        .dialog-footer button:focus-visible {
+          outline: none;
+          box-shadow: 0 0 0 2.5px var(--primary-ring);
+        }
+        .btn-secondary {
+          background: var(--control-bg);
+          border-color: var(--control-border);
+          color: var(--text);
+          box-shadow: var(--control-shadow);
+        }
+        .btn-secondary:hover:not(:disabled) {
+          background: var(--control-hover);
+          border-color: var(--border-strong);
+        }
+        .btn-secondary:active:not(:disabled) { background: var(--control-active); }
+        .btn-approve {
+          background: var(--primary);
+          color: var(--primary-fg);
+          font-weight: 600;
+          box-shadow: 0 1px 2px color-mix(in srgb, var(--primary) 30%, transparent), inset 0 1px 0 rgba(255,255,255,0.22);
+        }
+        .btn-approve:hover:not(:disabled) { background: var(--primary-hover); }
+        .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
+        @media (prefers-reduced-motion: reduce) {
+          .btn { transition: none; }
+        }
         ${styles}
       </style>
     </head>
     <body data-testid="${testId}">
       <header class="dialog-header">
         <div class="dialog-badge ${badge}" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             ${badgePaths[badge]}
           </svg>
         </div>

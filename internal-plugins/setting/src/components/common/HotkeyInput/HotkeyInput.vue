@@ -1,6 +1,25 @@
 <template>
-  <div class="hotkey-input" :class="{ recording: isRecording }" @click="startRecording">
-    {{ displayHotkey }}
+  <div
+    role="button"
+    tabindex="0"
+    class="hotkey-input inline-flex shrink-0 min-w-[150px] items-center justify-center gap-1.5 rounded-[7px] border border-solid font-mono font-medium tracking-[0.02em] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+    :class="[
+      size === 'sm'
+        ? 'h-[30px] min-h-[30px] px-2.5 text-[12px]'
+        : 'h-[32px] min-h-[32px] px-3 text-[12.5px]',
+      isRecording
+        ? 'recording border-[var(--z-accent)] bg-[var(--z-accent-soft)] text-[var(--z-fg)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
+        : 'border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] active:bg-[var(--z-control-active)]'
+    ]"
+    @click="startRecording"
+    @keydown="handleTriggerKeydown"
+  >
+    <span
+      v-if="isRecording"
+      aria-hidden="true"
+      class="size-1.5 shrink-0 rounded-full bg-[var(--z-accent)] animate-pulse motion-reduce:animate-none"
+    />
+    <span class="truncate">{{ displayHotkey }}</span>
   </div>
 </template>
 
@@ -14,11 +33,13 @@ interface Props {
   modelValue: string
   placeholder?: string
   platform?: 'darwin' | 'win32' | 'linux'
+  size?: 'sm' | 'md'
 }
 
 const props = withDefaults(defineProps<Props>(), {
   placeholder: '点击录制快捷键',
-  platform: 'darwin'
+  platform: 'darwin',
+  size: 'md'
 })
 
 const emit = defineEmits<{
@@ -138,6 +159,21 @@ const displayHotkey = computed(() => {
   }
   return formatShortcutForDisplay(props.modelValue, props.platform) || props.placeholder
 })
+
+/**
+ * 响应键盘聚焦触发快捷键录制，仅在非录制状态下由 Enter 或 Space 启动。
+ *
+ * @param event 键盘事件。
+ * @returns 无返回值。
+ */
+function handleTriggerKeydown(event: KeyboardEvent): void {
+  // 录制中交由全局按键监听捕获，避免拦截 Space / Enter 作为目标快捷键。
+  if (isRecording.value) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    void startRecording()
+  }
+}
 
 async function startRecording(): Promise<void> {
   isRecording.value = true
@@ -338,42 +374,3 @@ defineExpose({
   stopRecording
 })
 </script>
-
-<style scoped>
-.hotkey-input {
-  min-width: 150px;
-  padding: 6px 16px;
-  border: 2px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-  user-select: none;
-}
-
-.hotkey-input:hover {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.hotkey-input.recording {
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-  animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-</style>

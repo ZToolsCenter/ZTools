@@ -14,6 +14,7 @@ import detachedWindowManager, {
   DETACHED_TITLEBAR_HEIGHT,
   type DetachedPluginUpgradeSnapshot
 } from '../core/detachedWindowManager'
+import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import { GLOBAL_SCROLLBAR_CSS } from '../core/globalStyles'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from '../core/pluginTheme'
 import {
@@ -876,6 +877,9 @@ export class PluginManager extends MainWindowClient {
       const pluginView = this.pluginView
       console.log('[Plugin] 隐藏插件视图:', { currentPath })
 
+      // 插件将进入缓存，先关闭依赖当前宿主的浮层。
+      floatingOverlayWindowManager.closeForWebContents(pluginView.webContents)
+
       // 发送插件退出事件（isKill=false 表示正常退出）
       if (!pluginView.webContents.isDestroyed()) {
         sendPluginLifecycle(pluginView, 'PluginOut', false)
@@ -1031,7 +1035,8 @@ export class PluginManager extends MainWindowClient {
     if (!this.pluginView || !this.mainWindow) return
     const pluginView = this.pluginView
     console.log('[Plugin] 检测到主渲染进程刷新，移除当前插件视图以防叠层:', this.currentPluginPath)
-    // 宿主刷新会保留插件实例，移除前清除它的悬停。
+    // 宿主刷新会保留插件实例，移除前关闭浮层并清除悬停。
+    floatingOverlayWindowManager.closeForWebContents(pluginView.webContents)
     clearWebContentsHover(pluginView.webContents)
     this.mainWindow.contentView.removeChildView(pluginView)
     this.pluginView = null
@@ -1414,6 +1419,8 @@ export class PluginManager extends MainWindowClient {
       if (isDetached) {
         const detachedView = detachedWindowManager.getViewByPlugin(pluginPath)
         if (detachedView && !detachedView.webContents.isDestroyed()) {
+          // 独立窗口在退出宽限期结束前仍然存在，先关闭插件浮层。
+          floatingOverlayWindowManager.closeForWebContents(detachedView.webContents)
           sendPluginLifecycle(detachedView, 'PluginOut', true)
         }
         // 关闭该插件创建的所有独立窗口
@@ -1486,6 +1493,7 @@ export class PluginManager extends MainWindowClient {
     // 关闭所有分离窗口中的插件
     for (const detachedWindow of detachedWindowManager.getAllWindows()) {
       if (!detachedWindow.view.webContents.isDestroyed()) {
+        floatingOverlayWindowManager.closeForWebContents(detachedWindow.view.webContents)
         sendPluginLifecycle(detachedWindow.view, 'PluginOut', true)
       }
     }
@@ -1497,7 +1505,7 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 通知插件退出并在宽限时间后关闭对应实例。
+   * 关闭插件浮层，通知插件退出并在宽限时间后关闭实例。
    * @param view 待关闭的插件视图
    * @param isKill 是否终止插件
    * @returns 无返回值
@@ -1506,6 +1514,8 @@ export class PluginManager extends MainWindowClient {
     const webContents = view.webContents
     if (webContents.isDestroyed()) return
 
+    // 插件视图即将被移除，退出事件处理期间不再保留旧浮层。
+    floatingOverlayWindowManager.closeForWebContents(webContents)
     sendPluginLifecycle(view, 'PluginOut', isKill)
     setTimeout(() => {
       if (!webContents.isDestroyed()) {
@@ -2350,6 +2360,8 @@ export class PluginManager extends MainWindowClient {
       if (this.pluginView !== cached.view || this.activeLaunch !== request) {
         return { success: false, error: '当前插件已切换' }
       }
+      // 浮层绑定原宿主，迁移插件前结束相应会话。
+      floatingOverlayWindowManager.closeForWebContents(cached.view.webContents)
       sendPluginLifecycle(cached.view, 'PluginDetach')
 
       // macOS 会在新窗口首帧前迁移页面，先清除原宿主留下的悬停。

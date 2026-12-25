@@ -1,8 +1,9 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
-import { updateWindowBackground } from '../../appMain.js'
+import { getCurrentWindowBackground, updateWindowBackground } from '../../appMain.js'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
+import floatingOverlayWindowManager from '../../core/floatingOverlayWindowManager'
 import dndManager from '../../core/dndManager.js'
 import logCollector from '../../core/logCollector.js'
 import { NativeLogger } from '../../core/native/index.js'
@@ -36,6 +37,11 @@ import {
 } from '@shared/commandShared'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { WindowBackground } from '@shared/windowBackground'
+import type {
+  FloatingPopoverAnchor,
+  FloatingPopoverOpenRequest,
+  FloatingPopoverPayload
+} from '@shared/floatingPopover'
 import { registerInternalApiChannel } from '../../core/internalPlugins'
 import { getScheduledTaskService } from '../../core/scheduledTasks/runtime'
 import {
@@ -44,6 +50,7 @@ import {
   type ScheduledTaskSchedule
 } from '@shared/scheduledTasks'
 import { getMarketInstallHistory } from '../../core/storage/marketInstallHistory'
+import type { GlassContextMenuItem, GlassContextMenuShowOptions } from '@shared/contextMenu'
 
 /**
  * 权限错误类
@@ -150,6 +157,27 @@ export class InternalPluginAPI extends MainWindowClient {
       this.requireApi(event, 'internal:db-get')
       return databaseAPI.dbGet(key)
     })
+
+    this.handleInternal(
+      'internal:patch-general-settings',
+      /**
+       * 将提交的字段合并到最新的通用设置。
+       * @param event 发起更新的 IPC 事件。
+       * @param patch 本次要写入的字段。
+       * @returns 数据库写入结果。
+       * @throws 调用方无权写入、提交的数据无效或数据库写入失败时拒绝请求。
+       */
+      (event, patch: Record<string, unknown>) => {
+        this.requireApi(event, 'internal:patch-general-settings')
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+          throw new TypeError('通用设置更新必须是对象')
+        }
+
+        // 在同一个 IPC 回调内同步读写，保留托盘等入口已经写入的字段。
+        const current = databaseAPI.dbGet('settings-general')
+        return databaseAPI.dbPut('settings-general', { ...current, ...patch })
+      }
+    )
 
     // ==================== 应用启动 API ====================
     this.handleInternal('internal:launch', async (event, options: any) => {
@@ -873,11 +901,35 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     this.handleInternal(
+      'internal:get-window-background',
+      /**
+       * 读取宿主当前显示的明暗背景覆盖值，包括进行中的预览。
+       * @param event 发起请求的插件 IPC 事件。
+       * @returns 当前的明暗背景覆盖值。
+       * @throws 调用方未获此内部 API 的权限时抛出错误。
+       */
+      (event) => {
+        // 通过内置 API 鉴权后才读取宿主设置。
+        this.requireApi(event, 'internal:get-window-background')
+        return getCurrentWindowBackground()
+      }
+    )
+
+    this.handleInternal(
       'internal:update-window-background',
+      /**
+       * 鉴权后预览或保存宿主背景，并将预览绑定到调用页面。
+       * @param event 请求更新背景的 IPC 事件。
+       * @param mode 要更新的主题。
+       * @param color 新 RGBA 色值，null 表示重置。
+       * @param preview 是否仅更新预览。
+       * @returns 无返回值。
+       * @throws 缺少权限或保存失败时抛出错误。
+       */
       (event, mode: keyof WindowBackground, color: string | null, preview: boolean) => {
         // 使用内置设置通道的现有鉴权，避免普通插件修改宿主外观。
         this.requireApi(event, 'internal:update-window-background')
-        updateWindowBackground(mode, color, preview)
+        updateWindowBackground(mode, color, preview, event.sender)
       }
     )
 
@@ -1125,20 +1177,102 @@ export class InternalPluginAPI extends MainWindowClient {
       return { success: true }
     })
 
+    this.handleInternal(
+      'internal:show-glass-context-menu',
+      /**
+       * 以插件视图为调用方打开独立菜单。
+       * @param event 调用菜单的插件 IPC 事件。
+       * @param items 可跨进程传输的菜单条目。
+       * @param options 可选的锚点或屏幕坐标。
+       * @returns 选中的菜单项 ID，取消时为 null。
+       * @throws 调用方没有此内部 API 的权限时抛出权限错误。
+       */
+      async (event, items: GlassContextMenuItem[], options?: GlassContextMenuShowOptions) => {
+        // 通过内部通道授权后才允许菜单接管窗口焦点。
+        this.requireApi(event, 'internal:show-glass-context-menu')
+        return floatingOverlayWindowManager.showMenu(event.sender, items, options)
+      }
+    )
+    this.handleInternal(
+      'internal:close-glass-context-menu',
+      /**
+       * 关闭该插件视图打开的独立菜单。
+       * @param event 调用方的 IPC 事件。
+       * @returns 找到并关闭该调用方的菜单时为 true。
+       * @throws 调用方没有此内部 API 的权限时抛出权限错误。
+       */
+      (event) => {
+        // 内部通道先鉴权，再由浮层管理器校验菜单归属。
+        this.requireApi(event, 'internal:close-glass-context-menu')
+        return floatingOverlayWindowManager.closeMenu(event.sender)
+      }
+    )
+    this.handleInternal(
+      'internal:floating-popover-open',
+      /**
+       * 以插件视图为调用方打开通用浮层。
+       * @param event 调用方的 IPC 事件。
+       * @param request 本次浮层请求。
+       * @returns 请求是否已接受。
+       * @throws 调用方未获授权时抛出 PermissionDeniedError。
+       */
+      (event, request: FloatingPopoverOpenRequest) => {
+        // 与独立菜单共用内部权限规则，按注册通道鉴权。
+        this.requireApi(event, 'internal:floating-popover-open')
+        return floatingOverlayWindowManager.openPopover(event.sender, request)
+      }
+    )
+    this.handleInternal(
+      'internal:floating-popover-sync',
+      /**
+       * 同步插件视图所持有会话的浮层载荷。
+       * @param event 调用方的 IPC 事件。
+       * @param sessionId 调用方会话 ID。
+       * @param payload 更新后的浮层载荷。
+       * @param anchor 可选的调用方视口锚点。
+       * @returns 当前调用方会话是否接收了更新。
+       * @throws 调用方未获授权时抛出 PermissionDeniedError。
+       */
+      (
+        event,
+        sessionId: string,
+        payload: FloatingPopoverPayload,
+        anchor?: FloatingPopoverAnchor
+      ) => {
+        this.requireApi(event, 'internal:floating-popover-sync')
+        return floatingOverlayWindowManager.syncPopover(event.sender, sessionId, payload, anchor)
+      }
+    )
+    this.handleInternal(
+      'internal:floating-popover-close',
+      /**
+       * 关闭当前插件视图持有的浮层会话。
+       * @param event 调用方的 IPC 事件。
+       * @param sessionId 调用方会话 ID。
+       * @returns 当前调用方会话是否已关闭。
+       * @throws 调用方未获授权时抛出 PermissionDeniedError。
+       */
+      (event, sessionId: string) => {
+        this.requireApi(event, 'internal:floating-popover-close')
+        return floatingOverlayWindowManager.closePopover(event.sender, sessionId)
+      }
+    )
+
     // 通知主渲染进程更新主题色
     this.handleInternal(
       'internal:update-primary-color',
+      /**
+       * 校验设置页权限并发布主题色变更。
+       * @param event 发起更新的 IPC 事件。
+       * @param primaryColor 主题色名称。
+       * @param customColor 自定义主题色。
+       * @returns 发布成功结果的 Promise。
+       * @throws 调用方无权更新主题色时拒绝请求。
+       */
       async (event, primaryColor: string, customColor?: string) => {
         this.requireApi(event, 'internal:update-primary-color')
-        const data = { primaryColor, customColor }
-        // 广播到主渲染进程
-        this.mainWindow?.webContents.send('update-primary-color', data)
-
-        // 广播到所有分离窗口
-        detachedWindowManager.broadcastToAllWindows('update-primary-color', data)
-
-        // 通知插件主题信息变更
-        windowManager.notifyThemeInfoChanged()
+        // 通过主窗口的广播入口，让打开的独立窗口收到同一次更新。
+        windowManager.broadcastPrimaryColor(primaryColor, customColor)
 
         return { success: true }
       }

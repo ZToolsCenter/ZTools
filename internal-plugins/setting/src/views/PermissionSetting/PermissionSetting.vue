@@ -1,7 +1,26 @@
 <script setup lang="ts">
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZCheckbox,
+  ZCollapsible,
+  ZEmpty,
+  ZIcon,
+  ZIconBox,
+  ZInput,
+  ZMultiSelect,
+  ZPageShell,
+  ZSwitch,
+  ZTabs,
+  ZTooltip,
+  type ZMultiSelectOption,
+  type ZMultiSelectValue,
+  type ZTabItem
+} from '@ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useToast, Select, BaseDialog, AdaptiveIcon } from '@/components'
-import type { SelectModelValue, SelectOption } from '@/components'
+import { useToast, BaseDialog } from '@/components'
 
 const { success, error, confirm } = useToast()
 
@@ -43,7 +62,7 @@ const availableChannels = ref<string[]>([])
 /** 已安装插件元信息（name -> title/logo），用于列表展示图标 */
 const pluginMetaMap = ref<Record<string, { title?: string; logo?: string }>>({})
 /** 各授权卡片独立的「追加通道」选择值 */
-const addApiSelections = ref<Record<string, SelectModelValue>>({})
+const addApiSelections = ref<Record<string, ZMultiSelectValue[]>>({})
 /** 当前展开细节的已授权插件名（同 MCP 列表，一次只展开一个） */
 const expandedPluginName = ref('')
 /** 正在切换授权启停状态的插件名 */
@@ -56,14 +75,42 @@ const showManualDialog = ref(false)
 /** 手动授权：插件名 */
 const manualPluginName = ref('')
 /** 手动授权：选中的通道 */
-const manualSelectedApis = ref<SelectModelValue>([])
+const manualSelectedApis = ref<ZMultiSelectValue[]>([])
 /** 手动授权：是否授予全部高级 API（完全授权） */
 const manualFullAccess = ref(false)
 
 /** 手动授权时可选的通道（全部已注册通道） */
-const manualApiOptions = computed<SelectOption[]>(() =>
+const manualApiOptions = computed<ZMultiSelectOption[]>(() =>
   availableChannels.value.map((channel) => ({ label: channel, value: channel }))
 )
+
+/** 顶部页签配置（复用 Reka UI ZTabs，保留 data-testid 与待审危险色计数） */
+const tabItems = computed<ZTabItem[]>(() => [
+  {
+    value: 'pending',
+    label: '待处理',
+    badge: pendingRequests.value.length,
+    badgeTone: pendingRequests.value.length > 0 ? 'danger' : 'default',
+    testId: 'permission-tab-pending'
+  },
+  {
+    value: 'granted',
+    label: '已授权',
+    badge: authorizedPlugins.value.length,
+    testId: 'permission-tab-granted'
+  }
+])
+
+/**
+ * 响应顶部页签切换并同步当前展示面板。
+ *
+ * @param value ZTabs 选中的页签键值。
+ * @returns 无返回值。
+ */
+function handleTabChange(value: string): void {
+  // 仅接受合法页签键，防止未知值破坏面板切换。
+  activeTab.value = value === 'granted' ? 'granted' : 'pending'
+}
 
 /** 已授权插件合并视图：按通道授权 + 手动完全授权，未停用的排在前面 */
 const authorizedPlugins = computed<AuthorizedPluginView[]>(() => {
@@ -134,7 +181,7 @@ function avatarChar(pluginName: string): string {
  * @param pluginName 插件名
  * @returns 可选项列表
  */
-function availableOptionsFor(pluginName: string): SelectOption[] {
+function availableOptionsFor(pluginName: string): ZMultiSelectOption[] {
   if (fullAccessPluginNames.value.includes(pluginName)) return []
   const granted = permissionsMap.value[pluginName] ?? []
   return availableChannels.value
@@ -216,6 +263,23 @@ async function loadPluginMeta(): Promise<void> {
 }
 
 /**
+ * 切换待审权限申请中单个 API 通道的勾选状态。
+ *
+ * @param request 待处理的权限申请条目。
+ * @param api 通道名称。
+ * @param checked 是否勾选该通道。
+ * @returns 无返回值。
+ */
+function togglePendingApi(request: PendingRequestView, api: string, checked: boolean): void {
+  // 按最新勾选态更新已选列表，确保部分批准逻辑准确生效。
+  if (checked) {
+    if (!request.selected.includes(api)) request.selected = [...request.selected, api]
+  } else {
+    request.selected = request.selected.filter((item) => item !== api)
+  }
+}
+
+/**
  * 审批当前申请中勾选的通道；弹风险确认后写入授权并移除申请。
  * @param request 待处理的申请条目
  * @returns 审批流程结束后结束的 Promise
@@ -266,19 +330,18 @@ async function handleRejectRequest(request: PendingRequestView): Promise<void> {
 /**
  * 切换插件整体授权启停：停用仅挂起配置，重新开启后原授权恢复。
  * @param grant 已授权插件条目
- * @param event 触发变更的原生事件
+ * @param enabled 开关更新后的授权状态。
  * @returns 切换流程结束后结束的 Promise
  */
 async function handleToggleGrantAuthorization(
   grant: AuthorizedPluginView,
-  event: Event
+  enabled: boolean
 ): Promise<void> {
-  const target = event.target
-  if (!(target instanceof HTMLInputElement)) return
-  const nextDisabled = !target.checked
-
+  // 将开关状态换算为停用标记，提交期间锁定当前插件的开关。
+  const nextDisabled = !enabled
   togglingPluginName.value = grant.pluginName
   try {
+    // 持久化授权状态后按主进程返回值反馈操作结果。
     const result = await window.ztools.internal.setPluginInternalApiDisabled(
       grant.pluginName,
       nextDisabled
@@ -298,12 +361,15 @@ async function handleToggleGrantAuthorization(
 }
 
 /**
- * 展开 / 收起已授权插件的授权细节。
- * @param pluginName 插件名
- * @returns 无返回值
+ * 响应折叠组件状态变更，保持同一时刻仅展开一个已授权插件细节。
+ *
+ * @param pluginName 插件名。
+ * @param open 目标展开状态。
+ * @returns 无返回值。
  */
-function toggleExpand(pluginName: string): void {
-  expandedPluginName.value = expandedPluginName.value === pluginName ? '' : pluginName
+function handleExpandChange(pluginName: string, open: boolean): void {
+  // 展开新插件时收起其它已展开卡片，避免长列表撑高页面。
+  expandedPluginName.value = open ? pluginName : ''
 }
 
 /**
@@ -526,260 +592,272 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="content-panel">
-    <!-- ==================== 页头（与其他设置页一致的标题 + 描述） ==================== -->
-    <h2 class="section-title">高级 API 权限</h2>
-    <p class="section-desc">
-      插件调用宿主高级 API（internal）需先获得授权。插件提交申请时会立即弹出授权窗口；
-      未当场处理的申请与已发放的授权都在本页集中管理。
-    </p>
-
-    <!-- ==================== 页签 + 手动授权入口（同已安装插件页） ==================== -->
-    <div class="panel-header">
-      <div class="tab-group">
-        <button
-          class="tab-btn"
-          :class="{ active: activeTab === 'pending' }"
-          data-testid="permission-tab-pending"
-          @click="activeTab = 'pending'"
-        >
-          待处理
-          <span class="tab-count" :class="{ 'tab-count-danger': pendingRequests.length > 0 }">
-            {{ pendingRequests.length }}
-          </span>
-        </button>
-        <button
-          class="tab-btn"
-          :class="{ active: activeTab === 'granted' }"
-          data-testid="permission-tab-granted"
-          @click="activeTab = 'granted'"
-        >
-          已授权
-          <span class="tab-count">{{ authorizedPlugins.length }}</span>
-        </button>
-      </div>
-      <button
-        class="btn btn-sm btn-solid"
-        data-testid="manual-grant-open"
-        @click="openManualDialog"
-      >
+  <ZPageShell
+    title="高级 API 权限"
+    description="插件调用宿主高级 API（internal）需先获得授权。插件提交申请时会立即弹出授权窗口；未当场处理的申请与已发放的授权都在本页集中管理。"
+  >
+    <template #actions>
+      <ZButton variant="solid" size="sm" data-testid="manual-grant-open" @click="openManualDialog">
         手动授权
-      </button>
-    </div>
+      </ZButton>
+    </template>
+
+    <!-- ==================== 页签 ==================== -->
+    <template #toolbar>
+      <ZTabs
+        :model-value="activeTab"
+        :items="tabItems"
+        aria-label="高级权限分类"
+        @update:model-value="handleTabChange"
+      />
+    </template>
 
     <!-- ==================== 待处理申请页签 ==================== -->
-    <section v-show="activeTab === 'pending'" class="section-group">
-      <div v-if="loading" class="empty-state">加载中…</div>
+    <section v-show="activeTab === 'pending'" class="flex flex-1 flex-col">
+      <ZCard
+        v-if="loading"
+        padding="lg"
+        :hoverable="false"
+        class="flex min-h-[300px] flex-1 items-center justify-center text-center text-[13px] text-[var(--z-fg-secondary)]"
+      >
+        加载中…
+      </ZCard>
 
-      <div v-else-if="pendingRequests.length === 0" class="empty-state">
-        <p class="empty-main">暂无待处理的权限申请</p>
-        <p class="empty-hint">插件调用 ztools.requestInternalApiPermissions 后会出现在这里</p>
-      </div>
+      <ZEmpty
+        v-else-if="pendingRequests.length === 0"
+        title="暂无待处理的权限申请"
+        description="插件调用 ztools.requestInternalApiPermissions 后会出现在这里"
+        class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      />
 
-      <transition-group v-else name="card" tag="div" class="plugin-list">
-        <article
+      <transition-group v-else name="card" tag="div" class="relative flex flex-col gap-2.5">
+        <ZCard
           v-for="request in pendingRequests"
           :key="request.pluginName"
-          class="plugin-item request-item"
+          role="article"
+          padding="none"
+          :hoverable="false"
+          class="overflow-hidden pb-3.5"
           data-testid="permission-request-card"
         >
-          <div class="plugin-head">
-            <div class="plugin-left">
-              <div class="plugin-logo plugin-logo-fallback">
+          <div class="plugin-head flex items-center justify-between gap-2.5 px-3.5 pt-3">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <ZIconBox size="xs" tone="subtle" class="text-[12.5px] font-semibold">
                 {{ avatarChar(request.pluginName) }}
-              </div>
-              <div class="plugin-info">
-                <span class="plugin-name">{{ request.pluginName }}</span>
-                <span class="plugin-meta" :title="formatFullTime(request.requestedAt)">
-                  {{ request.apis.length }} 个 API · {{ formatRelativeTime(request.requestedAt) }}
+              </ZIconBox>
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <span class="break-all text-[13.5px] font-medium text-[var(--z-fg)]">
+                  {{ request.pluginName }}
                 </span>
+                <ZTooltip :content="formatFullTime(request.requestedAt)">
+                  <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                    {{ request.apis.length }} 个 API · {{ formatRelativeTime(request.requestedAt) }}
+                  </span>
+                </ZTooltip>
               </div>
             </div>
-            <div class="head-actions">
-              <button
-                class="btn btn-sm"
-                data-testid="reject-request"
-                @click="handleRejectRequest(request)"
-              >
+            <div class="flex shrink-0 items-center gap-2">
+              <ZButton size="sm" data-testid="reject-request" @click="handleRejectRequest(request)">
                 拒绝
-              </button>
-              <button
-                class="btn btn-sm btn-solid"
+              </ZButton>
+              <ZButton
+                variant="solid"
+                size="sm"
                 data-testid="approve-request"
                 :disabled="request.selected.length === 0"
                 @click="handleApproveRequest(request)"
               >
                 批准所选
-              </button>
+              </ZButton>
             </div>
           </div>
 
-          <p v-if="request.reason" class="request-reason">{{ request.reason }}</p>
+          <p
+            v-if="request.reason"
+            class="mx-3.5 mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+          >
+            {{ request.reason }}
+          </p>
 
-          <div class="api-pill-list">
-            <label
+          <div class="mx-3.5 mt-3 flex flex-wrap gap-2">
+            <ZCheckbox
               v-for="api in request.apis"
               :key="api"
-              class="api-pill"
-              :class="{ 'is-selected': request.selected.includes(api) }"
+              :model-value="request.selected.includes(api)"
+              :value="api"
+              :aria-label="api"
+              class="api-pill rounded-[6px] border border-solid px-2.5 py-1 transition-colors duration-150"
+              :class="
+                request.selected.includes(api)
+                  ? 'border-transparent bg-[var(--z-selection-bg)]'
+                  : 'border-[var(--z-control-border)] bg-[var(--z-control)] hover:bg-[var(--z-control-hover)]'
+              "
+              @change="togglePendingApi(request, api, $event)"
             >
-              <input v-model="request.selected" type="checkbox" :value="api" />
-              <span class="api-pill-check">
-                <svg
-                  width="10"
-                  height="10"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
-              </span>
-              <span class="api-pill-name">{{ api }}</span>
-            </label>
+              <span class="break-all font-mono text-[12px] text-[var(--z-fg)]">{{ api }}</span>
+            </ZCheckbox>
           </div>
 
-          <p class="selected-count">
+          <p class="mx-3.5 mt-2.5 mb-0 text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
             已选 {{ request.selected.length }} / {{ request.apis.length }}
           </p>
-        </article>
+        </ZCard>
       </transition-group>
     </section>
 
-    <!-- ==================== 已授权插件页签（同 MCP 服务页的插件列表） ==================== -->
-    <section v-show="activeTab === 'granted'" class="section-group">
-      <div v-if="loading" class="empty-state">加载中…</div>
+    <!-- ==================== 已授权插件页签 ==================== -->
+    <section v-show="activeTab === 'granted'" class="flex flex-1 flex-col">
+      <ZCard
+        v-if="loading"
+        padding="lg"
+        :hoverable="false"
+        class="flex min-h-[300px] flex-1 items-center justify-center text-center text-[13px] text-[var(--z-fg-secondary)]"
+      >
+        加载中…
+      </ZCard>
 
-      <div v-else-if="authorizedPlugins.length === 0" class="empty-state">
-        <p class="empty-main">暂无已授权插件</p>
-        <p class="empty-hint">插件申请获批或手动授权后会出现在这里</p>
-      </div>
+      <ZEmpty
+        v-else-if="authorizedPlugins.length === 0"
+        title="暂无已授权插件"
+        description="插件申请获批或手动授权后会出现在这里"
+        class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      />
 
-      <div v-else class="plugin-list">
-        <article
+      <div v-else class="relative flex flex-col gap-2">
+        <ZCard
           v-for="grant in authorizedPlugins"
           :key="grant.pluginName"
-          class="plugin-item grant-item"
-          :class="{ 'is-disabled': grant.disabled }"
+          role="article"
+          padding="none"
+          :hoverable="false"
+          class="overflow-hidden transition-opacity duration-150"
+          :class="{ 'is-disabled opacity-70': grant.disabled }"
           data-testid="permission-grant-card"
         >
-          <button class="plugin-head" type="button" @click="toggleExpand(grant.pluginName)">
-            <div class="plugin-left">
-              <svg
-                class="expand-icon"
-                :class="{ expanded: expandedPluginName === grant.pluginName }"
-                width="12"
-                height="12"
-                viewBox="0 0 12 12"
-                fill="none"
+          <ZCollapsible
+            :open="expandedPluginName === grant.pluginName"
+            @update:open="handleExpandChange(grant.pluginName, $event)"
+          >
+            <template #trigger="{ open }">
+              <ZButton
+                variant="ghost"
+                class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-3.5 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+                type="button"
               >
-                <path
-                  d="M4.5 2.5L8 6L4.5 9.5"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-              <AdaptiveIcon
-                v-if="grant.logo"
-                :src="grant.logo"
-                class="plugin-logo"
-                :alt="grant.pluginName"
-              />
-              <div v-else class="plugin-logo plugin-logo-fallback">
-                {{ avatarChar(grant.pluginName) }}
-              </div>
-              <div class="plugin-info">
-                <span class="plugin-name">
-                  {{ grant.pluginName }}
-                  <span v-if="grant.fullAccess" class="grant-badge is-full">完全授权</span>
-                </span>
-                <span class="plugin-meta">{{ grantMetaText(grant) }}</span>
-              </div>
-            </div>
-            <label
-              class="toggle"
-              :title="
-                grant.disabled ? '开启整个插件的高级 API 授权' : '停用整个插件的高级 API 授权'
-              "
-              @click.stop
-            >
-              <input
-                :checked="!grant.disabled"
-                :disabled="togglingPluginName === grant.pluginName"
-                type="checkbox"
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <ZIcon
+                    name="chevron-down"
+                    :size="12"
+                    :stroke-width="3"
+                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                    :class="open ? 'rotate-0' : '-rotate-90'"
+                  />
+                  <ZAdaptiveIcon
+                    v-if="grant.logo"
+                    :src="grant.logo"
+                    class="size-7 shrink-0 rounded-[6px] object-cover"
+                    :alt="grant.pluginName"
+                  />
+                  <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
+                    {{ avatarChar(grant.pluginName) }}
+                  </ZIconBox>
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
+                    >
+                      {{ grant.pluginName }}
+                      <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
+                    </span>
+                    <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                      {{ grantMetaText(grant) }}
+                    </span>
+                  </div>
+                </div>
+              </ZButton>
+            </template>
+
+            <template #trigger-aside>
+              <ZSwitch
                 data-testid="grant-toggle"
+                size="sm"
+                :model-value="!grant.disabled"
+                :disabled="togglingPluginName === grant.pluginName"
+                :aria-label="
+                  grant.disabled ? '开启整个插件的高级 API 授权' : '停用整个插件的高级 API 授权'
+                "
+                class="disabled:opacity-[0.45]"
                 @change="handleToggleGrantAuthorization(grant, $event)"
               />
-              <span class="toggle-slider"></span>
-            </label>
-          </button>
+            </template>
 
-          <!-- 展开区：高度受限 + 内部滚动，避免 API 过多撑高页面 -->
-          <div class="plugin-body" :class="{ open: expandedPluginName === grant.pluginName }">
-            <div class="plugin-body-clip">
-              <div class="plugin-body-scroll">
-                <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
-                <p v-if="grant.fullAccess" class="grant-note">
-                  已授予全部高级 API；移除任一权限后将转为按通道授权。
-                </p>
+            <!-- 展开区：高度受限 + 内部滚动，避免 API 过多撑高页面 -->
+            <div
+              class="flex flex-col gap-3 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
+            >
+              <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
+              <p
+                v-if="grant.fullAccess"
+                class="m-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+              >
+                已授予全部高级 API；移除任一权限后将转为按通道授权。
+              </p>
 
-                <div class="api-tag-list">
-                  <span v-for="api in grant.apis" :key="api" class="api-tag">
-                    <span class="api-tag-dot"></span>
+              <div class="relative">
+                <div
+                  class="api-tag-list -m-1 flex max-h-[240px] flex-wrap content-start gap-1.5 overflow-y-auto p-1"
+                  :class="grant.apis.length > 20 && 'pb-5'"
+                >
+                  <span
+                    v-for="api in grant.apis"
+                    :key="api"
+                    class="api-tag inline-flex items-center gap-1.5 rounded-[6px] border border-solid border-[var(--success-border)] bg-[var(--success-light-bg)] px-2 py-0.5 font-mono text-[12px] text-[var(--z-fg)]"
+                  >
+                    <span class="size-1.5 shrink-0 rounded-full bg-[var(--z-success)]" />
                     {{ api }}
-                    <button
-                      class="api-tag-remove"
-                      title="移除该 API 授权"
-                      @click="handleRemoveGrantedApi(grant.pluginName, api)"
-                    >
-                      <svg
-                        width="9"
-                        height="9"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="3"
-                        stroke-linecap="round"
+                    <ZTooltip content="移除该 API 授权">
+                      <ZButton
+                        variant="ghost"
+                        class="api-tag-remove ml-0.5 !size-[15px] !rounded-full !border-0 !bg-transparent !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger)] hover:!text-white"
+                        aria-label="移除该 API 授权"
+                        @click="handleRemoveGrantedApi(grant.pluginName, api)"
                       >
-                        <path d="M18 6L6 18M6 6l12 12" />
-                      </svg>
-                    </button>
+                        <ZIcon name="close" :size="9" :stroke-width="3" />
+                      </ZButton>
+                    </ZTooltip>
                   </span>
                 </div>
+                <div
+                  v-if="grant.apis.length > 20"
+                  class="api-tag-scroll-fade pointer-events-none absolute inset-x-0 bottom-0 h-5"
+                  aria-hidden="true"
+                />
+              </div>
 
-                <div class="grant-add-row">
-                  <!-- 完全授权插件已持有全部通道，无可补录项，仅保留移除入口 -->
-                  <template v-if="availableOptionsFor(grant.pluginName).length > 0">
-                    <Select
-                      v-model="addApiSelections[grant.pluginName]"
-                      :options="availableOptionsFor(grant.pluginName)"
-                      multiple
-                      size="small"
-                      placeholder="选择要追加的 API"
-                      class="grant-add-select"
-                    />
-                    <button class="btn btn-sm" @click="handleAddGrantedApi(grant.pluginName)">
-                      追加
-                    </button>
-                  </template>
-                  <button
-                    class="btn btn-sm btn-danger"
-                    :class="{ 'is-alone': availableOptionsFor(grant.pluginName).length === 0 }"
-                    data-testid="grant-remove-all"
-                    @click="handleRemoveAllGrants(grant.pluginName)"
-                  >
-                    移除全部
-                  </button>
-                </div>
+              <div class="grant-add-row flex items-center gap-2">
+                <!-- 完全授权插件已持有全部通道，无可补录项，仅保留移除入口 -->
+                <template v-if="availableOptionsFor(grant.pluginName).length > 0">
+                  <ZMultiSelect
+                    v-model="addApiSelections[grant.pluginName]"
+                    :options="availableOptionsFor(grant.pluginName)"
+                    size="md"
+                    mono
+                    placeholder="选择要追加的 API"
+                    class="min-w-0 flex-1"
+                  />
+                  <ZButton @click="handleAddGrantedApi(grant.pluginName)">追加</ZButton>
+                </template>
+                <ZButton
+                  variant="danger"
+                  :class="{ 'ml-auto': availableOptionsFor(grant.pluginName).length === 0 }"
+                  data-testid="grant-remove-all"
+                  @click="handleRemoveAllGrants(grant.pluginName)"
+                >
+                  移除全部
+                </ZButton>
               </div>
             </div>
-          </div>
-        </article>
+          </ZCollapsible>
+        </ZCard>
       </div>
     </section>
 
@@ -791,334 +869,65 @@ onUnmounted(() => {
       max-width="460px"
       @close="closeManualDialog"
     >
-      <div class="manual-form">
-        <label class="manual-field">
-          <span class="manual-label">插件 name</span>
-          <input
+      <div class="flex flex-col gap-3.5">
+        <label class="flex flex-col gap-1.5">
+          <span class="text-[12px] font-medium text-[var(--z-fg-secondary)]">插件 name</span>
+          <ZInput
             v-model="manualPluginName"
-            type="text"
-            class="input manual-plugin-input"
-            placeholder="输入插件 name"
             data-testid="manual-plugin-name"
+            type="text"
+            class="box-border font-mono text-[12.5px]"
+            placeholder="输入插件 name"
           />
         </label>
-        <label class="manual-field">
-          <span class="manual-label">授权 API</span>
-          <Select
+        <div class="flex flex-col gap-1.5">
+          <span class="text-[12px] font-medium text-[var(--z-fg-secondary)]">授权 API</span>
+          <ZMultiSelect
             v-model="manualSelectedApis"
             :options="manualApiOptions"
-            multiple
-            size="medium"
+            size="md"
+            mono
             :max-tag-count="1"
             :disabled="manualFullAccess"
             placeholder="选择要授权的 API"
-            class="manual-api-select"
+            class="w-full"
           />
-        </label>
-        <div class="manual-full-row">
-          <span class="manual-full-title">授予全部高级 API</span>
-          <label class="toggle">
-            <input v-model="manualFullAccess" type="checkbox" data-testid="manual-full-access" />
-            <span class="toggle-slider"></span>
-          </label>
+        </div>
+        <div
+          class="flex items-center justify-between gap-3 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2.5"
+        >
+          <span class="text-[13px] font-medium text-[var(--z-fg)]">授予全部高级 API</span>
+          <ZSwitch
+            v-model="manualFullAccess"
+            data-testid="manual-full-access"
+            aria-label="授予全部高级 API"
+          />
         </div>
       </div>
       <template #footer>
-        <button class="btn" @click="closeManualDialog">取消</button>
-        <button class="btn btn-solid" data-testid="manual-add-grant" @click="handleManualAddGrant">
+        <ZButton @click="closeManualDialog">取消</ZButton>
+        <ZButton variant="solid" data-testid="manual-add-grant" @click="handleManualAddGrant">
           添加授权
-        </button>
+        </ZButton>
       </template>
     </BaseDialog>
-  </div>
+  </ZPageShell>
 </template>
 
 <style scoped>
-/* ==================== 页面容器（与通用设置等页面一致：占满高度 + 内边距 + 纵向滚动） ==================== */
-.content-panel {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
+.api-tag-scroll-fade {
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--z-surface) 88%, transparent) 100%
+  );
 }
 
-/* ==================== 页头（标题 + 描述，同 MCP 服务页） ==================== */
-.section-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin: 0 0 8px 0;
-}
-
-.section-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0 0 20px 0;
-  line-height: 1.6;
-}
-
-/* ==================== 页签行（同已安装插件页 panel-header / tab-group） ==================== */
-.panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.tab-count {
-  font-size: 11px;
-  padding: 2px 6px;
-  background: var(--control-bg);
-  border-radius: 10px;
-  min-width: 18px;
-  text-align: center;
-}
-
-.tab-btn.active .tab-count {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-/* 待审数量使用危险色徽章，提示需要处理 */
-.tab-count.tab-count-danger,
-.tab-btn.active .tab-count.tab-count-danger {
-  background: var(--danger-color, #ef4444);
-  color: #fff;
-}
-
-/* ==================== 区块分组（上边框 + 留白分隔） ==================== */
-.section-group {
-  margin-top: 20px;
-}
-
-/* ==================== 卡片列表（同 MCP 服务页 plugin-list / plugin-item） ==================== */
-.plugin-list {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.plugin-item {
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  background: var(--card-bg);
-  overflow: hidden;
-}
-
-/* 停用授权的插件整体弱化 */
-.plugin-item.is-disabled {
-  opacity: 0.72;
-}
-
-/* 内置插件开关锁定态：降透明并去掉手型，与可交互开关形成视觉区分 */
-.toggle input:disabled + .toggle-slider {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.plugin-head {
-  width: 100%;
-  padding: 12px 14px;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.request-item .plugin-head {
-  cursor: default;
-}
-
-.plugin-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.expand-icon {
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  transition: transform 0.2s ease;
-}
-
-.expand-icon.expanded {
-  transform: rotate(90deg);
-}
-
-.plugin-logo {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.plugin-logo-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--hover-bg);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  user-select: none;
-}
-
-.plugin-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.plugin-name {
-  color: var(--text-color);
-  font-size: 14px;
-  font-weight: 500;
-  word-break: break-all;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.plugin-meta {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-/* 授权类型徽章 */
-.grant-badge {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 1px 6px;
-  border-radius: 4px;
-  line-height: 1.5;
-  flex-shrink: 0;
-}
-
-.grant-badge.is-full {
-  color: var(--warning-color);
-  background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warning-color) 30%, transparent);
-}
-
-/* ==================== 展开区（grid 动画 + 高度受限内部滚动） ==================== */
-.plugin-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.25s ease;
-}
-
-.plugin-body.open {
-  grid-template-rows: 1fr;
-}
-
-.plugin-body-clip {
-  overflow: hidden;
-  min-height: 0;
-}
-
-.plugin-body-scroll {
-  padding: 12px 14px 14px;
-  border-top: 1px solid var(--divider-color);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.grant-note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-/* 申请理由：弱化展示在灰底块中 */
-.request-reason {
-  margin: 10px 0 0;
-  padding: 10px 12px;
-  background: var(--hover-bg);
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.request-item {
-  padding-bottom: 12px;
-}
-
-.request-item .plugin-head {
-  padding-bottom: 0;
-}
-
-.request-item .api-pill-list,
-.request-item .selected-count {
-  margin-right: 14px;
-  margin-left: 14px;
-}
-
-.request-reason {
-  margin-right: 14px;
-  margin-left: 14px;
-}
-
-/* 卡片进出场：离场脱离文档流并配合 move 过渡，实现列表平滑重排 */
 .card-enter-active,
 .card-leave-active {
   transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
+    opacity 0.22s ease,
+    transform 0.22s ease;
 }
 
 .card-leave-active {
@@ -1128,7 +937,7 @@ onUnmounted(() => {
 }
 
 .card-move {
-  transition: transform 0.3s ease;
+  transition: transform 0.26s ease;
 }
 
 .card-enter-from,
@@ -1137,230 +946,10 @@ onUnmounted(() => {
   transform: translateY(-6px);
 }
 
-/* ==================== 申请 API 胶囊（可勾选通道） ==================== */
-.api-pill-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.api-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--hover-bg);
-  cursor: pointer;
-  user-select: none;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
-}
-
-.api-pill:hover {
-  border-color: var(--divider-color);
-}
-
-/* 原生 checkbox 视觉隐藏但保留可编程点击（v-model 正常工作） */
-.api-pill input[type='checkbox'] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-/* 键盘聚焦胶囊时的可视焦点环 */
-.api-pill:has(input:focus-visible) {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light-bg);
-}
-
-.api-pill-check {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 1.5px solid var(--control-border, rgba(0, 0, 0, 0.25));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: transparent;
-  flex-shrink: 0;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.api-pill-name {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  word-break: break-all;
-}
-
-.api-pill.is-selected {
-  background: var(--active-bg);
-  border-color: color-mix(in srgb, var(--primary-color), transparent 40%);
-}
-
-.api-pill.is-selected .api-pill-check {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
-  color: var(--text-on-primary, #fff);
-}
-
-.selected-count {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ==================== 已授权通道标签 ==================== */
-/* 标签列表自身滚动：通道过多时在列表内滚动，底部追加 / 移除按钮始终可见 */
-.api-tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 7px;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.api-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--success-border, #a7f3d0);
-  background: var(--success-light-bg, #ecfdf5);
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  transition: border-color 0.15s ease;
-}
-
-.api-tag-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-color);
-  flex-shrink: 0;
-}
-
-.api-tag-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 0;
-  margin-left: 2px;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
-}
-
-.api-tag-remove:hover {
-  background: var(--danger-color);
-  color: #fff;
-}
-
-.grant-add-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* 完全授权插件无可补录项时，「移除全部」单独靠右对齐 */
-.grant-add-row .is-alone {
-  margin-left: auto;
-}
-
-.grant-add-select {
-  flex: 1;
-  min-width: 0;
-}
-
-/* ==================== 手动授权弹窗表单 ==================== */
-.manual-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.manual-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.manual-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-/* 与 medium Select（min-height 34px）保持一致的输入高度 */
-.manual-plugin-input {
-  height: 34px;
-  box-sizing: border-box;
-  padding: 0 12px;
-}
-
-.manual-api-select {
-  width: 100%;
-}
-
-/* 完全授权开关行：左侧标题，右侧开关（同设置页 setting-item 布局） */
-.manual-full-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  background: var(--hover-bg);
-  border-radius: 6px;
-}
-
-.manual-full-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-/* ==================== 空状态（同 MCP 服务页） ==================== */
-.empty-state {
-  padding: 20px;
-  border-radius: 8px;
-  background: var(--hover-bg);
-  color: var(--text-secondary);
-  text-align: center;
-  font-size: 13px;
-}
-
-.empty-state .empty-main {
-  margin: 0;
-}
-
-.empty-state .empty-hint {
-  margin: 4px 0 0;
-  font-size: 12px;
-  opacity: 0.75;
-}
-
-/* 弱化动效偏好：关闭列表过渡动画 */
 @media (prefers-reduced-motion: reduce) {
   .card-enter-active,
   .card-leave-active,
-  .card-move,
-  .plugin-body {
+  .card-move {
     transition: none;
   }
 }

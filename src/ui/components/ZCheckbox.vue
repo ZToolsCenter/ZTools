@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { type HTMLAttributes } from 'vue'
+import { CheckboxIndicator, CheckboxRoot } from 'reka-ui'
+import { Check } from 'lucide-vue-next'
+import { cn } from '../utils/cn'
+
+const props = withDefaults(
+  defineProps<{
+    modelValue?: boolean
+    disabled?: boolean
+    label?: string
+    ariaLabel?: string
+    id?: string
+    name?: string
+    value?: string
+    class?: HTMLAttributes['class']
+  }>(),
+  {
+    modelValue: false,
+    disabled: false
+  }
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+  change: [value: boolean]
+}>()
+
+/**
+ * 同步 Reka UI 复选框状态并派发受控更新与 change 事件。
+ *
+ * @param value 复选框最新勾选状态。
+ * @returns 无返回值。
+ */
+function handleUpdate(value: boolean | 'indeterminate'): void {
+  // 规范化布尔值并同步通知 v-model 与组件 change 监听方。
+  const next = value === true
+  emit('update:modelValue', next)
+  emit('change', next)
+}
+
+/**
+ * 点击右侧文本标签时切换复选框状态。
+ *
+ * @returns 无返回值。
+ */
+function handleLabelClick(): void {
+  // 禁用态阻止切换，避免误改表单值。
+  if (props.disabled) return
+  handleUpdate(!props.modelValue)
+}
+</script>
+
+<template>
+  <span
+    :class="
+      cn(
+        'inline-flex items-center gap-2 select-none',
+        disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer',
+        props.class
+      )
+    "
+  >
+    <span class="relative inline-flex shrink-0 items-center">
+      <CheckboxRoot
+        :id="id"
+        :name="name"
+        :value="value"
+        :model-value="modelValue"
+        :disabled="disabled"
+        :aria-label="ariaLabel || label"
+        class="appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-accent-fg)] shadow-[var(--z-control-shadow)] outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:bg-[var(--z-accent)] data-[state=checked]:border-[var(--z-accent)] data-[state=checked]:hover:enabled:bg-[var(--z-accent-hover)] data-[state=checked]:hover:enabled:border-[var(--z-accent-hover)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed"
+        @update:model-value="handleUpdate"
+      >
+        <CheckboxIndicator class="inline-flex items-center justify-center text-current">
+          <Check class="size-3" :stroke-width="2.75" />
+        </CheckboxIndicator>
+      </CheckboxRoot>
+    </span>
+    <span
+      v-if="label || $slots.default"
+      class="min-w-0 flex-1 text-[13px] leading-[1.4] text-[var(--z-fg)]"
+      @click="handleLabelClick"
+    >
+      <slot>{{ label }}</slot>
+    </span>
+  </span>
+</template>

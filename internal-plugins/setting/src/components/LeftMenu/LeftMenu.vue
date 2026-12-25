@@ -8,9 +8,10 @@ import {
   notifyAccountChanged,
   promptDefaultDataImportAfterLogin
 } from '@/composables/useZToolsAccount'
-import { MenuRouterItemType } from '@/router'
+import type { MenuRouterItemType } from '@/router'
 import { computed, onBeforeUnmount, onMounted, ref, type ObjectDirective } from 'vue'
 import { useEventListener } from '@vueuse/core'
+import { vImgFade, ZButton, ZIcon, ZTooltip } from '@ui'
 import { useAccountProfile, useNotificationCenter } from '@/composables'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -20,11 +21,53 @@ const { success, error, warning, confirm } = useToast()
 const { unreadCount, unreadLabel } = useNotificationCenter()
 const { state: accountProfile, refresh: refreshAccountProfile } = useAccountProfile()
 
-const menuRoutes = ref<MenuRouterItemType[]>([] as MenuRouterItemType[])
+const menuRoutes = ref<MenuRouterItemType[]>([])
 const loginVisible = ref(false)
 const loggingIn = ref(false)
 const loginUsername = ref('')
 let stopSyncStatusListener: (() => void) | null = null
+
+const MENU_GROUP_DEFINITIONS = [
+  { key: 'common', title: '常用' },
+  { key: 'extensions', title: '扩展与 AI' },
+  { key: 'system', title: '系统与数据' }
+] as const
+
+type MenuGroupKey = (typeof MENU_GROUP_DEFINITIONS)[number]['key']
+
+interface MenuGroupSection {
+  key: MenuGroupKey
+  title: string
+  items: MenuRouterItemType[]
+}
+
+/**
+ * 按菜单元信息将一级路由归类到侧边栏轻分组。
+ *
+ * @param routes 已加载的一级菜单路由列表。
+ * @returns 按固定展示顺序排列且非空的菜单分组列表。
+ */
+function buildMenuGroups(routes: MenuRouterItemType[]): MenuGroupSection[] {
+  // 按预定义分组桶收集路由，未显式声明分组的入口归入系统区。
+  const buckets = new Map<MenuGroupKey, MenuRouterItemType[]>(
+    MENU_GROUP_DEFINITIONS.map((group) => [group.key, []])
+  )
+
+  for (const item of routes) {
+    const groupKey = item.meta?.menu?.group ?? 'system'
+    const bucket = buckets.get(groupKey) ?? buckets.get('system')
+    bucket?.push(item)
+  }
+
+  // 过滤空分组，保证侧边栏不会出现无子项的孤立眉标。
+  return MENU_GROUP_DEFINITIONS.map((group) => ({
+    key: group.key,
+    title: group.title,
+    items: buckets.get(group.key) ?? []
+  })).filter((section) => section.items.length > 0)
+}
+
+const groupedMenuRoutes = computed(() => buildMenuGroups(menuRoutes.value))
 
 const loggedIn = computed(() => accountProfile.loggedIn)
 const avatar = computed(() => accountProfile.avatarUrl || defaultAvatar)
@@ -108,15 +151,20 @@ useEventListener(window, 'blur', () => {
 
 /**
  * 切换右侧设置页面。
- * @param item 要切换到的菜单路由项
- * @returns 无返回值
+ *
+ * @param item 要切换到的菜单路由项。
+ * @returns 无返回值。
  */
 const setActiveMenu = (item: MenuRouterItemType): void => {
   // 菜单导航直接替换右侧路由内容。
-  router.replace({ name: item.name })
+  void router.replace({ name: item.name })
 }
 
-// 自动加载路由
+/**
+ * 从 Vue Router 收集一级菜单路由。
+ *
+ * @returns 无返回值。
+ */
 const autoLoadRouter = (): void => {
   menuRoutes.value = router
     .getRoutes()
@@ -145,7 +193,8 @@ onBeforeUnmount(() => {
 
 /**
  * 响应账号会话或资料变化并强制刷新共享状态。
- * @returns 无返回值
+ *
+ * @returns 无返回值。
  */
 function handleAccountChanged(): void {
   void loadAccount(true)
@@ -153,40 +202,47 @@ function handleAccountChanged(): void {
 
 /**
  * 刷新共享账号资料，并在登录态失效时退出个人中心。
- * @param force 是否废弃正在执行的刷新并重新请求服务端
- * @returns 刷新完成后结束的 Promise
+ *
+ * @param force 是否废弃正在执行的刷新并重新请求服务端。
+ * @returns 刷新完成后结束的 Promise。
  */
 async function loadAccount(force: boolean = false): Promise<void> {
   await refreshAccountProfile({ force })
   loginUsername.value = accountProfile.uid
   if (!accountProfile.loggedIn && route.name === 'Account') {
-    // 登录态失效后离开账号页面，避免继续展示过期账号信息。
     await router.replace({ name: 'GeneralSetting' })
   }
 }
 
 /**
  * 根据当前登录状态打开个人中心路由或登录对话框。
- * @returns 无返回值
+ *
+ * @returns 无返回值。
  */
 function openAccount(): void {
   if (loggedIn.value) {
-    // 已登录账号直接切换右侧路由内容，不创建覆盖层。
     void router.replace({ name: 'Account' })
   } else {
-    // 未登录时仍需通过对话框完成账号认证。
     loginVisible.value = true
   }
 }
 
 /**
  * 打开设置插件内的消息中心。
+ *
  * @returns 无返回值。
  */
 function openNotifications(): void {
   void router.replace({ name: 'Notifications' })
 }
 
+/**
+ * 提交账号密码登录并同步本机数据。
+ *
+ * @param payload 登录凭证与验证码参数。
+ * @param controls 可选弹窗回调控制器。
+ * @returns 登录流程结束后的 Promise。
+ */
 async function submitLogin(
   payload: { username: string; password: string; captchaVerifyParam?: string },
   controls?: { resolve: () => void; reject: (error: unknown) => void }
@@ -215,6 +271,7 @@ async function submitLogin(
 
 /**
  * 把第三方登录结果保存为本机的官方账号会话。
+ *
  * @param data Server 签发的 ZTools 会话。
  * @param provider 用于提示的授权服务名称。
  * @returns 会话保存与账号资料刷新完成后的 Promise。
@@ -225,7 +282,6 @@ async function handleOAuthLoginSuccess(
 ): Promise<void> {
   loggingIn.value = true
   try {
-    // 使用现有账号入口激活登录和本机同步配置。
     const saved = await window.ztools.internal.accountSaveSession({
       token: data.token,
       refreshToken: data.refreshToken,
@@ -233,19 +289,11 @@ async function handleOAuthLoginSuccess(
     })
     if (!saved.success) throw new Error(saved.error || '保存官方账号失败')
 
-    // 关闭登录对话框
     loginVisible.value = false
     loginUsername.value = data.username
-
-    // 显示成功提示
     success(`${provider} 登录成功！欢迎${data.isNew ? '注册' : '回来'}，${data.username}`)
-
-    // 触发账号变更事件
     notifyAccountChanged()
-
     await promptDefaultDataImportAfterLogin({ confirm, success, error })
-
-    // 加载账号信息
     await loadAccount()
   } catch (err: any) {
     console.error(`[${provider} Login] 保存配置失败:`, err)
@@ -258,50 +306,71 @@ async function handleOAuthLoginSuccess(
 
 <template>
   <!-- 左侧菜单 -->
-  <div class="settings-sidebar">
+  <nav class="settings-sidebar" aria-label="设置导航">
     <div class="menu-list">
       <div
-        v-for="menuRoute in menuRoutes"
-        :key="menuRoute.name"
-        v-ripple
-        class="menu-item"
-        :class="{ active: route.name === menuRoute.name }"
-        @click="setActiveMenu(menuRoute)"
+        v-for="(group, groupIndex) in groupedMenuRoutes"
+        :key="group.key"
+        class="menu-group"
+        :class="{ 'is-first': groupIndex === 0 }"
       >
-        <div :class="menuRoute.meta?.menu?.icon ?? ''" class="menu-icon" style="font-size: 18px" />
-        <span class="menu-label">{{ menuRoute.meta?.menu?.label ?? '' }}</span>
+        <div class="menu-group-title">{{ group.title }}</div>
+        <div class="menu-group-items">
+          <ZButton
+            v-for="menuRoute in group.items"
+            :key="menuRoute.name"
+            v-ripple
+            variant="ghost"
+            class="menu-item h-[31px] w-full justify-start gap-[10px] rounded-[7px] px-[10px] py-0 font-normal text-[var(--z-fg)] active:enabled:scale-100"
+            :class="{ active: route.name === menuRoute.name }"
+            :aria-current="route.name === menuRoute.name ? 'page' : undefined"
+            @click="setActiveMenu(menuRoute)"
+          >
+            <ZIcon
+              :name="menuRoute.meta?.menu?.icon ?? ''"
+              class="menu-icon"
+              :size="16"
+              :stroke-width="1.85"
+            />
+            <span class="menu-label">{{ menuRoute.meta?.menu?.label ?? '' }}</span>
+          </ZButton>
+        </div>
       </div>
     </div>
 
-    <div
-      class="sidebar-footer"
-      :class="{ active: route.name === 'Account' || route.name === 'Notifications' }"
-    >
-      <button
-        class="account-dock"
-        :class="{ active: route.name === 'Account' }"
-        type="button"
-        @click="openAccount"
+    <div class="sidebar-footer-section">
+      <div
+        class="sidebar-footer"
+        :class="{ active: route.name === 'Account' || route.name === 'Notifications' }"
       >
-        <img v-if="loggedIn" class="account-avatar" :src="avatar" alt="" />
-        <div v-else class="account-avatar account-placeholder">
-          <div class="i-z-cloud" />
-        </div>
-        <div class="account-info">
-          <strong>{{ loggedIn ? displayName : '注册/登录 ZTools' }}</strong>
-          <span>{{ loggedIn ? '查看个人中心' : '同步数据与评论互动' }}</span>
-        </div>
-      </button>
-      <button
-        class="notification-dock"
-        :class="{ active: route.name === 'Notifications' }"
-        type="button"
-        title="消息中心"
-        @click="openNotifications"
-      >
-        <div class="i-z-bell" />
-        <span v-if="unreadCount > 0" class="notification-badge">{{ unreadLabel }}</span>
-      </button>
+        <ZButton
+          variant="ghost"
+          class="account-dock grid h-auto min-w-0 flex-1 shrink justify-start gap-[7px] rounded-[7px] border-0 p-1 text-left font-normal whitespace-normal text-[var(--z-fg)] hover:enabled:bg-transparent active:enabled:scale-100 active:enabled:bg-transparent"
+          :class="{ active: route.name === 'Account' }"
+          @click="openAccount"
+        >
+          <img v-if="loggedIn" v-img-fade class="account-avatar" :src="avatar" alt="" />
+          <div v-else class="account-avatar account-placeholder">
+            <ZIcon name="cloud" :size="14" :stroke-width="1.85" />
+          </div>
+          <div class="account-info">
+            <strong>{{ loggedIn ? displayName : '注册/登录 ZTools' }}</strong>
+            <span>{{ loggedIn ? '查看个人中心' : '同步数据与评论互动' }}</span>
+          </div>
+        </ZButton>
+        <ZTooltip content="消息中心">
+          <ZButton
+            variant="ghost"
+            class="notification-dock h-[30px] w-[28px] rounded-[7px] border-0 p-0 active:enabled:scale-100"
+            :class="{ active: route.name === 'Notifications' }"
+            aria-label="消息中心"
+            @click="openNotifications"
+          >
+            <ZIcon name="bell" :size="15" :stroke-width="1.85" />
+            <span v-if="unreadCount > 0" class="notification-badge">{{ unreadLabel }}</span>
+          </ZButton>
+        </ZTooltip>
+      </div>
     </div>
 
     <AccountLoginDialog
@@ -311,7 +380,7 @@ async function handleOAuthLoginSuccess(
       @submit="submitLogin"
       @oauth-login-success="handleOAuthLoginSuccess"
     />
-  </div>
+  </nav>
 </template>
 
 <style scoped>
@@ -324,16 +393,17 @@ async function handleOAuthLoginSuccess(
   height: 100%;
   padding-right: 1px;
   min-height: 0;
+  user-select: none;
 }
 
 .settings-sidebar::after {
   content: '';
   position: absolute;
-  top: 30px;
+  top: 16px;
   right: 0;
-  bottom: 30px;
+  bottom: 16px;
   width: 1px;
-  background: linear-gradient(transparent, var(--divider-color) 10% 90%, transparent);
+  background: linear-gradient(transparent, var(--z-divider) 12% 88%, transparent);
   pointer-events: none;
 }
 
@@ -341,22 +411,108 @@ async function handleOAuthLoginSuccess(
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: 10px;
-  padding: 8px;
+  padding: 8px 4px 10px 8px;
+}
+
+/* 侧栏滚动条默认透明，仅在指针悬停列表时显现，避免紧贴右侧分割线出现永久双竖线。 */
+.menu-list::-webkit-scrollbar-thumb {
+  background-color: transparent !important;
+}
+
+.menu-list:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.16) !important;
+}
+
+.menu-list:hover::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 0, 0, 0.28) !important;
+}
+
+.menu-list:hover::-webkit-scrollbar-thumb:active {
+  background-color: rgba(0, 0, 0, 0.4) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  .menu-list:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.18) !important;
+  }
+
+  .menu-list:hover::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.32) !important;
+  }
+
+  .menu-list:hover::-webkit-scrollbar-thumb:active {
+    background-color: rgba(255, 255, 255, 0.46) !important;
+  }
+}
+
+.menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-group-title {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  color: color-mix(in srgb, var(--z-fg-secondary) 75%, transparent);
+}
+
+.menu-group.is-first .menu-group-title {
+  padding-top: 4px;
+}
+
+.menu-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .menu-item {
   position: relative;
   isolation: isolate;
+  width: 100%;
+  height: 31px;
   display: flex;
   align-items: center;
-  padding: 10px 12px;
+  justify-content: flex-start;
+  padding: 0 10px;
   gap: 10px;
-  margin-bottom: 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--z-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1;
+  text-align: left;
   cursor: pointer;
-  transition: all 0.2s;
-  color: var(--text-color);
-  border-radius: 8px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+.menu-item:focus-visible {
+  outline: none;
+  border-color: var(--z-accent-border);
+  box-shadow: 0 0 0 2px var(--z-accent-ring);
+}
+
+.menu-icon {
+  flex-shrink: 0;
+  color: var(--z-fg-secondary);
+  transition: color 150ms ease;
+}
+
+.menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 指令创建的装饰层位于菜单背景和内容之间，沿用菜单项圆角。 */
@@ -377,9 +533,9 @@ async function handleOAuthLoginSuccess(
   width: var(--ripple-size);
   height: var(--ripple-size);
   border-radius: 50%;
-  background: var(--primary-color);
-  opacity: 0.14;
-  animation: menu-ripple-expand 450ms cubic-bezier(0.4, 0, 0.2, 1);
+  background: currentColor;
+  opacity: 0.08;
+  animation: menu-ripple-expand 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes menu-ripple-expand {
@@ -391,143 +547,186 @@ async function handleOAuthLoginSuccess(
   }
 }
 
-.menu-item:last-child {
-  margin-bottom: 0;
+.menu-item:hover:not(.active) {
+  background: var(--z-control-hover);
 }
 
-.menu-item:hover {
-  background: var(--hover-bg);
+.menu-item:hover:not(.active) .menu-icon {
+  color: var(--z-fg);
 }
 
-.menu-item.active,
-.sidebar-footer.active {
-  background-color: rgb(from var(--active-bg) r g b / min(alpha, 0.8));
-}
-
+/* 激活项统一使用与主页一致的无描边柔光选中填充与左侧主题色细指示条。 */
 .menu-item.active {
-  color: var(--primary-color);
+  background: var(--z-selection-bg);
+  color: var(--z-fg);
   font-weight: 500;
 }
 
-.account-dock {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-color);
-  cursor: pointer;
-  padding: 10px;
-  text-align: left;
-  transition: all 0.2s;
+.menu-item.active .menu-icon {
+  color: var(--z-accent);
+}
+
+.menu-item.active::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--z-accent);
+  pointer-events: none;
+}
+
+/* 底部账号与消息停靠区 */
+.sidebar-footer-section {
+  padding: 6px;
+  border-top: 1px solid var(--z-divider);
 }
 
 .sidebar-footer {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 8px 8px;
-  border-radius: 8px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .sidebar-footer:not(.active):hover {
-  background: var(--hover-bg);
+  background: var(--z-surface-hover);
 }
 
-.notification-dock {
-  position: relative;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  display: inline-flex;
+.sidebar-footer.active {
+  background: var(--z-selection-bg);
+}
+
+.account-dock {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--z-fg);
   cursor: pointer;
-  font-size: 18px;
+  padding: 4px;
+  text-align: left;
+  transition: background-color 150ms ease;
 }
 
-.notification-dock:hover {
-  background: transparent;
-  color: var(--text-color);
-}
-
-.notification-dock.active {
-  background: transparent;
-  color: var(--primary-color);
-}
-
-.notification-badge {
-  position: absolute;
-  top: 1px;
-  right: 0;
-  min-width: 15px;
-  height: 15px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid var(--bg-color);
-  border-radius: 8px;
-  background: #ef4444;
-  color: white;
-  padding: 0 3px;
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.account-dock:hover {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--primary-color) 35%, var(--divider-color));
-}
-
-.account-dock.active {
-  background: transparent;
-  color: var(--primary-color);
+.account-dock:focus-visible,
+.notification-dock:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--z-accent-ring);
 }
 
 .account-avatar {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--hover-bg);
+  border: 1px solid var(--z-control-border);
+  background: var(--z-control);
 }
 
 .account-placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--primary-color);
-  font-size: 18px;
+  color: var(--z-fg-secondary);
 }
 
 .account-info {
   min-width: 0;
   display: grid;
-  gap: 2px;
+  gap: 1px;
 }
 
 .account-info strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--z-fg);
 }
 
 .account-info span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--z-fg-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.notification-dock {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--z-fg-secondary);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.notification-dock:hover {
+  background: var(--z-control-hover);
+  color: var(--z-fg);
+}
+
+.notification-dock.active {
+  background: var(--z-selection-bg);
+  color: var(--z-accent);
+}
+
+.notification-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 15px;
+  height: 15px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--z-surface);
+  border-radius: 9999px;
+  background: var(--z-danger);
+  color: #ffffff;
+  padding: 0 3px;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-item,
+  .menu-icon,
+  .sidebar-footer,
+  .account-dock,
+  .notification-dock {
+    transition: none;
+  }
 }
 </style>

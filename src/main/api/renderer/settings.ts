@@ -24,7 +24,7 @@ import databaseAPI from '../shared/database'
 import { normalizeCompactMainWindowHeader } from '../../../shared/mainWindowLayout'
 import { toElectronAccelerator } from '../../../shared/shortcut'
 import detachedWindowManager from '../../core/detachedWindowManager'
-import { applyHostWindowOpacity } from '../../utils/windowMaterial'
+import { applyHostWindowOpacity, syncAllHostWindowOpacity } from '../../utils/windowMaterial'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -303,9 +303,12 @@ export class SettingsAPI extends MainWindowClient {
       this.setCompactMainWindowHeader(data?.compactMainWindowHeader === true)
 
       if (data) {
-        // 保留已保存的不透明度，但不改变亚克力窗口的合成样式。
-        if (data.opacity !== undefined && applyHostWindowOpacity(this.mainWindow, data.opacity)) {
-          console.log('[Settings] 启动时应用透明度设置:', data.opacity)
+        // 恢复主窗口和共享宿主窗口的不透明度，保留亚克力合成样式。
+        if (data.opacity !== undefined) {
+          syncAllHostWindowOpacity(data.opacity)
+          if (applyHostWindowOpacity(this.mainWindow, data.opacity)) {
+            console.log('[Settings] 启动时应用透明度设置:', data.opacity)
+          }
         }
         // 应用快捷键设置
         if (data.hotkey) {

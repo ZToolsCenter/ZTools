@@ -1,4 +1,18 @@
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import {
+  ZBadge,
+  ZButton,
+  ZEmpty,
+  ZIcon,
+  ZInput,
+  ZPageShell,
+  ZSwitch,
+  ZTabs,
+  type ZBadgeTone,
+  type ZTabItem
+} from '@ui'
+import { Terminal } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 interface LogEntry {
@@ -17,23 +31,69 @@ const paused = ref(false)
 const autoScroll = ref(true)
 const searchText = ref('')
 const allLogs = ref<LogEntry[]>([])
-const activeLevels = ref(new Set(['error', 'warn', 'info', 'debug', 'verbose']))
+const activeLevel = ref<'all' | 'error' | 'warn' | 'info' | 'debug' | 'verbose'>('all')
 
 const levelOptions = [
+  { key: 'all', label: 'ALL' },
   { key: 'error', label: 'ERROR' },
   { key: 'warn', label: 'WARN' },
   { key: 'info', label: 'INFO' },
   { key: 'debug', label: 'DEBUG' },
   { key: 'verbose', label: 'TRACE' }
-]
+] as const
+
+const levelTabItems = computed<ZTabItem[]>(() =>
+  levelOptions.map((opt) => ({
+    value: opt.key,
+    label: opt.label,
+    badge:
+      opt.key === 'error' && counts.value.error > 0
+        ? counts.value.error
+        : opt.key === 'warn' && counts.value.warn > 0
+          ? counts.value.warn
+          : undefined,
+    badgeTone: opt.key === 'error' ? 'danger' : 'default'
+  }))
+)
 
 function levelLabel(level: string): string {
   if (level === 'verbose') return 'TRACE'
   return level.toUpperCase()
 }
 
+/**
+ * 将日志级别映射为设计系统徽章语义色调。
+ * @param level 日志级别标识。
+ * @returns 对应的 ZBadge 色调名称。
+ */
+function levelBadgeTone(level: string): ZBadgeTone {
+  // 按严重程度区分颜色，方便快速定位异常日志。
+  if (level === 'error') return 'danger'
+  if (level === 'warn') return 'warning'
+  if (level === 'info') return 'success'
+  if (level === 'verbose') return 'purple'
+  return 'neutral'
+}
+
+/**
+ * 响应分段标签切换并更新当前日志级别筛选条件。
+ *
+ * @param value ZTabs 选中的日志级别键值。
+ * @returns 无返回值。
+ */
+function handleLevelChange(value: string): void {
+  // 校验键值属于已支持的日志级别枚举后再切换。
+  const matched = levelOptions.find((option) => option.key === value)
+  if (matched) {
+    activeLevel.value = matched.key
+  }
+}
+
 const filteredLogs = computed(() => {
-  let logs = allLogs.value.filter((log) => activeLevels.value.has(log.level))
+  let logs =
+    activeLevel.value === 'all'
+      ? allLogs.value
+      : allLogs.value.filter((log) => log.level === activeLevel.value)
   if (searchText.value) {
     const keyword = searchText.value.toLowerCase()
     logs = logs.filter(
@@ -92,15 +152,6 @@ function clearLogs(): void {
   allLogs.value = []
 }
 
-function toggleLevel(level: string): void {
-  if (activeLevels.value.has(level)) {
-    activeLevels.value.delete(level)
-  } else {
-    activeLevels.value.add(level)
-  }
-  activeLevels.value = new Set(activeLevels.value)
-}
-
 function togglePause(): void {
   paused.value = !paused.value
 }
@@ -154,492 +205,163 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="content-panel debug-console">
-    <!-- 标题区 -->
-    <div class="console-header">
-      <div class="header-info">
-        <h2 class="section-title">调试控制台</h2>
-        <p class="section-desc">实时查看应用日志，用于调试和问题排查</p>
-      </div>
-      <div class="header-toggle">
-        <span class="toggle-label">{{ enabled ? '已启用' : '已禁用' }}</span>
-        <label class="toggle">
-          <input v-model="enabled" type="checkbox" @change="handleToggle" />
-          <span class="toggle-slider"></span>
-        </label>
-      </div>
-    </div>
+  <ZPageShell
+    title="调试控制台"
+    description="实时查看应用日志，用于调试和问题排查"
+    max-width="full"
+    class="flex flex-col overflow-hidden"
+    content-class="min-h-0 flex-1 gap-3"
+  >
+    <template #actions>
+      <ZBadge :tone="enabled ? 'success' : 'neutral'">
+        <span
+          class="size-1.5 rounded-full"
+          :class="enabled ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+        />
+        {{ enabled ? '已启用' : '已禁用' }}
+      </ZBadge>
+      <ZSwitch v-model="enabled" aria-label="实时日志" @change="handleToggle" />
+    </template>
 
-    <!-- 工具栏 -->
-    <div v-if="enabled" class="console-toolbar">
-      <div class="toolbar-left">
-        <!-- <span class="toolbar-tab">&gt;_ CONSOLE</span> -->
-        <div class="level-filters">
-          <button
-            v-for="opt in levelOptions"
-            :key="opt.key"
-            class="level-filter-btn"
-            :class="[`level-${opt.key}`, { active: activeLevels.has(opt.key) }]"
-            @click="toggleLevel(opt.key)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-      </div>
-      <div class="toolbar-right">
-        <div class="search-wrapper">
-          <div class="i-z-search search-icon font-size-14px" />
-          <input
+    <!-- 已启用：磨砂控制台容器 -->
+    <div
+      v-if="enabled"
+      class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+    >
+      <!-- 工具栏 -->
+      <div
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-solid border-[var(--z-divider)] px-3.5 py-2"
+      >
+        <ZTabs
+          :model-value="activeLevel"
+          :items="levelTabItems"
+          size="sm"
+          aria-label="日志级别筛选"
+          class="[&_.tab-btn]:font-mono [&_.tab-btn]:text-[11px]"
+          @update:model-value="handleLevelChange"
+        />
+
+        <div class="flex items-center gap-1.5">
+          <ZInput
             v-model="searchText"
-            type="text"
-            class="search-input"
+            size="md"
+            icon="search"
+            clearable
+            class="w-[180px]"
+            input-class="search-input font-mono text-[12px]"
             placeholder="Filter logs..."
           />
+          <ZTooltip :content="paused ? '恢复实时' : '暂停'">
+            <ZButton
+              variant="icon"
+              size="icon"
+              :aria-label="paused ? '恢复实时' : '暂停'"
+              @click="togglePause"
+            >
+              <ZIcon v-if="paused" name="play" :size="15" />
+              <ZIcon v-else name="pause" :size="15" />
+            </ZButton>
+          </ZTooltip>
+          <ZTooltip content="清空日志">
+            <ZButton variant="icon" size="icon" aria-label="清空日志" @click="clearLogs">
+              <ZIcon name="trash" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-        <button class="btn btn-icon" :title="paused ? '恢复实时' : '暂停'" @click="togglePause">
-          <div v-if="paused" class="i-z-play font-size-16px" />
-          <div v-else class="i-z-pause font-size-16px" />
-        </button>
-        <button class="btn btn-icon" title="清空日志" @click="clearLogs">
-          <div class="i-z-trash font-size-16px" />
-        </button>
       </div>
-    </div>
 
-    <!-- 日志列表 -->
-    <div v-if="enabled" ref="logContainer" class="log-list" @scroll="handleScroll">
+      <!-- 日志列表 -->
       <div
-        v-for="entry in filteredLogs"
-        :key="entry.id"
-        class="log-entry"
-        :class="`log-${entry.level}`"
+        ref="logContainer"
+        class="flex-1 overflow-y-auto font-mono text-[12px] leading-[1.6] tabular-nums [contain:content]"
+        @scroll="handleScroll"
       >
-        <span class="log-time">{{ formatTime(entry.timestamp) }}</span>
-        <span class="log-level-badge" :class="`badge-${entry.level}`">
-          {{ levelLabel(entry.level) }}
-        </span>
-        <span class="log-source">{{ entry.source }}</span>
-        <span class="log-message">{{ entry.message }}</span>
+        <div
+          v-for="entry in filteredLogs"
+          :key="entry.id"
+          class="flex items-baseline gap-2.5 border-b border-solid border-[var(--z-divider)] px-3.5 py-1"
+          :class="{
+            'bg-[var(--z-danger-soft)]/50': entry.level === 'error',
+            'bg-[var(--z-warning-soft)]/50': entry.level === 'warn'
+          }"
+        >
+          <span class="min-w-[82px] shrink-0 whitespace-nowrap text-[var(--z-fg-muted)]">
+            {{ formatTime(entry.timestamp) }}
+          </span>
+          <ZBadge
+            :tone="levelBadgeTone(entry.level)"
+            class="min-w-[46px] shrink-0 justify-center py-0 font-mono text-[10px] font-semibold tracking-[0.03em]"
+          >
+            {{ levelLabel(entry.level) }}
+          </ZBadge>
+          <span
+            class="min-w-[48px] max-w-[140px] shrink-0 truncate font-medium text-[var(--z-fg-secondary)]"
+          >
+            {{ entry.source }}
+          </span>
+          <span class="min-w-0 flex-1 break-all text-[var(--z-fg)] select-text">
+            {{ entry.message }}
+          </span>
+        </div>
+
+        <!-- 空状态 -->
+        <ZEmpty
+          v-if="filteredLogs.length === 0"
+          :icon="Terminal"
+          :title="allLogs.length === 0 ? '暂无日志，等待日志输出...' : '没有匹配的日志'"
+          class="min-h-full font-sans"
+        />
       </div>
-      <!-- 空状态 -->
-      <div v-if="filteredLogs.length === 0" class="empty-state">
-        <p>{{ allLogs.length === 0 ? '暂无日志，等待日志输出...' : '没有匹配的日志' }}</p>
+
+      <!-- 底部状态栏 -->
+      <div
+        class="flex shrink-0 items-center justify-between border-t border-solid border-[var(--z-divider)] px-3.5 py-1.5 font-mono text-[11px] tabular-nums text-[var(--z-fg-secondary)]"
+      >
+        <div class="flex items-center gap-3">
+          <span v-if="counts.error > 0" class="font-medium text-[var(--z-danger)]">
+            {{ counts.error }} errors
+          </span>
+          <span v-if="counts.warn > 0" class="font-medium text-[var(--z-warning)]">
+            {{ counts.warn }} warnings
+          </span>
+          <span class="font-medium">{{ counts.info }} info</span>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <ZTooltip content="自动滚动到底部">
+            <ZButton
+              :variant="autoScroll ? 'success' : 'default'"
+              size="xs"
+              @click="scrollToBottom"
+            >
+              <ZIcon name="arrow-down" :size="12" />
+              <span>Scroll</span>
+            </ZButton>
+          </ZTooltip>
+          <span class="inline-flex items-center gap-1.5 font-medium">
+            <span
+              class="size-1.5 rounded-full transition-colors duration-200"
+              :class="
+                !paused
+                  ? 'bg-[var(--z-success)] animate-pulse motion-reduce:animate-none'
+                  : 'bg-[var(--z-fg-muted)]'
+              "
+            />
+            Live
+          </span>
+        </div>
       </div>
     </div>
 
     <!-- 未启用状态 -->
-    <div v-if="!enabled" class="disabled-state">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" style="opacity: 0.3">
-        <rect x="2" y="3" width="20" height="18" rx="2" stroke="currentColor" stroke-width="1.5" />
-        <path d="M2 8H22" stroke="currentColor" stroke-width="1.5" />
-        <path
-          d="M7 13L10 16L7 19"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <path d="M13 19H17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      </svg>
-      <p class="disabled-text">开启开关以查看实时日志</p>
+    <div
+      v-else
+      class="flex min-h-0 flex-1 items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+    >
+      <ZEmpty
+        :icon="Terminal"
+        title="实时日志未开启"
+        description="开启右上角开关以查看应用实时日志"
+      />
     </div>
-
-    <!-- 底部状态栏 -->
-    <div v-if="enabled" class="console-statusbar">
-      <div class="status-counts">
-        <span v-if="counts.error > 0" class="count-item count-error"
-          >{{ counts.error }} errors</span
-        >
-        <span v-if="counts.warn > 0" class="count-item count-warn">{{ counts.warn }} warnings</span>
-        <span class="count-item count-info">{{ counts.info }} info</span>
-      </div>
-      <div class="status-right">
-        <button
-          class="status-btn"
-          :class="{ active: autoScroll }"
-          title="自动滚动到底部"
-          @click="scrollToBottom"
-        >
-          <div class="i-z-arrow-down font-size-12px" />
-          Scroll
-        </button>
-        <span class="live-indicator" :class="{ active: !paused }">
-          <span class="live-dot"></span>
-          Live
-        </span>
-      </div>
-    </div>
-  </div>
+  </ZPageShell>
 </template>
-
-<style scoped>
-.debug-console {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-  padding: 0;
-}
-
-/* 标题区 */
-.console-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 20px 16px;
-  flex-shrink: 0;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.section-desc {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.header-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.toggle-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* 工具栏 */
-.console-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 16px;
-  border-top: 1px solid var(--divider-color);
-  border-bottom: 1px solid var(--divider-color);
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.toolbar-tab {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-.level-filters {
-  display: flex;
-  gap: 4px;
-}
-
-.level-filter-btn {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-  font-weight: 500;
-  opacity: 0.5;
-}
-
-.level-filter-btn:hover {
-  opacity: 0.8;
-}
-
-.level-filter-btn.active {
-  opacity: 1;
-  font-weight: 600;
-}
-
-.level-filter-btn.active.level-error {
-  color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
-}
-
-.level-filter-btn.active.level-warn {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.1);
-}
-
-.level-filter-btn.active.level-info {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.1);
-}
-
-.level-filter-btn.active.level-debug {
-  color: #6b7280;
-  background: rgba(107, 114, 128, 0.1);
-}
-
-.level-filter-btn.active.level-verbose {
-  color: #8b5cf6;
-  background: rgba(139, 92, 246, 0.1);
-}
-
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.search-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.search-icon {
-  position: absolute;
-  left: 8px;
-  color: var(--text-secondary);
-  pointer-events: none;
-}
-
-.search-input {
-  width: 160px;
-  height: 28px;
-  font-size: 12px;
-  padding: 0 8px 0 28px;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  outline: none;
-  transition: all 0.2s;
-}
-
-.search-input:focus {
-  border-color: var(--primary-color);
-  background: var(--primary-light-bg, rgba(59, 130, 246, 0.05));
-}
-
-.search-input::placeholder {
-  color: var(--text-secondary);
-  opacity: 0.6;
-}
-
-/* 日志列表 */
-.log-list {
-  flex: 1;
-  overflow-y: auto;
-  font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'Liberation Mono', monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  contain: content;
-}
-
-.log-entry {
-  display: flex;
-  align-items: baseline;
-  padding: 3px 16px;
-  gap: 10px;
-  border-bottom: 1px solid var(--divider-color);
-}
-
-.log-entry.log-error {
-  background: rgba(239, 68, 68, 0.04);
-}
-
-.log-entry.log-warn {
-  background: rgba(245, 158, 11, 0.04);
-}
-
-.log-time {
-  color: var(--text-secondary);
-  white-space: nowrap;
-  min-width: 85px;
-  flex-shrink: 0;
-  opacity: 0.7;
-}
-
-.log-level-badge {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 3px;
-  white-space: nowrap;
-  min-width: 42px;
-  text-align: center;
-  flex-shrink: 0;
-}
-
-.badge-error {
-  background: #ef4444;
-  color: white;
-}
-
-.badge-warn {
-  background: #f59e0b;
-  color: white;
-}
-
-.badge-info {
-  background: #10b981;
-  color: white;
-}
-
-.badge-debug {
-  background: #6b7280;
-  color: white;
-}
-
-.badge-verbose {
-  background: #8b5cf6;
-  color: white;
-}
-
-.log-source {
-  color: var(--text-secondary);
-  font-weight: 500;
-  white-space: nowrap;
-  min-width: 50px;
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-}
-
-.log-message {
-  color: var(--text-color);
-  word-break: break-all;
-  flex: 1;
-  user-select: text;
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-/* 未启用状态 */
-.disabled-state {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: var(--text-secondary);
-}
-
-.disabled-text {
-  font-size: 14px;
-  margin: 0;
-}
-
-/* 底部状态栏 */
-.console-statusbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 16px;
-  border-top: 1px solid var(--divider-color);
-  font-size: 11px;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.status-counts {
-  display: flex;
-  gap: 12px;
-}
-
-.count-item {
-  font-weight: 500;
-}
-
-.count-error {
-  color: #ef4444;
-}
-
-.count-warn {
-  color: #f59e0b;
-}
-
-.count-info {
-  color: var(--text-secondary);
-}
-
-.status-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.status-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--divider-color);
-  background: var(--control-bg);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.status-btn:hover {
-  background: var(--hover-bg);
-}
-
-.status-btn.active {
-  background: #10b981;
-  color: white;
-  border-color: #10b981;
-}
-
-.live-indicator {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 500;
-}
-
-.live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  transition: background 0.2s;
-}
-
-.live-indicator.active .live-dot {
-  background: #10b981;
-  animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
-</style>

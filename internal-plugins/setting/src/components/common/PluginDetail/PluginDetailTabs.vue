@@ -1,6 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
-import { CommandTag, FeatureCard, MatchCommandDetailDialog, TagDropdown } from '@/components'
+import { ChevronRight } from 'lucide-vue-next'
+import '@ui/styles/markdown.css'
+import {
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZCollapsible,
+  ZDropdown,
+  ZEmpty,
+  ZSpinner,
+  ZTabs,
+  type ZTabItem
+} from '@ui'
+import { CommandTag, MatchCommandDetailDialog } from '@/components'
+import FeatureCard from '../FeatureCard/FeatureCard.vue'
 import { usePluginCommandActions } from '@/composables'
 import type { DocItem, PluginItem, TabId, TabItem } from './types'
 import PluginReleaseNotes from './PluginReleaseNotes.vue'
@@ -53,6 +67,26 @@ const {
 
 const pluginName = computed(() => props.plugin.name || '')
 const hasCommandActions = computed(() => Boolean(props.plugin.path))
+const tabItems = computed<ZTabItem[]>(() =>
+  props.availableTabs.map((tab) => ({
+    value: tab.id,
+    label: tab.label
+  }))
+)
+
+/**
+ * 响应插件详情分段标签切换并通知父级更新当前页签。
+ *
+ * @param value ZTabs 选中的页签标识。
+ * @returns 无返回值。
+ */
+function handleTabChange(value: string): void {
+  // 校验选中的页签在当前可用列表中再派发切换事件。
+  const matched = props.availableTabs.find((tab) => tab.id === value)
+  if (matched) {
+    emit('switch-tab', matched.id)
+  }
+}
 
 // 首次挂载 + 切换插件（组件实例被复用、onMounted 不再触发）时重新加载指令操作数据
 onMounted(() => {
@@ -114,37 +148,41 @@ function openReadmeLink(event: MouseEvent): void {
 </script>
 
 <template>
-  <div class="tab-container">
-    <div class="tab-header">
-      <button
-        v-for="tab in availableTabs"
-        :key="tab.id"
-        class="tab-button"
-        :class="{ active: activeTab === tab.id }"
-        @click="emit('switch-tab', tab.id)"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
+  <div class="mx-5 mt-4 pb-5">
+    <ZTabs
+      :model-value="activeTab"
+      :items="tabItems"
+      class="mb-4"
+      aria-label="插件详情分类"
+      @update:model-value="handleTabChange"
+    />
 
-    <div class="tab-content">
+    <div class="min-h-[200px]">
       <!-- 详情 Tab -->
       <div v-if="activeTab === 'detail'" class="tab-panel">
-        <div v-if="readmeLoading" class="loading-container">
-          <div class="spinner"></div>
-          <span>加载中...</span>
+        <div v-if="readmeLoading" class="flex flex-col items-center justify-center px-5 py-10">
+          <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
-        <div v-else-if="readmeError" class="error-container">
+        <div
+          v-else-if="readmeError"
+          class="flex flex-col items-center justify-center px-5 py-10 text-[13px] text-[var(--z-danger)]"
+        >
           <span>{{ readmeError }}</span>
         </div>
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div
-          v-else-if="readmeContent"
-          class="markdown-content"
-          v-html="renderedMarkdown"
-          @click="openReadmeLink"
-        ></div>
-        <div v-else class="empty-message">该插件暂无详情说明</div>
+        <ZCard v-else-if="readmeContent" padding="lg" :hoverable="false">
+          <!-- eslint-disable vue/no-v-html -->
+          <div
+            class="z-markdown markdown-content select-text"
+            @click="openReadmeLink"
+            v-html="renderedMarkdown"
+          ></div>
+          <!-- eslint-enable vue/no-v-html -->
+        </ZCard>
+        <ZEmpty
+          v-else
+          title="该插件暂无详情说明"
+          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
+        />
       </div>
 
       <PluginReleaseNotes
@@ -155,13 +193,14 @@ function openReadmeLink(event: MouseEvent): void {
 
       <!-- 指令列表 Tab -->
       <div v-if="activeTab === 'commands'" class="tab-panel">
-        <div v-if="plugin.features && plugin.features.length > 0" class="feature-list">
+        <div v-if="plugin.features && plugin.features.length > 0" class="flex flex-col gap-2">
           <FeatureCard v-for="feature in plugin.features" :key="feature.code" :feature="feature">
             <template v-for="cmd in feature.cmds" :key="cmdKey(cmd)">
               <!-- 已安装：全部指令支持操作菜单 -->
-              <TagDropdown
+              <ZDropdown
                 v-if="hasCommandActions && isMatchCommand(cmd)"
-                :menu-items="
+                align="start"
+                :items="
                   getMenuItems(
                     isCommandDisabled(pluginName, feature.code, cmdKey(cmd), cmd.type || 'text'),
                     cmd.type,
@@ -179,10 +218,11 @@ function openReadmeLink(event: MouseEvent): void {
                   "
                   show-arrow
                 />
-              </TagDropdown>
-              <TagDropdown
+              </ZDropdown>
+              <ZDropdown
                 v-else-if="hasCommandActions"
-                :menu-items="
+                align="start"
+                :items="
                   getMenuItems(
                     isCommandDisabled(pluginName, feature.code, cmdKey(cmd), cmd.type || 'text'),
                     cmd.type || 'text',
@@ -203,99 +243,123 @@ function openReadmeLink(event: MouseEvent): void {
                   "
                   show-arrow
                 />
-              </TagDropdown>
+              </ZDropdown>
               <!-- 未安装：纯展示 -->
               <CommandTag v-else :command="normalizeCommand(cmd)" />
             </template>
           </FeatureCard>
         </div>
-        <div v-else class="empty-message">暂无指令</div>
+        <ZEmpty
+          v-else
+          title="暂无指令"
+          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
+        />
       </div>
 
       <!-- 数据 Tab -->
       <div v-if="activeTab === 'data'" class="tab-panel">
-        <div v-if="dataLoading" class="loading-container">
-          <div class="spinner"></div>
-          <span>加载中...</span>
+        <div v-if="dataLoading" class="flex flex-col items-center justify-center px-5 py-10">
+          <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
-        <div v-else-if="dataError" class="error-container">
+        <div
+          v-else-if="dataError"
+          class="flex flex-col items-center justify-center px-5 py-10 text-[13px] text-[var(--z-danger)]"
+        >
           <span>{{ dataError }}</span>
         </div>
-        <div v-else-if="docKeys && docKeys.length > 0" class="data-container">
-          <div class="data-header-actions">
-            <button
-              class="btn btn-sm btn-danger"
+        <div v-else-if="docKeys && docKeys.length > 0" class="flex flex-col gap-3">
+          <div class="flex justify-end gap-2 px-0.5">
+            <ZButton
+              variant="danger"
+              size="sm"
               :disabled="isClearing"
               @click="emit('clear-all-data')"
             >
               {{ isClearing ? '清除中...' : '清除全部数据' }}
-            </button>
+            </ZButton>
           </div>
-          <div class="data-list">
-            <div
+          <div class="flex flex-col gap-2">
+            <ZCard
               v-for="item in docKeys"
               :key="item.key"
-              class="card data-item"
-              :class="{ expanded: expandedDataId === item.key }"
-              @click="emit('toggle-data-detail', item)"
+              padding="none"
+              :hoverable="false"
+              class="overflow-hidden transition-colors duration-150"
+              :class="expandedDataId === item.key && '!bg-[var(--z-selection-bg)]'"
             >
-              <div class="data-header">
-                <span class="data-key">{{ item.key }}</span>
-                <div class="data-header-right">
-                  <span class="doc-type-badge" :class="`type-${item.type}`">
-                    {{ item.type === 'document' ? '文档' : '附件' }}
-                  </span>
-                  <svg
-                    class="expand-icon"
-                    :class="{ rotated: expandedDataId === item.key }"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
+              <ZCollapsible
+                :open="expandedDataId === item.key"
+                unmount-on-hide
+                @update:open="emit('toggle-data-detail', item)"
+              >
+                <template #trigger="{ open }">
+                  <ZButton
+                    variant="ghost"
+                    class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-3.5 !py-2.5 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
                   >
-                    <path
-                      d="M9 18L15 12L9 6"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
-                </div>
-              </div>
-              <Transition name="expand">
-                <div v-if="expandedDataId === item.key" class="data-content">
-                  <div class="data-meta">
-                    <div class="data-meta-item">
-                      <span class="label">类型:</span>
-                      <span class="value type-badge" :class="`type-${currentDocType}`">
-                        {{ currentDocType === 'document' ? '文档' : '附件' }}
-                      </span>
+                    <span
+                      class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
+                    >
+                      {{ item.key }}
+                    </span>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <ZBadge :tone="item.type === 'document' ? 'accent' : 'purple'">
+                        {{ item.type === 'document' ? '文档' : '附件' }}
+                      </ZBadge>
+                      <ChevronRight
+                        class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                        :class="open && 'rotate-90'"
+                        :size="16"
+                        aria-hidden="true"
+                      />
                     </div>
-                    <div v-if="currentDocContent?._rev" class="data-meta-item">
-                      <span class="label">版本:</span>
-                      <span class="value">{{ currentDocContent._rev }}</span>
+                  </ZButton>
+                </template>
+                <div class="border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5">
+                  <div class="mb-3 flex flex-wrap gap-4">
+                    <div class="flex items-center gap-1.5 text-[12px]">
+                      <span class="font-medium text-[var(--z-fg-secondary)]">类型:</span>
+                      <ZBadge :tone="currentDocType === 'document' ? 'accent' : 'purple'">
+                        {{ currentDocType === 'document' ? '文档' : '附件' }}
+                      </ZBadge>
+                    </div>
+                    <div
+                      v-if="currentDocContent?._rev"
+                      class="flex items-center gap-1.5 text-[12px]"
+                    >
+                      <span class="font-medium text-[var(--z-fg-secondary)]">版本:</span>
+                      <span class="font-mono text-[var(--z-fg)]">{{ currentDocContent._rev }}</span>
                     </div>
                     <div
                       v-if="currentDocContent?._updatedAt || currentDocContent?.updatedAt"
-                      class="data-meta-item"
+                      class="flex items-center gap-1.5 text-[12px]"
                     >
-                      <span class="label">更新时间:</span>
-                      <span class="value">{{
-                        formatDate(currentDocContent._updatedAt || currentDocContent.updatedAt)
-                      }}</span>
+                      <span class="font-medium text-[var(--z-fg-secondary)]">更新时间:</span>
+                      <span class="font-mono tabular-nums text-[var(--z-fg)]">
+                        {{
+                          formatDate(currentDocContent._updatedAt || currentDocContent.updatedAt)
+                        }}
+                      </span>
                     </div>
                   </div>
-                  <div class="data-json">
-                    <pre>{{ formatJsonData(currentDocContent) }}</pre>
+                  <div
+                    class="overflow-x-auto rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] p-3"
+                  >
+                    <pre
+                      class="m-0 break-all whitespace-pre-wrap font-mono text-[12px] leading-normal text-[var(--z-fg)] select-text"
+                      >{{ formatJsonData(currentDocContent) }}</pre
+                    >
                   </div>
                 </div>
-              </Transition>
-            </div>
+              </ZCollapsible>
+            </ZCard>
           </div>
         </div>
-        <div v-else class="empty-message">该插件暂无存储数据</div>
+        <ZEmpty
+          v-else
+          title="该插件暂无存储数据"
+          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
+        />
       </div>
 
       <!-- 额外 Tab 内容（留言等） -->
@@ -314,49 +378,8 @@ function openReadmeLink(event: MouseEvent): void {
 </template>
 
 <style scoped>
-.tab-container {
-  margin-top: 20px;
-  margin-left: 10px;
-  margin-right: 10px;
-}
-
-.tab-header {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--divider-color);
-  margin-bottom: 16px;
-}
-
-.tab-button {
-  padding: 10px 16px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  transition: all 0.2s;
-  position: relative;
-  bottom: -1px;
-}
-
-.tab-button:hover {
-  color: var(--text-color);
-  background: var(--hover-bg);
-}
-
-.tab-button.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
-}
-
-.tab-content {
-  min-height: 200px;
-}
-
 .tab-panel {
-  animation: fadeIn 0.2s;
+  animation: fadeIn 180ms ease-out;
 }
 
 @keyframes fadeIn {
@@ -370,316 +393,9 @@ function openReadmeLink(event: MouseEvent): void {
   }
 }
 
-.loading-container,
-.error-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-  gap: 12px;
-  color: var(--text-secondary);
-}
-
-.error-container {
-  color: var(--error-color);
-}
-
-.empty-message {
-  text-align: center;
-  padding: 40px 20px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid transparent;
-  border-top-color: currentColor;
-  border-right-color: currentColor;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel {
+    animation: none;
   }
-}
-
-/* Markdown 内容样式 */
-.markdown-content {
-  padding: 12px;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.markdown-content :deep(h1),
-.markdown-content :deep(h2),
-.markdown-content :deep(h3) {
-  margin-top: 1em;
-  margin-bottom: 0.5em;
-  font-weight: 600;
-}
-
-.markdown-content :deep(h1) {
-  font-size: 1.8em;
-  border-bottom: 1px solid var(--border-color);
-  padding-bottom: 0.3em;
-}
-
-.markdown-content :deep(h2) {
-  font-size: 1.5em;
-}
-
-.markdown-content :deep(h3) {
-  font-size: 1.2em;
-}
-
-.markdown-content :deep(p) {
-  margin: 0.8em 0;
-}
-
-.markdown-content :deep(a) {
-  color: var(--primary-color);
-}
-
-.markdown-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-  margin: 1em 0;
-}
-
-.markdown-content :deep(code) {
-  padding: 2px 6px;
-  background: var(--card-bg);
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 0.9em;
-}
-
-.markdown-content :deep(pre) {
-  padding: 12px;
-  background: var(--card-bg);
-  border-radius: 6px;
-  overflow-x: auto;
-  margin: 1em 0;
-}
-
-.markdown-content :deep(pre code) {
-  padding: 0;
-  background: transparent;
-}
-
-.markdown-content :deep(ul),
-.markdown-content :deep(ol) {
-  padding-left: 1.5em;
-  margin: 0.8em 0;
-}
-
-.markdown-content :deep(blockquote) {
-  margin: 1em 0;
-  padding: 0.5em 1em;
-  border-left: 3px solid var(--primary-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-}
-
-.markdown-content :deep(table) {
-  border-collapse: collapse;
-  margin: 1em 0;
-}
-
-.markdown-content :deep(th),
-.markdown-content :deep(td) {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-}
-
-.markdown-content :deep(th) {
-  background: var(--card-bg);
-  font-weight: 600;
-}
-
-/* 指令列表样式 */
-.feature-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-/* 数据容器 */
-.data-container {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.data-header-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 0 4px;
-}
-
-.data-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.data-item {
-  cursor: pointer;
-  transition: all 0.2s;
-  overflow: hidden;
-}
-
-.data-item:hover {
-  background: var(--hover-bg);
-}
-
-.data-item.expanded {
-  background: var(--active-bg);
-}
-
-.data-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  gap: 8px;
-}
-
-.data-header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.data-key {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-  font-family: monospace;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.expand-icon {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-  transition: transform 0.2s;
-}
-
-.expand-icon.rotated {
-  transform: rotate(90deg);
-}
-
-.data-content {
-  padding: 0 14px 14px;
-  border-top: 1px solid var(--divider-color);
-}
-
-.data-meta {
-  display: flex;
-  gap: 16px;
-  margin-top: 12px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.data-meta-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.data-meta-item .label {
-  color: var(--text-secondary);
-  font-weight: 500;
-}
-
-.data-meta-item .value {
-  color: var(--text-color);
-  font-family: monospace;
-}
-
-.data-meta-item .value.type-badge {
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
-}
-
-.data-meta-item .value.type-badge.type-document {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.data-meta-item .value.type-badge.type-attachment {
-  background: var(--purple-light-bg);
-  color: var(--purple-color);
-}
-
-.doc-type-badge {
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.doc-type-badge.type-document {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.doc-type-badge.type-attachment {
-  background: var(--purple-light-bg);
-  color: var(--purple-color);
-}
-
-.data-json {
-  background: var(--bg-color);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 12px;
-  overflow-x: auto;
-}
-
-.data-json pre {
-  margin: 0;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-color);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-/* 展开/收起动画 */
-.expand-enter-active,
-.expand-leave-active {
-  transition:
-    max-height 0.3s ease,
-    opacity 0.2s ease;
-  max-height: 500px;
-  overflow: hidden;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
 }
 </style>

@@ -1,42 +1,53 @@
 <script setup lang="ts">
+import { ZButton, ZIcon } from '@ui'
 defineEmits<{
   (e: 'click'): void
 }>()
 </script>
 <template>
-  <button class="refresh-btn" @click="$emit('click')">
-    <div class="i-z-refresh font-size-14px" />
+  <ZButton variant="ghost" size="xs" class="refresh-btn" @click="$emit('click')">
+    <ZIcon name="refresh" :size="13" />
     <span>换一批</span>
-  </button>
+  </ZButton>
 </template>
 
 <style scoped>
 .refresh-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border: none;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
   font-size: 12px;
-  cursor: pointer;
+  font-weight: 500;
   transition:
-    color 0.15s,
-    background-color 0.15s;
+    color 150ms ease,
+    background-color 150ms ease;
 }
 
 .refresh-btn:hover {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
+  color: var(--z-fg);
+  background: var(--z-control-hover);
 }
 
 .refresh-btn svg {
-  transition: transform 0.3s ease;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .refresh-btn:active svg {
   transform: rotate(-180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh-btn,
+  .refresh-btn svg {
+    transition: none;
+  }
+
+  .refresh-btn:active svg {
+    transform: none;
+  }
 }
 </style>

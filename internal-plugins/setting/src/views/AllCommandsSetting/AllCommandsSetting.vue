@@ -1,17 +1,24 @@
 <script setup lang="ts">
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZDropdown,
+  ZEmpty,
+  ZIcon,
+  ZPageShell,
+  ZTabs,
+  ZTooltip,
+  type ZDropdownItem,
+  type ZTabItem
+} from '@ui'
+import { Loader2, Search } from 'lucide-vue-next'
 import { useInfiniteScroll } from '@vueuse/core'
 import { computed, onMounted, ref, watch } from 'vue'
 import settingsFillIcon from '@/assets/image/settings-fill.png'
 import { weightedSearch } from '@/utils'
-import {
-  AdaptiveIcon,
-  CommandTag,
-  FeatureCard,
-  TagDropdown,
-  CommandCard,
-  MatchCommandDetailDialog
-} from '@/components'
-import type { TagDropdownMenuItem } from '@/components'
+import FeatureCard from '@/components/common/FeatureCard/FeatureCard.vue'
+import { CommandTag, CommandCard, MatchCommandDetailDialog } from '@/components'
 import { usePluginCommandActions, useZtoolsSubInput } from '@/composables'
 import {
   jumpFunctionShortcutsSetting,
@@ -224,21 +231,27 @@ async function toggleAppSearchPin(cmd: Command): Promise<void> {
   await loadSearchPinned()
 }
 
-function getAppMenuItems(cmd: Command): TagDropdownMenuItem[] {
-  const items: TagDropdownMenuItem[] = []
+/**
+ * 构建系统应用指令的操作菜单。
+ * @param cmd 当前应用指令。
+ * @returns 包含操作状态与图标名称的菜单项。
+ */
+function getAppMenuItems(cmd: Command): ZDropdownItem[] {
+  // 根据应用指令的类型、固定状态和禁用状态组装菜单。
+  const items: ZDropdownItem[] = []
   const disabled = isDirectAppCommandDisabled(cmd)
 
   items.push({
     key: 'open',
     label: '打开应用',
-    icon: 'i-z-play'
+    icon: 'play'
   })
 
   if (isDirectAppCommand(cmd)) {
     items.push({
       key: 'custom-alias',
       label: '自定义别名',
-      icon: 'i-z-alias'
+      icon: 'alias'
     })
   }
 
@@ -246,20 +259,20 @@ function getAppMenuItems(cmd: Command): TagDropdownMenuItem[] {
   items.push({
     key: 'pin-super-panel',
     label: superPinned ? '取消固定超级面板' : '固定到超级面板',
-    icon: 'i-z-pin'
+    icon: 'pin'
   })
 
   const pinned = isAppPinnedToSearch(cmd)
   items.push({
     key: 'pin-search',
     label: pinned ? '取消固定搜索' : '固定到搜索',
-    icon: 'i-z-pin'
+    icon: 'pin'
   })
 
   items.push({
     key: 'toggle',
     label: disabled ? '启用指令' : '禁用指令',
-    icon: disabled ? 'i-z-check' : 'i-z-ban',
+    icon: disabled ? 'check' : 'ban',
     danger: !disabled
   })
 
@@ -333,6 +346,42 @@ const settingCount = computed(
 const localShortcutCount = computed(
   () => getFilteredSystemCommandsForSource({ subType: 'local-shortcut', name: '本地启动' }).length
 )
+
+const builtinSources = computed<
+  Array<{
+    subType: 'app' | 'system-setting' | 'local-shortcut'
+    name: string
+    icon: string
+    count: number
+  }>
+>(() => {
+  const list: Array<{
+    subType: 'app' | 'system-setting' | 'local-shortcut'
+    name: string
+    icon: string
+    count: number
+  }> = []
+  if (appCount.value > 0) {
+    list.push({ subType: 'app', name: '系统应用', icon: 'monitor', count: appCount.value })
+  }
+  if (settingCount.value > 0) {
+    list.push({
+      subType: 'system-setting',
+      name: '系统设置',
+      icon: 'settings',
+      count: settingCount.value
+    })
+  }
+  if (localShortcutCount.value > 0) {
+    list.push({
+      subType: 'local-shortcut',
+      name: '本地启动',
+      icon: 'folder',
+      count: localShortcutCount.value
+    })
+  }
+  return list
+})
 
 const { value: searchQuery } = useZtoolsSubInput('', '搜索指令...')
 const normalizedSearchQuery = computed(() => (searchQuery.value || '').trim().toLowerCase())
@@ -649,6 +698,21 @@ const matchFeaturesCount = computed(() => {
   return filteredGroupedFeatures.value.filter((f) => f.matchCmds.length > 0).length
 })
 
+const commandTabItems = computed<ZTabItem[]>(() => [
+  { value: 'text', label: '功能指令', badge: textFeaturesCount.value },
+  { value: 'match', label: '匹配指令', badge: matchFeaturesCount.value }
+])
+
+/**
+ * 同步右侧指令视图的标签页切换。
+ * @param value 选中的标签键值。
+ * @returns 无返回值。
+ */
+function handleTabChange(value: string): void {
+  // 仅接受合法的指令分类标签值。
+  activeTab.value = value === 'match' ? 'match' : 'text'
+}
+
 // 预计算每个插件的指令数量（一次遍历，避免 N 次全量 filter）
 const pluginCommandCountMap = computed(() => {
   const map = new Map<string, number>()
@@ -711,260 +775,361 @@ onMounted(async () => {
 })
 </script>
 <template>
-  <div class="all-commands-container">
+  <ZPageShell
+    title="所有指令"
+    description="浏览并管理所有应用、插件与系统指令"
+    max-width="full"
+    class="flex flex-col overflow-hidden"
+    content-class="min-h-0 flex-1 gap-3"
+  >
+    <template #actions>
+      <ZTabs
+        v-if="!loading && hasCommands"
+        :model-value="activeTab"
+        :items="commandTabItems"
+        size="sm"
+        @update:model-value="handleTabChange"
+      />
+    </template>
+
     <!-- 加载状态 -->
-    <div v-if="loading" class="loading-overlay">
-      <div class="loading-spinner"></div>
-      <span class="loading-text">加载指令数据...</span>
+    <div
+      v-if="loading"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+    >
+      <Loader2 class="size-6 animate-spin text-[var(--z-accent)]" />
+      <span class="text-[13px] text-[var(--z-fg-secondary)]">加载指令数据...</span>
     </div>
 
-    <!-- 左侧：来源列表 -->
-    <div v-show="!loading" class="sources-panel">
-      <div class="panel-header">
-        <h3>指令来源</h3>
-      </div>
-      <div class="sources-list">
-        <!-- 内置分组标题 -->
-        <div class="section-divider">
-          <span>内置</span>
-        </div>
-
-        <!-- 系统应用 -->
+    <!-- 主内容分栏卡片 -->
+    <div
+      v-else
+      class="flex min-h-0 flex-1 overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+    >
+      <!-- 左侧：来源列表 -->
+      <aside
+        class="flex w-[220px] shrink-0 flex-col border-r border-solid border-[var(--z-divider)]"
+      >
         <div
-          v-if="appCount > 0"
-          :class="['source-item', { active: activeSource?.subType === 'app' }]"
-          @click="selectSource({ subType: 'app', name: '系统应用' })"
+          class="flex h-[44px] shrink-0 items-center border-b border-solid border-[var(--z-divider)] px-3.5"
         >
-          <div class="i-z-monitor source-icon source-svg-icon font-size-18px" />
-          <span class="source-name">系统应用</span>
-          <span class="source-badge">{{ appCount }}</span>
+          <h3 class="m-0 text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]">
+            指令来源
+          </h3>
         </div>
-
-        <!-- 系统设置 -->
-        <div
-          v-if="settingCount > 0"
-          :class="['source-item', { active: activeSource?.subType === 'system-setting' }]"
-          @click="selectSource({ subType: 'system-setting', name: '系统设置' })"
-        >
-          <div class="i-z-settings source-icon source-svg-icon font-size-18px" />
-          <span class="source-name">系统设置</span>
-          <span class="source-badge">{{ settingCount }}</span>
-        </div>
-
-        <!-- 本地启动 -->
-        <div
-          v-if="localShortcutCount > 0"
-          :class="['source-item', { active: activeSource?.subType === 'local-shortcut' }]"
-          @click="selectSource({ subType: 'local-shortcut', name: '本地启动' })"
-        >
-          <div class="i-z-folder source-icon source-svg-icon font-size-18px" />
-          <span class="source-name">本地启动</span>
-          <span class="source-badge">{{ localShortcutCount }}</span>
-        </div>
-
-        <!-- 内置插件列表 -->
-        <div
-          v-for="plugin in internalPlugins"
-          :key="plugin.path"
-          :class="['source-item', { active: activeSource?.path === plugin.path }]"
-          @click="selectSource(plugin)"
-        >
-          <AdaptiveIcon
-            v-if="plugin.logo"
-            :src="plugin.logo"
-            class="source-icon plugin-icon"
-            draggable="false"
-          />
-          <div v-else class="i-z-plugin source-icon source-svg-icon" />
-          <span class="source-name">{{ plugin.title }}</span>
-          <span class="source-badge">{{ getPluginCommandCount(plugin) }}</span>
-        </div>
-
-        <!-- 第三方插件分组标题 -->
-        <div v-if="thirdPartyPlugins.length > 0" class="section-divider">
-          <span>插件</span>
-        </div>
-
-        <!-- 第三方插件列表 -->
-        <div
-          v-for="plugin in thirdPartyPlugins"
-          :key="plugin.path"
-          :class="['source-item', { active: activeSource?.path === plugin.path }]"
-          @click="selectSource(plugin)"
-        >
-          <AdaptiveIcon
-            v-if="plugin.logo"
-            :src="plugin.logo"
-            class="source-icon plugin-icon"
-            draggable="false"
-          />
-          <div v-else class="i-z-plugin source-icon source-svg-icon" />
-          <span class="source-name">{{ plugin.title || plugin.name }}</span>
-          <span class="source-badge">{{ getPluginCommandCount(plugin) }}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 右侧：指令详情 -->
-    <div v-show="!loading" class="commands-panel">
-      <!-- 头部 -->
-      <div class="panel-header">
-        <!-- Tab 切换 -->
-        <div v-if="hasCommands" class="tab-group">
-          <button
-            :class="['tab-btn', { active: activeTab === 'text' }]"
-            @click="activeTab = 'text'"
+        <div class="flex-1 space-y-0.5 overflow-y-auto p-2">
+          <!-- 内置分组标题 -->
+          <div
+            class="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
           >
-            功能指令
-            <span class="tab-count">{{ textFeaturesCount }}</span>
-          </button>
-          <button
-            :class="['tab-btn', { active: activeTab === 'match' }]"
-            @click="activeTab = 'match'"
-          >
-            匹配指令
-            <span class="tab-count">{{ matchFeaturesCount }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 指令列表 -->
-      <div ref="commandsContent" class="commands-content">
-        <!-- 未选择来源 -->
-        <div v-if="!activeSource" class="empty-state">
-          <div class="i-z-search empty-icon" />
-          <p>{{ isSearching ? '暂无匹配指令' : '从左侧选择一个来源查看指令' }}</p>
-        </div>
-
-        <!-- 功能指令 Tab -->
-        <div v-else-if="activeTab === 'text'" class="command-list">
-          <div v-if="textFeaturesCount === 0" class="empty-state">
-            <div class="i-z-search empty-icon" />
-            <p>暂无功能指令</p>
+            内置
           </div>
 
-          <!-- 同一设置目标共享一组，每个任务仍拥有独立的操作菜单。 -->
-          <template
-            v-if="
-              activeSource?.subType === 'app' ||
-              activeSource?.subType === 'system-setting' ||
-              activeSource?.subType === 'local-shortcut'
+          <!-- 系统应用 / 系统设置 / 本地启动 -->
+          <ZButton
+            v-for="source in builtinSources"
+            :key="source.subType"
+            variant="ghost"
+            type="button"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            :class="
+              activeSource?.subType === source.subType
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
             "
+            @click="selectSource({ subType: source.subType, name: source.name })"
           >
-            <template v-for="group in visibleSystemGroups" :key="group.key">
-              <CommandCard
-                v-for="(cmd, index) in group.rows"
-                :key="cmd.resultId"
-                :command="cmd"
-                :class="{ 'group-child': index > 0 }"
-              >
-                <template #group>
-                  <button
-                    v-if="index === 0 && group.count > 1"
-                    class="group-toggle"
-                    :aria-expanded="group.expanded"
-                    :aria-label="`${group.expanded ? '收起' : '展开'}${cmd.name}相关指令`"
-                    :title="group.expanded ? '收起相关指令' : '展开相关指令'"
-                    @click="toggleSystemGroup(group.key)"
-                  >
-                    {{ group.count }} 条
-                    <span class="i-z-chevron-down font-size-14px" />
-                  </button>
-                </template>
-                <template #action>
-                  <TagDropdown
-                    :menu-items="getAppMenuItems(cmd)"
-                    @select="(key) => handleAppMenuSelect(key, cmd)"
-                  >
-                    <button class="card-more-btn" title="更多操作">
-                      <div class="i-z-more font-size-16px" />
-                    </button>
-                  </TagDropdown>
-                </template>
-              </CommandCard>
-            </template>
-          </template>
+            <ZIcon
+              :name="source.icon"
+              :size="16"
+              class="shrink-0"
+              :class="
+                activeSource?.subType === source.subType
+                  ? 'text-[var(--z-fg)]'
+                  : 'text-[var(--z-fg-secondary)]'
+              "
+            />
+            <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
+            >
+              {{ source.count }}
+            </ZBadge>
+          </ZButton>
 
-          <!-- 插件：按 feature 分组显示 -->
-          <template v-else>
+          <!-- 内置插件列表 -->
+          <ZButton
+            v-for="plugin in internalPlugins"
+            :key="plugin.path"
+            variant="ghost"
+            type="button"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            :class="
+              activeSource?.path === plugin.path
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
+            "
+            @click="selectSource(plugin)"
+          >
+            <ZAdaptiveIcon
+              v-if="plugin.logo"
+              :src="plugin.logo"
+              class="size-[18px] shrink-0 rounded-[4px] object-contain"
+              draggable="false"
+            />
+            <ZIcon
+              v-else
+              name="plugin"
+              :size="16"
+              class="shrink-0"
+              :class="
+                activeSource?.path === plugin.path
+                  ? 'text-[var(--z-fg)]'
+                  : 'text-[var(--z-fg-secondary)]'
+              "
+            />
+            <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
+            >
+              {{ getPluginCommandCount(plugin) }}
+            </ZBadge>
+          </ZButton>
+
+          <!-- 第三方插件分组标题 -->
+          <div
+            v-if="thirdPartyPlugins.length > 0"
+            class="px-2.5 pt-3 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
+          >
+            插件
+          </div>
+
+          <!-- 第三方插件列表 -->
+          <ZButton
+            v-for="plugin in thirdPartyPlugins"
+            :key="plugin.path"
+            variant="ghost"
+            type="button"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            :class="
+              activeSource?.path === plugin.path
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)]'
+                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-control-hover)]'
+            "
+            @click="selectSource(plugin)"
+          >
+            <ZAdaptiveIcon
+              v-if="plugin.logo"
+              :src="plugin.logo"
+              class="size-[18px] shrink-0 rounded-[4px] object-contain"
+              draggable="false"
+            />
+            <ZIcon
+              v-else
+              name="plugin"
+              :size="16"
+              class="shrink-0"
+              :class="
+                activeSource?.path === plugin.path
+                  ? 'text-[var(--z-fg)]'
+                  : 'text-[var(--z-fg-secondary)]'
+              "
+            />
+            <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
+            >
+              {{ getPluginCommandCount(plugin) }}
+            </ZBadge>
+          </ZButton>
+        </div>
+      </aside>
+
+      <!-- 右侧：指令详情 -->
+      <div class="flex min-w-0 flex-1 flex-col">
+        <!-- 头部 -->
+        <div
+          class="flex h-[44px] shrink-0 items-center justify-between gap-3 border-b border-solid border-[var(--z-divider)] px-4"
+        >
+          <span class="min-w-0 truncate text-[13px] font-semibold text-[var(--z-fg)]">
+            {{ activeSource ? activeSource.title || activeSource.name : '所有指令' }}
+          </span>
+          <span
+            v-if="activeSource"
+            class="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+          >
+            {{ activeTab === 'text' ? textFeaturesCount : matchFeaturesCount }} 项
+          </span>
+        </div>
+
+        <!-- 指令列表 -->
+        <div ref="commandsContent" class="relative flex-1 overflow-y-auto p-3.5">
+          <!-- 未选择来源 -->
+          <ZEmpty
+            v-if="!activeSource"
+            :icon="Search"
+            :title="isSearching ? '暂无匹配指令' : '从左侧选择一个来源查看指令'"
+            class="min-h-full"
+          />
+
+          <!-- 功能指令 Tab -->
+          <div v-else-if="activeTab === 'text'" class="flex min-h-full flex-col gap-1.5">
+            <ZEmpty
+              v-if="textFeaturesCount === 0"
+              :icon="Search"
+              title="暂无功能指令"
+              class="flex-1"
+            />
+
+            <!-- 同一设置目标共享一组，每个任务仍拥有独立的操作菜单。 -->
+            <template
+              v-if="
+                activeSource?.subType === 'app' ||
+                activeSource?.subType === 'system-setting' ||
+                activeSource?.subType === 'local-shortcut'
+              "
+            >
+              <template v-for="group in visibleSystemGroups" :key="group.key">
+                <CommandCard
+                  v-for="(cmd, index) in group.rows"
+                  :key="cmd.resultId"
+                  :command="cmd"
+                  :class="{
+                    'ml-6': index > 0
+                  }"
+                >
+                  <template #group>
+                    <ZTooltip
+                      v-if="index === 0 && group.count > 1"
+                      :content="group.expanded ? '收起相关指令' : '展开相关指令'"
+                    >
+                      <ZButton
+                        variant="ghost"
+                        size="xs"
+                        class="ml-2 shrink-0 font-mono tabular-nums"
+                        :aria-expanded="group.expanded"
+                        :aria-label="`${group.expanded ? '收起' : '展开'}${cmd.name}相关指令`"
+                        @click="toggleSystemGroup(group.key)"
+                      >
+                        <span>{{ group.count }} 条</span>
+                        <ZIcon
+                          name="chevron-down"
+                          :size="13"
+                          class="transition-transform duration-150"
+                          :class="group.expanded ? 'rotate-180' : ''"
+                        />
+                      </ZButton>
+                    </ZTooltip>
+                  </template>
+                  <template #action>
+                    <ZTooltip content="更多操作" wrap-trigger>
+                      <ZDropdown
+                        align="start"
+                        :items="getAppMenuItems(cmd)"
+                        @select="(key) => handleAppMenuSelect(key, cmd)"
+                      >
+                        <ZButton variant="icon" aria-label="更多操作">
+                          <ZIcon name="more" :size="16" />
+                        </ZButton>
+                      </ZDropdown>
+                    </ZTooltip>
+                  </template>
+                </CommandCard>
+              </template>
+            </template>
+
+            <!-- 插件：按 feature 分组显示 -->
+            <template v-else>
+              <FeatureCard
+                v-for="feature in filteredGroupedFeatures"
+                v-show="feature.textCmds.length > 0"
+                :key="feature.code"
+                :feature="feature"
+              >
+                <div
+                  v-for="(cmd, idx) in feature.textCmds"
+                  :key="idx"
+                  class="inline-flex items-center gap-1.5"
+                >
+                  <ZDropdown
+                    align="start"
+                    :items="
+                      getMenuItems(
+                        isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, 'text'),
+                        'text',
+                        activeSource?.name || '',
+                        feature.code,
+                        cmd.name
+                      )
+                    "
+                    @select="
+                      (key) =>
+                        handleMenuSelect(
+                          key,
+                          activeSource?.name || '',
+                          feature.code,
+                          cmd.name,
+                          'text'
+                        )
+                    "
+                  >
+                    <CommandTag
+                      :command="cmd"
+                      :disabled="
+                        isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, 'text')
+                      "
+                      show-arrow
+                    />
+                  </ZDropdown>
+                </div>
+              </FeatureCard>
+            </template>
+          </div>
+
+          <!-- 匹配指令 Tab -->
+          <div v-else-if="activeTab === 'match'" class="flex min-h-full flex-col gap-1.5">
+            <ZEmpty
+              v-if="matchFeaturesCount === 0"
+              :icon="Search"
+              title="暂无匹配指令"
+              class="flex-1"
+            />
+
+            <!-- 插件：按 feature 分组显示 -->
             <FeatureCard
               v-for="feature in filteredGroupedFeatures"
-              v-show="feature.textCmds.length > 0"
+              v-show="feature.matchCmds.length > 0"
               :key="feature.code"
               :feature="feature"
             >
-              <div v-for="(cmd, idx) in feature.textCmds" :key="idx" class="feature-command-row">
-                <TagDropdown
-                  :menu-items="
-                    getMenuItems(
-                      isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, 'text'),
-                      'text',
-                      activeSource?.name || '',
-                      feature.code,
-                      cmd.name
-                    )
-                  "
-                  @select="
-                    (key) =>
-                      handleMenuSelect(
-                        key,
-                        activeSource?.name || '',
-                        feature.code,
-                        cmd.name,
-                        'text'
-                      )
-                  "
-                >
-                  <CommandTag
-                    :command="cmd"
-                    :disabled="
-                      isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, 'text')
-                    "
-                    show-arrow
-                  />
-                </TagDropdown>
-              </div>
-            </FeatureCard>
-          </template>
-        </div>
-
-        <!-- 匹配指令 Tab -->
-        <div v-else-if="activeTab === 'match'" class="command-list">
-          <div v-if="matchFeaturesCount === 0" class="empty-state">
-            <div class="i-z-search empty-icon" />
-            <p>暂无匹配指令</p>
-          </div>
-
-          <!-- 插件：按 feature 分组显示 -->
-          <FeatureCard
-            v-for="feature in filteredGroupedFeatures"
-            v-show="feature.matchCmds.length > 0"
-            :key="feature.code"
-            :feature="feature"
-          >
-            <TagDropdown
-              v-for="(cmd, idx) in feature.matchCmds"
-              :key="idx"
-              :menu-items="
-                getMenuItems(
-                  isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, cmd.type),
-                  cmd.type,
-                  activeSource?.name || '',
-                  feature.code,
-                  cmd.name
-                )
-              "
-              @select="(key) => handleMatchMenuSelect(key, feature, cmd)"
-            >
-              <CommandTag
-                :command="cmd"
-                :disabled="
-                  isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, cmd.type)
+              <ZDropdown
+                v-for="(cmd, idx) in feature.matchCmds"
+                :key="idx"
+                align="start"
+                :items="
+                  getMenuItems(
+                    isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, cmd.type),
+                    cmd.type,
+                    activeSource?.name || '',
+                    feature.code,
+                    cmd.name
+                  )
                 "
-                show-arrow
-              />
-            </TagDropdown>
-          </FeatureCard>
+                @select="(key) => handleMatchMenuSelect(key, feature, cmd)"
+              >
+                <CommandTag
+                  :command="cmd"
+                  :disabled="
+                    isCommandDisabled(activeSource?.name || '', feature.code, cmd.name, cmd.type)
+                  "
+                  show-arrow
+                />
+              </ZDropdown>
+            </FeatureCard>
+          </div>
         </div>
       </div>
     </div>
@@ -977,590 +1142,5 @@ onMounted(async () => {
       @close="closeMatchCommandDetail"
       @toggle-disabled="toggleSelectedMatchCommandDisabled"
     />
-  </div>
+  </ZPageShell>
 </template>
-
-<style lang="less" scoped>
-.all-commands-container {
-  display: flex;
-  height: 100%;
-  background: var(--bg-color);
-}
-
-/* === 加载状态 === */
-.loading-overlay {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  gap: 12px;
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--divider-color);
-  border-top-color: var(--primary-color);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.loading-text {
-  font-size: 13px;
-  color: var(--text-color-secondary);
-}
-
-/* === 左侧面板 === */
-.sources-panel {
-  width: 220px;
-  border-right: 1px solid var(--divider-color);
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-}
-
-.panel-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--divider-color);
-  background: var(--bg-color);
-  height: 56px;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-}
-
-.panel-header h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.sources-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px;
-}
-
-.source-item {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-  margin-bottom: 4px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s;
-  color: var(--text-color);
-}
-
-.source-item:hover {
-  background: var(--hover-bg);
-}
-
-.source-item.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  font-weight: 500;
-}
-
-.source-item.active .source-svg-icon {
-  color: var(--primary-color);
-}
-
-.source-icon {
-  width: 20px;
-  height: 20px;
-  margin-right: 10px;
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.source-svg-icon {
-  color: var(--text-secondary);
-}
-
-.plugin-icon {
-  border-radius: 4px;
-  object-fit: contain;
-}
-
-.source-name {
-  flex: 1;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source-badge {
-  padding: 2px 6px;
-  font-size: 11px;
-  background: var(--control-bg);
-  color: var(--text-secondary);
-  border-radius: 10px;
-  min-width: 20px;
-  text-align: center;
-}
-
-.source-item.active .source-badge {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.section-divider {
-  margin: 12px 0 8px;
-  padding: 0 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* === 右侧面板 === */
-.commands-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.commands-panel .panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--divider-color);
-  background: var(--bg-color);
-  height: 56px;
-  box-sizing: border-box;
-}
-
-/* Tab 切换组 */
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.tab-count {
-  font-size: 11px;
-  padding: 2px 6px;
-  background: var(--control-bg);
-  border-radius: 10px;
-  min-width: 18px;
-  text-align: center;
-}
-
-.tab-btn.active .tab-count {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-/* === 指令列表 === */
-.commands-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 20px;
-  position: relative;
-}
-
-.command-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.command-card {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: default;
-  transition: all 0.2s;
-}
-
-.command-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.group-toggle {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 4px;
-  margin-left: 8px;
-  padding: 5px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.group-toggle:hover {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.group-toggle[aria-expanded='true'] span {
-  transform: rotate(180deg);
-}
-
-.group-child {
-  margin-left: 24px;
-  border-left: 2px solid var(--primary-light-bg);
-}
-
-/* Feature 卡片 */
-.feature-card {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
-  cursor: default;
-  transition: all 0.2s;
-  gap: 8px;
-}
-
-.feature-card:hover {
-  background: var(--hover-bg);
-}
-
-.feature-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.feature-icon {
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.feature-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.feature-icon .icon-emoji {
-  font-size: 16px;
-  line-height: 1;
-}
-
-.feature-icon .icon-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--control-bg);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 6px;
-}
-
-.feature-title {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-  line-height: 1.4;
-}
-
-.feature-commands {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.command-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: rgba(14, 165, 233, 0.15);
-  border: 1px solid rgba(14, 165, 233, 0.35);
-  border-radius: 4px;
-  font-size: 12px;
-  color: #0ea5e9;
-  font-weight: 500;
-  transition: all 0.2s;
-  cursor: default;
-  user-select: none;
-}
-
-.command-tag:hover {
-  background: #0ea5e9;
-  color: white;
-  border-color: #0ea5e9;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
-}
-
-/* 暗色模式下的功能指令标签 */
-@media (prefers-color-scheme: dark) {
-  .command-tag {
-    background: rgba(56, 189, 248, 0.15);
-    border: 1px solid rgba(56, 189, 248, 0.3);
-    color: #7dd3fc;
-  }
-
-  .command-tag:hover {
-    background: #38bdf8;
-    color: #1f2937;
-    border-color: #38bdf8;
-  }
-}
-
-/* 统一的标签徽章 */
-.tag-badge {
-  padding: 2px 6px;
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.3px;
-}
-
-.command-tag:hover .tag-badge {
-  background: rgba(255, 255, 255, 0.35);
-}
-
-/* 暗色模式下的标签徽章 */
-@media (prefers-color-scheme: dark) {
-  .tag-badge {
-    background: rgba(255, 255, 255, 0.15);
-  }
-
-  .command-tag:hover .tag-badge {
-    background: rgba(255, 255, 255, 0.25);
-  }
-}
-
-.command-icon {
-  width: 36px;
-  height: 36px;
-  margin-right: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.command-icon img,
-.command-icon .adaptive-icon {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  border-radius: 6px;
-}
-
-/* 自适应图标样式由全局 CSS 处理（style.css） */
-
-.icon-emoji {
-  font-size: 24px;
-}
-
-.icon-placeholder {
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
-  background: var(--primary-gradient);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.command-details {
-  flex: 1;
-  min-width: 0;
-}
-
-.command-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 4px;
-}
-
-.command-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.meta-tag {
-  padding: 3px 8px;
-  font-size: 11px;
-  font-family: 'Consolas', 'Monaco', monospace;
-  background: var(--control-bg);
-  color: var(--primary-color);
-  border-radius: 4px;
-  font-weight: 500;
-}
-
-.meta-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.meta-path {
-  font-size: 11px;
-  font-family: 'Consolas', 'Monaco', monospace;
-  color: var(--text-secondary);
-  opacity: 0.6;
-  word-break: break-all;
-  line-height: 1.4;
-}
-
-.match-rule {
-  font-size: 12px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.match-rule code {
-  font-family: 'Consolas', 'Monaco', monospace;
-  padding: 3px 8px;
-  background: var(--control-bg);
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--text-color);
-  font-weight: 500;
-}
-
-.length-info {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.type-badge {
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.badge-text {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.badge-regex {
-  background: var(--warning-light-bg);
-  color: var(--warning-color);
-}
-
-.badge-over {
-  background: var(--purple-light-bg);
-  color: var(--purple-color);
-}
-
-.feature-command-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.empty-state {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  text-align: center;
-  pointer-events: none;
-  color: var(--text-secondary);
-}
-
-.empty-icon {
-  width: 56px;
-  height: 56px;
-  font-size: 56px;
-  margin-bottom: 16px;
-  opacity: 0.5;
-  color: var(--text-secondary);
-}
-
-.empty-state p {
-  margin: 0;
-  font-size: 14px;
-}
-
-/* === 系统应用操作按钮 === */
-.card-more-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  border-radius: 6px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.card-more-btn:hover {
-  background: var(--control-bg);
-  color: var(--text-color);
-}
-</style>

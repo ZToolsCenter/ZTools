@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ZProgressCircleButton } from '@ui'
 import type { PluginDownloadState } from './PluginDetail/types'
-import ProgressCircleButton from './ProgressCircleButton/ProgressCircleButton.vue'
 
 const props = defineProps<{
   version?: string
@@ -35,7 +35,7 @@ const statusText = computed(() => {
 
 <template>
   <div class="upgrade-control">
-    <ProgressCircleButton
+    <ZProgressCircleButton
       type="button"
       class="upgrade-icon-btn"
       :size="36"
@@ -78,7 +78,7 @@ const statusText = computed(() => {
           stroke-linejoin="round"
         />
       </svg>
-    </ProgressCircleButton>
+    </ZProgressCircleButton>
   </div>
 </template>
 
@@ -90,8 +90,8 @@ const statusText = computed(() => {
   color: var(--primary-color);
 }
 
-.upgrade-icon-btn :deep(.center-icon svg) {
-  /* 升级箭头保持与插件市场详情一致的 18px 尺寸。 */
+.upgrade-icon-btn :deep(.center-icon:not(.cancel-icon) svg) {
+  /* 升级箭头保持与插件市场详情一致的 18px 尺寸，取消态叉号仍维持组件默认的 12px。 */
   width: 18px;
   height: 18px;
 }

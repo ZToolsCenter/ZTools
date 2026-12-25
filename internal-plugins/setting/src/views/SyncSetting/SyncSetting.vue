@@ -1,4 +1,19 @@
 <script setup lang="ts">
+import {
+  ZAlert,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZInput,
+  ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSwitch,
+  ZTabs,
+  type ZTabItem
+} from '@ui'
 import { onActivated, onMounted, onUnmounted, ref, computed } from 'vue'
 import { useToast, DetailPanel } from '@/components'
 import { ONLINE_SYNC_SERVER_URL } from '@/composables/useZToolsAccount'
@@ -83,21 +98,41 @@ const stateLabels: Record<string, string> = {
 }
 
 const stateColors: Record<string, string> = {
-  disconnected: 'var(--text-secondary)',
-  connecting: 'var(--warning-color, #f0a020)',
-  authenticating: 'var(--warning-color, #f0a020)',
-  pulling: 'var(--primary-color)',
-  pushing: 'var(--primary-color)',
-  live: 'var(--success-color, #18a058)',
-  'subscription-required': 'var(--warning-color, #f0a020)',
-  error: 'var(--danger-color, #d03050)'
+  disconnected: 'var(--z-fg-secondary)',
+  connecting: 'var(--z-warning)',
+  authenticating: 'var(--z-warning)',
+  pulling: 'var(--z-accent)',
+  pushing: 'var(--z-accent)',
+  live: 'var(--z-success)',
+  'subscription-required': 'var(--z-warning)',
+  error: 'var(--z-danger)'
 }
 
 const stateLabel = computed(() => stateLabels[syncState.value] || syncState.value)
-const stateColor = computed(() => stateColors[syncState.value] || 'var(--text-secondary)')
+const stateColor = computed(() => stateColors[syncState.value] || 'var(--z-fg-secondary)')
 const isConnected = computed(() => syncState.value === 'live')
 const subscriptionRequired = computed(() => syncState.value === 'subscription-required')
 const isPrivateMode = computed(() => deploymentMode.value === 'private')
+const deploymentModeTabs = computed<ZTabItem[]>(() => {
+  const disabled =
+    deploymentSwitching.value || privateLoginLoading.value || privateLogoutLoading.value
+  return [
+    { value: 'official', label: '官方服务', testId: 'sync-mode-official', disabled },
+    { value: 'private', label: '私有部署', testId: 'sync-mode-private', disabled }
+  ]
+})
+
+/**
+ * 响应服务模式分段标签切换并交由带确认弹窗的切换流程处理。
+ *
+ * @param value ZTabs 派发的目标服务模式键值。
+ * @returns 无返回值。
+ */
+function handleDeploymentTabChange(value: string): void {
+  // 受控模式下仅在用户确认并持久化成功后才真正变更 deploymentMode。
+  const nextMode: DeploymentMode = value === 'private' ? 'private' : 'official'
+  void handleDeploymentModeChange(nextMode)
+}
 const retryPendingTotal = computed(() => {
   const status = retryStatus.value
   if (!status) return 0
@@ -109,6 +144,28 @@ const retryNextTime = computed(() => {
   const diff = Math.max(0, next - Date.now())
   if (diff < 1000) return '即将重试'
   return `${Math.ceil(diff / 1000)} 秒后重试`
+})
+
+/**
+ * 汇总弱网重试队列数量、鉴权提示与最近一次错误文案。
+ *
+ * @returns 用于设置行副标题展示的重试摘要。
+ */
+const retrySummary = computed(() => {
+  // 拼接待处理批次与上传下载计数作为基础描述。
+  const parts = [
+    `文档批次 ${retryStatus.value?.pendingPushBatches || 0}`,
+    `上传 ${retryStatus.value?.pendingUploads || 0}`,
+    `下载 ${retryStatus.value?.pendingDownloads || 0}`
+  ]
+  // 追加鉴权失效、永久失败、倒计时及错误详情。
+  if (retryStatus.value?.authRequired) parts.push('需要重新登录')
+  if (retryStatus.value?.failedPermanent) {
+    parts.push(`${retryStatus.value.failedPermanent} 个失败`)
+  }
+  if (retryNextTime.value) parts.push(retryNextTime.value)
+  if (retryStatus.value?.lastError) parts.push(retryStatus.value.lastError)
+  return parts.join('，')
 })
 
 const lastSyncTime = computed(() => {
@@ -912,291 +969,282 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="content-panel">
-    <div v-show="currentLevel === 'main'" class="main-content">
-      <div class="sync-toolbar">
-        <div class="tab-group" role="tablist" aria-label="同步服务">
-          <button
-            type="button"
-            role="tab"
-            data-testid="sync-mode-official"
-            class="tab-btn"
-            :class="{ active: !isPrivateMode }"
-            :aria-selected="!isPrivateMode"
-            :disabled="deploymentSwitching || privateLoginLoading || privateLogoutLoading"
-            @click="handleDeploymentModeChange('official')"
-          >
-            官方服务
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-testid="sync-mode-private"
-            class="tab-btn"
-            :class="{ active: isPrivateMode }"
-            :aria-selected="isPrivateMode"
-            :disabled="deploymentSwitching || privateLoginLoading || privateLogoutLoading"
-            @click="handleDeploymentModeChange('private')"
-          >
-            私有部署
-          </button>
+  <div class="relative h-full overflow-hidden bg-[var(--bg-color)]">
+    <ZPageShell
+      v-show="currentLevel === 'main'"
+      title="数据同步"
+      description="跨设备实时同步插件数据与系统配置"
+      class="absolute inset-0"
+    >
+      <template #actions>
+        <div class="header-toggle flex shrink-0 items-center gap-2">
+          <span class="text-[12.5px] text-[var(--z-fg-secondary)]">
+            {{ syncEnabled ? '已启用' : '已禁用' }}
+          </span>
+          <ZSwitch
+            v-model="syncEnabled"
+            :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
+            aria-label="开启同步"
+            @change="handleSyncToggle"
+          />
         </div>
-        <div class="header-toggle">
-          <span class="toggle-label">{{ syncEnabled ? '已启用' : '已禁用' }}</span>
-          <label class="toggle">
-            <input
-              v-model="syncEnabled"
-              type="checkbox"
-              :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
-              @change="handleSyncToggle"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      </template>
 
-      <div class="service-settings" data-testid="sync-service-settings">
-        <div v-if="!isPrivateMode">
-          <div class="service-description">
-            <span>使用 ZTools 官方同步服务</span>
-            <span>{{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}</span>
+      <!-- 服务模式分段控制（受控 ZTabs，保留确认弹窗拦截与 data-testid） -->
+      <template #toolbar>
+        <ZTabs
+          :model-value="deploymentMode"
+          :items="deploymentModeTabs"
+          aria-label="同步服务"
+          @update:model-value="handleDeploymentTabChange"
+        />
+      </template>
+
+      <ZCard padding="lg" :hoverable="false" data-testid="sync-service-settings">
+        <div v-if="!isPrivateMode" class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+            <span class="font-medium text-[var(--z-fg)]">使用 ZTools 官方同步服务</span>
+            <span class="text-[12px] text-[var(--z-fg-secondary)]">
+              {{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}
+            </span>
           </div>
-          <div class="official-sync-notice">
-            <span class="i-z-info official-sync-notice-icon" aria-hidden="true"></span>
-            <div>
-              <p>
-                官方同步将于 <time datetime="2027-01-01">2027 年 1 月 1 日</time>起收费，标准月费为
-                <strong>20 Z 币（约 2 元）</strong>。
-              </p>
-              <p class="official-sync-notice-detail">
-                随着服务器开销增加，免费服务已难以持续。感谢你对 ZTools 的理解与支持。
-              </p>
-            </div>
-          </div>
+          <ZAlert tone="info" compact>
+            <p class="m-0">
+              官方同步将于
+              <time datetime="2027-01-01" class="font-medium whitespace-nowrap text-[var(--z-fg)]"
+                >2027 年 1 月 1 日</time
+              >起收费，标准月费为
+              <strong class="font-medium whitespace-nowrap text-[var(--z-fg)]"
+                >20 Z 币（约 2 元）</strong
+              >。
+            </p>
+            <p class="m-0">
+              随着服务器开销增加，免费服务已难以持续。感谢你对 ZTools 的理解与支持。
+            </p>
+          </ZAlert>
           <OfficialSyncSubscription :key="loggedUser" :uid="loggedIn ? loggedUser : ''" />
         </div>
 
         <div
           v-else-if="privateSessionLoggedIn"
-          class="private-session-summary"
+          class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
           data-testid="private-sync-session"
         >
-          <div class="private-session-details">
-            <div class="private-session-item">
-              <span class="private-session-label">同步服务器</span>
-              <span class="private-session-value" data-testid="private-sync-current-server">
+          <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-10">
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">同步服务器</span>
+              <span
+                class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
+                data-testid="private-sync-current-server"
+              >
                 {{ savedPrivateServerUrl }}
               </span>
             </div>
-            <div class="private-session-item">
-              <span class="private-session-label">当前登录用户</span>
-              <span class="private-session-value" data-testid="private-sync-current-user">
+            <div class="flex min-w-0 flex-col gap-1">
+              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">当前登录用户</span>
+              <span
+                class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
+                data-testid="private-sync-current-user"
+              >
                 {{ savedPrivateUsername }}
               </span>
             </div>
           </div>
-          <button
+          <ZButton
+            variant="danger"
+            size="sm"
             type="button"
             data-testid="private-sync-logout"
-            class="btn btn-sm private-logout-button"
+            class="shrink-0 self-end sm:self-center"
             :disabled="privateLogoutLoading"
             @click="handlePrivateLogout"
           >
             {{ privateLogoutLoading ? '注销中...' : '注销登录' }}
-          </button>
+          </ZButton>
         </div>
 
-        <form v-else class="private-login-form" @submit.prevent="handlePrivateLogin">
-          <div class="private-field private-server-field">
-            <label for="private-sync-server">服务器地址</label>
-            <div class="private-input-action">
-              <input
+        <form
+          v-else
+          class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2"
+          @submit.prevent="handlePrivateLogin"
+        >
+          <div class="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+            <label
+              for="private-sync-server"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+            >
+              服务器地址
+            </label>
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <ZInput
                 id="private-sync-server"
                 v-model.trim="privateServerUrl"
                 data-testid="private-sync-server"
-                class="input"
-                type="url"
                 inputmode="url"
                 autocomplete="url"
+                class="box-border font-mono text-[12.5px]"
+                type="url"
                 placeholder="https://sync.example.com"
                 @input="markPrivateFormDirty"
               />
-              <button
+              <ZButton
                 type="button"
-                class="btn btn-sm"
                 :disabled="privateConnectionTesting || !privateServerUrl"
                 @click="handlePrivateConnectionTest"
               >
                 {{ privateConnectionTesting ? '测试中...' : '测试连接' }}
-              </button>
+              </ZButton>
             </div>
           </div>
-          <div class="private-field">
-            <label for="private-sync-username">用户名</label>
-            <input
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label
+              for="private-sync-username"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+            >
+              用户名
+            </label>
+            <ZInput
               id="private-sync-username"
               v-model.trim="privateUsername"
               data-testid="private-sync-username"
-              class="input"
-              type="text"
               autocomplete="username"
+              class="box-border"
+              type="text"
               placeholder="同步服务器账号"
               @input="markPrivateFormDirty"
             />
           </div>
-          <div class="private-field">
-            <label for="private-sync-password">密码</label>
-            <input
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label
+              for="private-sync-password"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+            >
+              密码
+            </label>
+            <ZInput
               id="private-sync-password"
               v-model="privatePassword"
               data-testid="private-sync-password"
-              class="input"
-              type="password"
               autocomplete="current-password"
+              class="box-border"
+              type="password"
               placeholder="输入密码"
               @input="markPrivateFormDirty"
             />
           </div>
-          <div class="private-login-actions">
+          <div class="flex min-h-[30px] items-center justify-end gap-3 sm:col-span-2">
             <span
               v-if="privateConnectionMessage"
-              class="connection-message"
-              :class="{ success: privateConnectionSucceeded }"
+              class="flex-1 text-[12px]"
+              :class="
+                privateConnectionSucceeded ? 'text-[var(--z-success)]' : 'text-[var(--z-danger)]'
+              "
             >
               {{ privateConnectionMessage }}
             </span>
-            <button
+            <ZButton
+              variant="solid"
+              size="sm"
               type="submit"
               data-testid="private-sync-login"
-              class="btn btn-solid btn-sm"
               :disabled="privateLoginLoading"
             >
               {{ privateLoginLoading ? '登录中...' : '登录服务器' }}
-            </button>
+            </ZButton>
           </div>
         </form>
-      </div>
+      </ZCard>
 
-      <!-- ==================== 同步 ==================== -->
-      <div class="setting-group">
+      <!-- ==================== 同步状态与维护 ==================== -->
+      <ZSettingGroup title="同步状态与操作">
         <template v-if="syncEnabled">
-          <div class="setting-item">
-            <div class="setting-label">
-              <span>同步状态</span>
-              <span class="setting-desc">
-                <span class="state-dot" :style="{ background: stateColor }"></span>
+          <ZSettingRow label="同步状态">
+            <template #badge>
+              <span class="inline-flex items-center gap-1.5 text-[12px]">
+                <span class="size-2 shrink-0 rounded-full" :style="{ background: stateColor }" />
                 <span :style="{ color: stateColor }">{{ stateLabel }}</span>
-                <span v-if="unsyncedCount > 0" class="unsynced-badge"
-                  >{{ unsyncedCount }} 待同步</span
-                >
-                <span v-if="conflictCount > 0" class="unsynced-badge conflict-badge"
-                  >{{ conflictCount }} 冲突</span
-                >
               </span>
-            </div>
-            <div class="setting-control">
-              <button
-                class="btn btn-primary btn-sm"
-                :disabled="!isConnected && !subscriptionRequired"
-                @click="syncNow"
-              >
-                {{ subscriptionRequired ? '重新连接' : '立即同步' }}
-              </button>
-            </div>
-          </div>
+              <ZBadge v-if="unsyncedCount > 0" tone="warning" class="tabular-nums">
+                {{ unsyncedCount }} 待同步
+              </ZBadge>
+              <ZBadge v-if="conflictCount > 0" tone="danger" class="tabular-nums">
+                {{ conflictCount }} 冲突
+              </ZBadge>
+            </template>
+            <ZButton
+              variant="primary"
+              size="sm"
+              :disabled="!isConnected && !subscriptionRequired"
+              @click="syncNow"
+            >
+              {{ subscriptionRequired ? '重新连接' : '立即同步' }}
+            </ZButton>
+          </ZSettingRow>
 
-          <div class="setting-item">
-            <div class="setting-label">
-              <span>最后同步</span>
-            </div>
-            <div class="setting-control">
-              <span class="status-value">{{ lastSyncTime }}</span>
-            </div>
-          </div>
+          <ZSettingRow label="最后同步">
+            <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ lastSyncTime }}
+            </span>
+          </ZSettingRow>
 
-          <div class="setting-item">
-            <div class="setting-label">
-              <span>待同步文档</span>
-            </div>
-            <div class="setting-control">
-              <span class="status-value">{{ unsyncedCount }} 个</span>
-            </div>
-          </div>
+          <ZSettingRow label="待同步文档">
+            <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ unsyncedCount }} 个
+            </span>
+          </ZSettingRow>
 
-          <div class="setting-item">
-            <div class="setting-label">
-              <span>弱网重试</span>
-              <span class="setting-desc">
-                文档批次 {{ retryStatus?.pendingPushBatches || 0 }}，上传
-                {{ retryStatus?.pendingUploads || 0 }}，下载
-                {{ retryStatus?.pendingDownloads || 0 }}
-                <template v-if="retryStatus?.authRequired">，需要重新登录</template>
-                <template v-if="retryStatus?.failedPermanent"
-                  >，{{ retryStatus.failedPermanent }} 个失败</template
-                >
-                <template v-if="retryNextTime">，{{ retryNextTime }}</template>
-                <template v-if="retryStatus?.lastError">，{{ retryStatus.lastError }}</template>
-              </span>
-            </div>
-            <div class="setting-control">
-              <button
-                class="btn btn-sm"
-                :disabled="retryPendingTotal === 0 || subscriptionRequired"
-                @click="retryNow"
-              >
-                立即重试
-              </button>
-            </div>
-          </div>
+          <ZSettingRow label="弱网重试" :description="retrySummary">
+            <ZButton
+              size="sm"
+              :disabled="retryPendingTotal === 0 || subscriptionRequired"
+              @click="retryNow"
+            >
+              立即重试
+            </ZButton>
+          </ZSettingRow>
 
-          <div class="setting-item clickable-item" @click="openConflictList">
-            <div class="setting-label">
-              <span>冲突文档</span>
-              <span class="setting-desc">查看当前保留的冲突文档与 revisions</span>
+          <ZSettingRow
+            label="冲突文档"
+            description="查看当前保留的冲突文档与 revisions"
+            role="button"
+            tabindex="0"
+            class="cursor-pointer outline-none hover:bg-[var(--z-surface-hover)] focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]"
+            @click="openConflictList"
+            @keydown.enter.prevent="openConflictList"
+            @keydown.space.prevent="openConflictList"
+          >
+            <div class="flex items-center gap-1.5 text-[var(--z-fg-secondary)]">
+              <span class="text-[13px] tabular-nums">{{ conflictCount }} 个</span>
+              <ZIcon name="chevron-right" :size="14" />
             </div>
-            <div class="setting-control">
-              <span class="status-value">{{ conflictCount }} 个</span>
-            </div>
-          </div>
+          </ZSettingRow>
 
-          <div v-if="unsyncedCount > 0" class="setting-item">
-            <div class="setting-label">
-              <span>全量推送</span>
-              <span class="setting-desc"
-                >将本地所有数据强制推送到云端（首次同步或数据不一致时使用）</span
-              >
-            </div>
-            <div class="setting-control">
-              <button
-                class="btn btn-sm"
-                :disabled="!isConnected || forcePushing"
-                @click="forcePushAll"
-              >
-                {{ forcePushing ? '推送中...' : '强制推送' }}
-              </button>
-            </div>
-          </div>
+          <ZSettingRow
+            v-if="unsyncedCount > 0"
+            label="全量推送"
+            description="将本地所有数据强制推送到云端（首次同步或数据不一致时使用）"
+          >
+            <ZButton size="sm" :disabled="!isConnected || forcePushing" @click="forcePushAll">
+              {{ forcePushing ? '推送中...' : '强制推送' }}
+            </ZButton>
+          </ZSettingRow>
         </template>
 
-        <div class="setting-item">
-          <div class="setting-label">
-            <span>重置同步状态</span>
-            <span class="setting-desc"
-              >重置当前服务的本机进度，保留本地数据和其他服务的同步进度</span
-            >
-          </div>
-          <div class="setting-control">
-            <button
-              class="btn btn-sm btn-warning"
-              :disabled="!loggedIn || resettingSyncState"
-              @click="resetLocalSyncState"
-            >
-              {{ resettingSyncState ? '重置中...' : '重置进度' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+        <ZSettingRow
+          label="重置同步状态"
+          description="重置当前服务的本机进度，保留本地数据和其他服务的同步进度"
+        >
+          <ZButton
+            variant="warning"
+            size="sm"
+            :disabled="!loggedIn || resettingSyncState"
+            @click="resetLocalSyncState"
+          >
+            {{ resettingSyncState ? '重置中...' : '重置进度' }}
+          </ZButton>
+        </ZSettingRow>
+      </ZSettingGroup>
+    </ZPageShell>
 
     <Transition name="slide">
       <DetailPanel
@@ -1204,24 +1252,39 @@ onUnmounted(() => {
         title="冲突文档"
         @back="closeConflictList"
       >
-        <div class="conflict-panel-content">
-          <div v-if="conflictItems.length === 0" class="empty-state">当前没有冲突文档</div>
-          <div v-else class="conflict-list">
-            <div
+        <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col px-5 py-4">
+          <ZEmpty
+            v-if="conflictItems.length === 0"
+            title="当前没有冲突文档"
+            description="所有设备数据版本保持一致"
+            class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+          />
+          <div v-else class="flex flex-col gap-2.5">
+            <ZCard
               v-for="item in conflictItems"
               :key="item.docId"
-              class="card conflict-card"
+              clickable
+              role="button"
+              tabindex="0"
+              padding="md"
+              class="outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
               @click="openConflictDetail(item.docId)"
+              @keydown.enter.prevent="openConflictDetail(item.docId)"
+              @keydown.space.prevent="openConflictDetail(item.docId)"
             >
-              <div class="conflict-card-main">
-                <div class="conflict-doc-id">{{ item.docId }}</div>
-                <div class="conflict-meta">
-                  <span>当前 winner: {{ item.winningRev || '未知' }}</span>
-                  <span>冲突 leaf: {{ item.conflictCount }}</span>
-                  <span v-if="item.deleted">已删除</span>
+              <div class="flex flex-col gap-1.5">
+                <div class="font-mono text-[13.5px] font-semibold text-[var(--z-fg)]">
+                  {{ item.docId }}
+                </div>
+                <div
+                  class="flex flex-wrap items-center gap-2.5 text-[12px] text-[var(--z-fg-secondary)]"
+                >
+                  <span class="font-mono">当前 winner: {{ item.winningRev || '未知' }}</span>
+                  <span class="font-mono tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
+                  <ZBadge v-if="item.deleted" tone="danger">已删除</ZBadge>
                 </div>
               </div>
-            </div>
+            </ZCard>
           </div>
         </div>
       </DetailPanel>
@@ -1233,94 +1296,105 @@ onUnmounted(() => {
         :title="selectedConflictDocId || '冲突详情'"
         @back="closeConflictDetail"
       >
-        <div class="conflict-panel-content">
-          <div v-if="!conflictDetail" class="empty-state">暂无冲突详情</div>
-          <template v-else>
-            <div class="conflict-detail-block">
-              <div class="conflict-detail-title">版本对比</div>
-              <div class="conflict-meta single">
-                <span>Winner: {{ conflictDetail.winningRev || '未知' }}</span>
-                <span v-if="conflictDetail.deleted">当前 winner 为 tombstone</span>
-              </div>
-              <div class="winner-actions">
-                <button
-                  class="btn btn-primary btn-sm"
-                  :disabled="!conflictDetail.winningRev"
-                  @click="handleResolveConflict(conflictDetail.winningRev!, 'winner')"
-                >
-                  保留当前版本并解决冲突
-                </button>
-              </div>
-              <div v-if="conflictDetail.conflicts.length === 0" class="empty-state">
-                暂无 loser leaf
-              </div>
-              <div v-else class="conflict-revision-list">
+        <div class="mx-auto flex min-h-full w-full max-w-[980px] flex-col px-5 py-4">
+          <ZEmpty
+            v-if="!conflictDetail"
+            title="暂无冲突详情"
+            class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+          />
+          <div v-else class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="text-[14px] font-semibold text-[var(--z-fg)]">版本对比</div>
                 <div
-                  v-for="(item, index) in conflictDetail.conflicts"
-                  :key="item._rev || index"
-                  class="card revision-card"
+                  class="flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
                 >
-                  <div class="revision-header">
-                    <div>
-                      <div class="revision-title">Conflict: {{ item._rev || '未知' }}</div>
-                      <div class="conflict-meta single">
-                        <span>{{ summaryLabel(item) }}</span>
-                        <span v-if="item._deleted">tombstone</span>
-                      </div>
+                  <span class="font-mono">Winner: {{ conflictDetail.winningRev || '未知' }}</span>
+                  <ZBadge v-if="conflictDetail.deleted" tone="warning">
+                    当前 winner 为 tombstone
+                  </ZBadge>
+                </div>
+              </div>
+              <ZButton
+                variant="solid"
+                size="sm"
+                :disabled="!conflictDetail.winningRev"
+                @click="handleResolveConflict(conflictDetail.winningRev!, 'winner')"
+              >
+                保留当前版本并解决冲突
+              </ZButton>
+            </div>
+
+            <ZEmpty v-if="conflictDetail.conflicts.length === 0" title="暂无 loser leaf" />
+            <div v-else class="flex flex-col gap-3">
+              <ZCard
+                v-for="(item, index) in conflictDetail.conflicts"
+                :key="item._rev || index"
+                padding="md"
+                :hoverable="false"
+              >
+                <div class="mb-2.5 flex items-start justify-between gap-3">
+                  <div class="space-y-1">
+                    <div class="font-mono text-[13px] font-semibold text-[var(--z-fg)]">
+                      Conflict: {{ item._rev || '未知' }}
                     </div>
-                    <div class="revision-actions">
-                      <button class="btn btn-sm" @click="handleResolveConflict(item._rev)">
-                        使用此版本
-                      </button>
+                    <div
+                      class="flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
+                    >
+                      <span class="tabular-nums">{{ summaryLabel(item) }}</span>
+                      <ZBadge v-if="item._deleted" tone="warning">tombstone</ZBadge>
                     </div>
                   </div>
+                  <ZButton size="sm" @click="handleResolveConflict(item._rev)">
+                    使用此版本
+                  </ZButton>
+                </div>
 
-                  <div class="side-by-side-diff">
-                    <div class="diff-pane-header">
-                      <div>Winner</div>
-                      <div>Conflict</div>
-                    </div>
-                    <div class="diff-body">
-                      <div
-                        v-for="(row, rowIndex) in getConflictDiffView(item).rows"
-                        :key="`${item._rev || index}-${rowIndex}`"
-                        class="diff-row"
-                      >
-                        <div :class="lineClass(row.left)">
-                          <span class="diff-marker">{{ sideLabel(row.left.type) }}</span>
-                          <span class="diff-line-no">{{ row.left.lineNo || '' }}</span>
-                          <code>
-                            <template v-if="getInlineParts(row.left, row.right).prefix">
-                              {{ getInlineParts(row.left, row.right).prefix
-                              }}<mark>{{ getInlineParts(row.left, row.right).value }}</mark>
-                            </template>
-                            <template v-else-if="getInlineParts(row.left, row.right).changed">
-                              <mark>{{ getInlineParts(row.left, row.right).value }}</mark>
-                            </template>
-                            <template v-else>{{ row.left.text }}</template>
-                          </code>
-                        </div>
-                        <div :class="lineClass(row.right)">
-                          <span class="diff-marker">{{ sideLabel(row.right.type) }}</span>
-                          <span class="diff-line-no">{{ row.right.lineNo || '' }}</span>
-                          <code>
-                            <template v-if="getInlineParts(row.right, row.left).prefix">
-                              {{ getInlineParts(row.right, row.left).prefix
-                              }}<mark>{{ getInlineParts(row.right, row.left).value }}</mark>
-                            </template>
-                            <template v-else-if="getInlineParts(row.right, row.left).changed">
-                              <mark>{{ getInlineParts(row.right, row.left).value }}</mark>
-                            </template>
-                            <template v-else>{{ row.right.text }}</template>
-                          </code>
-                        </div>
+                <div class="side-by-side-diff">
+                  <div class="diff-pane-header">
+                    <div>Winner</div>
+                    <div>Conflict</div>
+                  </div>
+                  <div class="diff-body select-text">
+                    <div
+                      v-for="(row, rowIndex) in getConflictDiffView(item).rows"
+                      :key="`${item._rev || index}-${rowIndex}`"
+                      class="diff-row"
+                    >
+                      <div :class="lineClass(row.left)">
+                        <span class="diff-marker">{{ sideLabel(row.left.type) }}</span>
+                        <span class="diff-line-no">{{ row.left.lineNo || '' }}</span>
+                        <code>
+                          <template v-if="getInlineParts(row.left, row.right).prefix">
+                            {{ getInlineParts(row.left, row.right).prefix
+                            }}<mark>{{ getInlineParts(row.left, row.right).value }}</mark>
+                          </template>
+                          <template v-else-if="getInlineParts(row.left, row.right).changed">
+                            <mark>{{ getInlineParts(row.left, row.right).value }}</mark>
+                          </template>
+                          <template v-else>{{ row.left.text }}</template>
+                        </code>
+                      </div>
+                      <div :class="lineClass(row.right)">
+                        <span class="diff-marker">{{ sideLabel(row.right.type) }}</span>
+                        <span class="diff-line-no">{{ row.right.lineNo || '' }}</span>
+                        <code>
+                          <template v-if="getInlineParts(row.right, row.left).prefix">
+                            {{ getInlineParts(row.right, row.left).prefix
+                            }}<mark>{{ getInlineParts(row.right, row.left).value }}</mark>
+                          </template>
+                          <template v-else-if="getInlineParts(row.right, row.left).changed">
+                            <mark>{{ getInlineParts(row.right, row.left).value }}</mark>
+                          </template>
+                          <template v-else>{{ row.right.text }}</template>
+                        </code>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              </ZCard>
             </div>
-          </template>
+          </div>
         </div>
       </DetailPanel>
     </Transition>
@@ -1328,433 +1402,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-
-.main-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-}
-
-.sync-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 20px;
-  margin-bottom: 20px;
-  flex-shrink: 0;
-}
-
-.header-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover:not(:disabled) {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.tab-btn:disabled {
-  cursor: default;
-  opacity: 0.65;
-}
-
-.service-settings {
-  position: relative;
-  padding: 0 0 20px;
-}
-
-.service-description {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.official-sync-notice {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--control-bg);
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.official-sync-notice-icon {
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-}
-
-.official-sync-notice p {
-  margin: 0;
-}
-
-.official-sync-notice .official-sync-notice-detail {
-  margin-top: 2px;
-}
-
-.official-sync-notice time,
-.official-sync-notice strong {
-  color: var(--text-color);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.private-login-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(180px, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-  align-items: end;
-}
-
-.private-session-summary {
-  display: flex;
-  min-height: 64px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.private-session-details {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  gap: 48px;
-}
-
-.private-session-item {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.private-session-item:first-child {
-  flex: 1;
-}
-
-.private-session-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.private-session-value {
-  overflow-wrap: anywhere;
-  color: var(--text-color);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.private-logout-button {
-  flex: 0 0 auto;
-  color: var(--danger-color, #d03050);
-}
-
-.private-logout-button:hover:not(:disabled) {
-  background: var(--danger-light-bg, rgba(208, 48, 80, 0.08));
-  border-color: var(--danger-color, #d03050);
-}
-
-.private-server-field {
-  grid-column: 1 / -1;
-}
-
-.private-field {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.private-field label {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.private-input-action {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-.private-login-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  min-height: 30px;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-}
-
-.connection-message {
-  flex: 1;
-  color: var(--danger-color, #d03050);
-  font-size: 12px;
-}
-
-.connection-message.success {
-  color: var(--success-color, #18a058);
-}
-
-@media (max-width: 780px) {
-  .sync-toolbar {
-    gap: 12px;
-  }
-
-  .private-login-form {
-    grid-template-columns: 1fr;
-  }
-
-  .private-login-actions {
-    grid-column: 1;
-  }
-
-  .private-session-summary,
-  .private-session-details {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .private-logout-button {
-    align-self: flex-end;
-  }
-}
-
-.toggle-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* 设置分组 */
-.setting-group {
-  margin-bottom: 28px;
-}
-
-.setting-group:last-child {
-  margin-bottom: 0;
-}
-
-.setting-group-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--primary-color);
-  margin: 0 0 4px 0;
-  line-height: 1.4;
-}
-
-/* 设置项 */
-.setting-item {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 0;
-}
-
-.service-settings::after,
-.setting-item:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  right: 30px;
-  bottom: 0;
-  left: 30px;
-  height: 1px;
-  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
-  pointer-events: none;
-}
-
-.setting-label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.setting-label > span:first-child {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.setting-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.setting-control {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.clickable-item {
-  cursor: pointer;
-}
-
-.clickable-item:hover {
-  background: var(--hover-bg);
-}
-
-/* 状态指示 */
-.state-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.unsynced-badge {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 10px;
-  background: var(--warning-color, #f0a020);
-  color: #fff;
-}
-
-.conflict-badge {
-  background: var(--danger-color, #d03050);
-}
-
-.status-value {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.conflict-panel-content {
-  padding: 16px;
-}
-
-.empty-state {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.conflict-list,
-.conflict-revision-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.conflict-card,
-.revision-card {
-  padding: 12px;
-  cursor: pointer;
-}
-
-.conflict-card-main {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.conflict-doc-id,
-.conflict-detail-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.conflict-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.conflict-meta.single {
-  margin-bottom: 8px;
-}
-
-.winner-actions {
-  display: flex;
-  justify-content: flex-start;
-  margin: 8px 0 12px;
-}
-
-.conflict-detail-block {
-  margin-bottom: 20px;
-}
-
-.revision-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.revision-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.revision-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .side-by-side-diff {
   --diff-pane-min-width: 520px;
   overflow-x: auto;
   overflow-y: hidden;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--z-card-border);
   border-radius: 8px;
-  background: var(--bg-color);
+  background: var(--z-control);
 }
 
 .diff-pane-header {
@@ -1764,9 +1418,9 @@ onUnmounted(() => {
       1fr
     );
   min-width: calc(var(--diff-pane-min-width) * 2);
-  border-bottom: 1px solid var(--border-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
+  border-bottom: 1px solid var(--z-divider);
+  background: var(--z-surface);
+  color: var(--z-fg-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1776,11 +1430,11 @@ onUnmounted(() => {
 }
 
 .diff-pane-header > div:first-child {
-  border-right: 1px solid var(--border-color);
+  border-right: 1px solid var(--z-divider);
 }
 
 .diff-body {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-family: var(--z-font-mono);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -1803,14 +1457,16 @@ onUnmounted(() => {
 }
 
 .diff-line:first-child {
-  border-right: 1px solid var(--border-color);
+  border-right: 1px solid var(--z-divider);
 }
 
 .diff-marker,
 .diff-line-no {
   user-select: none;
-  color: var(--text-secondary);
+  -webkit-user-select: none;
+  color: var(--z-fg-secondary);
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .diff-marker {
@@ -1825,50 +1481,37 @@ onUnmounted(() => {
 
 .diff-line code {
   overflow: visible;
-  color: var(--text-color);
+  color: var(--z-fg);
   font-family: inherit;
 }
 
 .diff-line mark {
   border-radius: 3px;
-  background: color-mix(in srgb, var(--warning-color, #f0a020), transparent 70%);
+  background: color-mix(in srgb, var(--z-warning), transparent 70%);
   color: inherit;
 }
 
 .diff-line-changed {
-  background: color-mix(in srgb, var(--warning-color, #f0a020), transparent 86%);
+  background: color-mix(in srgb, var(--z-warning), transparent 86%);
 }
 
 .diff-line-added {
-  background: color-mix(in srgb, var(--success-color, #10b981), transparent 84%);
+  background: color-mix(in srgb, var(--z-success), transparent 84%);
 }
 
 .diff-line-added .diff-marker {
-  color: var(--success-color, #10b981);
+  color: var(--z-success);
 }
 
 .diff-line-removed {
-  background: color-mix(in srgb, var(--danger-color, #d03050), transparent 86%);
+  background: color-mix(in srgb, var(--z-danger), transparent 86%);
 }
 
 .diff-line-removed .diff-marker {
-  color: var(--danger-color, #d03050);
+  color: var(--z-danger);
 }
 
 .diff-line-empty {
-  background: color-mix(in srgb, var(--text-secondary), transparent 94%);
-}
-
-/* 说明 */
-.sync-tips {
-  padding: 4px 0;
-}
-
-.tip-list {
-  margin: 0;
-  padding-left: 20px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.8;
+  background: color-mix(in srgb, var(--z-fg-secondary), transparent 94%);
 }
 </style>

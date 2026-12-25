@@ -1,3 +1,17 @@
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@source '../../../ui';
+@import '@ui/styles/tokens.css';
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+}
+
 /* 标题栏全局样式 - 与主应用颜色系统保持一致 */
 :root {
   /* Windows 按钮颜色 */
@@ -93,7 +107,8 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  -webkit-app-region: drag; /* 允许拖动窗口 */
+  /* 仅由顶栏 .titlebar 声明 drag 区域；严禁在 100% 高度的 body 上设置 drag，否则会劫持下方插件 WebContentsView 的全部鼠标交互。 */
+  -webkit-app-region: no-drag;
   user-select: none;
 }
 

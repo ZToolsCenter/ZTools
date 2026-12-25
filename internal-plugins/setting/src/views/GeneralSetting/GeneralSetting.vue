@@ -1,4 +1,29 @@
 <script setup lang="ts">
+import {
+  ZButton,
+  ZColorPicker,
+  ZDropdown,
+  ZIcon,
+  ZInput,
+  ZPageShell,
+  ZRadioGroup,
+  ZSelect,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSlider,
+  ZSwitch,
+  ZTooltip,
+  useColorScheme,
+  type ZDropdownItem,
+  type ZRadioOption,
+  type ZRadioValue
+} from '@ui'
+import {
+  PRIMARY_COLOR_PALETTE,
+  applyCustomColor,
+  applyPrimaryColor,
+  resolvePrimaryColorHex
+} from '@ui/utils/theme'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -13,8 +38,7 @@ import {
   type ThemeType,
   type WindowPositionStrategy
 } from '@/constants'
-import { Dropdown, HotkeyInput, Slider, useToast } from '@/components'
-import { applyCustomColor, applyPrimaryColor } from '@/utils'
+import { HotkeyInput, useToast } from '@/components'
 import {
   DEFAULT_SEARCH_WALLPAPER_BLUR,
   DEFAULT_SEARCH_WALLPAPER_OPACITY,
@@ -38,6 +62,7 @@ import {
 } from '@shared/windowBackground'
 
 const { success, error, info } = useToast()
+const { isDark } = useColorScheme()
 
 // Dropdown 选项数据
 const themeOptions = [
@@ -176,7 +201,21 @@ const hotkeyPresets = computed(() => {
   ]
 })
 
-const showHotkeyQuickActions = ref(false)
+const hotkeyQuickActionItems = computed<ZDropdownItem[]>(() => [
+  ...hotkeyPresets.value.map((preset) => ({
+    key: `preset:${preset.value}`,
+    label: preset.label,
+    mono: true,
+    shortcut: hotkey.value === preset.value ? '当前' : undefined
+  })),
+  {
+    key: 'reset',
+    label: `重置为默认`,
+    shortcut: defaultHotkey.value,
+    separatorBefore: true
+  }
+])
+
 const settingsLoaded = ref(false)
 
 // 本地状态（替代 windowStore）
@@ -264,6 +303,10 @@ const compactMainWindowHeader = ref(false)
 const mainWindowSleepEnabled = ref(false)
 const mainWindowSleepSeconds = ref(DEFAULT_MAIN_WINDOW_SLEEP_SECONDS)
 const pluginCloseDelay = ref(normalizePluginCloseDelay(undefined))
+const pluginCloseDelayUnitOptions = [
+  { value: 'seconds', label: '秒' },
+  { value: 'minutes', label: '分钟' }
+]
 const pluginCloseDelayMax = computed(() =>
   Math.floor(MAX_PLUGIN_CLOSE_DELAY_MS / PLUGIN_CLOSE_DELAY_UNIT_MS[pluginCloseDelay.value.unit])
 )
@@ -304,9 +347,12 @@ async function changePluginCloseDelayValue(event: Event): Promise<void> {
 
 /**
  * 切换时长单位，并约束数值在该单位允许的范围内。
+ * @param unit 下拉框选择的单位。
  * @returns 保存完成后结束的 Promise。
  */
-async function changePluginCloseDelayUnit(): Promise<void> {
+async function changePluginCloseDelayUnit(unit: string | number): Promise<void> {
+  if (unit !== 'seconds' && unit !== 'minutes') return
+  pluginCloseDelay.value.unit = unit
   // 更长的单位可能使当前数值超过可调度的最大时长。
   pluginCloseDelay.value.value = Math.min(pluginCloseDelay.value.value, pluginCloseDelayMax.value)
   await saveSettings()
@@ -321,6 +367,8 @@ const showTrayIcon = ref(true)
 // 悬浮球设置
 const floatingBallEnabled = ref(false)
 const floatingBallLetter = ref('Z')
+let floatingBallEnabledUpdates = 0
+let stopFloatingBallEnabledListener: (() => void) | undefined
 
 // 开机启动设置
 const launchAtLogin = ref(false)
@@ -336,8 +384,8 @@ const savingGpuAcceleration = ref(false)
 const proxyEnabled = ref(false)
 const proxyUrl = ref('')
 
-let windowBackgroundDefaults = getDefaultWindowBackground(platform.value)
-const windowBackground = ref({ ...windowBackgroundDefaults })
+const windowBackgroundDefaults = ref(getDefaultWindowBackground(platform.value))
+const windowBackground = ref({ ...windowBackgroundDefaults.value })
 const windowBackgroundOptions = [
   { mode: 'light', label: '明亮模式窗口背景色' },
   { mode: 'dark', label: '暗黑模式窗口背景色' }
@@ -352,23 +400,64 @@ const searchWallpaperFileName = computed(() => {
   return wallpaperPath.split(/[\\/]/).pop() || wallpaperPath
 })
 
-// 颜色选择器引用
-const colorPickerInput = ref<HTMLInputElement | null>(null)
+// 自定义主题色跨窗取色器及其锚点容器引用
+const themeColorGroupEl = ref<HTMLElement | null>(null)
+const customColorPicker = ref<InstanceType<typeof ZColorPicker> | null>(null)
+const CUSTOM_THEME_COLOR_PRESETS = [
+  '#db2777',
+  '#2563eb',
+  '#059669',
+  '#7c3aed',
+  '#ea580c',
+  '#dc2626',
+  '#0891b2',
+  '#ca8a04'
+]
 
 // 自动检查更新（保留用于设置持久化）
 const autoCheckUpdate = ref(true)
 
-// 主题色选项
-const themeColors = [
-  { label: '翡翠绿', value: 'green', hex: '#059669' },
-  { label: '天空蓝', value: 'blue', hex: '#0284c7' },
-  { label: '罗兰紫', value: 'purple', hex: '#7c3aed' },
-  { label: '活力橙', value: 'orange', hex: '#ea580c' },
-  { label: '宝石红', value: 'red', hex: '#dc2626' }
-]
+// 主题色选项元数据（实际色块随当前明暗模式读取共享色表，确保勾选图标高对比度）
+const PRESET_THEME_COLORS = [
+  { label: '翡翠绿', value: 'green' },
+  { label: '天空蓝', value: 'blue' },
+  { label: '罗兰紫', value: 'purple' },
+  { label: '活力橙', value: 'orange' },
+  { label: '宝石红', value: 'red' }
+] as const
+
+const themeColors = computed(() => {
+  // 按当前明暗主题取用对应色阶，使暗色模式下深色对勾与亮色色块保持清晰对比。
+  const palette = PRIMARY_COLOR_PALETTE[isDark.value ? 'dark' : 'light']
+  return PRESET_THEME_COLORS.map((item) => ({
+    ...item,
+    hex: palette[item.value]
+  }))
+})
 
 // 自定义颜色
 const customColor = ref('#db2777')
+const customColorSwatch = computed(() =>
+  resolvePrimaryColorHex('custom', customColor.value, isDark.value)
+)
+
+const themeColorOptions = computed<ZRadioOption[]>(() => [
+  ...themeColors.value.map((color) => ({
+    value: color.value,
+    label: color.label,
+    tooltip: color.label,
+    swatch: color.hex,
+    ariaLabel: `主题色：${color.label}`
+  })),
+  {
+    value: 'custom',
+    label: '自定义',
+    tooltip: '自定义',
+    swatch: primaryColor.value === 'custom' ? customColorSwatch.value : undefined,
+    ariaLabel: '自定义主题色',
+    class: 'custom-color-option'
+  }
+])
 
 // 头像默认值
 const defaultAvatar = DEFAULT_AVATAR
@@ -435,22 +524,22 @@ async function resetHotkey(): Promise<void> {
   }
 }
 
-function handleQuickActionsClickOutside(): void {
-  showHotkeyQuickActions.value = false
-}
-
-function toggleHotkeyQuickActions(): void {
-  showHotkeyQuickActions.value = !showHotkeyQuickActions.value
-}
-
-async function handleHotkeyPresetSelect(preset: string): Promise<void> {
-  await applyHotkeyPreset(preset)
-  showHotkeyQuickActions.value = false
-}
-
-async function handleHotkeyResetClick(): Promise<void> {
-  await resetHotkey()
-  showHotkeyQuickActions.value = false
+/**
+ * 处理呼出快捷键快捷菜单项选择（应用预设或恢复默认）。
+ *
+ * @param key 选中的菜单项键值。
+ * @returns 快捷键更新和保存完成后结束的 Promise。
+ */
+async function handleHotkeyQuickActionSelect(key: string): Promise<void> {
+  // 重置分支直接恢复当前平台默认快捷键。
+  if (key === 'reset') {
+    await resetHotkey()
+    return
+  }
+  // 预设分支提取快捷键字符串并立即应用。
+  if (key.startsWith('preset:')) {
+    await applyHotkeyPreset(key.slice('preset:'.length))
+  }
 }
 
 // 处理不透明度变化
@@ -1065,18 +1154,99 @@ async function handleSelectCustomColor(): Promise<void> {
   }
 }
 
-// 打开颜色选择器
-function openColorPicker(): void {
-  colorPickerInput.value?.click()
+/**
+ * 响应主题色单选组切换，分别派发预设主题色或自定义主题色更新。
+ *
+ * @param value 选中的主题色键值。
+ * @returns 主题色保存与广播完成后结束的 Promise。
+ */
+async function handleThemeColorSelect(value: ZRadioValue): Promise<void> {
+  // 选中自定义色点时复用自定义分支，其余值按预设主题色处理。
+  if (value === 'custom') {
+    await handleSelectCustomColor()
+    return
+  }
+  await handlePrimaryColorChange(String(value))
 }
 
-// 处理自定义颜色变化
-async function handleCustomColorChange(event: Event): Promise<void> {
-  const target = event.target as HTMLInputElement
-  const color = target.value
+/**
+ * 在指针按下自定义主题色色点瞬间同步取色器防重开守卫，防止慢松手关闭后立刻重开。
+ *
+ * @param event 指针按下事件。
+ * @returns 无返回值。
+ */
+function handleCustomColorSwatchPointerDown(event: PointerEvent): void {
+  // 仅命中自定义色点时记录守卫状态，避免影响其余预设色点切换。
+  if (event.target instanceof HTMLElement && event.target.closest('.custom-color-option')) {
+    customColorPicker.value?.handleTriggerPointerDown()
+  }
+}
+
+/**
+ * 在指针取消或键盘激活自定义主题色色点时复位取色器防重开守卫。
+ *
+ * @returns 无返回值。
+ */
+function handleCustomColorSwatchPointerCancel(): void {
+  customColorPicker.value?.handleTriggerPointerCancel()
+}
+
+/**
+ * 在已选中自定义主题色时再次点击自定义色点，直接以该色点为锚点唤起跨窗取色器。
+ *
+ * @param option 被点击的主题色选项。
+ * @param alreadyChecked 点击前该选项是否已处于选中状态。
+ * @returns 无返回值。
+ */
+function handleThemeColorItemClick(option: ZRadioOption, alreadyChecked: boolean): void {
+  // 仅在重复点击已激活的自定义色点时打开色盘，首次切入不打断选择节奏。
+  if (option.value === 'custom' && alreadyChecked) {
+    const customDotEl =
+      themeColorGroupEl.value?.querySelector<HTMLElement>('.custom-color-option') ?? null
+    customColorPicker.value?.openFrom(customDotEl, 'end')
+  }
+}
+
+/**
+ * 以「自定义」按钮元素为锚点呼出跨窗主题色取色器。
+ *
+ * @param event 按钮点击事件。
+ * @returns 无返回值。
+ */
+function openColorPicker(event: MouseEvent): void {
+  // 优先以当前点击按钮为锚点，未命中时回退自定义色点。
+  const anchor =
+    (event.currentTarget instanceof HTMLElement ? event.currentTarget : null) ??
+    themeColorGroupEl.value?.querySelector<HTMLElement>('.custom-color-option') ??
+    null
+  customColorPicker.value?.openFrom(anchor, 'end')
+}
+
+/**
+ * 在跨窗取色器拖拽或输入时实时预览自定义主题色。
+ *
+ * @param color 规范化后的 6 位十六进制颜色值。
+ * @returns 无返回值。
+ */
+function previewCustomColor(color: string): void {
   customColor.value = color
 
-  // 如果当前主题色是自定义，立即应用
+  // 如果当前主题色是自定义，立即应用以实时预览。
+  if (primaryColor.value === 'custom') {
+    applyCustomColor(color)
+  }
+}
+
+/**
+ * 在跨窗取色器确认或关闭后持久化自定义主题色并通知主渲染进程同步。
+ *
+ * @param color 最终提交的 6 位十六进制颜色值。
+ * @returns 设置保存与主进程同步完成后结束的 Promise。
+ */
+async function commitCustomColor(color: string): Promise<void> {
+  customColor.value = color
+
+  // 如果当前主题色是自定义，确保当前界面与最终提交色值一致。
   if (primaryColor.value === 'custom') {
     applyCustomColor(color)
   }
@@ -1101,22 +1271,57 @@ function getWindowBackgroundAlpha(mode: keyof WindowBackground): number {
 }
 
 /**
- * 组合色盘和不透明度滑块的 RGBA 色值，并实时预览。
- * @param mode 正在编辑的主题
- * @param event RGB 色盘或不透明度滑块的输入事件
- * @returns 无返回值
+ * 通过 Reka UI 滑块实时更新指定主题的背景 Alpha 字节并触发宿主预览。
+ *
+ * @param mode 正在编辑的主题模式。
+ * @param alpha 滑块派发的新不透明度数值（0 至 255）。
+ * @returns 无返回值。
  */
-function updateWindowBackground(mode: keyof WindowBackground, event: Event): void {
-  const field = event.target as HTMLInputElement
+function previewWindowBackgroundAlpha(mode: keyof WindowBackground, alpha: number): void {
+  // Linux 下钳制到最低不透明度门槛，其余平台钳制在完整 0 至 255 范围。
+  const min = platform.value === 'linux' ? 77 : 0
+  const clamped = Math.min(255, Math.max(min, Math.round(alpha)))
+  const current = windowBackground.value[mode]
+  windowBackground.value[mode] = current.slice(0, 7) + clamped.toString(16).padStart(2, '0')
+  previewedWindowBackgroundMode = mode
+  void window.ztools.internal
+    .updateWindowBackground(mode, windowBackground.value[mode], true)
+    .catch((err) => console.error('预览窗口背景色失败:', err))
+}
+
+/**
+ * 在 Reka UI 滑块松手或键盘确认后持久化对应主题的窗口背景不透明度。
+ *
+ * @param mode 已确认编辑的主题模式。
+ * @param alpha 滑块提交的最终不透明度数值（0 至 255）。
+ * @returns 设置保存完成后结束的 Promise。
+ */
+async function commitWindowBackgroundAlpha(
+  mode: keyof WindowBackground,
+  alpha: number
+): Promise<void> {
+  // 先对齐最终不透明度字节再持久化，兼容键盘步进或直跳提交场景。
+  const min = platform.value === 'linux' ? 77 : 0
+  const clamped = Math.min(255, Math.max(min, Math.round(alpha)))
+  const current = windowBackground.value[mode]
+  windowBackground.value[mode] = current.slice(0, 7) + clamped.toString(16).padStart(2, '0')
+  await saveWindowBackground(mode)
+}
+
+/**
+ * 更新色盘选中的 RGB 通道并沿用当前 Alpha 字节实时预览。
+ *
+ * @param mode 正在编辑的主题。
+ * @param hex 跨窗取色器回传的 6 位十六进制 RGB 色值。
+ * @returns 无返回值。
+ */
+function previewWindowBackgroundColor(mode: keyof WindowBackground, hex: string): void {
   const current = windowBackground.value[mode]
 
-  // 修改一个通道时沿用同一主题的其余通道。
-  windowBackground.value[mode] =
-    field.type === 'color'
-      ? field.value + current.slice(7)
-      : current.slice(0, 7) + field.valueAsNumber.toString(16).padStart(2, '0')
+  // 修改 RGB 通道时沿用同一主题当前的不透明度字节。
+  windowBackground.value[mode] = hex + current.slice(7)
 
-  // 输入事件只更新窗口，等控件确认后再保存设备配置。
+  // 拖拽或输入期间只更新窗口预览，等取色器确认或关闭后再保存设备配置。
   previewedWindowBackgroundMode = mode
   void window.ztools.internal
     .updateWindowBackground(mode, windowBackground.value[mode], true)
@@ -1143,13 +1348,27 @@ async function saveWindowBackground(
 }
 
 /**
+ * 判断指定主题的窗口背景色或不透明度是否已偏离当前材质默认值。
+ *
+ * @param mode 要检查的主题模式。
+ * @returns 已偏离默认色值时返回 true，否则返回 false。
+ */
+function isWindowBackgroundCustomized(mode: keyof WindowBackground): boolean {
+  // 忽略十六进制大小写差异，实时覆盖预览与已保存自定义两种状态。
+  return (
+    windowBackground.value[mode].toLowerCase() !==
+    windowBackgroundDefaults.value[mode].toLowerCase()
+  )
+}
+
+/**
  * 恢复指定主题的默认窗口背景色和不透明度。
  * @param mode 要重置的主题
  * @returns 设置保存完成后结束的 Promise
  */
 async function resetWindowBackground(mode: keyof WindowBackground): Promise<void> {
   // 移除这一项的覆盖值，恢复宿主材质的默认叠色。
-  windowBackground.value[mode] = windowBackgroundDefaults[mode]
+  windowBackground.value[mode] = windowBackgroundDefaults.value[mode]
   await saveWindowBackground(mode, null)
 }
 
@@ -1165,16 +1384,34 @@ async function handleTrayIconChange(): Promise<void> {
   }
 }
 
-// 处理悬浮球开关变化
-async function handleFloatingBallChange(): Promise<void> {
+/**
+ * 通过悬浮球专用入口保存用户选择。
+ * @param enabled 用户选择的开关状态。
+ * @returns 设置提交或恢复完成后结束的 Promise。
+ */
+async function handleFloatingBallChange(enabled: boolean): Promise<void> {
+  const updatesBeforeSave = floatingBallEnabledUpdates
   try {
-    await window.ztools.internal.setFloatingBallEnabled(floatingBallEnabled.value)
-    console.log('悬浮球设置已更新:', floatingBallEnabled.value)
+    await window.ztools.internal.setFloatingBallEnabled(enabled)
+    console.log('悬浮球设置已更新:', enabled)
   } catch (err) {
     console.error('更新悬浮球设置失败:', err)
-    // 恢复状态
-    floatingBallEnabled.value = !floatingBallEnabled.value
+    // 保留请求期间从主进程收到的新状态。
+    if (floatingBallEnabledUpdates === updatesBeforeSave && floatingBallEnabled.value === enabled) {
+      floatingBallEnabled.value = !enabled
+    }
   }
+}
+
+/**
+ * 将主进程发布的悬浮球状态应用到设置页。
+ * @param enabled 主进程当前的悬浮球状态。
+ * @returns 无返回值。
+ */
+function syncFloatingBallEnabled(enabled: boolean): void {
+  // 首次加载设置时也以已收到的实时状态为准。
+  floatingBallEnabledUpdates++
+  floatingBallEnabled.value = enabled
 }
 
 // 处理悬浮球文字变化
@@ -1292,12 +1529,10 @@ async function handleDisableGpuAccelerationChange(): Promise<void> {
   savingGpuAcceleration.value = true
   try {
     // 合并设备设置，只更新 GPU 字段，保留其他页面写入的配置。
-    const settings = await window.ztools.internal.dbGet('settings-general')
-    const result = await window.ztools.internal.dbPut('settings-general', {
-      ...settings,
+    const result = await window.ztools.internal.patchGeneralSettings({
       disableGpuAcceleration: disabled
     })
-    if (!result?.ok) throw new Error(result?.message || result?.error || 'GPU 设置写入失败')
+    if (!result?.ok) throw new Error(result?.message || 'GPU 设置写入失败')
     info('设置已保存，重启应用后生效')
   } catch (err) {
     disableGpuAcceleration.value = !disabled
@@ -1391,9 +1626,9 @@ async function loadSettings(): Promise<void> {
     // 未设置的颜色随当前窗口材质使用默认值，已有颜色继续读原来的设备字段。
     const material =
       platform.value === 'win32' ? await window.ztools.internal.getWindowMaterial() : 'none'
-    windowBackgroundDefaults = getDefaultWindowBackground(platform.value, material)
+    windowBackgroundDefaults.value = getDefaultWindowBackground(platform.value, material)
     windowBackground.value = {
-      ...windowBackgroundDefaults,
+      ...windowBackgroundDefaults.value,
       ...normalizeWindowBackground(data?.macWindowBackground)
     }
 
@@ -1452,7 +1687,9 @@ async function loadSettings(): Promise<void> {
       proxyUrl.value = data.proxyUrl ?? ''
 
       // 悬浮球配置
-      floatingBallEnabled.value = data.floatingBallEnabled ?? false
+      if (floatingBallEnabledUpdates === 0) {
+        floatingBallEnabled.value = data.floatingBallEnabled ?? false
+      }
       floatingBallLetter.value = data.floatingBallLetter || 'Z'
 
       // 终端打开配置
@@ -1487,11 +1724,8 @@ async function saveSettings(): Promise<void> {
     // 只有自定义头像才保存到数据库，默认头像不保存
     const avatarToSave = avatar.value === defaultAvatar ? undefined : avatar.value
 
-    // 先读取现有设置，保留本页不管理的字段（如 builtinAppShortcutsEnabled）
-    const existing = (await window.ztools.internal.dbGet('settings-general')) || {}
-
-    await window.ztools.internal.dbPut('settings-general', {
-      ...existing,
+    // 主进程合并本次字段，保留悬浮球专用入口和其他设置页写入的值。
+    await window.ztools.internal.patchGeneralSettings({
       opacity: opacity.value,
       compactMainWindowHeader: compactMainWindowHeader.value,
       mainWindowSleepEnabled: mainWindowSleepEnabled.value,
@@ -1516,7 +1750,6 @@ async function saveSettings(): Promise<void> {
       tabTargetCommand: tabTargetCommand.value,
       spaceOpenCommand: spaceOpenCommand.value,
       floatingBallDoubleClickCommand: floatingBallDoubleClickCommand.value,
-      floatingBallEnabled: floatingBallEnabled.value,
       floatingBallLetter: floatingBallLetter.value,
       superPanelEnabled: superPanelEnabled.value,
       superPanelMouseButton: superPanelMouseButton.value,
@@ -1556,13 +1789,14 @@ async function initializeSettings(): Promise<void> {
 
 // 初始化时加载设置
 onMounted(() => {
-  document.addEventListener('click', handleQuickActionsClickOutside)
+  // 在初始读取前订阅，覆盖加载过程中从托盘发起的切换。
+  stopFloatingBallEnabledListener =
+    window.ztools.internal.onFloatingBallEnabledChanged(syncFloatingBallEnabled)
   void initializeSettings()
 })
 
 onUnmounted(() => {
-  document.removeEventListener('click', handleQuickActionsClickOutside)
-
+  stopFloatingBallEnabledListener?.()
   // 离开设置时取消尚未确认的窗口预览。
   if (previewedWindowBackgroundMode) {
     void window.ztools.internal
@@ -1573,1029 +1807,847 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="settingsLoaded" class="content-panel">
+  <ZPageShell
+    v-if="settingsLoaded"
+    title="通用设置"
+    description="自定义启动器外观、窗口材质、快捷键与基础行为"
+  >
     <!-- ==================== 基础 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">基础</h3>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>呼出快捷键</span>
-          <span class="setting-desc">设置全局快捷键来呼出应用</span>
-        </div>
-        <div class="setting-control">
+    <ZSettingGroup title="基础">
+      <ZSettingRow label="呼出快捷键" description="设置全局快捷键来呼出应用">
+        <div class="flex items-center gap-2">
           <HotkeyInput v-model="hotkey" :platform="platform" @change="handleHotkeyChange" />
-          <div class="quick-actions-wrapper">
-            <button
-              type="button"
-              class="icon-btn quick-actions-trigger"
-              :class="{ active: showHotkeyQuickActions }"
-              title="快捷设置"
-              @click.stop="toggleHotkeyQuickActions"
-            >
-              <div class="i-z-settings font-size-16px" />
-            </button>
-            <Transition name="dropdown">
-              <div v-if="showHotkeyQuickActions" class="quick-actions-dropdown" @click.stop>
-                <button
-                  v-for="preset in hotkeyPresets"
-                  :key="preset.value"
-                  type="button"
-                  class="quick-actions-item"
-                  :class="{ active: hotkey === preset.value }"
-                  @click="handleHotkeyPresetSelect(preset.value)"
-                >
-                  <div class="quick-actions-item-info">
-                    <span class="quick-actions-item-label">{{ preset.label }}</span>
-                    <span class="quick-actions-item-desc">快速应用该快捷键预设</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  class="quick-actions-item quick-actions-item-reset"
-                  @click="handleHotkeyResetClick"
-                >
-                  <div class="quick-actions-item-info">
-                    <span class="quick-actions-item-label">重置</span>
-                    <span class="quick-actions-item-desc"
-                      >恢复为默认快捷键 {{ defaultHotkey }}</span
-                    >
-                  </div>
-                </button>
-              </div>
-            </Transition>
-          </div>
+          <ZTooltip content="快捷设置" wrap-trigger>
+            <ZDropdown :items="hotkeyQuickActionItems" @select="handleHotkeyQuickActionSelect">
+              <ZButton variant="icon" type="button" aria-label="快捷设置">
+                <ZIcon name="settings" :size="15" />
+              </ZButton>
+            </ZDropdown>
+          </ZTooltip>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>开机自动启动</span>
-          <span class="setting-desc">登录系统时自动启动应用</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input v-model="launchAtLogin" type="checkbox" @change="handleLaunchAtLoginChange" />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow label="开机自动启动" description="登录系统时自动启动应用">
+        <ZSwitch
+          v-model="launchAtLogin"
+          aria-label="开机自动启动"
+          @change="handleLaunchAtLoginChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>显示托盘图标</span>
-          <span class="setting-desc">在系统托盘中显示应用图标</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input v-model="showTrayIcon" type="checkbox" @change="handleTrayIconChange" />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow label="显示托盘图标" description="在系统托盘中显示应用图标">
+        <ZSwitch v-model="showTrayIcon" aria-label="显示托盘图标" @change="handleTrayIconChange" />
+      </ZSettingRow>
 
-      <div class="setting-item blocked-apps-setting">
-        <div class="blocked-apps-content">
-          <div class="blocked-apps-header">
-            <div class="setting-label">
-              <span>唤醒黑名单</span>
-              <span class="setting-desc">在指定应用窗口中按快捷键不唤醒主窗口</span>
-            </div>
-            <div class="setting-control">
-              <button class="btn btn-sm" @click="handleAddWakeupBlacklistApp">添加当前窗口</button>
-            </div>
-          </div>
-          <div v-if="wakeupBlacklist.length > 0" class="blocked-apps-tags">
-            <span v-for="(app, index) in wakeupBlacklist" :key="app.app" class="blocked-app-tag">
-              {{ app.label || app.app }}
-              <button class="blocked-app-remove" @click="handleRemoveWakeupBlacklistApp(index)">
-                &times;
-              </button>
+      <div class="flex flex-col px-3.5 py-2.5">
+        <div class="flex items-center justify-between gap-3.5">
+          <div class="min-w-0 flex-1">
+            <span class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]">
+              唤醒黑名单
             </span>
+            <p class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+              在指定应用窗口中按快捷键不唤醒主窗口
+            </p>
           </div>
+          <ZButton size="sm" class="shrink-0" @click="handleAddWakeupBlacklistApp">
+            添加当前窗口
+          </ZButton>
+        </div>
+        <div v-if="wakeupBlacklist.length > 0" class="flex flex-wrap items-center gap-1.5 pt-2">
+          <span
+            v-for="(app, index) in wakeupBlacklist"
+            :key="app.app"
+            class="inline-flex h-[26px] items-center gap-1.5 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] pr-1.5 pl-2.5 text-[12px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-colors duration-150"
+          >
+            {{ app.label || app.app }}
+            <ZButton
+              variant="ghost"
+              class="!size-[18px] !min-w-0 !rounded-[4px] !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+              :aria-label="`移除 ${app.label || app.app}`"
+              @click="handleRemoveWakeupBlacklistApp(index)"
+            >
+              <ZIcon name="close" :size="12" />
+            </ZButton>
+          </span>
         </div>
       </div>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>全屏模式下忽略热键</span>
-          <span class="setting-desc">当全屏应用激活时禁用快捷键（建议游戏时打开）</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="ignoreHotkeysOnFullscreen"
-              type="checkbox"
-              aria-label="全屏模式下忽略热键"
-              @change="handleIgnoreHotkeysOnFullscreenChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-    </div>
+      <ZSettingRow
+        label="全屏模式下忽略热键"
+        description="当全屏应用激活时禁用快捷键（建议游戏时打开）"
+      >
+        <ZSwitch
+          v-model="ignoreHotkeysOnFullscreen"
+          aria-label="全屏模式下忽略热键"
+          @change="handleIgnoreHotkeysOnFullscreenChange"
+        />
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 外观 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">外观</h3>
+    <ZSettingGroup title="外观">
+      <ZSettingRow label="主题设置" description="选择应用的主题外观">
+        <ZSelect
+          v-model="theme"
+          class="w-[156px]"
+          :options="themeOptions"
+          @change="handleThemeChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>主题设置</span>
-          <span class="setting-desc">选择应用的主题外观</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown v-model="theme" :options="themeOptions" @change="handleThemeChange" />
-        </div>
-      </div>
+      <ZSettingRow label="紧凑顶部栏" description="缩小主搜索框和插件顶部栏，显示更多内容">
+        <ZSwitch
+          v-model="compactMainWindowHeader"
+          aria-label="紧凑顶部栏"
+          @change="handleCompactMainWindowHeaderChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>紧凑顶部栏</span>
-          <span class="setting-desc">缩小主搜索框和插件顶部栏，显示更多内容</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="compactMainWindowHeader"
-              type="checkbox"
-              aria-label="紧凑顶部栏"
-              @change="handleCompactMainWindowHeaderChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>主题色</span>
-          <span class="setting-desc">自定义应用的主色调</span>
-        </div>
-        <div class="setting-control color-control">
-          <div
-            v-for="color in themeColors"
-            :key="color.value"
-            class="color-option"
-            :class="{ active: primaryColor === color.value }"
-            :style="{ backgroundColor: color.hex }"
-            :title="color.label"
-            @click="handlePrimaryColorChange(color.value)"
-          ></div>
-          <div
-            class="color-option custom-color-option"
-            :class="{ active: primaryColor === 'custom' }"
-            :style="{ backgroundColor: customColor }"
-            title="自定义"
-            @click="handleSelectCustomColor"
-          ></div>
-          <button v-if="primaryColor === 'custom'" class="btn btn-sm" @click="openColorPicker">
-            自定义
-          </button>
-          <input
-            ref="colorPickerInput"
-            type="color"
-            :value="customColor"
-            class="color-picker-hidden"
-            @input="handleCustomColorChange"
+      <ZSettingRow label="主题色" description="自定义应用的主色调">
+        <div
+          ref="themeColorGroupEl"
+          class="-m-1 flex flex-wrap items-center justify-end gap-2.5 p-1"
+        >
+          <ZRadioGroup
+            :model-value="primaryColor"
+            :options="themeColorOptions"
+            variant="swatches"
+            orientation="horizontal"
+            aria-label="主题色"
+            item-class="color-option"
+            @pointerdown.capture="handleCustomColorSwatchPointerDown"
+            @pointercancel.capture="handleCustomColorSwatchPointerCancel"
+            @keydown.capture="handleCustomColorSwatchPointerCancel"
+            @update:model-value="handleThemeColorSelect"
+            @item-click="handleThemeColorItemClick"
           />
+          <ZColorPicker
+            ref="customColorPicker"
+            :model-value="customColor"
+            title="自定义主题色"
+            :presets="CUSTOM_THEME_COLOR_PRESETS"
+            align="end"
+            @update:model-value="previewCustomColor"
+            @commit="commitCustomColor"
+          >
+            <template #trigger="{ handleTriggerPointerDown, handleTriggerPointerCancel }">
+              <ZButton
+                v-if="primaryColor === 'custom'"
+                size="sm"
+                @pointerdown.capture="handleTriggerPointerDown"
+                @pointercancel.capture="handleTriggerPointerCancel"
+                @keydown.capture="handleTriggerPointerCancel"
+                @click="openColorPicker"
+              >
+                自定义
+              </ZButton>
+            </template>
+          </ZColorPicker>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div v-if="platform !== 'linux'" class="setting-item window-opacity-setting">
-        <div class="setting-label">
-          <span>窗口不透明度</span>
-          <span class="setting-desc">调整窗口的透明度</span>
-        </div>
-        <div class="setting-control opacity-control">
-          <Slider
+      <ZSettingRow
+        v-if="platform !== 'linux'"
+        label="窗口不透明度"
+        description="调整窗口的透明度"
+        class="window-opacity-setting"
+      >
+        <div class="w-[220px]">
+          <ZSlider
             v-model="opacity"
             :min="0.3"
             :max="1"
             :step="0.01"
             :formatter="(value) => `${Math.round(value * 100)}%`"
-            @change="handleOpacityChange"
+            show-tooltip
+            aria-label="窗口不透明度"
+            @update:model-value="handleOpacityChange"
           />
         </div>
-      </div>
+      </ZSettingRow>
 
       <template v-if="platform === 'darwin' || platform === 'win32' || platform === 'linux'">
-        <div v-for="{ mode, label } in windowBackgroundOptions" :key="mode" class="setting-item">
-          <label class="setting-label" :for="`window-background-${mode}`">
-            <span>{{ label }}</span>
+        <div
+          v-for="{ mode, label } in windowBackgroundOptions"
+          :key="mode"
+          class="flex min-h-[46px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5"
+        >
+          <label
+            class="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[var(--z-fg)]"
+            :for="`window-background-${mode}`"
+          >
+            {{ label }}
           </label>
-          <div class="setting-control window-background-color-control">
-            <span aria-hidden="true">{{ windowBackground[mode] }}</span>
-            <input
+          <div
+            class="window-background-color-control flex shrink-0 flex-wrap items-center justify-end gap-2.5"
+          >
+            <ZColorPicker
               :id="`window-background-${mode}`"
-              :value="windowBackground[mode].slice(0, 7)"
-              :style="{ '--window-background-alpha': getWindowBackgroundAlpha(mode) / 255 }"
-              type="color"
-              @input="updateWindowBackground(mode, $event)"
-              @change="saveWindowBackground(mode)"
+              :model-value="windowBackground[mode].slice(0, 7)"
+              :display-text="windowBackground[mode]"
+              :swatch-opacity="getWindowBackgroundAlpha(mode) / 255"
+              :title="label"
+              :aria-label="label"
+              align="end"
+              class="window-background-picker"
+              @update:model-value="previewWindowBackgroundColor(mode, $event)"
+              @commit="saveWindowBackground(mode)"
             />
-            <label class="window-background-opacity">
+            <div class="window-background-opacity">
               <span>不透明度</span>
-              <input
+              <ZSlider
                 :id="`window-background-${mode}-alpha`"
-                :value="getWindowBackgroundAlpha(mode)"
-                :aria-label="`${label}不透明度`"
-                type="range"
+                :model-value="getWindowBackgroundAlpha(mode)"
                 :min="platform === 'linux' ? 77 : 0"
-                max="255"
-                @input="updateWindowBackground(mode, $event)"
-                @change="saveWindowBackground(mode)"
+                :max="255"
+                :step="1"
+                :aria-label="`${label}不透明度`"
+                class="w-[108px] flex-none"
+                @update:model-value="previewWindowBackgroundAlpha(mode, $event)"
+                @value-commit="commitWindowBackgroundAlpha(mode, $event)"
               />
               <span aria-hidden="true">
                 {{ Math.round(getWindowBackgroundAlpha(mode) / 2.55) }}%
               </span>
-            </label>
-            <button
-              type="button"
-              class="icon-btn window-background-reset"
-              title="恢复默认背景色"
-              :aria-label="`恢复${label}默认值`"
-              @click="resetWindowBackground(mode)"
-            >
-              <span class="i-z-reset font-size-20px" aria-hidden="true" />
-            </button>
+            </div>
+            <ZTooltip v-if="isWindowBackgroundCustomized(mode)" content="恢复默认背景色">
+              <ZButton
+                type="button"
+                variant="icon"
+                class="window-background-reset"
+                :aria-label="`恢复${label}默认值`"
+                @click="resetWindowBackground(mode)"
+              >
+                <ZIcon name="reset" :size="14" />
+              </ZButton>
+            </ZTooltip>
           </div>
         </div>
       </template>
 
-      <p v-if="platform === 'linux'" class="setting-desc linux-blur-hint">
+      <p
+        v-if="platform === 'linux'"
+        class="m-0 px-3.5 py-2 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]"
+      >
         降低不透明度会为窗口加上毛玻璃模糊（X11 桌面），拖动时背景会跟着窗口移动。
       </p>
 
-      <div class="setting-item wallpaper-setting-item">
-        <div class="setting-label">
-          <span>主搜索窗口壁纸</span>
-          <span class="setting-desc">图片副本保存在 .ztools/avatar，超宽图片会自动压缩</span>
-        </div>
-        <div class="setting-control wallpaper-control">
-          <div v-if="searchWallpaper" class="wallpaper-preview-wrapper">
+      <ZSettingRow
+        label="主搜索窗口壁纸"
+        description="图片副本保存在 .ztools/avatar，超宽图片会自动压缩"
+      >
+        <div class="flex items-center justify-end gap-3">
+          <div
+            v-if="searchWallpaper"
+            class="h-[54px] w-[88px] shrink-0 overflow-hidden rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)]"
+          >
             <img
               v-if="!searchWallpaperPreviewFailed"
               :src="searchWallpaper.url"
-              class="wallpaper-preview"
+              class="size-full object-cover"
               alt="主搜索窗口壁纸预览"
               draggable="false"
               @load="searchWallpaperPreviewFailed = false"
               @error="searchWallpaperPreviewFailed = true"
             />
-            <div v-else class="wallpaper-preview wallpaper-preview-error">图片不可用</div>
+            <div
+              v-else
+              class="flex size-full items-center justify-center p-1.5 text-center text-[11px] text-[var(--z-fg-secondary)]"
+            >
+              图片不可用
+            </div>
           </div>
-          <div class="wallpaper-actions">
-            <span v-if="searchWallpaper" class="wallpaper-file-name" :title="searchWallpaper.path">
-              {{ searchWallpaperFileName }}
-            </span>
-            <div class="wallpaper-buttons">
-              <button class="btn" @click="handleSelectSearchWallpaper">
+          <div class="flex min-w-0 flex-col items-end gap-1.5">
+            <ZTooltip v-if="searchWallpaper" :content="searchWallpaper.path">
+              <span
+                class="max-w-[176px] truncate font-mono text-[11.5px] text-[var(--z-fg-secondary)]"
+              >
+                {{ searchWallpaperFileName }}
+              </span>
+            </ZTooltip>
+            <div class="flex items-center gap-1.5">
+              <ZButton size="sm" @click="handleSelectSearchWallpaper">
                 {{ searchWallpaper ? '更换图片' : '选择图片' }}
-              </button>
-              <button v-if="searchWallpaper" class="btn" @click="handleClearSearchWallpaper">
+              </ZButton>
+              <ZButton v-if="searchWallpaper" size="sm" @click="handleClearSearchWallpaper">
                 清除
-              </button>
+              </ZButton>
             </div>
           </div>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div v-if="searchWallpaper" class="setting-item">
-        <div class="setting-label">
-          <span>壁纸透明度</span>
-          <span class="setting-desc">只调整壁纸图片层，不影响窗口和文字透明度</span>
-        </div>
-        <div class="setting-control opacity-control">
-          <Slider
+      <ZSettingRow
+        v-if="searchWallpaper"
+        label="壁纸透明度"
+        description="只调整壁纸图片层，不影响窗口和文字透明度"
+      >
+        <div class="w-[220px]">
+          <ZSlider
             v-model="searchWallpaper.opacity"
             :min="0.05"
             :max="1"
             :step="0.05"
             :formatter="(value) => `${Math.round(value * 100)}%`"
-            @change="handleSearchWallpaperEffectChange"
+            show-tooltip
+            aria-label="壁纸透明度"
+            @update:model-value="handleSearchWallpaperEffectChange"
           />
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div v-if="searchWallpaper" class="setting-item">
-        <div class="setting-label">
-          <span>壁纸模糊</span>
-          <span class="setting-desc">模糊仅作用于壁纸图片，范围 0 至 20 像素</span>
-        </div>
-        <div class="setting-control opacity-control">
-          <Slider
+      <ZSettingRow
+        v-if="searchWallpaper"
+        label="壁纸模糊"
+        description="模糊仅作用于壁纸图片，范围 0 至 20 像素"
+      >
+        <div class="w-[220px]">
+          <ZSlider
             v-model="searchWallpaper.blur"
             :min="0"
             :max="20"
             :step="1"
             :formatter="(value) => `${value}px`"
-            @change="handleSearchWallpaperEffectChange"
+            show-tooltip
+            aria-label="壁纸模糊"
+            @update:model-value="handleSearchWallpaperEffectChange"
           />
         </div>
-      </div>
-    </div>
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 终端打开 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">终端打开</h3>
+    <ZSettingGroup title="终端打开">
+      <ZSettingRow label="打开终端应用" description="从 Finder 唤出「在终端打开」时使用的终端">
+        <ZSelect
+          v-model="terminal"
+          class="w-[180px]"
+          :options="terminalOptions"
+          @change="saveSettings"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>打开终端应用</span>
-          <span class="setting-desc">从 Finder 唤出「在终端打开」时使用的终端</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown v-model="terminal" :options="terminalOptions" @change="saveSettings" />
-        </div>
-      </div>
-
-      <div v-if="terminal === 'custom'" class="setting-item">
-        <div class="setting-label">
-          <span>自定义命令</span>
-          <span class="setting-desc"
-            >用 {path} 代表目标目录，如 ghostty --working-directory={path}</span
-          >
-        </div>
-        <div class="setting-control">
-          <input
-            v-model="terminalCustomCommand"
-            type="text"
-            class="input"
-            placeholder="alacritty --working-directory={path}"
-            @blur="saveSettings"
-            @keyup.enter="saveSettings"
-          />
-        </div>
-      </div>
-    </div>
+      <ZSettingRow
+        v-if="terminal === 'custom'"
+        label="自定义命令"
+        description="用 {path} 代表目标目录，如 ghostty --working-directory={path}"
+      >
+        <ZInput
+          v-model="terminalCustomCommand"
+          class="w-[220px]"
+          placeholder="alacritty --working-directory={path}"
+          @blur="saveSettings"
+          @keyup.enter="saveSettings"
+        />
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 搜索 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">搜索</h3>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>搜索框提示文字</span>
-          <span class="setting-desc">自定义搜索框的占位提示文字</span>
-        </div>
-        <div class="setting-control">
-          <input
+    <ZSettingGroup title="搜索">
+      <ZSettingRow label="搜索框提示文字" description="自定义搜索框的占位提示文字">
+        <div class="flex items-center gap-2">
+          <ZInput
             v-model="placeholder"
-            type="text"
-            class="input"
+            class="w-[220px]"
             placeholder="输入提示文字"
             @blur="handlePlaceholderChange"
             @keyup.enter="handlePlaceholderChange"
           />
-          <button
-            v-if="placeholder !== defaultPlaceholder"
-            class="btn btn-icon"
-            title="重置"
-            @click="handleResetPlaceholder"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <ZTooltip v-if="placeholder !== defaultPlaceholder" content="重置">
+            <ZButton size="icon" aria-label="重置搜索框提示文字" @click="handleResetPlaceholder">
+              <ZIcon name="refresh" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>搜索框头像</span>
-          <span class="setting-desc">自定义搜索框右侧显示的头像</span>
-        </div>
-        <div class="setting-control avatar-control">
+      <ZSettingRow label="搜索框头像" description="自定义搜索框右侧显示的头像">
+        <div class="flex items-center gap-2.5">
           <img
             v-if="avatar"
             :src="avatar"
-            :class="['avatar-preview', { 'default-avatar': avatar === defaultAvatar }]"
+            :class="[
+              'size-[34px] rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] object-cover shadow-[var(--z-control-shadow)]',
+              { 'default-avatar': avatar === defaultAvatar }
+            ]"
             alt="头像预览"
             draggable="false"
           />
-          <button class="btn" @click="handleSelectAvatar">选择图片</button>
-          <button
-            v-if="avatar !== defaultAvatar"
-            class="btn btn-icon"
-            title="重置"
-            @click="handleResetAvatar"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <ZButton size="sm" @click="handleSelectAvatar">选择图片</ZButton>
+          <ZTooltip v-if="avatar !== defaultAvatar" content="重置">
+            <ZButton size="icon" aria-label="重置头像" @click="handleResetAvatar">
+              <ZIcon name="refresh" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>搜索框模式</span>
-          <span class="setting-desc">选择搜索框的显示模式</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="searchMode"
-            :options="searchModeOptions"
-            @change="handleSearchModeChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow label="搜索框模式" description="选择搜索框的显示模式">
+        <ZSelect
+          v-model="searchMode"
+          class="w-[156px]"
+          :options="searchModeOptions"
+          @change="handleSearchModeChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>搜索框显示最近使用</span>
-          <span class="setting-desc">开启后搜索框将显示最近使用的应用</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="showRecentInSearch"
-              type="checkbox"
-              @change="handleShowRecentInSearchChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow label="搜索框显示最近使用" description="开启后搜索框将显示最近使用的应用">
+        <ZSwitch
+          v-model="showRecentInSearch"
+          aria-label="搜索框显示最近使用"
+          @change="handleShowRecentInSearchChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>匹配推荐</span>
-          <span class="setting-desc">
-            开启后显示匹配推荐分组(建议不要关闭否则带 over 匹配无法正常运行)
-          </span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="showMatchRecommendation"
-              type="checkbox"
-              @change="handleShowMatchRecommendationChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow
+        label="匹配推荐"
+        description="开启后显示匹配推荐分组(建议不要关闭否则带 over 匹配无法正常运行)"
+      >
+        <ZSwitch
+          v-model="showMatchRecommendation"
+          aria-label="匹配推荐"
+          @change="handleShowMatchRecommendationChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="showRecentInSearch && searchMode === 'aggregate'" class="setting-item">
-        <div class="setting-label">
-          <span>最近使用显示行数</span>
-          <span class="setting-desc">设置最近使用列表显示的行数（每行9个）</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="recentRows"
-            :options="recentRowsOptions"
-            @change="handleRecentRowsChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="showRecentInSearch && searchMode === 'aggregate'"
+        label="最近使用显示行数"
+        description="设置最近使用列表显示的行数（每行9个）"
+      >
+        <ZSelect
+          v-model="recentRows"
+          class="w-[156px]"
+          :options="recentRowsOptions"
+          @change="handleRecentRowsChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="searchMode === 'aggregate'" class="setting-item">
-        <div class="setting-label">
-          <span>固定栏显示行数</span>
-          <span class="setting-desc">设置已固定应用列表显示的行数（每行9个）</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="pinnedRows"
-            :options="pinnedRowsOptions"
-            @change="handlePinnedRowsChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="searchMode === 'aggregate'"
+        label="固定栏显示行数"
+        description="设置已固定应用列表显示的行数（每行9个）"
+      >
+        <ZSelect
+          v-model="pinnedRows"
+          class="w-[156px]"
+          :options="pinnedRowsOptions"
+          @change="handlePinnedRowsChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>本地应用搜索</span>
-          <span class="setting-desc">开启后搜索结果将包含本地安装的应用</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input v-model="localAppSearch" type="checkbox" @change="handleLocalAppSearchChange" />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow label="本地应用搜索" description="开启后搜索结果将包含本地安装的应用">
+        <ZSwitch
+          v-model="localAppSearch"
+          aria-label="本地应用搜索"
+          @change="handleLocalAppSearchChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>空格打开指令</span>
-          <span class="setting-desc">搜索框为空时按空格键打开选中的指令</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="spaceOpenCommand"
-              type="checkbox"
-              @change="handleSpaceOpenCommandChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow label="空格打开指令" description="搜索框为空时按空格键打开选中的指令">
+        <ZSwitch
+          v-model="spaceOpenCommand"
+          aria-label="空格键打开指令"
+          @change="handleSpaceOpenCommandChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item tab-target-setting-item">
-        <div class="setting-label">
-          <span>Tab 功能</span>
-          <span class="setting-desc">设置 Tab 键用于切换选中项，或直接进入指定指令</span>
-        </div>
-        <div class="setting-control-column">
-          <div class="setting-control">
-            <Dropdown
-              v-model="tabKeyFunction"
-              :options="tabKeyFunctionOptions"
-              @change="handleTabKeyFunctionChange"
-            />
-          </div>
-        </div>
-      </div>
+      <ZSettingRow label="Tab 功能" description="设置 Tab 键用于切换选中项，或直接进入指定指令">
+        <ZSelect
+          v-model="tabKeyFunction"
+          class="w-[156px]"
+          :options="tabKeyFunctionOptions"
+          @change="handleTabKeyFunctionChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="tabKeyFunction === 'target-command'" class="setting-item tab-target-setting-item">
-        <div class="setting-label">
-          <span>Tab 键目标指令</span>
-          <span class="setting-desc"
-            >配置后在搜索框输入文字按 Tab 键可直接进入对应指令，常用于快速打开 AI 对话等场景</span
-          >
-        </div>
-        <div class="setting-control-column">
-          <div class="setting-control">
-            <input
+      <ZSettingRow
+        v-if="tabKeyFunction === 'target-command'"
+        label="Tab 键目标指令"
+        description="配置后在搜索框输入文字按 Tab 键可直接进入对应指令，常用于快速打开 AI 对话等场景"
+        class="items-start"
+      >
+        <div class="flex flex-col items-end gap-2">
+          <div class="flex items-center gap-2">
+            <ZInput
               v-model="tabTargetCommand"
-              type="text"
-              class="input"
+              class="w-[220px]"
               placeholder="例如：AI助手/对话"
               @blur="handleTabTargetChange"
               @keyup.enter="handleTabTargetChange"
             />
-            <button
-              v-if="tabTargetCommand"
-              class="btn btn-icon"
-              title="清除"
-              @click="handleClearTabTarget"
-            >
-              <div class="i-z-close font-size-20px" />
-            </button>
+            <ZTooltip v-if="tabTargetCommand" content="清除">
+              <ZButton size="icon" aria-label="清除 Tab 键目标指令" @click="handleClearTabTarget">
+                <ZIcon name="close" :size="15" />
+              </ZButton>
+            </ZTooltip>
           </div>
-          <div class="hotkey-presets">
-            <button
-              class="hotkey-preset-btn"
-              :class="{ active: tabTargetCommand === 'AI助手/AI对话' }"
+          <div class="flex gap-1.5">
+            <ZButton
+              size="xs"
+              :class="
+                tabTargetCommand === 'AI助手/AI对话'
+                  ? '!border-transparent !bg-[var(--z-selection-bg)] !text-[var(--z-fg)] !shadow-none'
+                  : ''
+              "
               @click="applyTabTargetPreset('AI助手/AI对话')"
             >
               AI提问
-            </button>
+            </ZButton>
           </div>
         </div>
-      </div>
-    </div>
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 行为 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">行为</h3>
+    <ZSettingGroup title="行为">
+      <ZSettingRow label="自动粘贴搜索框" description="复制文本后在设定时间内打开窗口自动粘贴">
+        <ZSelect
+          v-model="autoPaste"
+          class="w-[156px]"
+          :options="autoPasteOptions"
+          @change="handleAutoPasteChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>自动粘贴搜索框</span>
-          <span class="setting-desc">复制文本后在设定时间内打开窗口自动粘贴</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="autoPaste"
-            :options="autoPasteOptions"
-            @change="handleAutoPasteChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        label="隐藏主窗口后节省模式"
+        description="搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。搜索窗口会等待其中的插件退出。"
+      >
+        <ZSwitch
+          v-model="mainWindowSleepEnabled"
+          aria-label="隐藏主窗口后节省模式"
+          @change="saveSettings"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>隐藏主窗口后节省模式</span>
-          <span class="setting-desc">
-            搜索窗口和超级面板各自隐藏达到设定时间后释放内存，下次唤醒时重新加载。搜索窗口会等待其中的插件退出。
-          </span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="mainWindowSleepEnabled"
-              type="checkbox"
-              aria-label="隐藏主窗口后节省模式"
-              @change="saveSettings"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-      <div v-if="mainWindowSleepEnabled" class="setting-item">
-        <div class="setting-label"><span>隐藏后等待时间</span></div>
-        <div class="setting-control">
-          <input
-            :value="mainWindowSleepSeconds"
+      <ZSettingRow v-if="mainWindowSleepEnabled" label="隐藏后等待时间">
+        <div class="flex items-center gap-2">
+          <ZInput
+            :model-value="mainWindowSleepSeconds"
             type="number"
-            class="input"
-            min="1"
-            step="1"
+            :min="1"
+            :step="1"
             required
             aria-label="隐藏后等待时间"
-            style="width: 80px"
-            @change="changeMainWindowSleepSeconds"
+            class="w-[120px] font-mono tabular-nums"
+            @change.capture="changeMainWindowSleepSeconds"
           />
-          <span>秒</span>
+          <span class="text-[12.5px] text-[var(--z-fg-secondary)]">秒</span>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>自动清空搜索框</span>
-          <span class="setting-desc">窗口显示状态切换后自动清空搜索框内容的时间</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="autoClear"
-            :options="autoClearOptions"
-            @change="handleAutoClearChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow label="自动清空搜索框" description="窗口显示状态切换后自动清空搜索框内容的时间">
+        <ZSelect
+          v-model="autoClear"
+          class="w-[156px]"
+          :options="autoClearOptions"
+          @change="handleAutoClearChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>插件内 ESC 直接隐藏</span>
-          <span class="setting-desc">在插件中按 ESC 直接隐藏主窗口，下次呼出时显示搜索</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="hideMainWindowOnPluginEsc"
-              type="checkbox"
-              aria-label="插件内 ESC 直接隐藏"
-              @change="handleHideMainWindowOnPluginEscChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow
+        label="插件内 ESC 直接隐藏"
+        description="在插件中按 ESC 直接隐藏主窗口，下次呼出时显示搜索"
+      >
+        <ZSwitch
+          v-model="hideMainWindowOnPluginEsc"
+          aria-label="插件内 ESC 直接隐藏"
+          @change="handleHideMainWindowOnPluginEscChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>自动返回到搜索</span>
-          <span class="setting-desc">主窗口打开插件后隐藏，在设定时间后自动返回搜索界面</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="autoBackToSearch"
-            :options="availableAutoBackToSearchOptions"
-            @change="handleAutoBackToSearchChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        label="自动返回到搜索"
+        description="主窗口打开插件后隐藏，在设定时间后自动返回搜索界面"
+      >
+        <ZSelect
+          v-model="autoBackToSearch"
+          class="w-[156px]"
+          :options="availableAutoBackToSearchOptions"
+          @change="handleAutoBackToSearchChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>插件延时关闭时间</span>
-          <span class="setting-desc">
-            退出插件或隐藏主窗口后开始计时，继续使用时取消计时。设为 0 可停用。
-          </span>
-        </div>
-        <div class="setting-control plugin-close-delay-control">
-          <input
-            :value="pluginCloseDelay.value"
+      <ZSettingRow
+        label="插件延时关闭时间"
+        description="退出插件或隐藏主窗口后开始计时，继续使用时取消计时。设为 0 可停用。"
+      >
+        <div class="flex shrink-0 items-center gap-2">
+          <ZInput
+            :model-value="pluginCloseDelay.value"
             type="number"
-            class="input"
-            min="0"
+            :min="0"
             :max="pluginCloseDelayMax"
-            step="1"
+            :step="1"
             required
             aria-label="插件延时关闭时间"
-            @change="changePluginCloseDelayValue"
+            class="w-[86px] min-w-0 font-mono tabular-nums"
+            @change.capture="changePluginCloseDelayValue"
           />
-          <select
-            v-model="pluginCloseDelay.unit"
-            class="select"
+          <ZSelect
+            :model-value="pluginCloseDelay.unit"
+            :options="pluginCloseDelayUnitOptions"
             aria-label="插件延时关闭单位"
+            class="w-[86px] min-w-0"
             @change="changePluginCloseDelayUnit"
-          >
-            <option value="seconds">秒</option>
-            <option value="minutes">分钟</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>窗口呼出位置</span>
-          <span class="setting-desc">每次呼出主窗口时的定位策略</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="windowPositionStrategy"
-            :options="windowPositionStrategyOptions"
-            @change="handleWindowPositionStrategyChange"
           />
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>插件默认高度</span>
-          <span class="setting-desc">设置进入插件时的默认高度（像素）</span>
-        </div>
-        <div class="setting-control">
-          <input
+      <ZSettingRow label="窗口呼出位置" description="每次呼出主窗口时的定位策略">
+        <ZSelect
+          v-model="windowPositionStrategy"
+          class="w-[156px]"
+          :options="windowPositionStrategyOptions"
+          @change="handleWindowPositionStrategyChange"
+        />
+      </ZSettingRow>
+
+      <ZSettingRow label="插件默认高度" description="设置进入插件时的默认高度（像素）">
+        <div class="flex items-center gap-2">
+          <ZInput
             v-model.number="windowDefaultHeight"
             type="number"
-            class="input"
+            :min="200"
+            class="w-[120px] font-mono tabular-nums"
             placeholder="600"
-            min="200"
             @blur="handleWindowDefaultHeightChange"
             @keyup.enter="handleWindowDefaultHeightChange"
           />
-          <button
-            v-if="windowDefaultHeight !== 541"
-            class="btn btn-icon"
-            title="重置"
-            @click="resetWindowDefaultHeight"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <ZTooltip v-if="windowDefaultHeight !== 541" content="重置">
+            <ZButton size="icon" aria-label="重置插件默认高度" @click="resetWindowDefaultHeight">
+              <ZIcon name="refresh" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-      </div>
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>剪贴板历史保存天数</span>
-          <span class="setting-desc">剪贴板历史记录的保留时长（天）</span>
-        </div>
-        <div class="setting-control">
-          <input
+      <ZSettingRow label="剪贴板历史保存天数" description="剪贴板历史记录的保留时长（天）">
+        <div class="flex items-center gap-2">
+          <ZInput
             v-model.number="clipboardRetentionDays"
             type="number"
-            class="input"
+            :min="1"
+            :max="3650"
+            class="w-[120px] font-mono tabular-nums"
             placeholder="180"
-            min="1"
-            max="3650"
             @blur="handleClipboardRetentionDaysChange"
             @keyup.enter="handleClipboardRetentionDaysChange"
           />
-          <button
-            v-if="clipboardRetentionDays !== 180"
-            class="btn btn-icon"
-            title="重置"
-            @click="resetClipboardRetentionDays"
-          >
-            <div class="i-z-refresh font-size-20px" />
-          </button>
+          <ZTooltip v-if="clipboardRetentionDays !== 180" content="重置">
+            <ZButton
+              size="icon"
+              aria-label="重置剪贴板历史保存天数"
+              @click="resetClipboardRetentionDays"
+            >
+              <ZIcon name="refresh" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-      </div>
-    </div>
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 超级面板 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">超级面板</h3>
+    <ZSettingGroup title="超级面板">
+      <ZSettingRow label="启用超级面板" description="长按鼠标按键弹出超级面板，快速访问应用和插件">
+        <ZSwitch
+          v-model="superPanelEnabled"
+          aria-label="超级面板"
+          @change="handleSuperPanelEnabledChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>启用超级面板</span>
-          <span class="setting-desc">长按鼠标按键弹出超级面板，快速访问应用和插件</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="superPanelEnabled"
-              type="checkbox"
-              @change="handleSuperPanelEnabledChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="superPanelEnabled"
+        label="鼠标按键弹出"
+        description="选择触发超级面板的鼠标按键"
+      >
+        <ZSelect
+          v-model="superPanelTriggerMode"
+          class="w-[180px]"
+          :options="superPanelMouseButtonOptions"
+          @change="handleSuperPanelTriggerModeChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="superPanelEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>鼠标按键弹出</span>
-          <span class="setting-desc">选择触发超级面板的鼠标按键</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="superPanelTriggerMode"
-            :options="superPanelMouseButtonOptions"
-            @change="handleSuperPanelTriggerModeChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="superPanelEnabled && superPanelTriggerMode.endsWith('-long')"
+        label="长按响应时间"
+        description="长按鼠标按键多少毫秒后弹出超级面板"
+      >
+        <ZInput
+          v-model.number="superPanelLongPressMs"
+          type="number"
+          :min="200"
+          :max="3000"
+          class="w-[120px] font-mono tabular-nums"
+          placeholder="500"
+          @blur="handleSuperPanelLongPressMsChange"
+          @keyup.enter="handleSuperPanelLongPressMsChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="superPanelEnabled && superPanelTriggerMode.endsWith('-long')" class="setting-item">
-        <div class="setting-label">
-          <span>长按响应时间</span>
-          <span class="setting-desc">长按鼠标按键多少毫秒后弹出超级面板</span>
-        </div>
-        <div class="setting-control">
-          <input
-            v-model.number="superPanelLongPressMs"
-            type="number"
-            class="input"
-            placeholder="500"
-            min="200"
-            max="3000"
-            @blur="handleSuperPanelLongPressMsChange"
-            @keyup.enter="handleSuperPanelLongPressMsChange"
-          />
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="superPanelEnabled"
+        label="翻译"
+        description="翻译能力已迁移至「提供商 → 翻译」，点击前往管理翻译引擎与提供商"
+      >
+        <ZButton size="sm" @click="goToTranslationProviders">前往翻译</ZButton>
+      </ZSettingRow>
 
-      <div v-if="superPanelEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>翻译</span>
-          <span class="setting-desc"
-            >翻译能力已迁移至「提供商 → 翻译」，点击前往管理翻译引擎与提供商</span
-          >
-        </div>
-        <div class="setting-control">
-          <button class="btn" @click="goToTranslationProviders">前往翻译</button>
-        </div>
-      </div>
-
-      <div v-if="superPanelEnabled" class="setting-item blocked-apps-setting">
-        <div class="blocked-apps-content">
-          <div class="blocked-apps-header">
-            <div class="setting-label">
-              <span>屏蔽弹出</span>
-              <span class="setting-desc">在指定应用窗口中不触发超级面板</span>
-            </div>
-            <div class="setting-control">
-              <button class="btn btn-sm" @click="handleAddBlockedApp">添加当前窗口</button>
-            </div>
-          </div>
-          <div
-            v-if="superPanelEnabled && superPanelBlockedApps.length > 0"
-            class="blocked-apps-tags"
-          >
-            <span
-              v-for="(app, index) in superPanelBlockedApps"
-              :key="app.app"
-              class="blocked-app-tag"
-            >
-              {{ app.label || app.app }}
-              <button class="blocked-app-remove" @click="handleRemoveBlockedApp(index)">
-                &times;
-              </button>
+      <div v-if="superPanelEnabled" class="flex flex-col px-3.5 py-2.5">
+        <div class="flex items-center justify-between gap-3.5">
+          <div class="min-w-0 flex-1">
+            <span class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]">
+              屏蔽弹出
             </span>
+            <p class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+              在指定应用窗口中不触发超级面板
+            </p>
           </div>
+          <ZButton size="sm" class="shrink-0" @click="handleAddBlockedApp">添加当前窗口</ZButton>
+        </div>
+        <div
+          v-if="superPanelBlockedApps.length > 0"
+          class="flex flex-wrap items-center gap-1.5 pt-2"
+        >
+          <span
+            v-for="(app, index) in superPanelBlockedApps"
+            :key="app.app"
+            class="inline-flex h-[26px] items-center gap-1.5 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] pr-1.5 pl-2.5 text-[12px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-colors duration-150"
+          >
+            {{ app.label || app.app }}
+            <ZButton
+              variant="ghost"
+              class="!size-[18px] !min-w-0 !rounded-[4px] !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+              :aria-label="`移除 ${app.label || app.app}`"
+              @click="handleRemoveBlockedApp(index)"
+            >
+              <ZIcon name="close" :size="12" />
+            </ZButton>
+          </span>
         </div>
       </div>
-    </div>
+    </ZSettingGroup>
 
     <!-- ==================== 悬浮球 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">悬浮球</h3>
+    <ZSettingGroup title="悬浮球">
+      <ZSettingRow
+        label="显示悬浮球"
+        description="在桌面显示一个置顶悬浮球，点击可快速启动/隐藏主界面，支持拖入文件到悬浮球"
+      >
+        <ZSwitch
+          v-model="floatingBallEnabled"
+          aria-label="悬浮球"
+          @change="handleFloatingBallChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>显示悬浮球</span>
-          <span class="setting-desc"
-            >在桌面显示一个置顶悬浮球，点击可快速启动/隐藏主界面，支持拖入文件到悬浮球</span
-          >
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="floatingBallEnabled"
-              type="checkbox"
-              @change="handleFloatingBallChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
+      <ZSettingRow
+        v-if="floatingBallEnabled"
+        label="悬浮球文字"
+        description="自定义悬浮球上显示的文字，默认为 Z"
+      >
+        <ZInput
+          v-model="floatingBallLetter"
+          :maxlength="2"
+          class="w-[88px]"
+          input-class="text-center"
+          placeholder="Z"
+          @blur="handleFloatingBallLetterChange"
+          @keyup.enter="handleFloatingBallLetterChange"
+        />
+      </ZSettingRow>
 
-      <div v-if="floatingBallEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>悬浮球文字</span>
-          <span class="setting-desc">自定义悬浮球上显示的文字，默认为 Z</span>
-        </div>
-        <div class="setting-control">
-          <input
-            v-model="floatingBallLetter"
-            type="text"
-            class="input"
-            placeholder="Z"
-            maxlength="2"
-            style="width: 60px; text-align: center"
-            @blur="handleFloatingBallLetterChange"
-            @keyup.enter="handleFloatingBallLetterChange"
-          />
-        </div>
-      </div>
-
-      <div v-if="floatingBallEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>悬浮球双击目标指令</span>
-          <span class="setting-desc"
-            >配置后双击悬浮球可直接进入对应指令，常用于快速打开 AI 对话等场景</span
-          >
-        </div>
-        <div class="setting-control">
-          <input
+      <ZSettingRow
+        v-if="floatingBallEnabled"
+        label="悬浮球双击目标指令"
+        description="配置后双击悬浮球可直接进入对应指令，常用于快速打开 AI 对话等场景"
+      >
+        <div class="flex items-center gap-2">
+          <ZInput
             v-model="floatingBallDoubleClickCommand"
-            type="text"
-            class="input"
+            class="w-[220px]"
             placeholder="例如：AI助手/对话"
             @blur="handleFloatingBallDoubleClickChange"
             @keyup.enter="handleFloatingBallDoubleClickChange"
           />
-          <button
-            v-if="floatingBallDoubleClickCommand"
-            class="btn btn-icon"
-            title="清除"
-            @click="handleClearFloatingBallDoubleClick"
-          >
-            <div class="i-z-close font-size-20px" />
-          </button>
+          <ZTooltip v-if="floatingBallDoubleClickCommand" content="清除">
+            <ZButton
+              size="icon"
+              aria-label="清除悬浮球双击目标指令"
+              @click="handleClearFloatingBallDoubleClick"
+            >
+              <ZIcon name="close" :size="15" />
+            </ZButton>
+          </ZTooltip>
         </div>
-      </div>
-    </div>
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 网络 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">网络</h3>
+    <ZSettingGroup title="网络">
+      <ZSettingRow label="网络代理" description="配置 HTTP/HTTPS 代理服务器">
+        <ZSwitch v-model="proxyEnabled" aria-label="网络代理" @change="handleProxyEnabledChange" />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>网络代理</span>
-          <span class="setting-desc">配置 HTTP/HTTPS 代理服务器</span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input v-model="proxyEnabled" type="checkbox" @change="handleProxyEnabledChange" />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
-      </div>
-
-      <div v-if="proxyEnabled" class="setting-item">
-        <div class="setting-label">
-          <span>代理地址</span>
-          <span class="setting-desc">格式: http://host:port 或 socks5://host:port</span>
-        </div>
-        <div class="setting-control">
-          <input
-            v-model="proxyUrl"
-            type="text"
-            class="input"
-            placeholder="例如: http://127.0.0.1:7890"
-            @blur="handleProxyUrlChange"
-            @keyup.enter="handleProxyUrlChange"
-          />
-        </div>
-      </div>
-    </div>
+      <ZSettingRow
+        v-if="proxyEnabled"
+        label="代理地址"
+        description="格式: http://host:port 或 socks5://host:port"
+      >
+        <ZInput
+          v-model="proxyUrl"
+          class="w-[220px]"
+          placeholder="例如: http://127.0.0.1:7890"
+          @blur="handleProxyUrlChange"
+          @keyup.enter="handleProxyUrlChange"
+        />
+      </ZSettingRow>
+    </ZSettingGroup>
 
     <!-- ==================== 开发者 ==================== -->
-    <div class="setting-group">
-      <h3 class="setting-group-title">开发者</h3>
+    <ZSettingGroup title="开发者">
+      <ZSettingRow label="开发者工具位置" description="设置插件开发者工具的默认打开位置">
+        <ZSelect
+          v-model="devToolsMode"
+          class="w-[180px]"
+          :options="devToolsModeOptions"
+          @change="handleDevToolsModeChange"
+        />
+      </ZSettingRow>
 
-      <div class="setting-item">
-        <div class="setting-label">
-          <span>开发者工具位置</span>
-          <span class="setting-desc">设置插件开发者工具的默认打开位置</span>
-        </div>
-        <div class="setting-control">
-          <Dropdown
-            v-model="devToolsMode"
-            :options="devToolsModeOptions"
-            style="min-width: 200px"
-            @change="handleDevToolsModeChange"
-          />
-        </div>
-      </div>
-
-      <div class="setting-item">
-        <div class="setting-label">
-          <span id="gpu-acceleration-label">{{
-            platform === 'win32' ? '完全禁用 GPU 加速' : '关闭 GPU 加速'
-          }}</span>
-          <span v-if="platform === 'win32'" class="setting-desc">
+      <div class="flex min-h-[46px] items-center justify-between gap-3.5 px-3.5 py-2.5">
+        <div class="min-w-0 flex-1">
+          <span
+            id="gpu-acceleration-label"
+            class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]"
+          >
+            {{ platform === 'win32' ? '完全禁用 GPU 加速' : '关闭 GPU 加速' }}
+          </span>
+          <p
+            v-if="platform === 'win32'"
+            class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
+          >
             默认仅关闭 GPU 图层合成，保留 3D
             等硬件加速。遇到渲染兼容性问题时可开启此项，修改后需重启。
-          </span>
-          <span v-else class="setting-desc"
-            >禁用硬件加速渲染，可解决白屏、渲染异常等 GPU 兼容性问题，修改后需重启应用生效</span
-          >
+          </p>
+          <p v-else class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+            禁用硬件加速渲染，可解决白屏、渲染异常等 GPU 兼容性问题，修改后需重启应用生效
+          </p>
         </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              v-model="disableGpuAcceleration"
-              type="checkbox"
-              aria-labelledby="gpu-acceleration-label"
-              :disabled="savingGpuAcceleration"
-              @change="handleDisableGpuAccelerationChange"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
+        <ZSwitch
+          v-model="disableGpuAcceleration"
+          aria-labelledby="gpu-acceleration-label"
+          class="shrink-0"
+          :disabled="savingGpuAcceleration"
+          @change="handleDisableGpuAccelerationChange"
+        />
       </div>
-    </div>
-  </div>
-  <div v-else class="content-panel" aria-busy="true"></div>
+    </ZSettingGroup>
+  </ZPageShell>
+  <div v-else class="content-panel h-full bg-[var(--bg-color)]" aria-busy="true"></div>
 </template>
 
 <style scoped>
@@ -2603,484 +2655,161 @@ onUnmounted(() => {
 :global(html[data-material='acrylic'] .window-opacity-setting) {
   display: none;
 }
-.content-panel {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
-}
 
-/* 设置分组 */
-.setting-group {
-  margin-bottom: 28px;
-}
-
-.setting-group:last-child {
-  margin-bottom: 0;
-}
-
-.setting-group-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--primary-color);
-  margin: 0 0 4px 0;
-  line-height: 1.4;
-}
-
-/* 设置项 */
-.setting-item {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 0;
-}
-
-.setting-item:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  right: 30px;
-  bottom: 0;
-  left: 30px;
-  height: 1px;
-  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
-  pointer-events: none;
-}
-
-.setting-label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.setting-label > span:first-child {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.setting-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.linux-blur-hint {
-  margin: -4px 0 4px;
-  padding-inline-start: 2px;
-  line-height: 1.5;
-}
-
-.setting-control {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.plugin-close-delay-control {
-  flex-shrink: 0;
-  margin-inline-start: 12px;
-}
-
-.plugin-close-delay-control > .input,
-.plugin-close-delay-control > .select {
-  width: 90px;
-  min-width: 0;
-}
-
-.quick-actions-wrapper {
-  position: relative;
-}
-
-.quick-actions-trigger {
-  color: var(--text-secondary);
-}
-
-.quick-actions-trigger:hover {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.quick-actions-trigger.active {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.quick-actions-dropdown {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 240px;
-  background: var(--dialog-bg, var(--bg-color));
-  border: 1px solid var(--divider-color);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px var(--shadow-color);
-  z-index: 100;
-  overflow: hidden;
-}
-
-.quick-actions-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  padding: 10px 14px;
-  gap: 12px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.15s ease;
-}
-
-.quick-actions-item + .quick-actions-item {
-  border-top: 1px solid var(--divider-color);
-}
-
-.quick-actions-item:hover {
-  background: var(--hover-bg);
-}
-
-.quick-actions-item.active {
-  background: var(--primary-light-bg);
-}
-
-.quick-actions-item-reset:hover .quick-actions-item-label {
-  color: var(--primary-color);
-}
-
-.quick-actions-item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.quick-actions-item-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.quick-actions-item-desc {
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--text-secondary);
-}
-
-.dropdown-enter-active {
-  transition:
-    opacity 0.15s ease,
-    transform 0.15s ease;
-}
-
-.dropdown-leave-active {
-  transition:
-    opacity 0.1s ease,
-    transform 0.1s ease;
-}
-
-.dropdown-enter-from,
-.dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
-}
-
-/* 不透明度控制 */
-.opacity-control {
-  min-width: 250px;
-  gap: 12px;
-}
-
-.wallpaper-setting-item {
-  align-items: flex-start;
-}
-
+/* 窗口背景色与不透明度控件组 */
 .window-background-color-control {
-  gap: 10px;
   font-variant-numeric: tabular-nums;
 }
 
-.window-background-color-control input[type='color'] {
-  width: 40px;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--control-border);
-  border-radius: 5px;
-  background: var(--control-bg);
-  cursor: pointer;
-}
-
-.window-background-color-control input[type='color']::-webkit-color-swatch {
-  opacity: var(--window-background-alpha);
-}
-
 .window-background-opacity {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.window-background-opacity input {
-  width: 86px;
-  accent-color: var(--primary-color);
-  cursor: pointer;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--z-fg-secondary);
 }
 
 .window-background-opacity span:last-child {
-  min-width: 4ch;
+  min-width: 3.8ch;
   text-align: right;
-}
-
-.window-background-reset:hover,
-.window-background-reset:focus-visible {
-  color: var(--primary-color);
-}
-
-.wallpaper-control {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-width: 360px;
-}
-
-.wallpaper-preview-wrapper {
-  width: 96px;
-  height: 60px;
-  flex: 0 0 auto;
-  overflow: hidden;
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--control-bg);
-}
-
-.wallpaper-preview {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.wallpaper-preview-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  text-align: center;
-}
-
-.wallpaper-actions {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.wallpaper-file-name {
-  max-width: 230px;
-  overflow: hidden;
-  color: var(--text-secondary);
+  font-family: var(--z-font-mono);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--z-fg);
 }
 
-.wallpaper-buttons {
-  display: flex;
-  gap: 8px;
+/* 仅在改动后展示紧凑无边框透明重置按钮，兼容窗口背景色 E2E 契约。 */
+@keyframes window-background-reset-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-/* 文本输入框 - 只设置布局，颜色由 global.css 控制 */
-:deep(.input) {
-  min-width: 250px;
-}
-
-/* 头像控制 */
-.avatar-control {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.avatar-preview {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid var(--control-border);
-}
-
-/* 颜色选择器 */
-/* 组合控件（如：开关+按钮） */
-.combined-control {
-  gap: 16px;
-}
-
-.color-control {
-  display: flex;
-  gap: 12px;
-}
-
-.color-option {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  cursor: pointer;
-  transition: all 0.2s;
-  position: relative;
-  border: 2px solid transparent;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.1),
-    0 1px 3px rgba(0, 0, 0, 0.15);
-}
-
-.color-option:hover {
-  transform: scale(1.1);
-}
-
-.color-option.active {
-  border-color: var(--text-color);
-  transform: scale(1.1);
-}
-
-.color-option.active::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 8px;
-  height: 8px;
-  background: white;
-  border-radius: 50%;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-/* 自定义颜色选择器 */
-.custom-color-option {
-  position: relative;
-  overflow: hidden;
-}
-
-/* 隐藏的颜色选择器 */
-.color-picker-hidden {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-/* 自定义按钮 */
-
-/* Tab 目标设置项 */
-.tab-target-setting-item {
-  align-items: flex-start;
-}
-
-.setting-control-column {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.hotkey-presets {
-  display: flex;
-  gap: 6px;
-}
-
-.hotkey-preset-btn {
-  padding: 3px 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-  white-space: nowrap;
-}
-
-.hotkey-preset-btn:hover {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-  border-color: var(--primary-color);
-}
-
-.hotkey-preset-btn.active {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-  border-color: var(--primary-color);
-  font-weight: 500;
-}
-
-.blocked-apps-content {
-  width: 100%;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.blocked-apps-header {
-  display: flex;
-  justify-content: space-between;
-}
-
-.blocked-apps-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px 16px;
-  background-color: var(--control-bg);
-  border-radius: 4px;
-  border: 2px solid var(--control-border);
-}
-
-.blocked-app-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  font-size: 12px;
-  background: var(--control-bg);
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  color: var(--text-color);
-  transition: border-color 0.2s;
-}
-
-.blocked-app-tag:hover {
-  border-color: var(--danger-color);
-}
-
-.blocked-app-remove {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
+.window-background-reset {
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 50%;
-  transition:
-    color 0.2s,
-    background 0.2s;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--z-fg-secondary);
+  animation: window-background-reset-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.blocked-app-remove:hover {
-  color: var(--danger-color);
-  background: var(--danger-light-bg);
+.window-background-reset:hover {
+  background: var(--z-control-hover);
+  color: var(--z-fg);
+}
+
+.window-background-reset:focus-visible {
+  outline: none;
+  border: 0;
+  background: var(--z-control-hover);
+  color: var(--z-fg);
+  box-shadow:
+    0 0 0 1px var(--z-accent),
+    0 0 0 3px var(--z-accent-ring);
+}
+
+/* 主题色圆形色块选择器 */
+:deep(.color-option) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.08);
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    outline-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+:deep(.color-option:hover) {
+  transform: scale(1.08);
+}
+
+:deep(.color-option.active) {
+  outline-color: var(--z-accent);
+  transform: scale(1.04);
+}
+
+:deep(.color-option:focus-visible) {
+  outline-color: var(--z-accent);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 0 0 4.5px var(--z-accent-ring);
+}
+
+:deep(.custom-color-option) {
+  overflow: hidden;
+}
+
+:deep(.custom-color-option:not(.active)) {
+  background: conic-gradient(
+    from 180deg,
+    var(--z-danger),
+    var(--z-warning),
+    var(--z-success),
+    var(--z-accent),
+    var(--z-purple),
+    var(--z-danger)
+  );
+  box-shadow:
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+:deep(.custom-color-option.active) {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :deep(.color-option) {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+
+  :deep(.color-option:focus-visible) {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 0 0 4.5px var(--z-accent-ring);
+  }
+
+  :deep(.custom-color-option:not(.active)) {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.26),
+      0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+
+  :deep(.custom-color-option.active) {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
+      0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :deep(.color-option) {
+    transition: none;
+  }
+
+  .window-background-reset {
+    animation: none;
+  }
 }
 </style>

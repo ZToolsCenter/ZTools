@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { ZAdaptiveIcon, ZBackButton, ZButton, ZCard, ZIcon, ZIconBox, ZInput } from '@ui'
 import { computed, ref, watch } from 'vue'
-import { AdaptiveIcon } from '@/components'
 import { useEscapeHandler } from '@/composables'
 import { weightedSearch } from '@/utils'
 import type { ShortcutsSettingCommandTargetOptionBase } from '@/views/ShortcutsSetting/ShortcutsSetting'
@@ -12,11 +12,21 @@ interface TargetPluginOption {
   commands: ShortcutsSettingCommandTargetOptionBase[]
 }
 
-const props = defineProps<{
-  options: ShortcutsSettingCommandTargetOptionBase[]
-  selectedCommandId?: string | null
-  selectedOption?: ShortcutsSettingCommandTargetOptionBase | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** 可选目标指令列表。 */
+    options: ShortcutsSettingCommandTargetOptionBase[]
+    /** 当前已选指令 ID。 */
+    selectedCommandId?: string | null
+    /** 当目标指令已不在候选列表时的兜底展示项。 */
+    selectedOption?: ShortcutsSettingCommandTargetOptionBase | null
+    /** 是否在选择器顶部内嵌当前已选目标卡片；默认关闭以交由父编辑器左侧配置区展示。 */
+    showSelectedCard?: boolean
+  }>(),
+  {
+    showSelectedCard: false
+  }
+)
 
 const emit = defineEmits<{
   (e: 'select', value: ShortcutsSettingCommandTargetOptionBase): void
@@ -97,7 +107,10 @@ const filteredPluginCommands = computed(() => {
 })
 
 const selectorTitle = computed(() =>
-  selectedPlugin.value ? `${selectedPlugin.value.pluginTitle} 的指令` : '所有可用目标'
+  selectedPlugin.value ? selectedPlugin.value.pluginTitle : '所有可用目标'
+)
+const selectorCount = computed(() =>
+  selectedPlugin.value ? filteredPluginCommands.value.length : filteredPlugins.value.length
 )
 const selectorPlaceholder = computed(() => (selectedPlugin.value ? '搜索该分组的指令' : '搜索分组'))
 
@@ -117,26 +130,35 @@ watch(
 
 /**
  * 进入某个目标分组，显示其下的指令列表。
+ *
+ * @param pluginName 目标分组标识。
+ * @returns 无返回值。
  */
 function handleSelectPlugin(pluginName: string): void {
+  // 切换层级时清空搜索词，避免分组搜索词误过滤指令列表。
   selectedPluginName.value = pluginName
   selectorQuery.value = ''
 }
 
 /**
  * 返回分组列表，并清空当前分组内的搜索关键字。
+ *
+ * @returns 无返回值。
  */
 function handleBackToPlugins(): void {
+  // 退出当前分组并复位搜索框。
   selectedPluginName.value = null
   selectorQuery.value = ''
 }
 
 /**
  * 处理选择器中的 Esc，优先返回上一级分组列表。
- * @param _event 当前键盘事件
- * @returns 已消费 ESC 事件
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已消费 ESC 事件。
  */
 function handleSelectorEscape(_event: KeyboardEvent): boolean {
+  // 位于分组子层时先返回分组列表，否则交由父编辑页关闭。
   if (selectedPluginName.value) {
     handleBackToPlugins()
     return true
@@ -151,286 +173,212 @@ useEscapeHandler(handleSelectorEscape, { priority: 120 })
 
 /**
  * 将用户选中的目标指令回传给父组件。
+ *
+ * @param target 选中的目标指令选项。
+ * @returns 无返回值。
  */
 function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): void {
+  // 直接通知父编辑器更新选中目标。
   emit('select', target)
 }
 </script>
 
 <template>
-  <div class="command-target-selector">
-    <div v-if="currentTarget" class="target-card">
-      <div class="icon-preview">
-        <AdaptiveIcon
+  <div class="flex h-full min-h-0 flex-col gap-2.5">
+    <ZCard
+      v-if="showSelectedCard && currentTarget"
+      padding="none"
+      :hoverable="false"
+      class="target-card flex shrink-0 items-center gap-2.5 px-3 py-2.5"
+    >
+      <ZIconBox size="sm" tone="accent" flush>
+        <ZAdaptiveIcon
           v-if="currentTarget.icon"
           :src="currentTarget.icon"
-          class="target-card-icon"
+          class="size-full object-contain"
           alt="目标图标"
           draggable="false"
         />
-        <div v-else class="target-card-icon icon-placeholder">
-          <div class="i-z-command font-size-16px" />
+        <ZIcon v-else name="command" :size="15" />
+      </ZIconBox>
+      <div class="min-w-0 flex-1">
+        <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
+          {{ currentTarget.label }}
+        </div>
+        <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+          {{ currentTarget.subtitle }}
         </div>
       </div>
-      <div class="target-card-texts">
-        <div class="target-card-title">{{ currentTarget.label }}</div>
-        <div class="target-card-subtitle">{{ currentTarget.subtitle }}</div>
-      </div>
-    </div>
-    <div class="selector-panel">
-      <div class="selector-header">
-        <div class="selector-title">{{ selectorTitle }}</div>
-        <button
-          v-if="selectedPlugin"
-          class="selector-back"
-          type="button"
-          @click="handleBackToPlugins"
+      <ZIcon name="check-circle" :size="15" class="shrink-0 text-[var(--z-success)]" />
+    </ZCard>
+
+    <ZCard
+      padding="none"
+      :hoverable="false"
+      class="flex min-h-0 flex-1 flex-col overflow-hidden p-3"
+    >
+      <!-- 固定 28px 标题栏，分组层与指令层保持完全一致的高度与排版，杜绝进入/返回时的跳动。 -->
+      <div class="mb-2.5 flex h-[28px] shrink-0 items-center gap-1.5">
+        <Transition name="z-back-slide">
+          <ZBackButton
+            v-if="selectedPlugin"
+            size="xs"
+            tooltip="返回分组列表"
+            side="bottom"
+            :animate="false"
+            style="--z-back-gap: 6px"
+            @click="handleBackToPlugins"
+          />
+        </Transition>
+        <div
+          v-if="selectedPlugin?.icon"
+          class="flex size-[18px] shrink-0 items-center justify-center overflow-hidden rounded-[4px]"
         >
-          返回分组列表
-        </button>
+          <ZAdaptiveIcon
+            :src="selectedPlugin.icon"
+            class="size-full object-contain"
+            alt=""
+            draggable="false"
+          />
+        </div>
+        <div
+          class="selector-title min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--z-fg)]"
+        >
+          {{ selectorTitle }}
+        </div>
+        <span
+          class="inline-flex h-[20px] min-w-[24px] shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-1.5 font-mono text-[11px] font-medium tabular-nums text-[var(--z-fg-secondary)]"
+        >
+          {{ selectorCount }}
+        </span>
       </div>
 
-      <input v-model="selectorQuery" type="text" class="input" :placeholder="selectorPlaceholder" />
+      <ZInput
+        v-model="selectorQuery"
+        size="md"
+        icon="search"
+        clearable
+        class="shrink-0"
+        :placeholder="selectorPlaceholder"
+      />
 
-      <div class="selector-list">
+      <div class="selector-list mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
         <template v-if="selectedPlugin">
-          <button
+          <ZButton
             v-for="item in filteredPluginCommands"
             :key="item.commandId"
-            :class="[
-              'selector-item',
-              'command-selector-item',
-              { active: selectedCommandId === item.commandId }
-            ]"
-            type="button"
+            variant="ghost"
+            class="command-selector-item group flex h-auto w-full shrink-0 items-center justify-start gap-2.5 rounded-[8px] py-2 pr-2 pl-2.5 text-left font-normal whitespace-normal text-[var(--z-fg)] active:enabled:scale-100"
+            :class="
+              selectedCommandId === item.commandId
+                ? 'bg-[var(--z-selection-bg)] hover:enabled:bg-[var(--z-selection-bg)]'
+                : 'hover:enabled:bg-[var(--z-control-hover)]'
+            "
             @click="handleSelectTarget(item)"
           >
-            <div class="icon-preview">
-              <AdaptiveIcon
+            <ZIconBox
+              size="sm"
+              :tone="selectedCommandId === item.commandId ? 'accent' : 'default'"
+              flush
+            >
+              <ZAdaptiveIcon
                 v-if="item.icon"
                 :src="item.icon"
-                class="selector-item-icon"
+                class="size-full object-contain"
                 alt="指令图标"
                 draggable="false"
               />
-              <div v-else class="selector-item-icon icon-placeholder">
-                <div class="i-z-command font-size-14px" />
+              <ZIcon v-else name="command" :size="14" />
+            </ZIconBox>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[13px] leading-[1.35] font-medium text-[var(--z-fg)]">
+                {{ item.cmdName }}
+              </div>
+              <div
+                class="mt-0.5 truncate text-[11.5px] leading-[1.35] text-[var(--z-fg-secondary)]"
+              >
+                {{ item.subtitle }}
               </div>
             </div>
-            <div class="selector-item-texts">
-              <div class="selector-item-title">{{ item.cmdName }}</div>
-              <div class="selector-item-subtitle">{{ item.subtitle }}</div>
-            </div>
-          </button>
-          <div v-if="filteredPluginCommands.length === 0" class="selector-empty">
+            <ZIcon
+              v-if="selectedCommandId === item.commandId"
+              name="check"
+              :size="14"
+              :stroke-width="2.2"
+              class="shrink-0 text-[var(--z-accent)]"
+            />
+          </ZButton>
+          <div
+            v-if="filteredPluginCommands.length === 0"
+            class="rounded-[8px] border border-dashed border-[var(--z-divider)] bg-[color-mix(in_srgb,var(--z-control)_50%,transparent)] px-3 py-4 text-center text-[12px] text-[var(--z-fg-secondary)]"
+          >
             暂无匹配的指令
           </div>
         </template>
 
         <template v-else>
-          <button
+          <ZButton
             v-for="plugin in filteredPlugins"
             :key="plugin.pluginName"
-            class="selector-item plugin-selector-item"
-            type="button"
+            variant="ghost"
+            class="plugin-selector-item group flex h-auto w-full shrink-0 items-center justify-start gap-2.5 rounded-[8px] py-2 pr-2 pl-2.5 text-left font-normal whitespace-normal text-[var(--z-fg)] hover:enabled:bg-[var(--z-control-hover)] active:enabled:scale-100"
             @click="handleSelectPlugin(plugin.pluginName)"
           >
-            <div class="icon-preview">
-              <AdaptiveIcon
+            <ZIconBox
+              size="sm"
+              :tone="currentTarget?.pluginName === plugin.pluginName ? 'accent' : 'default'"
+              flush
+            >
+              <ZAdaptiveIcon
                 v-if="plugin.icon"
                 :src="plugin.icon"
-                class="selector-item-icon"
+                class="size-full object-contain"
                 alt="分组图标"
                 draggable="false"
               />
-              <div v-else class="selector-item-icon icon-placeholder">
-                <div class="i-z-command font-size-14px" />
+              <ZIcon v-else name="command" :size="14" />
+            </ZIconBox>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[13px] leading-[1.35] font-medium text-[var(--z-fg)]">
+                {{ plugin.pluginTitle }}
+              </div>
+              <div
+                class="mt-0.5 truncate text-[11.5px] leading-[1.35] tabular-nums text-[var(--z-fg-secondary)]"
+              >
+                {{ plugin.commands.length }} 个指令
               </div>
             </div>
-            <div class="selector-item-texts">
-              <div class="selector-item-title">{{ plugin.pluginTitle }}</div>
-              <div class="selector-item-subtitle">{{ plugin.commands.length }} 个指令</div>
-            </div>
-          </button>
-          <div v-if="filteredPlugins.length === 0" class="selector-empty">暂无匹配的分组</div>
+            <span
+              v-if="currentTarget?.pluginName === plugin.pluginName"
+              class="size-1.5 shrink-0 rounded-full bg-[var(--z-accent)]"
+              aria-hidden="true"
+            />
+            <ZIcon
+              name="chevron-right"
+              :size="14"
+              class="shrink-0 text-[var(--z-fg-muted)] opacity-60 transition-[transform,opacity] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none"
+            />
+          </ZButton>
+          <div
+            v-if="filteredPlugins.length === 0"
+            class="rounded-[8px] border border-dashed border-[var(--z-divider)] bg-[color-mix(in_srgb,var(--z-control)_50%,transparent)] px-3 py-4 text-center text-[12px] text-[var(--z-fg-secondary)]"
+          >
+            暂无匹配的分组
+          </div>
         </template>
       </div>
-    </div>
+    </ZCard>
   </div>
 </template>
 
-<style lang="less" scoped>
-.command-target-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: 100%;
-  min-height: 0;
-}
-
-.selector-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 10px;
-  background: var(--card-bg);
-  border: 1px solid var(--divider-color);
-  border-radius: 12px;
-}
-
-.target-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--card-bg);
-  border: 1px solid var(--divider-color);
-  border-radius: 10px;
-
-  &-texts {
-    min-width: 0;
-    flex: 1;
-  }
-
-  &-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-color);
-  }
-
-  &-subtitle {
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-}
-
-.selector-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.selector-title {
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.selector-back {
-  flex-shrink: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-  font-size: 12px;
-}
-
+<style scoped>
+/* 保留 padding-inline-end: 12px 与自动滚动条以兼容 E2E 契约，并通过负右外边距让列表与搜索框右缘对齐。 */
 .selector-list {
-  min-height: 0;
-  margin-top: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow-y: auto;
+  padding-block: 3px;
+  padding-inline-start: 3px;
   padding-inline-end: 12px;
-  scrollbar-gutter: stable;
-}
-
-.selector-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
-  text-align: left;
-  background: var(--bg-color);
-  border: 1px solid var(--divider-color);
-  border-radius: 10px;
-  cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
-
-  &:hover {
-    background: var(--hover-bg);
-    border-color: var(--primary-color);
-  }
-
-  &.active {
-    background: var(--primary-light-bg);
-    border-color: var(--primary-color);
-  }
-
-  &-texts {
-    min-width: 0;
-    flex: 1;
-  }
-
-  &-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-color);
-  }
-
-  &-subtitle {
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-}
-
-.icon-preview,
-.icon-placeholder,
-.target-card-icon,
-.selector-item-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.icon-preview,
-.icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--control-bg);
-  border: 1px solid var(--divider-color);
-}
-
-.target-card-icon,
-.selector-item-icon {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.selector-empty {
-  padding: 12px;
-  font-size: 12px;
-  text-align: center;
-  color: var(--text-secondary);
-  background: var(--bg-color);
-  border: 1px dashed var(--divider-color);
-  border-radius: 10px;
+  margin-inline-start: -3px;
+  margin-inline-end: -12px;
+  scrollbar-width: auto;
 }
 </style>

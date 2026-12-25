@@ -1,17 +1,28 @@
 <template>
-  <div v-if="apps.length > 0" class="collapsible-section">
+  <div v-if="apps.length > 0" class="collapsible-section mb-1 flex flex-col">
     <div
-      class="section-header"
-      :class="{ clickable: canExpand }"
+      class="section-header group m-0 flex min-h-7 items-center justify-between rounded-[6px] px-3 py-0.5 outline-none"
+      :class="{
+        'clickable cursor-pointer [&:hover]:bg-(--hover-bg) focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]':
+          canExpand
+      }"
+      :role="canExpand ? 'button' : undefined"
+      :tabindex="canExpand ? 0 : undefined"
+      :aria-expanded="canExpand ? isExpanded : undefined"
       @click="canExpand ? toggleExpand() : undefined"
+      @keydown.enter.prevent="canExpand ? toggleExpand() : undefined"
+      @keydown.space.prevent="canExpand ? toggleExpand() : undefined"
     >
-      <div class="section-title">{{ title }}</div>
-      <div v-if="canExpand" class="expand-btn-text">
+      <div class="section-title p-0 text-[14.5px] leading-6 font-semibold">{{ title }}</div>
+      <div
+        v-if="canExpand"
+        class="expand-btn-text text-[14px] whitespace-nowrap opacity-60 select-none group-[&:hover]:opacity-100"
+      >
         {{ isExpanded ? '收起' : `展开 (${apps.length})` }}
       </div>
     </div>
     <!-- 统一使用 CommandList，通过 draggable prop 控制 -->
-    <div class="list-content">
+    <div class="list-content mt-0.5">
       <AppList
         :apps="visibleApps"
         :selected-index="selectedIndex"
@@ -20,7 +31,7 @@
         :search-query="searchQuery"
         :show-pinned-indicator="showPinnedIndicator"
         @select="$emit('select', $event)"
-        @contextmenu="$emit('contextmenu', $event)"
+        @contextmenu="(app, event) => $emit('contextmenu', app, event)"
         @update:apps="handleAppsUpdate"
       />
     </div>
@@ -58,7 +69,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   (e: 'select', app: Command): void
-  (e: 'contextmenu', app: Command): void
+  (e: 'contextmenu', app: Command, event: MouseEvent): void
   (e: 'update:apps', apps: Command[]): void
   (e: 'update:expanded', expanded: boolean): void
 }>()
@@ -113,60 +124,3 @@ function handleAppsUpdate(newOrder: Command[]): void {
   }
 }
 </script>
-
-<style scoped>
-.collapsible-section {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 4px; /* 列表间距 */
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 12px;
-}
-
-.list-content {
-  margin-top: 2px; /* 与结果项间距保持一致，确保标题和内容之间有间距 */
-}
-
-/* 可点击的标题行（只在可展开时应用） */
-.section-header.clickable {
-  cursor: pointer;
-  margin: 0;
-  padding: 2px 12px;
-  min-height: 28px;
-}
-
-.section-header.clickable:hover {
-  background: var(--hover-bg);
-}
-
-/* 不可展开的标题行 */
-.section-header:not(.clickable) {
-  margin: 0;
-  padding: 2px 12px;
-  min-height: 28px;
-}
-
-.section-title {
-  font-size: 14.5px;
-  font-weight: 600;
-  padding: 0; /* 移除内边距 */
-  line-height: 24px; /* 控制行高 */
-}
-
-.expand-btn-text {
-  font-size: 14px;
-  opacity: 0.6;
-  user-select: none;
-  white-space: nowrap; /* 防止文本换行 */
-}
-
-/* 只在可点击状态下，hover 时改变透明度 */
-.section-header.clickable:hover .expand-btn-text {
-  opacity: 1;
-}
-</style>

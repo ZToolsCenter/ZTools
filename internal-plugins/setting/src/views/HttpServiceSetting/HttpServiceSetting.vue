@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZBadge, ZButton, ZInput, ZPageShell, ZSettingGroup, ZSettingRow, ZSwitch } from '@ui'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
@@ -175,332 +176,108 @@ onMounted(() => {
 })
 </script>
 <template>
-  <div class="content-panel">
-    <h2 class="section-title">HTTP 服务</h2>
-    <p class="section-desc">为第三方应用提供 HTTP API，可远程控制 ZTools</p>
+  <ZPageShell title="HTTP 服务" description="为第三方应用提供 HTTP API，可远程控制 ZTools">
+    <ZSettingGroup title="服务配置">
+      <ZSettingRow
+        label="启用 HTTP 服务"
+        description="开启后第三方应用可通过 HTTP 接口调用 ZTools 功能"
+      >
+        <template #badge>
+          <ZBadge v-if="enabled" :tone="running ? 'success' : 'neutral'">
+            <span
+              class="size-1.5 rounded-full"
+              :class="running ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+            />
+            {{ running ? '服务运行中' : '服务未启动' }}
+          </ZBadge>
+        </template>
+        <ZSwitch v-model="enabled" aria-label="HTTP 服务" @change="handleToggle" />
+      </ZSettingRow>
 
-    <!-- 启用开关 -->
-    <div class="setting-item">
-      <div class="setting-label">
-        <span>启用 HTTP 服务</span>
-        <span class="setting-desc">开启后第三方应用可通过 HTTP 接口调用 ZTools 功能</span>
-      </div>
-      <label class="toggle">
-        <input v-model="enabled" type="checkbox" @change="handleToggle" />
-        <span class="toggle-slider"></span>
-      </label>
-    </div>
-
-    <!-- 服务配置 -->
-    <div v-if="enabled" class="service-config">
-      <!-- 服务地址 -->
-      <div class="setting-item">
-        <label class="setting-label">服务地址</label>
-        <div class="address-row">
-          <input :value="serviceAddress" type="text" class="input" readonly />
-          <button class="btn btn-primary btn-sm" @click="copyAddress">复制</button>
-        </div>
-      </div>
-
-      <!-- 端口 -->
-      <div class="setting-item">
-        <label class="setting-label">端口号</label>
-        <input
-          v-model.number="port"
-          type="number"
-          class="input port-input"
-          min="1024"
-          max="65535"
-          @blur="handlePortChange"
-        />
-      </div>
-
-      <!-- API 密钥 -->
-      <div class="setting-item">
-        <label class="setting-label">API 访问密钥</label>
-        <div class="key-row">
-          <input
-            :value="showKey ? apiKey : '••••••••••••••••'"
-            type="text"
-            class="input"
-            readonly
-          />
-          <button class="btn btn-sm" @click="showKey = !showKey">
-            {{ showKey ? '隐藏' : '显示' }}
-          </button>
-          <button class="btn btn-sm" @click="copyKey">复制</button>
-          <button class="btn btn-sm btn-warning" @click="regenerateKey">重新生成</button>
-        </div>
-      </div>
-
-      <!-- 状态 -->
-      <div class="status-bar">
-        <span class="status-dot" :class="{ active: running }"></span>
-        <span class="status-text">{{ running ? '服务运行中' : '服务未启动' }}</span>
-      </div>
-
-      <!-- API 文档 -->
-      <div class="api-docs">
-        <h3 class="docs-title">API 文档</h3>
-        <p class="docs-desc">业务接口均为 POST 请求，需在请求头中携带 API 密钥</p>
-
-        <div class="docs-auth">
-          <span class="docs-label">认证方式</span>
-          <code class="docs-code">Authorization: Bearer &lt;API_KEY&gt;</code>
-        </div>
-
-        <div class="api-list">
-          <div v-for="item in apiEndpoints" :key="item.path" class="api-item">
-            <div class="api-header">
-              <span class="api-method" :class="item.method === 'GET' ? 'method-get' : ''">{{
-                item.method
-              }}</span>
-              <code class="api-path">{{ item.path }}</code>
-              <button class="btn btn-sm copy-curl-btn" @click="copyCurl(item)">复制 curl</button>
-            </div>
-            <p class="api-desc">{{ item.desc }}</p>
-            <pre v-if="item.body" class="api-body">{{ JSON.stringify(item.body, null, 2) }}</pre>
+      <template v-if="enabled">
+        <ZSettingRow label="服务地址" vertical>
+          <div class="flex w-full items-center gap-2">
+            <ZInput
+              :model-value="serviceAddress"
+              class="min-w-0 flex-1 font-mono text-[12.5px] tabular-nums"
+              readonly
+            />
+            <ZButton variant="solid" @click="copyAddress">复制</ZButton>
           </div>
-        </div>
+        </ZSettingRow>
 
-        <div class="docs-response">
-          <span class="docs-label">统一返回格式</span>
-          <pre class="docs-pre">{{ responseExample }}</pre>
+        <ZSettingRow label="端口号" description="监听本地回环地址端口（1024 ~ 65535）">
+          <ZInput
+            v-model.number="port"
+            type="number"
+            min="1024"
+            max="65535"
+            class="w-[116px] font-mono tabular-nums"
+            @blur="handlePortChange"
+          />
+        </ZSettingRow>
+
+        <ZSettingRow label="API 访问密钥" vertical>
+          <div class="flex w-full flex-wrap items-center gap-2">
+            <ZInput
+              :model-value="showKey ? apiKey : '••••••••••••••••'"
+              class="min-w-[180px] flex-1 font-mono text-[12.5px]"
+              readonly
+            />
+            <ZButton @click="showKey = !showKey">
+              {{ showKey ? '隐藏' : '显示' }}
+            </ZButton>
+            <ZButton @click="copyKey">复制</ZButton>
+            <ZButton variant="warning" @click="regenerateKey">重新生成</ZButton>
+          </div>
+        </ZSettingRow>
+      </template>
+    </ZSettingGroup>
+
+    <ZSettingGroup
+      v-if="enabled"
+      title="API 文档"
+      description="业务接口均为 POST 请求，需在请求头中携带 API 密钥"
+    >
+      <ZSettingRow label="认证方式" vertical>
+        <code
+          class="w-full break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1.5 font-mono text-[12px] text-[var(--z-accent)] select-text"
+        >
+          Authorization: Bearer &lt;API_KEY&gt;
+        </code>
+      </ZSettingRow>
+
+      <div v-for="item in apiEndpoints" :key="item.path" class="px-4 py-3.5">
+        <div class="flex items-center gap-2.5">
+          <ZBadge
+            :tone="item.method === 'GET' ? 'success' : 'accent'"
+            class="shrink-0 font-mono text-[10.5px] font-bold tracking-[0.04em]"
+          >
+            {{ item.method }}
+          </ZBadge>
+          <code
+            class="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-[var(--z-fg)] select-text"
+          >
+            {{ item.path }}
+          </code>
+          <ZButton size="sm" class="shrink-0" @click="copyCurl(item)">复制 curl</ZButton>
         </div>
+        <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+          {{ item.desc }}
+        </p>
+        <pre
+          v-if="item.body"
+          class="mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 font-mono text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-[var(--z-fg)] select-text"
+          >{{ JSON.stringify(item.body, null, 2) }}</pre
+        >
       </div>
-    </div>
-  </div>
+
+      <ZSettingRow label="统一返回格式" vertical>
+        <pre
+          class="m-0 w-full rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 font-mono text-[12px] leading-[1.55] text-[var(--z-fg)] select-text"
+          >{{ responseExample }}</pre
+        >
+      </ZSettingRow>
+    </ZSettingGroup>
+  </ZPageShell>
 </template>
-
-<style scoped>
-.content-panel {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
-}
-
-.section-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin: 0 0 8px 0;
-}
-
-.section-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0 0 24px 0;
-}
-
-.setting-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.setting-label {
-  font-size: 14px;
-  color: var(--text-color);
-  font-weight: 500;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.setting-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-weight: 400;
-}
-
-.service-config {
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid var(--divider-color);
-}
-
-.service-config .setting-item {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.address-row,
-.key-row {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-}
-
-.address-row .input,
-.key-row .input {
-  flex: 1;
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 13px;
-}
-
-.port-input {
-  width: 120px;
-}
-
-/* 状态 */
-.status-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  margin-bottom: 24px;
-  padding: 10px 14px;
-  background: var(--hover-bg);
-  border-radius: 8px;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  transition: background 0.3s;
-}
-
-.status-dot.active {
-  background: var(--success-color, #34c759);
-  box-shadow: 0 0 6px var(--success-color, #34c759);
-}
-
-.status-text {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* API 文档 */
-.api-docs {
-  padding: 20px;
-  background: var(--hover-bg);
-  border-radius: 10px;
-}
-
-.docs-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin: 0 0 8px 0;
-}
-
-.docs-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0 0 16px 0;
-}
-
-.docs-auth {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--divider-color);
-}
-
-.docs-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.docs-code {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  padding: 6px 10px;
-  background: var(--card-bg);
-  border-radius: 6px;
-  color: var(--primary-color);
-  word-break: break-all;
-}
-
-.api-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.api-item {
-  padding: 14px;
-  background: var(--card-bg);
-  border-radius: 8px;
-}
-
-.api-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-
-.api-method {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-on-primary);
-  background: var(--primary-color);
-  padding: 2px 8px;
-  border-radius: 4px;
-  letter-spacing: 0.5px;
-  flex-shrink: 0;
-}
-
-.api-method.method-get {
-  background: var(--success-color, #34c759);
-}
-
-.copy-curl-btn {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.api-path {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 13px;
-  color: var(--text-color);
-  font-weight: 500;
-}
-
-.api-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.api-body {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  padding: 10px 12px;
-  background: var(--hover-bg);
-  border-radius: 6px;
-  color: var(--text-color);
-  margin: 10px 0 0 0;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.docs-response {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.docs-pre {
-  font-family: 'SF Mono', 'Menlo', 'Monaco', monospace;
-  font-size: 12px;
-  padding: 10px 12px;
-  background: var(--card-bg);
-  border-radius: 6px;
-  color: var(--text-color);
-  margin: 0;
-  line-height: 1.5;
-}
-</style>

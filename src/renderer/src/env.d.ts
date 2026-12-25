@@ -5,8 +5,12 @@
 import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEvent'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
+import type { GlassContextMenuBridge } from '@shared/contextMenu'
+
+type FloatingOverlayBridge = FloatingPopoverBridge & GlassContextMenuBridge
 
 /**
  * 上次匹配状态接口
@@ -73,7 +77,7 @@ declare global {
         on: (channel: string, callback: (...args: any[]) => void) => () => void
       }
     }
-    ztools: {
+    ztools: FloatingOverlayBridge & {
       commands: import('@shared/commandService').CommandServiceClient
       mutateSuperPanelPinned: (
         operation: import('@shared/commandService').PanelMutation
@@ -309,7 +313,7 @@ declare global {
       onUpdateSearchMode: (callback: (mode: string) => void) => void
       onUpdatePrimaryColor: (
         callback: (data: { primaryColor: string; customColor?: string }) => void
-      ) => void
+      ) => () => void
       onUpdateAcrylicOpacity?: (
         callback: (data: { lightOpacity: number; darkOpacity: number }) => void
       ) => void
@@ -441,6 +445,15 @@ declare global {
         callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
       ) => void
       onFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
+      /** 宿主渲染窗口展示非阻塞全局 Toast 提示。 */
+      showToast?: (
+        message: string,
+        options?: {
+          type?: 'info' | 'success' | 'warning' | 'error'
+          duration?: number
+          position?: 'top' | 'bottom'
+        }
+      ) => Promise<boolean>
     }
   }
 }

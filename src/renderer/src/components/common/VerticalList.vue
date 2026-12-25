@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="apps.length > 0"
-    class="vertical-list"
+    class="vertical-list flex flex-col gap-0.5"
     :style="{
       paddingTop: startIndex * 54 + 'px',
       paddingBottom: (apps.length - endIndex) * 54 + 'px'
@@ -10,28 +10,46 @@
     <div
       v-for="(app, index) in visibleApps"
       :key="app.name + '|' + app.path + (app.featureCode || '')"
-      class="list-item"
+      class="list-item box-border flex! h-[52px] shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
       :class="{ selected: index + startIndex === selectedIndex }"
       @click="$emit('select', app)"
-      @contextmenu.prevent="$emit('contextmenu', app)"
+      @contextmenu.prevent="$emit('contextmenu', app, $event)"
     >
-      <div class="item-icon">
-        <img v-if="app.icon" :src="app.icon" alt="" draggable="false" />
+      <div
+        class="item-icon relative flex size-8 shrink-0 items-center justify-center [&>img]:size-full [&>img]:object-contain"
+      >
+        <ZAdaptiveIcon
+          v-if="app.icon"
+          :src="app.icon"
+          class="size-full object-contain"
+          alt=""
+          draggable="false"
+        />
         <span
           v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-          class="item-dev-badge"
+          class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
           >DEV</span
         >
       </div>
-      <div class="item-content">
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div class="item-title" v-html="getHighlightedName(app)"></div>
-        <div v-if="getSubtitle(app)" class="item-subtitle">
+      <div class="item-content flex min-w-0 flex-1 flex-col gap-0.5">
+        <!-- eslint-disable vue/no-v-html -->
+        <div
+          class="item-title truncate text-[14px] font-medium text-(--text-color)"
+          v-html="getHighlightedName(app)"
+        ></div>
+        <!-- eslint-enable vue/no-v-html -->
+        <div
+          v-if="getSubtitle(app)"
+          class="item-subtitle truncate text-[12px] text-(--text-secondary)"
+        >
           {{ getSubtitle(app) }}
         </div>
       </div>
-      <div v-if="app.type === 'plugin'" class="item-badge">
-        {{ app.pluginName || 'Ctool' }}
+      <div
+        v-if="app.type === 'plugin' && (app.pluginTitle || app.pluginName)"
+        class="item-badge shrink-0 rounded-[4px] bg-(--control-bg) px-2 py-0.5 text-[11px] text-(--text-secondary)"
+      >
+        {{ app.pluginTitle || app.pluginName }}
       </div>
     </div>
   </div>
@@ -39,6 +57,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
@@ -65,7 +84,7 @@ const visibleApps = computed(() => props.apps.slice(startIndex.value, endIndex.v
 
 defineEmits<{
   (e: 'select', app: Command): void
-  (e: 'contextmenu', app: Command): void
+  (e: 'contextmenu', app: Command, event: MouseEvent): void
 }>()
 
 /**
@@ -91,102 +110,6 @@ function getSubtitle(app: Command): string {
 </script>
 
 <style scoped>
-.vertical-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.list-item {
-  height: 52px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s;
-  user-select: none;
-}
-
-.list-item:hover {
-  background: var(--hover-bg);
-}
-
-.list-item.selected {
-  background: var(--primary-light-bg);
-}
-
-.item-icon {
-  position: relative;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.item-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.item-dev-badge {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: var(--highlight-color);
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.item-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.item-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item-subtitle {
-  font-size: 12px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item-badge {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--control-bg);
-}
-
 /* 高亮样式 */
 .item-title :deep(mark.highlight) {
   background-color: transparent;

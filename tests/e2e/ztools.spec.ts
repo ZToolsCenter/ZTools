@@ -38,15 +38,15 @@ async function checkMenuRipple(settingsPage: Page): Promise<void> {
   expect(circle.hasAnimation).toBe(true)
   expect(circle.x).toBeCloseTo(4, 0)
   expect(circle.radius).toBeGreaterThanOrEqual(bounds.width - 4)
-  await expect(about).not.toHaveClass(/active/)
+  await expect(about).not.toHaveClass(/(?:^|\s)active(?:\s|$)/)
   await settingsPage.mouse.move(bounds.x + bounds.width + 10, y)
   await settingsPage.mouse.up()
   await expect(ripple).toHaveCount(0)
-  await expect(about).not.toHaveClass(/active/)
+  await expect(about).not.toHaveClass(/(?:^|\s)active(?:\s|$)/)
 
   // 从右侧快速连点，页面可立即切换，释放后的所有波纹都应退出。
   await settingsPage.mouse.dblclick(bounds.x + bounds.width - 4, y)
-  await expect(about).toHaveClass(/active/)
+  await expect(about).toHaveClass(/(?:^|\s)active(?:\s|$)/)
   await expect(ripple).toHaveCount(0)
 
   // 减少动态效果模式下，按住当前菜单也不应创建动画层。

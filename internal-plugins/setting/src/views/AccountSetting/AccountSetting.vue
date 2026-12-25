@@ -1,4 +1,16 @@
 <script setup lang="ts">
+import {
+  vImgFade,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZInput,
+  ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
+  ZTooltip
+} from '@ui'
+import { ChevronRight } from 'lucide-vue-next'
 import zCoinIcon from '@/assets/icons/zcoin.svg'
 import defaultAvatar from '@/assets/image/default.png'
 import { BaseDialog, useToast } from '@/components'
@@ -402,218 +414,254 @@ function formatBytes(value?: number): string {
 </script>
 
 <template>
-  <div class="content-panel">
-    <MyPlugins
-      v-if="showMyPlugins && accountProfile.loggedIn"
-      :key="username"
-      @back="showMyPlugins = false"
-    />
-    <div v-else-if="loadingProfile" class="account-page" role="status">
+  <div
+    v-if="showMyPlugins && accountProfile.loggedIn"
+    class="content-panel relative h-full overflow-hidden bg-[var(--bg-color)]"
+  >
+    <MyPlugins :key="username" @back="showMyPlugins = false" />
+  </div>
+
+  <ZPageShell
+    v-else-if="loadingProfile"
+    title="个人中心"
+    description="管理账号资料、安全设置与云同步用量"
+    max-width="md"
+  >
+    <div role="status" class="flex flex-col gap-5">
       <span class="sr-only">正在加载个人中心</span>
-      <div aria-hidden="true">
-        <div class="profile-overview">
-          <div class="avatar-button skeleton-avatar-stack">
-            <span class="profile-avatar skeleton-block" />
-            <span class="skeleton-block skeleton-line skeleton-short" />
+      <div aria-hidden="true" class="flex flex-col gap-5">
+        <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
+          <div class="flex flex-col items-center gap-1.5">
+            <span class="size-[68px] rounded-full bg-[var(--z-control)] animate-pulse" />
+            <span class="h-3.5 w-12 rounded bg-[var(--z-control)] animate-pulse" />
           </div>
-          <div class="profile-heading">
-            <span class="skeleton-block skeleton-name" />
-            <span class="skeleton-block skeleton-line skeleton-value" />
+          <div class="flex flex-col gap-2">
+            <span class="h-5 w-32 rounded bg-[var(--z-control)] animate-pulse" />
+            <span class="h-3.5 w-28 rounded bg-[var(--z-control)] animate-pulse" />
           </div>
-        </div>
-        <div class="profile-info">
-          <div v-for="row in 3" :key="row" class="info-item">
-            <span class="skeleton-block skeleton-line skeleton-label" />
-            <span class="skeleton-block skeleton-line skeleton-value" />
+        </ZCard>
+
+        <ZSettingGroup title="账号资料">
+          <div
+            v-for="row in 3"
+            :key="row"
+            class="flex min-h-[52px] items-center justify-between px-4 py-3"
+          >
+            <span class="h-3.5 w-16 rounded bg-[var(--z-control)] animate-pulse" />
+            <span class="h-3.5 w-28 rounded bg-[var(--z-control)] animate-pulse" />
           </div>
-        </div>
-        <div class="security-row">
-          <div>
-            <span class="skeleton-block skeleton-line skeleton-short" />
-            <span class="skeleton-block skeleton-line skeleton-value" />
-          </div>
-          <span class="skeleton-block skeleton-line skeleton-label" />
-        </div>
-        <div class="info-item">
-          <span class="skeleton-block skeleton-line skeleton-label" />
-          <span class="skeleton-block skeleton-line skeleton-chevron" />
-        </div>
-        <div class="usage-section">
-          <h2><span class="skeleton-block skeleton-line skeleton-label" /></h2>
-          <div class="stats-grid">
-            <div v-for="item in cloudStats" :key="item.label" class="stat-item">
-              <span class="skeleton-block skeleton-line skeleton-label" />
-              <span class="skeleton-block skeleton-stat-value" />
+        </ZSettingGroup>
+
+        <ZSettingGroup title="云同步用量">
+          <div class="grid grid-cols-2 gap-2.5 p-3.5 max-[640px]:grid-cols-1">
+            <div
+              v-for="item in cloudStats"
+              :key="item.label"
+              class="flex flex-col gap-2 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/50 p-3.5"
+            >
+              <span class="h-3.5 w-16 rounded bg-[var(--z-control)] animate-pulse" />
+              <span class="h-5 w-20 rounded bg-[var(--z-control)] animate-pulse" />
             </div>
           </div>
-        </div>
-        <div class="profile-actions">
-          <span class="skeleton-block skeleton-button" />
-          <span class="skeleton-block skeleton-button" />
+        </ZSettingGroup>
+
+        <div class="flex items-center justify-between gap-3">
+          <span class="h-8 w-24 rounded-[6px] bg-[var(--z-control)] animate-pulse" />
+          <span class="h-8 w-24 rounded-[6px] bg-[var(--z-control)] animate-pulse" />
         </div>
       </div>
     </div>
-    <div v-else-if="accountProfile.loggedIn" class="account-page">
-      <section class="profile-overview">
-        <button class="avatar-button" type="button" @click="changeAvatar">
-          <img class="profile-avatar" :src="avatar" alt="" />
-          <span>修改头像</span>
-        </button>
-        <div class="profile-heading">
-          <strong>{{ displayName }}</strong>
-          <span>ZTools 云同步账号</span>
-        </div>
-      </section>
+  </ZPageShell>
 
-      <section class="profile-info" aria-label="账号资料">
-        <div class="info-item">
-          <span class="info-label">用户名</span>
-          <span class="info-value">{{ username }}</span>
+  <ZPageShell
+    v-else-if="accountProfile.loggedIn"
+    title="个人中心"
+    description="管理账号资料、安全设置与云同步用量"
+    max-width="md"
+  >
+    <!-- 账号概览卡片 -->
+    <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
+      <ZButton
+        variant="ghost"
+        type="button"
+        class="group !h-auto shrink-0 flex-col gap-1.5 !rounded-[8px] !p-1 text-[12px] text-[var(--z-accent)] hover:!bg-[var(--z-surface-hover)] hover:!text-[var(--z-accent)]"
+        @click="changeAvatar"
+      >
+        <img
+          v-img-fade
+          class="size-[68px] rounded-full border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] object-cover transition-opacity duration-150 group-hover:opacity-85"
+          :src="avatar"
+          alt=""
+        />
+        <span class="font-medium group-hover:underline">修改头像</span>
+      </ZButton>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <strong class="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]">
+            {{ displayName }}
+          </strong>
+          <ZBadge v-if="accountProfile.linuxDoUsername" tone="accent">
+            @{{ accountProfile.linuxDoUsername }}
+          </ZBadge>
         </div>
-        <div class="info-item">
-          <span class="info-label">昵称</span>
-          <div v-if="!editingNickname" class="info-value-with-action">
-            <span class="info-value">{{ nickname || username }}</span>
-            <button type="button" class="btn-link" @click="startEditNickname">修改</button>
-          </div>
-          <div v-else class="nickname-edit">
-            <input
-              v-model="nicknameInput"
-              type="text"
-              placeholder="输入昵称"
-              maxlength="50"
-              @keyup.enter="saveNickname"
-              @keyup.esc="cancelEditNickname"
-            />
-            <button
-              type="button"
-              class="btn-primary btn-sm"
-              :disabled="updatingNickname"
-              @click="saveNickname"
-            >
-              {{ updatingNickname ? '保存中...' : '保存' }}
-            </button>
-            <button
-              type="button"
-              class="btn-secondary btn-sm"
-              :disabled="updatingNickname"
-              @click="cancelEditNickname"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-        <div class="info-item">
-          <div class="info-label zcoin-label">
-            <span>Z 币</span>
-            <span class="zcoin-help">
-              <button
-                type="button"
-                class="zcoin-help-trigger"
-                aria-label="了解 Z 币"
-                aria-describedby="zcoin-help-tooltip"
-              >
-                <span aria-hidden="true">?</span>
-              </button>
-              <span id="zcoin-help-tooltip" class="zcoin-help-tooltip" role="tooltip">
-                <span><strong>用途</strong> 兑换官方 AI 积分，开通或续费官方数据同步。</span>
-                <span><strong>获取</strong> 完成「免费领币」的每日任务，或使用微信支付充值。</span>
-              </span>
-            </span>
-          </div>
-          <div class="info-value-with-action">
-            <span class="zcoin-balance">
-              <img :src="zCoinIcon" width="18" height="18" alt="" />
-              <span class="info-value" data-testid="zcoin-balance">
-                {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
-              </span>
-            </span>
-            <button type="button" class="btn-link" @click="rechargeUid = username">充值</button>
-            <button
-              type="button"
-              class="btn btn-sm zcoin-claim-button"
-              @click="promotionUid = username"
-            >
-              免费领币
-            </button>
-          </div>
-        </div>
-      </section>
+        <p class="mt-1 mb-0 text-[12.5px] text-[var(--z-fg-secondary)]">ZTools 云同步账号</p>
+      </div>
+    </ZCard>
 
-      <section class="security-section" aria-label="账号安全">
-        <div v-if="linuxDOEnabled || accountProfile.linuxDoUsername" class="security-row">
-          <span class="info-label">LINUX DO</span>
-          <span v-if="accountProfile.linuxDoUsername" class="info-value"
-            >@{{ accountProfile.linuxDoUsername }}</span
+    <!-- 账号资料 -->
+    <ZSettingGroup title="账号资料" aria-label="账号资料">
+      <ZSettingRow label="用户名">
+        <span class="font-mono text-[13px] text-[var(--z-fg)] break-all">{{ username }}</span>
+      </ZSettingRow>
+
+      <ZSettingRow label="昵称">
+        <div v-if="!editingNickname" class="flex items-center gap-2">
+          <span class="text-[13.5px] text-[var(--z-fg)] break-all">
+            {{ nickname || username }}
+          </span>
+          <ZButton
+            variant="ghost"
+            size="xs"
+            class="text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
+            @click="startEditNickname"
           >
-          <button
-            v-else
-            type="button"
-            class="btn-link"
-            :disabled="bindingLinuxDO"
-            @click="bindLinuxDO"
-          >
-            {{ bindingLinuxDO ? '等待授权…' : '绑定' }}
-          </button>
+            修改
+          </ZButton>
         </div>
-        <div class="security-row">
-          <div>
-            <span class="info-label">密码</span>
-            <span class="security-hint">定期修改密码可保护账号安全</span>
-          </div>
-          <button
-            type="button"
-            class="btn-link"
-            data-testid="change-password"
-            @click="openPasswordDialog"
-          >
-            修改密码
-          </button>
+        <div v-else class="flex flex-wrap items-center justify-end gap-2">
+          <ZInput
+            v-model="nicknameInput"
+            maxlength="50"
+            class="w-[200px] max-w-full"
+            type="text"
+            placeholder="输入昵称"
+            @keyup.enter="saveNickname"
+            @keyup.esc="cancelEditNickname"
+          />
+          <ZButton variant="solid" :disabled="updatingNickname" @click="saveNickname">
+            {{ updatingNickname ? '保存中...' : '保存' }}
+          </ZButton>
+          <ZButton :disabled="updatingNickname" @click="cancelEditNickname">取消</ZButton>
         </div>
-      </section>
+      </ZSettingRow>
 
-      <button class="plugins-entry info-item" type="button" @click="showMyPlugins = true">
-        <span>我的插件</span>
-        <span aria-hidden="true">›</span>
-      </button>
-
-      <section class="usage-section">
-        <h2>云同步用量</h2>
-        <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
-        <div class="stats-grid" :aria-busy="loadingStats">
-          <div v-for="item in cloudStats" :key="item.label" class="stat-item">
-            <span>{{ item.label }}</span>
+      <ZSettingRow label="Z 币">
+        <template #badge>
+          <ZTooltip
+            content="用途：兑换官方 AI 积分，开通或续费官方数据同步。获取：完成「免费领币」的每日任务，或使用微信支付充值。"
+          >
+            <ZButton
+              variant="ghost"
+              type="button"
+              class="!size-4 !min-w-0 cursor-help !rounded-full !border !border-solid !border-[var(--z-fg-muted)] !p-0 font-mono text-[10px] leading-none font-semibold text-[var(--z-fg-secondary)] hover:!border-[var(--z-border-strong)] hover:!bg-transparent hover:!text-[var(--z-fg)]"
+              aria-label="了解 Z 币"
+            >
+              ?
+            </ZButton>
+          </ZTooltip>
+        </template>
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <span class="inline-flex items-center gap-1.5">
+            <img :src="zCoinIcon" width="18" height="18" class="shrink-0" alt="" />
             <span
-              v-if="loadingStats"
-              class="skeleton-block skeleton-stat-value"
-              aria-hidden="true"
-            />
-            <strong v-else>{{ item.value }}</strong>
-          </div>
+              class="font-mono text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
+              data-testid="zcoin-balance"
+            >
+              {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
+            </span>
+          </span>
+          <ZButton
+            variant="ghost"
+            size="sm"
+            class="text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
+            @click="rechargeUid = username"
+          >
+            充值
+          </ZButton>
+          <ZButton size="sm" class="zcoin-claim-button" @click="promotionUid = username">
+            免费领币
+          </ZButton>
         </div>
-      </section>
+      </ZSettingRow>
+    </ZSettingGroup>
 
-      <footer class="profile-actions">
-        <button
-          type="button"
-          class="btn-action btn-secondary"
-          :disabled="deletingAccount"
-          @click="logout"
+    <!-- 账号安全 -->
+    <ZSettingGroup title="账号安全" aria-label="账号安全">
+      <ZSettingRow v-if="linuxDOEnabled || accountProfile.linuxDoUsername" label="LINUX DO">
+        <span
+          v-if="accountProfile.linuxDoUsername"
+          class="font-mono text-[13px] text-[var(--z-fg)]"
         >
-          退出登录
-        </button>
-        <button
-          type="button"
-          class="btn-danger"
-          data-testid="delete-account"
-          :disabled="deletingAccount"
-          @click="deleteAccount"
+          @{{ accountProfile.linuxDoUsername }}
+        </span>
+        <ZButton v-else size="sm" :disabled="bindingLinuxDO" @click="bindLinuxDO">
+          {{ bindingLinuxDO ? '等待授权…' : '绑定' }}
+        </ZButton>
+      </ZSettingRow>
+
+      <ZSettingRow label="密码" description="定期修改密码可保护账号安全">
+        <ZButton size="sm" data-testid="change-password" @click="openPasswordDialog">
+          修改密码
+        </ZButton>
+      </ZSettingRow>
+    </ZSettingGroup>
+
+    <!-- 我的插件入口 -->
+    <ZSettingGroup title="插件历史">
+      <ZButton
+        variant="ghost"
+        type="button"
+        class="plugins-entry !h-auto min-h-[54px] w-full !justify-between gap-4 !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal !whitespace-normal text-[var(--z-fg)] hover:!bg-[var(--z-surface-hover)] focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+        @click="showMyPlugins = true"
+      >
+        <div class="min-w-0 flex-1">
+          <div class="text-[13.5px] font-medium leading-snug text-[var(--z-fg)]">我的插件</div>
+          <p class="mt-0.5 mb-0 text-[12px] text-[var(--z-fg-secondary)]">
+            查看市场安装记录、跨设备批量重装或管理已同步历史
+          </p>
+        </div>
+        <ChevronRight class="size-4 shrink-0 text-[var(--z-fg-secondary)]" />
+      </ZButton>
+    </ZSettingGroup>
+
+    <!-- 云同步用量 -->
+    <ZSettingGroup title="云同步用量">
+      <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
+      <div class="grid grid-cols-2 gap-2.5 p-3.5 max-[640px]:grid-cols-1" :aria-busy="loadingStats">
+        <div
+          v-for="item in cloudStats"
+          :key="item.label"
+          class="flex flex-col gap-1 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/55 px-3.5 py-3"
         >
-          {{ deletingAccount ? '删除中...' : '删除账号' }}
-        </button>
-      </footer>
-    </div>
-  </div>
+          <span class="text-[12px] text-[var(--z-fg-secondary)]">{{ item.label }}</span>
+          <span
+            v-if="loadingStats"
+            class="mt-1 h-[22px] w-20 rounded bg-[var(--z-control)] animate-pulse"
+            aria-hidden="true"
+          />
+          <strong
+            v-else
+            class="font-mono text-[17px] font-semibold tabular-nums text-[var(--z-fg)]"
+          >
+            {{ item.value }}
+          </strong>
+        </div>
+      </div>
+    </ZSettingGroup>
+
+    <!-- 账号操作 -->
+    <footer class="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <ZButton :disabled="deletingAccount" @click="logout">退出登录</ZButton>
+      <ZButton
+        variant="danger"
+        data-testid="delete-account"
+        :disabled="deletingAccount"
+        @click="deleteAccount"
+      >
+        {{ deletingAccount ? '删除中...' : '删除账号' }}
+      </ZButton>
+    </footer>
+  </ZPageShell>
 
   <QuarkPromotionDialog
     v-if="promotionUid && promotionUid === username"
@@ -638,326 +686,50 @@ function formatBytes(value?: number): string {
     :close-on-overlay="!changingPassword"
     @close="closePasswordDialog"
   >
-    <form class="password-form" @submit.prevent="changePassword">
-      <label class="password-field">
+    <form class="grid gap-3.5" @submit.prevent="changePassword">
+      <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
         <span>当前密码</span>
-        <input
+        <ZInput
           v-model="currentPassword"
           data-testid="current-password"
-          type="password"
           autocomplete="current-password"
+          type="password"
         />
       </label>
-      <label class="password-field">
+      <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
         <span>新密码</span>
-        <input
+        <ZInput
           v-model="newPassword"
           data-testid="new-password"
-          type="password"
           autocomplete="new-password"
+          type="password"
         />
       </label>
-      <label class="password-field">
+      <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
         <span>确认新密码</span>
-        <input
+        <ZInput
           v-model="confirmPassword"
           data-testid="confirm-password"
-          type="password"
           autocomplete="new-password"
+          type="password"
         />
       </label>
-      <div class="password-actions">
-        <button
-          type="button"
-          class="btn-secondary btn-action"
-          :disabled="changingPassword"
-          @click="closePasswordDialog"
-        >
-          取消
-        </button>
-        <button
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <ZButton :disabled="changingPassword" @click="closePasswordDialog">取消</ZButton>
+        <ZButton
+          variant="solid"
           type="submit"
-          class="btn-primary btn-action"
           data-testid="submit-password-change"
           :disabled="changingPassword"
         >
           {{ changingPassword ? '提交中...' : '确认修改' }}
-        </button>
+        </ZButton>
       </div>
     </form>
   </BaseDialog>
 </template>
 
 <style scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 20px;
-  background: var(--bg-color);
-}
-
-.content-panel:has(.detail-panel) {
-  overflow: hidden;
-}
-
-.plugins-entry {
-  width: 100%;
-  background: transparent;
-  color: var(--text-color);
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.plugins-entry:hover {
-  color: var(--primary-color);
-}
-
-.account-page {
-  width: min(100%, 820px);
-  margin: 0 auto;
-}
-
-.profile-info,
-.info-item,
-.security-row,
-.profile-actions {
-  position: relative;
-}
-
-.profile-info::before,
-.info-item::after,
-.security-row::after,
-.profile-actions::before {
-  content: '';
-  position: absolute;
-  right: 30px;
-  left: 30px;
-  height: 1px;
-  background: linear-gradient(to right, transparent, var(--divider-color) 10% 90%, transparent);
-  pointer-events: none;
-}
-
-.profile-info::before,
-.profile-actions::before {
-  top: 0;
-}
-
-.info-item::after,
-.security-row::after {
-  bottom: 0;
-}
-
-.avatar-button.skeleton-avatar-stack {
-  justify-items: center;
-  cursor: default;
-}
-
-.skeleton-line,
-.skeleton-name,
-.skeleton-stat-value {
-  border-radius: 4px;
-}
-
-.skeleton-line {
-  height: 14px;
-}
-
-.skeleton-short {
-  width: 40px;
-}
-
-.skeleton-label {
-  width: 64px;
-}
-
-.skeleton-value {
-  width: 104px;
-}
-
-.skeleton-name {
-  width: 132px;
-  height: 22px;
-}
-
-.skeleton-chevron {
-  width: 12px;
-}
-
-.skeleton-stat-value {
-  width: 76px;
-  height: 21px;
-}
-
-.skeleton-button {
-  width: 84px;
-  height: 34px;
-  border-radius: 6px;
-}
-
-.profile-overview {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding-bottom: 28px;
-}
-
-.avatar-button {
-  display: grid;
-  gap: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-  padding: 0;
-  font-size: 12px;
-}
-
-.profile-avatar {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-}
-
-img.profile-avatar {
-  object-fit: cover;
-  background: var(--hover-bg);
-}
-
-.profile-heading {
-  display: grid;
-  gap: 5px;
-}
-
-.profile-heading strong {
-  color: var(--text-color);
-  font-size: 20px;
-}
-
-.profile-heading span {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.info-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  min-height: 58px;
-}
-
-.info-label {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.info-value {
-  color: var(--text-color);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.info-value-with-action,
-.nickname-edit {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-
-.zcoin-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.zcoin-help {
-  display: inline-flex;
-}
-
-.zcoin-help-trigger {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  color: inherit;
-  background: transparent;
-  cursor: help;
-}
-
-.zcoin-help-trigger span {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.zcoin-help-trigger:hover,
-.zcoin-help-trigger:focus-visible {
-  color: var(--primary-color);
-}
-
-.zcoin-help-tooltip {
-  display: none;
-  position: absolute;
-  z-index: 10;
-  top: calc(50% + 16px);
-  left: 0;
-  box-sizing: border-box;
-  width: min(288px, 100%);
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--dialog-bg);
-  box-shadow: 0 4px 16px var(--shadow-color);
-  line-height: 1.5;
-}
-
-.zcoin-help-tooltip::before {
-  content: '';
-  position: absolute;
-  inset: -6px auto auto 0;
-  width: 56px;
-  height: 6px;
-}
-
-.zcoin-help-tooltip strong {
-  margin-right: 4px;
-  color: var(--text-color);
-}
-
-.zcoin-help:hover .zcoin-help-tooltip,
-.zcoin-help-trigger:focus-visible + .zcoin-help-tooltip {
-  display: grid;
-}
-
-.zcoin-balance {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.zcoin-balance img {
-  flex: none;
-}
-
 @property --zcoin-claim-beam-angle {
   syntax: '<angle>';
   inherits: false;
@@ -966,14 +738,13 @@ img.profile-avatar {
 
 .zcoin-claim-button {
   position: relative;
-  border-radius: 7px;
 }
 
 .zcoin-claim-button::after {
   content: '';
   position: absolute;
-  inset: -2px;
-  padding: 2px;
+  inset: -1.5px;
+  padding: 1.5px;
   border-radius: inherit;
   background: conic-gradient(
     from var(--zcoin-claim-beam-angle),
@@ -997,201 +768,9 @@ img.profile-avatar {
   }
 }
 
-.btn-link {
-  border: 0;
-  background: none;
-  color: var(--primary-color);
-  cursor: pointer;
-  padding: 0;
-  font-size: 13px;
-}
-
-.nickname-edit {
-  flex: 1;
-}
-
-.nickname-edit input {
-  width: min(260px, 100%);
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  outline: none;
-  padding: 7px 10px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 13px;
-}
-
-.nickname-edit input:focus {
-  border-color: var(--primary-color);
-}
-
-.btn-sm,
-.btn-action,
-.btn-danger {
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.btn-sm {
-  padding: 7px 12px;
-  font-size: 13px;
-}
-
-.btn-action {
-  padding: 9px 16px;
-  font-size: 13px;
-}
-
-.btn-primary {
-  background: var(--primary-color);
-  color: var(--text-on-primary);
-}
-
-.btn-secondary {
-  background: var(--control-bg);
-  color: var(--text-color);
-}
-
-.btn-sm:disabled,
-.btn-action:disabled,
-.btn-danger:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.usage-section {
-  padding: 28px 0;
-}
-
-.security-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  min-height: 66px;
-}
-
-.security-row > div {
-  display: grid;
-  gap: 5px;
-}
-
-.security-hint {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.password-form {
-  display: grid;
-  gap: 16px;
-}
-
-.password-field {
-  display: grid;
-  gap: 7px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.password-field input {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  outline: none;
-  padding: 9px 10px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 14px;
-}
-
-.password-field input:focus {
-  border-color: var(--primary-color);
-}
-
-.password-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 4px;
-}
-
-.usage-section h2 {
-  margin: 0 0 14px;
-  color: var(--primary-color);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.stat-item {
-  display: grid;
-  gap: 5px;
-  min-height: 82px;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  padding: 16px;
-}
-
-.stat-item span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.stat-item strong {
-  color: var(--text-color);
-  font-size: 18px;
-}
-
-.profile-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 20px;
-}
-
-.btn-danger {
-  padding: 9px 16px;
-  background: #fdecef;
-  color: #d03050;
-}
-
-@media (prefers-color-scheme: dark) {
-  .btn-danger {
-    background: rgba(208, 48, 80, 0.18);
-    color: #ff8098;
-  }
-}
-
-@media (max-width: 760px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .nickname-edit {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .profile-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .security-row {
-    align-items: flex-start;
-    flex-direction: column;
-    justify-content: center;
-    gap: 8px;
-    padding: 12px 0;
+@media (prefers-reduced-motion: reduce) {
+  .zcoin-claim-button::after {
+    animation: none;
   }
 }
 </style>

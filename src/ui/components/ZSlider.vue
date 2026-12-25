@@ -1,0 +1,133 @@
+<script setup lang="ts">
+import { computed, ref, type HTMLAttributes } from 'vue'
+import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
+import { cn } from '../utils/cn'
+
+const props = withDefaults(
+  defineProps<{
+    id?: string
+    modelValue?: number
+    min?: number
+    max?: number
+    step?: number
+    disabled?: boolean
+    showTooltip?: boolean
+    ariaLabel?: string
+    formatter?: (value: number) => string
+    class?: HTMLAttributes['class']
+  }>(),
+  {
+    modelValue: 0,
+    min: 0,
+    max: 100,
+    step: 1,
+    disabled: false,
+    showTooltip: false,
+    formatter: (value: number) => `${Math.round(value)}`
+  }
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: number]
+  change: [value: number]
+  valueCommit: [value: number]
+}>()
+
+const tooltipVisible = ref(false)
+const arrayValue = computed(() => [props.modelValue])
+
+const tooltipPosition = computed(() => {
+  // 16px 手柄中心在轨道两端各内缩 8px，与 Reka UI 的 thumb 定位保持一致。
+  const range = props.max - props.min
+  const rawPercent = range > 0 ? (props.modelValue - props.min) / range : 0
+  const percent = Math.min(1, Math.max(0, rawPercent))
+  return `calc(${percent * 100}% * (100% - 16px) / 100% + 8px)`
+})
+
+/**
+ * 将 Reka UI 滑块数组值解包为单数值并向上抛出。
+ *
+ * @param values 当前滑块数组值。
+ * @returns 无返回值。
+ */
+function handleUpdate(values: number[] | undefined): void {
+  // 忽略空数组，仅在存在有效数值时同步受控值。
+  if (!values || values.length === 0) return
+  emit('update:modelValue', values[0])
+}
+
+/**
+ * 拖拽结束提交最终值，同时派发 change 与 valueCommit 以兼容不同调用约定。
+ *
+ * @param values 最终滑块数组值。
+ * @returns 无返回值。
+ */
+function handleCommit(values: number[]): void {
+  // 提交松手后的最终数值给调用方。
+  if (values.length === 0) return
+  emit('change', values[0])
+  emit('valueCommit', values[0])
+}
+
+/**
+ * 切换悬浮数值提示的显示状态。
+ *
+ * @param visible 是否显示提示。
+ * @returns 无返回值。
+ */
+function setTooltipVisible(visible: boolean): void {
+  // 未开启提示或处于禁用状态时始终保持隐藏。
+  if (!props.showTooltip || props.disabled) {
+    tooltipVisible.value = false
+    return
+  }
+  tooltipVisible.value = visible
+}
+</script>
+
+<template>
+  <div
+    :class="cn('relative flex-1 w-full inline-flex items-center', props.class)"
+    @pointerdown="setTooltipVisible(true)"
+    @pointerup="setTooltipVisible(false)"
+    @pointercancel="setTooltipVisible(false)"
+    @pointerleave="setTooltipVisible(false)"
+    @focusin="setTooltipVisible(true)"
+    @focusout="setTooltipVisible(false)"
+  >
+    <!-- 显式使用 div 作为原语标签，避免内部 span 干扰宿主容器的 span 后代选择器 -->
+    <SliderRoot
+      as="div"
+      :model-value="arrayValue"
+      :min="min"
+      :max="max"
+      :step="step"
+      :disabled="disabled"
+      class="group relative inline-flex w-full h-5 items-center touch-none select-none cursor-pointer data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
+      @update:model-value="handleUpdate"
+      @value-commit="handleCommit"
+    >
+      <SliderTrack
+        as="div"
+        class="relative w-full h-[4px] rounded-full bg-[color-mix(in_srgb,var(--z-fg)_12%,transparent)] overflow-hidden transition-colors duration-150 group-hover:bg-[color-mix(in_srgb,var(--z-fg)_16%,transparent)]"
+      >
+        <SliderRange as="div" class="absolute h-full rounded-full bg-[var(--z-accent)]" />
+      </SliderTrack>
+      <SliderThumb
+        :id="id"
+        as="div"
+        :aria-label="ariaLabel"
+        class="block size-[16px] rounded-full border border-solid border-[color-mix(in_srgb,var(--z-fg)_18%,transparent)] bg-white dark:bg-[#f4f4f5] shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.04)] cursor-pointer outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out hover:scale-110 hover:border-[var(--z-accent)] active:scale-105 focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+      />
+    </SliderRoot>
+
+    <div
+      v-if="showTooltip"
+      v-show="tooltipVisible"
+      :style="{ left: tooltipPosition }"
+      class="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[var(--z-accent)] px-2 py-[3px] font-mono text-[11.5px] font-semibold text-[var(--z-accent-fg)] shadow-[var(--z-shadow-sm)] after:content-[''] after:absolute after:-bottom-[4px] after:left-1/2 after:-translate-x-1/2 after:w-0 after:h-0 after:border-l-[4px] after:border-l-transparent after:border-r-[4px] after:border-r-transparent after:border-t-[4px] after:border-t-[var(--z-accent)]"
+    >
+      {{ formatter(modelValue) }}
+    </div>
+  </div>
+</template>

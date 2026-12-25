@@ -267,9 +267,9 @@ test('插件退出或主窗口隐藏后延时关闭，重新使用时保留原�
     await search.fill('通用设置')
     await page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
     const input = 'document.querySelector("input[aria-label=插件延时关闭时间]")'
-    const select = 'document.querySelector("select[aria-label=插件延时关闭单位]")'
+    const select = 'document.querySelector("button[role=combobox][aria-label=插件延时关闭单位]")'
     await expect.poll(() => settings(input + '?.value')).toBe('30')
-    expect(await settings(select + '.value')).toBe('seconds')
+    expect(await settings(select + '?.textContent?.trim()')).toBe('秒')
     // 两个紧凑控件需要给标题保留足够宽度，避免全局输入框最小宽度压缩说明。
     expect(await settings(input + '.getBoundingClientRect().width')).toBeLessThanOrEqual(100)
     expect(await settings(select + '.getBoundingClientRect().width')).toBeLessThanOrEqual(100)
@@ -291,11 +291,54 @@ test('插件退出或主窗口隐藏后延时关闭，重新使用时保留原�
       Buffer.from(screenshot, 'base64')
     )
 
+    /**
+     * 通过真实的 ZSelect 跨窗菜单切换延时关闭单位。
+     * @param label 目标选项的显示文案。
+     * @returns 选项点击完成后结束的 Promise。
+     */
+    const chooseCloseDelayUnit = async (label: '分钟' | '秒'): Promise<void> => {
+      // 点击 ZSelect 触发器并等待菜单真正展开，避免复用池窗口的旧 DOM 被提前点击。
+      const settingsView = page
+        .context()
+        .pages()
+        .find((item) => item.url().startsWith('http://127.0.0.1:15177'))!
+      const combobox = settingsView.getByRole('combobox', { name: '插件延时关闭单位' })
+      await combobox.click()
+      await expect(combobox).toHaveAttribute('aria-expanded', 'true')
+      // 在独立的可见且已定位的右键/下拉菜单窗口中点击对应选项。
+      await expect
+        .poll(
+          () =>
+            app!.evaluate(async ({ BrowserWindow }, optionLabel) => {
+              const menuWin = BrowserWindow.getAllWindows().find(
+                (win) =>
+                  !win.isDestroyed() &&
+                  win.isVisible() &&
+                  win.webContents.getURL().endsWith('/floating-overlay.html')
+              )
+              if (!menuWin) return false
+              return menuWin.webContents.executeJavaScript(`(() => {
+                const menu = document.querySelector('.glass-context-menu')
+                if (!menu || menu.classList.contains('is-preparing')) return false
+                const option = [...menu.querySelectorAll('[role="option"]')].find(
+                  (node) => node.textContent?.trim() === ${JSON.stringify(optionLabel)}
+                )
+                if (!option) return false
+                option.click()
+                return true
+              })()`)
+            }, label),
+          { timeout: 5_000 }
+        )
+        .toBe(true)
+      await expect(combobox).toHaveAttribute('aria-expanded', 'false')
+    }
+
     const readDelay =
-      "ztools.internal.dbGet('settings-general').then(data => data.pluginCloseDelay)"
-    await settings(`${select}.value = 'minutes'; ${select}.dispatchEvent(new Event('change'))`)
+      "ztools.internal.dbGet('settings-general').then(data => data?.pluginCloseDelay)"
+    await chooseCloseDelayUnit('分钟')
     await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'minutes' })
-    await settings(`${select}.value = 'seconds'; ${select}.dispatchEvent(new Event('change'))`)
+    await chooseCloseDelayUnit('秒')
     await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'seconds' })
     await settings(`${input}.value = '2'; ${input}.dispatchEvent(new Event('change'))`)
     await expect.poll(() => settings(readDelay)).toEqual({ value: 2, unit: 'seconds' })

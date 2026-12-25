@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import { ZBadge, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSwitch } from '@ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useToast } from '@/components'
 import { useZtoolsSubInput } from '@/composables'
@@ -208,66 +210,113 @@ onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>
-  <div class="h-full content-panel">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
     <Transition name="command-editor-slide">
-      <div v-show="!showEditor" class="scrollable-content" :inert="showEditor">
-        <div class="panel-header">
-          <span class="panel-hint">到点在后台运行指令，无需插件保持打开</span>
-          <button class="btn" @click="openEditor()">添加任务</button>
-        </div>
+      <!-- 保持 .scrollable-content 直接承接过渡位移，满足编辑面板切换动画与 E2E 监听 -->
+      <ZPageShell
+        v-show="!showEditor"
+        title="定时任务"
+        description="按计划自动执行插件指令与脚本，无需插件保持打开"
+        class="scrollable-content absolute inset-0"
+        :inert="showEditor"
+      >
+        <template #actions>
+          <ZButton variant="solid" size="sm" @click="openEditor()">添加任务</ZButton>
+        </template>
 
-        <div v-if="filteredTasks.length > 0" class="task-list">
-          <div v-for="task in filteredTasks" :key="task.id" class="card task-item">
-            <div class="task-info">
-              <div class="task-heading">
-                <div class="task-title">{{ taskTitle(task) }}</div>
-                <span class="task-source">{{
-                  task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加'
-                }}</span>
+        <div v-if="filteredTasks.length > 0" class="flex flex-col gap-2">
+          <ZCard
+            v-for="task in filteredTasks"
+            :key="task.id"
+            padding="none"
+            class="task-item flex items-center gap-4 px-4 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
+                  {{ taskTitle(task) }}
+                </div>
+                <ZBadge :tone="task.plugin ? 'purple' : 'neutral'" class="break-all">
+                  {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
+                </ZBadge>
               </div>
-              <div class="task-schedule">
-                {{ describeSchedule(task.schedule) }}
-                <span
-                  v-if="!task.plugin && !findTarget(task.target) && !loading"
-                  class="task-invalid"
-                >
-                  目标指令不可用
+              <div
+                class="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
+              >
+                <span class="truncate font-mono tabular-nums">
+                  {{ describeSchedule(task.schedule) }}
                 </span>
+                <ZBadge v-if="!task.plugin && !findTarget(task.target) && !loading" tone="danger">
+                  目标指令不可用
+                </ZBadge>
               </div>
-              <div :class="['task-status', { failed: task.lastRun?.status === 'failed' }]">
+              <div
+                class="mt-1 truncate text-[12px] tabular-nums"
+                :class="
+                  task.lastRun?.status === 'failed'
+                    ? 'text-[var(--z-danger)]'
+                    : 'text-[var(--z-fg-secondary)]'
+                "
+              >
                 {{ taskStatus(task) }}
               </div>
             </div>
-            <div class="task-actions">
-              <button class="icon-btn" title="立即运行" @click="handleRun(task)">
-                <div class="i-z-play font-size-14px" />
-              </button>
-              <button class="icon-btn edit-btn" title="编辑" @click="openEditor(task)">
-                <div class="i-z-settings font-size-14px" />
-              </button>
-              <button class="icon-btn delete-btn" title="删除" @click="handleDelete(task)">
-                <div class="i-z-trash font-size-14px" />
-              </button>
-              <label class="toggle" :title="task.enabled ? '停用' : '启用'">
-                <input
-                  type="checkbox"
-                  :checked="task.enabled"
-                  @change="handleToggle(task, ($event.target as HTMLInputElement).checked)"
+            <div class="flex shrink-0 items-center gap-1.5">
+              <ZTooltip content="立即运行">
+                <ZButton
+                  variant="icon"
+                  class="icon-btn"
+                  aria-label="立即运行"
+                  @click="handleRun(task)"
+                >
+                  <ZIcon name="play" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="编辑">
+                <ZButton
+                  variant="icon"
+                  class="icon-btn"
+                  aria-label="编辑"
+                  @click="openEditor(task)"
+                >
+                  <ZIcon name="settings" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="删除">
+                <ZButton
+                  variant="icon"
+                  class="icon-btn hover:enabled:bg-[var(--danger-light-bg)] hover:enabled:text-[var(--z-danger)]"
+                  aria-label="删除"
+                  @click="handleDelete(task)"
+                >
+                  <ZIcon name="trash" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip :content="task.enabled ? '停用' : '启用'">
+                <ZSwitch
+                  size="sm"
+                  :model-value="task.enabled"
+                  :aria-label="task.enabled ? '停用任务' : '启用任务'"
+                  @change="handleToggle(task, $event)"
                 />
-                <span class="toggle-slider"></span>
-              </label>
+              </ZTooltip>
             </div>
-          </div>
+          </ZCard>
         </div>
 
-        <div v-else-if="!loading" class="empty-state">
-          <div class="i-z-clock empty-icon" style="font-size: 64px" />
-          <div class="empty-text">{{ searchQuery ? '未找到匹配的任务' : '暂无定时任务' }}</div>
-          <div class="empty-hint">
-            {{ searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令' }}
-          </div>
-        </div>
-      </div>
+        <ZCard
+          v-else-if="!loading"
+          :hoverable="false"
+          padding="none"
+          class="flex min-h-[300px] flex-1 flex-col"
+        >
+          <ZEmpty
+            class="flex-1"
+            :title="searchQuery ? '未找到匹配的任务' : '暂无定时任务'"
+            :description="searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令'"
+          />
+        </ZCard>
+      </ZPageShell>
     </Transition>
 
     <Transition name="command-editor-slide">
@@ -283,129 +332,3 @@ onUnmounted(() => unsubscribe?.())
     </Transition>
   </div>
 </template>
-
-<style lang="less" scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-
-.scrollable-content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 20px;
-}
-
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.panel-hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.task-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.task-item {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 14px;
-}
-
-.task-item:hover {
-  transform: translateX(2px);
-}
-
-.task-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.task-heading {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-
-.task-source {
-  color: var(--text-secondary);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.task-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.task-schedule,
-.task-status {
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.task-status.failed,
-.task-invalid {
-  color: var(--danger-color);
-}
-
-.task-invalid {
-  margin-left: 8px;
-}
-
-.task-actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 8px;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  color: var(--text-secondary);
-}
-
-.empty-icon {
-  margin-bottom: 16px;
-  opacity: 0.5;
-}
-
-.empty-text {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-
-.empty-hint {
-  font-size: 14px;
-}
-</style>

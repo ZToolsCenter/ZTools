@@ -109,8 +109,15 @@ if (!gotTheLock) {
   )
   void showBlockingRuntimePrompt()
 } else {
-  void import('./appMain').catch((error) => {
-    console.error('[Bootstrap] 加载主程序失败:', error)
-    app.exit(1)
-  })
+  void import('./appMain')
+    .then(async () => {
+      const { default: floatingOverlayWindowManager } =
+        await import('./core/floatingOverlayWindowManager')
+      // Electron 确认退出时统一销毁浮层窗口池。
+      app.once('will-quit', () => floatingOverlayWindowManager.cleanup())
+    })
+    .catch((error) => {
+      console.error('[Bootstrap] 加载主程序失败:', error)
+      app.exit(1)
+    })
 }

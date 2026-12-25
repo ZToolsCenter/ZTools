@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { ZAdaptiveIcon, ZBadge, ZButton, ZCard, ZCheckbox, ZEmpty, ZIcon, ZTooltip } from '@ui'
+import { Loader2, Package } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { AdaptiveIcon, DetailPanel, useToast } from '@/components'
+import { DetailPanel, useToast } from '@/components'
 import type { MarketInstallRecord } from '@shared/marketInstallHistory'
 import type { Plugin } from '@/views/PluginMarketSetting/components/types'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
@@ -234,6 +236,33 @@ async function install(names: string[]): Promise<void> {
   }
 }
 
+/**
+ * 切换全选或清空当前所有未安装的插件记录。
+ *
+ * @param checked 是否全选未安装插件。
+ * @returns 无返回值。
+ */
+function toggleSelectAll(checked: boolean): void {
+  // 全选时收集所有可操作插件标识，取消时清空勾选列表。
+  selected.value = checked ? removable.value.map((row) => row.name) : []
+}
+
+/**
+ * 切换单条安装记录的勾选状态。
+ *
+ * @param name 插件唯一名称。
+ * @param checked 是否勾选该插件记录。
+ * @returns 无返回值。
+ */
+function toggleRowSelection(name: string, checked: boolean): void {
+  // 按目标状态去重写入或移除，避免重复项进入批量队列。
+  if (checked) {
+    if (!selected.value.includes(name)) selected.value = [...selected.value, name]
+  } else {
+    selected.value = selected.value.filter((item) => item !== name)
+  }
+}
+
 onMounted(() => {
   stopSyncListener = api.onSyncStatusChanged?.((payload) => {
     if (payload.marketInstallHistoryChanged && !queueRunning.value) void load()
@@ -249,32 +278,55 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <DetailPanel title="我的插件" @back="$emit('back')">
-    <div class="history">
-      <p v-if="loading" class="state">正在读取安装记录…</p>
+  <DetailPanel title="我的插件" :back-appear-delay="0" @back="$emit('back')">
+    <div
+      class="history mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-4 text-[13px] text-[var(--z-fg)]"
+    >
+      <div
+        v-if="loading"
+        class="flex min-h-[280px] flex-1 flex-col items-center justify-center gap-3 py-12 text-[var(--z-fg-secondary)]"
+      >
+        <Loader2 class="size-5 animate-spin text-[var(--z-accent)]" />
+        <p class="m-0">正在读取安装记录…</p>
+      </div>
+
       <template v-else>
-        <p v-if="loadError" role="alert">{{ loadError }} <button @click="load">重试</button></p>
-        <p v-if="!rows.length && !loadError" class="state">暂无适用于当前平台的插件安装记录</p>
-        <div class="toolbar">
-          <label v-if="removable.length">
-            <input
-              type="checkbox"
-              :checked="selected.length === removable.length"
-              :indeterminate="selected.length > 0 && selected.length < removable.length"
+        <div
+          v-if="loadError"
+          role="alert"
+          class="flex items-center justify-between gap-3 rounded-[8px] border border-solid border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--z-danger)]"
+        >
+          <span>{{ loadError }}</span>
+          <ZButton size="xs" @click="load">重试</ZButton>
+        </div>
+
+        <ZCard
+          padding="none"
+          :hoverable="false"
+          class="toolbar flex flex-wrap items-center gap-3 px-3.5 py-2.5"
+        >
+          <ZCheckbox
+            v-if="removable.length"
+            :model-value="selected.length === removable.length"
+            :disabled="busy"
+            label="全选未安装插件"
+            class="text-[12.5px] font-medium"
+            @change="toggleSelectAll"
+          />
+          <div class="ml-auto flex flex-wrap items-center gap-2">
+            <ZButton
+              size="sm"
+              type="button"
+              class="merge-button"
               :disabled="busy"
-              @change="
-                selected =
-                  selected.length === removable.length ? [] : removable.map((row) => row.name)
-              "
-            />
-            全选未安装插件
-          </label>
-          <div class="toolbar-actions">
-            <button type="button" class="merge-button" :disabled="busy" @click="mergeLocalPlugins">
+              @click="mergeLocalPlugins"
+            >
               {{ merging ? '合并中…' : '合并本机插件' }}
-            </button>
-            <button
+            </ZButton>
+            <ZButton
               v-if="downloadable.length"
+              variant="solid"
+              size="sm"
               type="button"
               class="install-selected-button"
               :disabled="!selectedDownloadable.length || busy"
@@ -283,57 +335,113 @@ onUnmounted(() => {
               安装所选{{
                 selectedDownloadable.length ? '（' + selectedDownloadable.length + '）' : ''
               }}
-            </button>
-            <button
+            </ZButton>
+            <ZButton
               v-if="removable.length"
+              variant="danger"
+              size="sm"
               type="button"
               class="delete-selected-button"
               :disabled="!selected.length || busy"
               @click="deleteRecords(selected)"
             >
               删除所选{{ selected.length ? '（' + selected.length + '）' : '' }}
-            </button>
+            </ZButton>
           </div>
-        </div>
-        <p v-if="mergeNotice" :role="mergeNotice.error ? 'alert' : 'status'" class="merge-notice">
+        </ZCard>
+
+        <p
+          v-if="mergeNotice"
+          :role="mergeNotice.error ? 'alert' : 'status'"
+          class="merge-notice m-0 rounded-[8px] border border-solid px-3.5 py-2 text-[12.5px]"
+          :class="
+            mergeNotice.error
+              ? 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]'
+              : 'border-[var(--z-card-border)] bg-[var(--z-surface)] text-[var(--z-fg-secondary)]'
+          "
+        >
           {{ mergeNotice.message }}
         </p>
-        <ul>
-          <li v-for="row in rows" :key="row.name" @click.self="openMarketDetail(row)">
-            <input
+
+        <ZEmpty
+          v-if="!rows.length && !loadError"
+          :icon="Package"
+          title="暂无适用于当前平台的插件安装记录"
+          class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        />
+
+        <ul
+          v-else-if="rows.length"
+          class="m-0 list-none divide-y divide-[var(--z-divider)] overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] p-0 shadow-[var(--z-card-shadow)]"
+        >
+          <li
+            v-for="row in rows"
+            :key="row.name"
+            class="flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            @click.self="openMarketDetail(row)"
+          >
+            <ZCheckbox
               v-if="removable.length"
-              v-model="selected"
-              type="checkbox"
+              :model-value="selected.includes(row.name)"
               :value="row.name"
               :aria-label="'选择' + row.title"
               :disabled="busy || !!row.path"
+              class="shrink-0"
+              @change="toggleRowSelection(row.name, $event)"
             />
-            <button
-              class="history-detail"
+            <ZButton
+              variant="ghost"
               type="button"
+              class="history-detail group !h-auto min-w-0 flex-1 !justify-start gap-3 self-stretch !rounded-[6px] !border-0 !bg-transparent !px-1 !py-0.5 text-left font-normal !whitespace-normal text-inherit hover:!bg-transparent focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
               :disabled="!row.market"
               :aria-label="'查看' + row.title + '的市场详情'"
               @click="openMarketDetail(row)"
             >
-              <span class="logo" aria-hidden="true">
-                <span class="i-z-plugin"></span>
-                <AdaptiveIcon
+              <span
+                class="logo grid size-9 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)]"
+                aria-hidden="true"
+              >
+                <ZIcon
+                  name="plugin"
+                  :size="18"
+                  class="col-start-1 row-start-1 text-[var(--z-fg-secondary)]"
+                />
+                <ZAdaptiveIcon
                   v-if="row.logo"
                   :src="row.logo"
                   loading="lazy"
+                  class="col-start-1 row-start-1 size-full bg-[var(--z-surface)] object-contain"
                   @error="($event.target as HTMLImageElement).hidden = true"
                 />
               </span>
-              <span class="info">
-                <strong>{{ row.title }}</strong>
-                <span v-if="row.source === 'local-merge'" class="record-origin">从本机合并</span>
-                <time v-if="!row.localInstallTimeUnknown" :datetime="row.installedAt">
+              <span class="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <strong
+                    class="text-[13.5px] font-medium text-[var(--z-fg)] transition-colors group-enabled:group-hover:text-[var(--z-accent)]"
+                  >
+                    {{ row.title }}
+                  </strong>
+                  <ZBadge v-if="row.source === 'local-merge'" tone="neutral" class="record-origin">
+                    从本机合并
+                  </ZBadge>
+                </span>
+                <time
+                  v-if="!row.localInstallTimeUnknown"
+                  :datetime="row.installedAt"
+                  class="font-mono text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+                >
                   {{ row.source === 'local-merge' ? '本机安装于' : '首次安装于' }}
                   {{ dateFormat.format(new Date(row.installedAt)) }}
                 </time>
-                <span v-if="failures[row.name]" role="alert">{{ failures[row.name] }}</span>
+                <span
+                  v-if="failures[row.name]"
+                  role="alert"
+                  class="text-[12px] text-[var(--z-danger)]"
+                >
+                  {{ failures[row.name] }}
+                </span>
               </span>
-            </button>
+            </ZButton>
             <MarketPluginActionButton
               :installed="!!row.path"
               :unavailable="!row.market"
@@ -346,17 +454,18 @@ onUnmounted(() => {
                   : install([row.name])
               "
             />
-            <button
-              v-if="!row.path"
-              type="button"
-              class="icon-btn delete-record-button"
-              title="删除安装记录"
-              :aria-label="'删除' + row.title + '的安装记录'"
-              :disabled="busy"
-              @click.stop="deleteRecords([row.name])"
-            >
-              <span class="i-z-trash" aria-hidden="true"></span>
-            </button>
+            <ZTooltip v-if="!row.path" content="删除安装记录" :wrap-trigger="busy">
+              <ZButton
+                variant="icon"
+                type="button"
+                class="delete-record-button hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                :aria-label="'删除' + row.title + '的安装记录'"
+                :disabled="busy"
+                @click.stop="deleteRecords([row.name])"
+              >
+                <ZIcon name="trash" :size="15" />
+              </ZButton>
+            </ZTooltip>
           </li>
         </ul>
       </template>
@@ -365,133 +474,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.history {
-  padding: 12px 20px;
-  color: var(--text-color);
-  font-size: 13px;
-}
-.toolbar,
-.toolbar-actions,
-li,
-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.toolbar {
-  flex-wrap: wrap;
-  padding: 4px 0 12px;
-  border-bottom: 1px solid var(--divider-color);
-}
-.toolbar-actions {
-  margin-inline-start: auto;
-  gap: 8px;
-}
-.merge-notice {
-  margin: 8px 0 0;
-}
-label {
-  gap: 6px;
-}
-input {
-  accent-color: var(--primary-color);
-  margin: 0;
-}
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-li {
-  min-height: 64px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--divider-color);
-}
-.history-detail {
-  display: flex;
-  flex: 1;
-  align-self: stretch;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-}
-.history-detail:enabled {
-  cursor: pointer;
-}
-.history-detail:enabled:hover strong,
-.history-detail:focus-visible strong {
-  color: var(--primary-color);
-}
-.logo {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--control-bg);
-  display: grid;
-  place-items: center;
-}
-.logo > * {
-  grid-area: 1 / 1;
-}
-.logo:has(img:not([hidden])) > span {
+.logo:has(img.is-loaded:not([hidden])) > svg {
   visibility: hidden;
-}
-.logo img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: var(--bg-color);
-}
-.info {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-.state,
-.record-origin,
-time {
-  color: var(--text-secondary);
-}
-.state {
-  text-align: center;
-  margin-top: 48px;
-}
-time {
-  font-size: 12px;
-}
-.toolbar button,
-[role='alert'] button {
-  color: var(--primary-color);
-  background: var(--control-bg);
-  border: 0;
-  border-radius: 6px;
-  padding: 6px 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.toolbar button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.toolbar .delete-selected-button,
-.delete-record-button:hover:not(:disabled),
-.delete-record-button:focus-visible {
-  color: var(--danger-color);
-}
-.delete-record-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger-color) 10%, transparent);
-}
-[role='alert'] {
-  color: var(--danger-color, #b04444);
 }
 </style>

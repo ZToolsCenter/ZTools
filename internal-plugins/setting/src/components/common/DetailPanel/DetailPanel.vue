@@ -1,9 +1,20 @@
 <script setup lang="ts">
+import { ZBackButton } from '@ui'
 import { useEscapeHandler } from '@/composables'
 
-defineProps<{
-  title: string
-}>()
+withDefaults(
+  defineProps<{
+    /** 子页面标题。 */
+    title: string
+    /** 可选的内联副标题说明，紧邻标题展示避免额外双层头部。 */
+    subtitle?: string
+    /** 返回按钮入场动画延迟（毫秒）；无滑入过渡的直出页面可传 0 立即显示。 */
+    backAppearDelay?: number
+  }>(),
+  {
+    backAppearDelay: 130
+  }
+)
 
 const emit = defineEmits<{
   (e: 'back'): void
@@ -11,8 +22,9 @@ const emit = defineEmits<{
 
 /**
  * 返回详情面板的上一级，并消费当前 ESC 事件。
- * @param _event 当前键盘事件
- * @returns 已消费 ESC 事件
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已消费 ESC 事件。
  */
 function handleEscape(_event: KeyboardEvent): boolean {
   emit('back')
@@ -26,10 +38,15 @@ useEscapeHandler(handleEscape, { priority: 50 })
   <!-- 覆盖内容区的详情面板（无遮罩） -->
   <div class="detail-panel">
     <div class="detail-topbar">
-      <button class="icon-btn back-btn" aria-label="返回" title="返回" @click="emit('back')">
-        <div class="i-z-back" style="font-size: 18px" />
-      </button>
-      <div class="topbar-title">{{ title }}</div>
+      <ZBackButton size="sm" :appear-delay="backAppearDelay" @click="emit('back')" />
+      <slot name="header-prefix" />
+      <div class="topbar-heading">
+        <div class="topbar-title">{{ title }}</div>
+        <template v-if="subtitle">
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <div class="topbar-subtitle">{{ subtitle }}</div>
+        </template>
+      </div>
       <div class="topbar-spacer"></div>
       <slot name="header-right" />
     </div>
@@ -122,36 +139,60 @@ useEscapeHandler(handleEscape, { priority: 50 })
 }
 
 .detail-topbar {
-  height: 44px;
+  height: 40px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--divider-color);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--z-divider);
+  flex-shrink: 0;
+}
+
+.topbar-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .topbar-title {
-  font-size: 14px;
-  color: var(--text-secondary);
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--z-fg);
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 12px;
+  flex-shrink: 0;
+  background: var(--z-divider);
+}
+
+.topbar-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--z-fg-secondary);
 }
 
 .topbar-spacer {
   flex: 1;
+  min-width: 8px;
 }
 
 .detail-scrollable {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-}
-
-/* 图标按钮颜色样式 */
-.back-btn {
-  color: var(--text-color);
-}
-
-.back-btn:hover:not(:disabled) {
-  background: var(--hover-bg);
-  color: var(--primary-color);
 }
 </style>

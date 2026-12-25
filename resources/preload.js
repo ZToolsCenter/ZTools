@@ -1117,6 +1117,13 @@ window.ztools = {
     // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
     dbPut: async (key, value) => await electron.ipcRenderer.invoke('internal:db-put', key, value),
     dbGet: async (key) => await electron.ipcRenderer.invoke('internal:db-get', key),
+    /**
+     * 把给定字段合并到主进程中的最新通用设置。
+     * @param {Record<string, unknown>} patch 本次要写入的字段。
+     * @returns {Promise<object>} 数据库写入结果。
+     */
+    patchGeneralSettings: (patch) =>
+      electron.ipcRenderer.invoke('internal:patch-general-settings', patch),
 
     // ==================== 应用启动 API ====================
     launch: async (params) => await electron.ipcRenderer.invoke('internal:launch', params),
@@ -1326,6 +1333,36 @@ window.ztools = {
     setWindowOpacity: async (opacity) =>
       await electron.ipcRenderer.invoke('internal:set-window-opacity', opacity),
     /**
+     * 读取宿主窗口当前显示的明暗背景覆盖值。
+     * @returns {Promise<Partial<Record<'light' | 'dark', string>>>} 当前背景覆盖值的 Promise。
+     */
+    getWindowBackground: async () =>
+      await electron.ipcRenderer.invoke('internal:get-window-background'),
+    /**
+     * 监听宿主窗口背景覆盖值的变化。
+     * @param {(background: Partial<Record<'light' | 'dark', string>>) => void} callback 接收最新背景的回调。
+     * @returns {() => void} 用于移除本次监听的清理函数。
+     */
+    onUpdateWindowBackground: (callback) => {
+      /**
+       * 将背景数据传给插件回调。
+       * @param {Electron.IpcRendererEvent} _event IPC 事件，仅在预加载侧使用。
+       * @param {Partial<Record<'light' | 'dark', string>>} background 最新的背景覆盖值。
+       * @returns {void} 无返回值。
+       */
+      const handler = (_event, background) => callback(background)
+
+      // 为本次订阅单独注册监听器，供清理时精确移除。
+      electron.ipcRenderer.on('update-window-background', handler)
+      /**
+       * 移除本次注册的背景监听。
+       * @returns {void} 无返回值。
+       */
+      return () => {
+        electron.ipcRenderer.removeListener('update-window-background', handler)
+      }
+    },
+    /**
      * 预览、保存或重置指定主题的窗口背景色。
      * @param {'light' | 'dark'} mode 要更新的主题
      * @param {string | null} color RGBA 色值，null 在预览时恢复保存值，在保存时移除覆盖值
@@ -1431,6 +1468,64 @@ window.ztools = {
     // 通知主渲染进程更新主题色
     updatePrimaryColor: async (primaryColor, customColor) =>
       await electron.ipcRenderer.invoke('internal:update-primary-color', primaryColor, customColor),
+    /**
+     * 在独立菜单窗口中显示插件操作菜单。
+     * @param {object[]} items 可跨进程传输的菜单条目。
+     * @param {object} [options] 菜单触发器锚点及定位选项。
+     * @returns {Promise<string | null>} 选中的菜单项 ID，取消时为 null。
+     */
+    showGlassContextMenu: async (items, options) =>
+      await electron.ipcRenderer.invoke('internal:show-glass-context-menu', items, options),
+    /**
+     * 请求立即关闭该插件视图打开的独立菜单。
+     * @returns {Promise<boolean>} 菜单是否已关闭。
+     */
+    closeGlassContextMenu: () => electron.ipcRenderer.invoke('internal:close-glass-context-menu'),
+    /**
+     * 为插件视图打开一个独立浮层会话。
+     * @param {object} request 会话 ID、锚点与浮层载荷。
+     * @returns {Promise<boolean>} 主进程是否接受请求。
+     */
+    openFloatingPopover: (request) =>
+      electron.ipcRenderer.invoke('internal:floating-popover-open', request),
+    /**
+     * 同步插件视图所持有会话的载荷。
+     * @param {string} sessionId 调用方会话 ID。
+     * @param {object} payload 更新后的浮层载荷。
+     * @param {object} [anchor] 可选的调用方视口锚点。
+     * @returns {Promise<boolean>} 主进程是否接收更新。
+     */
+    syncFloatingPopover: (sessionId, payload, anchor) =>
+      electron.ipcRenderer.invoke('internal:floating-popover-sync', sessionId, payload, anchor),
+    /**
+     * 关闭插件视图所持有的浮层会话。
+     * @param {string} sessionId 调用方会话 ID。
+     * @returns {Promise<boolean>} 主进程是否关闭了该会话。
+     */
+    closeFloatingPopover: (sessionId) =>
+      electron.ipcRenderer.invoke('internal:floating-popover-close', sessionId),
+    /**
+     * 订阅属于本插件页面的浮层事件。
+     * @param {Function} callback 接收浮层事件的函数。
+     * @returns {Function} 移除本次订阅的函数。
+     */
+    onFloatingPopoverEvent: (callback) => {
+      /**
+       * 转发会话数据，避免向插件暴露 Electron 事件对象。
+       * @param {object} _event Electron IPC 事件。
+       * @param {object} data 浮层更新或关闭数据。
+       * @returns {void} 无返回值。
+       */
+      const handler = (_event, data) => callback(data)
+      electron.ipcRenderer.on('floating-popover:event', handler)
+      /**
+       * 移除这次注册的事件监听。
+       * @returns {void} 无返回值。
+       */
+      return () => {
+        electron.ipcRenderer.removeListener('floating-popover:event', handler)
+      }
+    },
     // 通知主渲染进程更新亚克力透明度
     updateAcrylicOpacity: async (lightOpacity, darkOpacity) =>
       await electron.ipcRenderer.invoke(
@@ -1851,6 +1946,22 @@ window.ztools = {
     // ==================== 悬浮球 API ====================
     setFloatingBallEnabled: async (enabled) =>
       await electron.ipcRenderer.invoke('floating-ball:set-enabled', enabled),
+    /**
+     * 订阅悬浮球状态变更。
+     * @param {(enabled: boolean) => void} callback 接收悬浮球开关状态的回调。
+     * @returns {() => void} 移除本次监听的函数。
+     */
+    onFloatingBallEnabledChanged: (callback) => {
+      /**
+       * 转发开关状态，隐藏原始 IPC 事件。
+       * @param {Electron.IpcRendererEvent} _event IPC 事件。
+       * @param {boolean} enabled 当前悬浮球开关状态。
+       * @returns {void} 无返回值。
+       */
+      const handler = (_event, enabled) => callback(enabled)
+      electron.ipcRenderer.on('floating-ball-enabled-changed', handler)
+      return () => electron.ipcRenderer.removeListener('floating-ball-enabled-changed', handler)
+    },
     getFloatingBallEnabled: async () =>
       await electron.ipcRenderer.invoke('floating-ball:get-enabled'),
     setFloatingBallLetter: async (letter) =>
@@ -2194,23 +2305,45 @@ electron.ipcRenderer.on('get-plugin-mode', (_event, { featureCode, callId }) => 
 
   var LIST_CSS = [
     '* { margin:0; padding:0; box-sizing:border-box; }',
-    'body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; overflow:hidden;}',
-    '.ztools-list { max-height:100vh; overflow-y:auto; overflow-x:hidden; padding:0 0 2px 0; }',
-    '.ztools-li { display:flex; align-items:center; gap:12px; padding:8px 12px; border-radius:6px; cursor:pointer; transition:background-color .15s; user-select:none; }',
-    '.ztools-li:hover { background:rgba(0,0,0,.05); }',
-    '.ztools-li.selected { background:rgba(0,0,0,.05); }',
-    '.ztools-list.ignore-mouse-hover .ztools-li:hover { background:transparent; }',
+    'body {',
+    '  --z-list-fg:#333333;',
+    '  --z-list-fg-secondary:#616161;',
+    '  --z-list-divider:rgba(0,0,0,.075);',
+    '  --z-list-accent:var(--z-accent,var(--plugin-primary-color,#059669));',
+    '  --z-list-hover-bg:rgba(0,0,0,.045);',
+    '  --z-list-selected-bg:color-mix(in srgb,var(--z-list-accent) 11%,rgba(0,0,0,.035));',
+    '  --z-list-selected-border:color-mix(in srgb,var(--z-list-accent) 26%,rgba(0,0,0,.08));',
+    '  font-family:"Inter Variable","Inter","MiSans VF","MiSans",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",Roboto,sans-serif;',
+    '  font-feature-settings:"cv02","cv03","cv04","cv11";',
+    '  -webkit-font-smoothing:antialiased;',
+    '  -moz-osx-font-smoothing:grayscale;',
+    '  color:var(--z-list-fg);',
+    '  overflow:hidden;',
+    '}',
+    '.ztools-list { max-height:100vh; overflow-y:auto; overflow-x:hidden; padding:4px 6px; display:flex; flex-direction:column; gap:2px; }',
+    '.ztools-li { position:relative; display:flex; align-items:center; gap:12px; padding:8px 12px; border-radius:6px; border:1px solid transparent; cursor:pointer; transition:background-color .15s ease-out,border-color .15s ease-out; user-select:none; -webkit-user-select:none; }',
+    '.ztools-li + .ztools-li::before { content:""; position:absolute; top:-2px; left:56px; right:12px; height:1px; background:var(--z-list-divider); pointer-events:none; transition:opacity .15s ease-out; }',
+    '.ztools-list:not(.ignore-mouse-hover) .ztools-li:not(.selected):hover { background:var(--z-list-hover-bg); }',
+    '.ztools-li.selected { background:var(--z-list-selected-bg); border-color:var(--z-list-selected-border); }',
+    '.ztools-li.selected::before, .ztools-li.selected + .ztools-li::before, .ztools-list:not(.ignore-mouse-hover) .ztools-li:hover::before, .ztools-list:not(.ignore-mouse-hover) .ztools-li:hover + .ztools-li::before { opacity:0; }',
     '.ztools-li-icon { flex-shrink:0; width:32px; height:32px; display:flex; align-items:center; justify-content:center; }',
     '.ztools-li-icon img { width:100%; height:100%; object-fit:contain; }',
     '.ztools-li-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }',
-    '.ztools-li-title { font-size:14px; font-weight:500; color:#1a1a1a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
-    '.ztools-li-desc { font-size:12px; color:#666; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
+    '.ztools-li-title { font-size:14px; font-weight:500; line-height:1.35; color:var(--z-list-fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
+    '.ztools-li-desc { font-size:12px; line-height:1.4; color:var(--z-list-fg-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
     '@media(prefers-color-scheme:dark){',
-    '  .ztools-li:hover { background:rgba(255,255,255,.08); }',
-    '  .ztools-li.selected { background:rgba(255,255,255,.08); }',
-    '  .ztools-list.ignore-mouse-hover .ztools-li:hover { background:transparent; }',
-    '  .ztools-li-title { color:#e5e5e5; }',
-    '  .ztools-li-desc { color:#999; }',
+    '  body {',
+    '    --z-list-fg:#f3f4f6;',
+    '    --z-list-fg-secondary:#bfc0c3;',
+    '    --z-list-divider:rgba(255,255,255,.08);',
+    '    --z-list-accent:var(--z-accent,var(--plugin-primary-color,#34d399));',
+    '    --z-list-hover-bg:rgba(255,255,255,.07);',
+    '    --z-list-selected-bg:color-mix(in srgb,var(--z-list-accent) 14%,rgba(255,255,255,.075));',
+    '    --z-list-selected-border:color-mix(in srgb,var(--z-list-accent) 30%,rgba(255,255,255,.11));',
+    '  }',
+    '}',
+    '@media(prefers-reduced-motion:reduce){',
+    '  .ztools-li, .ztools-li + .ztools-li::before { transition:none; }',
     '}'
   ].join('\n')
 

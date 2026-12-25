@@ -1,56 +1,68 @@
 <template>
-  <div class="window-blur-layer" aria-hidden="true"></div>
-  <div class="window-tint-layer" aria-hidden="true"></div>
-  <div
-    class="app-container"
-    :class="{
-      'app-container__plugin': currentView === ViewMode.Plugin,
-      'has-search-wallpaper': hasSearchWallpaper
-    }"
-  >
+  <ZTooltipProvider>
+    <div class="window-blur-layer" aria-hidden="true"></div>
+    <div class="window-tint-layer" aria-hidden="true"></div>
     <div
-      v-if="hasSearchWallpaper"
-      class="search-wallpaper-layer"
-      :style="searchWallpaperStyle"
-    ></div>
-    <div class="search-window">
-      <div :class="['search-box-wrapper', { 'with-divider': currentView === ViewMode.Plugin }]">
-        <SearchBox
-          ref="searchBoxRef"
-          v-model:pasted-image="pastedImageData"
-          v-model:pasted-files="pastedFilesData"
-          v-model:pasted-text="pastedTextData"
-          :model-value="searchQuery"
-          :current-view="currentView"
-          @update:model-value="handleSearchQueryChange"
-          @composing="handleComposing"
-          @arrow-keydown="handleArrowKeydown"
-          @close-plugin="handleClosePlugin"
+      class="app-container flex w-full flex-col overflow-hidden outline-none"
+      :class="{
+        'app-container__plugin rounded-none': currentView === ViewMode.Plugin,
+        'rounded-[8px]': currentView !== ViewMode.Plugin,
+        'has-search-wallpaper': hasSearchWallpaper
+      }"
+    >
+      <div
+        v-if="hasSearchWallpaper"
+        class="search-wallpaper-layer pointer-events-none absolute z-0 bg-cover bg-center bg-no-repeat select-none"
+        :style="searchWallpaperStyle"
+      ></div>
+      <div class="search-window relative z-[1] flex size-full flex-col">
+        <div
+          :class="[
+            'search-box-wrapper shrink-0',
+            { 'with-divider': currentView === ViewMode.Plugin }
+          ]"
+        >
+          <SearchBox
+            ref="searchBoxRef"
+            v-model:pasted-image="pastedImageData"
+            v-model:pasted-files="pastedFilesData"
+            v-model:pasted-text="pastedTextData"
+            :model-value="searchQuery"
+            :current-view="currentView"
+            @update:model-value="handleSearchQueryChange"
+            @composing="handleComposing"
+            @arrow-keydown="handleArrowKeydown"
+            @close-plugin="handleClosePlugin"
+          />
+        </div>
+
+        <!-- 搜索结果组件 -->
+        <SearchResults
+          v-if="currentView === ViewMode.Search"
+          ref="searchResultsRef"
+          :search-query="searchQuery"
+          :pasted-image="pastedImageData"
+          :pasted-files="pastedFilesData"
+          :pasted-text="pastedTextData"
+          @height-changed="updateWindowHeight"
+          @focus-input="handleFocusInput"
+          @restore-match="handleRestoreMatch"
         />
-      </div>
 
-      <!-- 搜索结果组件 -->
-      <SearchResults
-        v-if="currentView === ViewMode.Search"
-        ref="searchResultsRef"
-        :search-query="searchQuery"
-        :pasted-image="pastedImageData"
-        :pasted-files="pastedFilesData"
-        :pasted-text="pastedTextData"
-        @height-changed="updateWindowHeight"
-        @focus-input="handleFocusInput"
-        @restore-match="handleRestoreMatch"
-      />
-
-      <!-- 插件占位区域 -->
-      <div v-if="currentView === ViewMode.Plugin" class="plugin-placeholder">
-        <!-- 插件内容由 BrowserView 渲染，这里只是占位 -->
+        <!-- 插件占位区域 -->
+        <div
+          v-if="currentView === ViewMode.Plugin"
+          class="plugin-placeholder flex-1 bg-transparent select-none [-webkit-app-region:no-drag]"
+        >
+          <!-- 插件内容由 BrowserView 渲染，这里只是占位 -->
+        </div>
       </div>
     </div>
-  </div>
+  </ZTooltipProvider>
 </template>
 
 <script setup lang="ts">
+import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import SearchBox from './components/search/SearchBox.vue'
 import SearchResults from './components/search/SearchResults.vue'
@@ -541,9 +553,105 @@ function handleSubInputFocusout(event: FocusEvent): void {
 
 // 初始化
 onMounted(async () => {
-  // 在首次同步空输入前取回休眠快照，沿用原有的自动清空时间判断。
+  // 同步注册插件视图与返回搜索 IPC 监听，避免冷启动异步初始化期间丢弃先到达的插件切换事件。
+  console.log('监听返回搜索页面事件')
+  window.ztools.onBackToSearch(() => {
+    console.log('收到返回搜索页面事件')
+    // 切换到搜索视图
+    currentView.value = ViewMode.Search
+    // 清空搜索框
+    searchQuery.value = ''
+    // 清空当前插件信息
+    windowStore.updateCurrentPlugin(null)
+    windowStore.setPluginLoading(false)
+    // 等待 DOM 更新后调整窗口高度并聚焦搜索框
+    nextTick(() => {
+      updateWindowHeight()
+      searchBoxRef.value?.focus()
+    })
+  })
+
+  // 监听插件打开事件
+  window.ztools.onPluginOpened((plugin) => {
+    console.log('插件已打开:', plugin)
+    windowStore.updateCurrentPlugin(plugin)
+    // 清除所有粘贴内容
+    pastedImageData.value = null
+    pastedFilesData.value = null
+    pastedTextData.value = null
+  })
+
+  // 监听插件加载完成事件
+  window.ztools.onPluginLoaded((plugin) => {
+    console.log('插件页面加载完成:', plugin)
+    windowStore.setPluginLoading(false)
+  })
+
+  // 监听插件关闭事件
+  window.ztools.onPluginClosed(() => {
+    console.log('插件已关闭')
+    windowStore.updateCurrentPlugin(null)
+    windowStore.setPluginLoading(false)
+  })
+
+  // 监听子输入框 placeholder 更新事件
+  console.log(
+    'onUpdateSubInputPlaceholder 方法存在?',
+    typeof window.ztools.onUpdateSubInputPlaceholder
+  )
+  window.ztools.onUpdateSubInputPlaceholder?.(
+    (data: { pluginPath: string; placeholder: string }) => {
+      console.log('收到更新子输入框 placeholder 事件:', data)
+      windowStore.updateSubInputPlaceholder(data.placeholder)
+    }
+  )
+
+  // 监听子输入框可见性更新事件（插件调用 removeSubInput 时触发）
+  window.ztools.onUpdateSubInputVisible?.((visible: boolean) => {
+    console.log('收到更新子输入框可见性事件:', visible)
+    windowStore.updateSubInputVisible(visible)
+  })
+
+  // 监听设置子输入框值事件
+  window.ztools.onSetSubInputValue((text: string) => {
+    console.log('收到设置子输入框值事件:', text)
+    searchQuery.value = text
+  })
+
+  // 监听聚焦子输入框事件
+  window.ztools.onFocusSubInput(() => {
+    console.log('收到聚焦子输入框事件')
+    nextTick(() => {
+      searchBoxRef.value?.focus()
+    })
+  })
+
+  // 监听选中子输入框内容事件
+  window.ztools.onSelectSubInput(() => {
+    nextTick(() => {
+      searchBoxRef.value?.focus()
+      searchBoxRef.value?.selectAll()
+    })
+  })
+
+  /**
+   * 按主进程启动快照切换宿主模式，前台复用时恢复插件的搜索词。
+   * @param state 唤起窗口前确定的启动状态
+   * @returns 无返回值
+   */
+  window.ztools.onShowPluginPlaceholder((state) => {
+    console.log('显示插件占位区域')
+    currentView.value = ViewMode.Plugin
+    // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
+    searchQuery.value = state.subInputValue
+    pastedImageData.value = null
+    pastedFilesData.value = null
+    pastedTextData.value = null
+  })
+
+  // 在首次同步空输入前取回休眠快照，沿用原有的自动清空时间判断；若已切入插件视图则跳过覆盖。
   const snapshot = await window.ztools.takeSleepingSearch()
-  if (snapshot) {
+  if (snapshot && currentView.value === ViewMode.Search) {
     searchQuery.value = snapshot.searchQuery
     pastedImageData.value = snapshot.pastedImage
     pastedTextData.value = snapshot.pastedText
@@ -640,108 +748,12 @@ onMounted(async () => {
     await updateWindowHeight()
   })
 
-  // 监听插件按 ESC 返回搜索页面事件
-  console.log('监听返回搜索页面事件')
-  window.ztools.onBackToSearch(() => {
-    console.log('收到返回搜索页面事件')
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 清空搜索框
-    searchQuery.value = ''
-    // 清空当前插件信息
-    windowStore.updateCurrentPlugin(null)
-    windowStore.setPluginLoading(false)
-    // 等待 DOM 更新后调整窗口高度并聚焦搜索框
-    nextTick(() => {
-      updateWindowHeight()
-      searchBoxRef.value?.focus()
-    })
-  })
-
-  // 监听插件打开事件
-  window.ztools.onPluginOpened((plugin) => {
-    console.log('插件已打开:', plugin)
-    windowStore.updateCurrentPlugin(plugin)
-    // 清除所有粘贴内容
-    pastedImageData.value = null
-    pastedFilesData.value = null
-    pastedTextData.value = null
-  })
-
-  // 监听插件加载完成事件
-  window.ztools.onPluginLoaded((plugin) => {
-    console.log('插件页面加载完成:', plugin)
-    windowStore.setPluginLoading(false)
-  })
-
-  // 监听插件关闭事件
-  window.ztools.onPluginClosed(() => {
-    console.log('插件已关闭')
-    windowStore.updateCurrentPlugin(null)
-    windowStore.setPluginLoading(false)
-  })
-
-  // 监听子输入框 placeholder 更新事件
-  console.log(
-    'onUpdateSubInputPlaceholder 方法存在?',
-    typeof window.ztools.onUpdateSubInputPlaceholder
-  )
-  window.ztools.onUpdateSubInputPlaceholder?.(
-    (data: { pluginPath: string; placeholder: string }) => {
-      console.log('收到更新子输入框 placeholder 事件:', data)
-      windowStore.updateSubInputPlaceholder(data.placeholder)
-    }
-  )
-
-  // 监听子输入框可见性更新事件（插件调用 removeSubInput 时触发）
-  window.ztools.onUpdateSubInputVisible?.((visible: boolean) => {
-    console.log('收到更新子输入框可见性事件:', visible)
-    windowStore.updateSubInputVisible(visible)
-  })
-
-  // 监听设置子输入框值事件
-  window.ztools.onSetSubInputValue((text: string) => {
-    console.log('收到设置子输入框值事件:', text)
-    searchQuery.value = text
-  })
-
-  // 监听聚焦子输入框事件
-  window.ztools.onFocusSubInput(() => {
-    console.log('收到聚焦子输入框事件')
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
-  })
-
-  // 监听选中子输入框内容事件
-  window.ztools.onSelectSubInput(() => {
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-      searchBoxRef.value?.selectAll()
-    })
-  })
-
   // 监听 HTTP API 设置搜索文本事件
   window.ztools.onSetSearchText((text: string) => {
     searchQuery.value = text
     nextTick(() => {
       searchBoxRef.value?.focus()
     })
-  })
-
-  /**
-   * 按主进程启动快照切换宿主模式，前台复用时恢复插件的搜索词。
-   * @param state 唤起窗口前确定的启动状态
-   * @returns 无返回值
-   */
-  window.ztools.onShowPluginPlaceholder((state) => {
-    console.log('显示插件占位区域')
-    currentView.value = ViewMode.Plugin
-    // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
-    searchQuery.value = state.subInputValue
-    pastedImageData.value = null
-    pastedFilesData.value = null
-    pastedTextData.value = null
   })
 
   // 监听搜索框提示文字更新事件
@@ -1044,52 +1056,11 @@ onUnmounted(() => {
   display: block;
 }
 
-.app-container {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  outline: none;
-  overflow: hidden; /* 隐藏所有滚动条 */
-  border-radius: 8px; /* Windows 11 圆角 */
-}
-.app-container__plugin {
-  border-radius: 0;
-}
-.search-window {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  z-index: 1;
-  /* overflow: hidden; 隐藏所有滚动条 */
-  /* border-radius: 8px; Windows 11 圆角 */
-}
-
 .search-wallpaper-layer {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-  user-select: none;
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
   transform: translateZ(0);
   transition:
     opacity 0.2s ease,
     filter 0.2s ease;
   will-change: opacity, filter;
-}
-
-.search-box-wrapper {
-  flex-shrink: 0;
-}
-
-.plugin-placeholder {
-  flex: 1;
-  /* min-height: 500px; */
-  background: transparent; /* 透明背景，让下方的 BrowserView 和 Mica 材质显示 */
-  -webkit-app-region: no-drag; /* 禁止拖动窗口 */
-  user-select: none; /* 禁止选取文本 */
 }
 </style>

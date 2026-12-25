@@ -1,5 +1,10 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import {
+  applyCustomColor as applySharedCustomColor,
+  applyPrimaryColor as applySharedPrimaryColor,
+  normalizePrimaryColor
+} from '@ui/utils/theme'
 import defaultAvatar from '../assets/image/default.png'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import {
@@ -117,6 +122,7 @@ export const useWindowStore = defineStore('window', () => {
   // 主搜索窗口壁纸只在本地图片仍可访问时进入运行时状态
   const searchWallpaper = ref<SearchWallpaperConfig | null>(null)
   let searchWallpaperValidationId = 0
+  let colorSchemeListenerAttached = false
 
   // 更新状态
   const availableUpdateInfo = ref<AvailableUpdateInfo>({ hasUpdate: false })
@@ -286,23 +292,29 @@ export const useWindowStore = defineStore('window', () => {
     theme.value = value
   }
 
+  /**
+   * 更新主窗口主题色并在切回预设主题色时清理自定义色内联覆盖。
+   *
+   * @param value 目标主题色名称。
+   * @returns 无返回值。
+   */
   function updatePrimaryColor(value: string): void {
-    primaryColor.value = value
-    // 应用主题色类名到 body
-    document.body.className = document.body.className.replace(/theme-\w+/g, '').trim()
-    document.body.classList.add(`theme-${value}`)
-
-    // 如果是自定义颜色，应用自定义颜色值
-    if (value === 'custom') {
-      applyCustomColor(customColor.value)
-    }
+    const normalized = normalizePrimaryColor(value)
+    primaryColor.value = normalized
+    // 委托共享主题工具同时更新 html/body 类名并处理 custom 内联变量。
+    applySharedPrimaryColor(normalized, customColor.value)
   }
 
+  /**
+   * 更新自定义主题色；当当前处于 custom 模式时立即生效。
+   *
+   * @param color 十六进制颜色值。
+   * @returns 无返回值。
+   */
   function updateCustomColor(color: string): void {
     customColor.value = color
-    // 如果当前主题色是自定义，立即应用
     if (primaryColor.value === 'custom') {
-      applyCustomColor(color)
+      applySharedCustomColor(color)
     }
   }
 
@@ -360,140 +372,19 @@ export const useWindowStore = defineStore('window', () => {
     }
   }
 
-  function applyCustomColor(color: string): void {
-    // 智能调整颜色
-    const adjustedColor = adjustColorForTheme(color)
-
-    // 如果颜色被调整了，输出日志
-    if (adjustedColor !== color) {
-      console.log('颜色已智能调整:', color, '→', adjustedColor)
-    }
-
-    // 动态设置 CSS 变量
-    document.documentElement.style.setProperty('--primary-color', adjustedColor)
-  }
-
-  // 智能调整颜色以适应当前主题
-  function adjustColorForTheme(color: string): string {
-    // 检测当前是否为暗色主题
-    const isDarkMode = window.matchMedia('(prefers-color-scheme: dark)').matches
-
-    // 将颜色转换为 RGB
-    const rgb = hexToRgb(color)
-    if (!rgb) return color
-
-    // 计算相对亮度（使用 W3C 公式）
-    const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255
-
-    // 亮色主题：如果颜色太亮（接近白色），调整为较深颜色
-    if (!isDarkMode && luminance > 0.9) {
-      return adjustBrightness(color, 0.4) // 降低亮度到 40%
-    }
-
-    // 暗色主题：如果颜色太暗（接近黑色），调整为较亮颜色
-    if (isDarkMode && luminance < 0.15) {
-      return adjustBrightness(color, 0.6) // 提高亮度到 60%
-    }
-
-    return color
-  }
-
-  // 将 hex 颜色转换为 RGB
-  function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex)
-    return result
-      ? {
-          r: parseInt(result[1], 16),
-          g: parseInt(result[2], 16),
-          b: parseInt(result[3], 16)
-        }
-      : null
-  }
-
-  // 调整颜色亮度
-  function adjustBrightness(hex: string, targetLuminance: number): string {
-    const rgb = hexToRgb(hex)
-    if (!rgb) return hex
-
-    // 转换为 HSL
-    const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b)
-
-    // 调整亮度
-    hsl.l = targetLuminance
-
-    // 转换回 RGB
-    const adjustedRgb = hslToRgb(hsl.h, hsl.s, hsl.l)
-
-    // 转换为 hex
-    return rgbToHex(adjustedRgb.r, adjustedRgb.g, adjustedRgb.b)
-  }
-
-  // RGB 转 HSL
-  function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
-    r /= 255
-    g /= 255
-    b /= 255
-
-    const max = Math.max(r, g, b)
-    const min = Math.min(r, g, b)
-    let h = 0
-    let s = 0
-    const l = (max + min) / 2
-
-    if (max !== min) {
-      const d = max - min
-      s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-
-      switch (max) {
-        case r:
-          h = ((g - b) / d + (g < b ? 6 : 0)) / 6
-          break
-        case g:
-          h = ((b - r) / d + 2) / 6
-          break
-        case b:
-          h = ((r - g) / d + 4) / 6
-          break
-      }
-    }
-
-    return { h, s, l }
-  }
-
-  // HSL 转 RGB
-  function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
-    let r: number, g: number, b: number
-
-    if (s === 0) {
-      r = g = b = l
-    } else {
-      const hue2rgb = (p: number, q: number, t: number): number => {
-        if (t < 0) t += 1
-        if (t > 1) t -= 1
-        if (t < 1 / 6) return p + (q - p) * 6 * t
-        if (t < 1 / 2) return q
-        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
-        return p
-      }
-
-      const q = l < 0.5 ? l * (1 + s) : l + s - l * s
-      const p = 2 * l - q
-
-      r = hue2rgb(p, q, h + 1 / 3)
-      g = hue2rgb(p, q, h)
-      b = hue2rgb(p, q, h - 1 / 3)
-    }
-
-    return {
-      r: Math.round(r * 255),
-      g: Math.round(g * 255),
-      b: Math.round(b * 255)
-    }
-  }
-
-  // RGB 转 Hex
-  function rgbToHex(r: number, g: number, b: number): string {
-    return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  /**
+   * 系统明暗模式变化时重新同步主窗口主题色及自定义强调色变量。
+   *
+   * @param event 浏览器明暗媒体查询变更事件。
+   * @returns 无返回值。
+   */
+  function handleColorSchemeChange(event: MediaQueryListEvent): void {
+    // 统一经共享主题工具重算 --z-accent / --z-accent-fg 与兼容变量，避免明暗切换后样式分叉。
+    applySharedPrimaryColor(
+      normalizePrimaryColor(primaryColor.value),
+      customColor.value,
+      event.matches
+    )
   }
 
   // 获取自动粘贴的时间限制（毫秒）
@@ -704,12 +595,13 @@ export const useWindowStore = defineStore('window', () => {
         updatePrimaryColor('green')
       }
 
-      // 监听系统主题变化，重新应用自定义颜色
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-        if (primaryColor.value === 'custom') {
-          applyCustomColor(customColor.value)
-        }
-      })
+      // 仅注册一次系统明暗主题监听，明暗切换时经共享主题工具重新同步强调色。
+      if (!colorSchemeListenerAttached && typeof window.matchMedia === 'function') {
+        colorSchemeListenerAttached = true
+        window
+          .matchMedia('(prefers-color-scheme: dark)')
+          .addEventListener('change', handleColorSchemeChange)
+      }
     } catch (error) {
       console.error('加载设置失败:', error)
     }

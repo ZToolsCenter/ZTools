@@ -1,5 +1,14 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
-import { app, clipboard, ipcMain, Menu, nativeImage, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  nativeImage,
+  session,
+  shell,
+  type WebContents
+} from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
@@ -7,6 +16,14 @@ import clipboardManager from '../../managers/clipboardManager'
 import appleScriptHelper from '../../utils/appleScriptHelper'
 import { isWindows11, openDialog } from '../../utils/windowUtils'
 import { getAvatarPath } from '../../core/appData/appDataPaths'
+import floatingOverlayWindowManager from '../../core/floatingOverlayWindowManager'
+import pluginToastAPI from '../plugin/toast'
+import type {
+  FloatingPopoverAnchor,
+  FloatingPopoverOpenRequest,
+  FloatingPopoverPayload
+} from '@shared/floatingPopover'
+import type { GlassContextMenuItem, GlassContextMenuShowOptions } from '@shared/contextMenu'
 
 // 头像目录
 const AVATAR_DIR = getAvatarPath()
@@ -28,6 +45,22 @@ export class SystemAPI extends MainWindowClient {
     this.setupIPC()
   }
 
+  /**
+   * 判断 IPC 是否来自默认会话的宿主顶层渲染窗口。
+   * @param sender 发出请求的 WebContents。
+   * @returns 发送方属于默认会话且为顶层窗口页面时返回 true。
+   */
+  private isHostWindowSender(sender: WebContents): boolean {
+    return (
+      BrowserWindow.fromWebContents(sender)?.webContents === sender &&
+      sender.session === session.defaultSession
+    )
+  }
+
+  /**
+   * 注册主渲染进程的系统集成服务。
+   * @returns 无返回值。
+   */
   private setupIPC(): void {
     // 基础工具
     ipcMain.handle('open-external', (_event, url: string) => this.openExternal(url))
@@ -49,6 +82,107 @@ export class SystemAPI extends MainWindowClient {
     // UI
     ipcMain.handle('show-context-menu', (event, menuItems) =>
       this.showContextMenu(event, menuItems)
+    )
+    ipcMain.handle(
+      'show-glass-context-menu',
+      /**
+       * 处理宿主渲染窗口打开独立菜单的请求（主窗口、更新窗、超级面板、分离标题栏等）。
+       * @param event 请求菜单的 IPC 事件。
+       * @param items 可跨进程传输的菜单条目。
+       * @param options 可选的锚点或屏幕坐标。
+       * @returns 选中的菜单项 ID，取消或请求来自非宿主页面时为 null。
+       */
+      (event, items: GlassContextMenuItem[], options?: GlassContextMenuShowOptions) => {
+        // 仅放行默认会话的宿主顶层窗口，插件视图统一走带权限校验的内部通道。
+        if (!this.isHostWindowSender(event.sender)) return null
+        return floatingOverlayWindowManager.showMenu(event.sender, items, options)
+      }
+    )
+    ipcMain.handle(
+      'close-glass-context-menu',
+      /**
+       * 关闭该渲染进程打开的独立菜单。
+       * @param event 调用方的 IPC 事件。
+       * @returns 找到并关闭该调用方的菜单时为 true。
+       */
+      (event) => floatingOverlayWindowManager.closeMenu(event.sender)
+    )
+    ipcMain.handle(
+      'floating-popover:open',
+      /**
+       * 为宿主顶层渲染页面打开通用浮层。
+       * @param event 调用方的 IPC 事件。
+       * @param request 本次浮层请求。
+       * @returns 请求是否已接受。
+       */
+      (event, request: FloatingPopoverOpenRequest) => {
+        // 插件视图统一使用独立鉴权的内部通道。
+        if (!this.isHostWindowSender(event.sender)) return false
+        return floatingOverlayWindowManager.openPopover(event.sender, request)
+      }
+    )
+    ipcMain.handle(
+      'floating-popover:sync',
+      /**
+       * 为宿主顶层渲染页面同步当前浮层载荷。
+       * @param event 调用方的 IPC 事件。
+       * @param sessionId 调用方会话 ID。
+       * @param payload 更新后的浮层载荷。
+       * @param anchor 可选的调用方视口锚点。
+       * @returns 当前调用方会话是否接收了更新。
+       */
+      (
+        event,
+        sessionId: string,
+        payload: FloatingPopoverPayload,
+        anchor?: FloatingPopoverAnchor
+      ) => {
+        if (!this.isHostWindowSender(event.sender)) return false
+        return floatingOverlayWindowManager.syncPopover(event.sender, sessionId, payload, anchor)
+      }
+    )
+    ipcMain.handle(
+      'floating-popover:close',
+      /**
+       * 处理宿主顶层渲染页面主动关闭浮层的请求。
+       * @param event 调用方的 IPC 事件。
+       * @param sessionId 调用方会话 ID。
+       * @returns 当前调用方会话是否已关闭。
+       */
+      (event, sessionId: string) => {
+        if (!this.isHostWindowSender(event.sender)) return false
+        return floatingOverlayWindowManager.closePopover(event.sender, sessionId)
+      }
+    )
+    ipcMain.handle(
+      'show-toast',
+      /**
+       * 处理宿主渲染窗口弹出全局非阻塞 Toast 提示的请求。
+       * @param event 请求提示的 IPC 事件。
+       * @param options 提示文案、语义类型、持续时长与位置。
+       * @returns 展示成功返回 true，非宿主来源或消息为空时返回 false。
+       */
+      (
+        event,
+        options: {
+          message: string
+          type?: 'info' | 'success' | 'warning' | 'error'
+          duration?: number
+          position?: 'top' | 'bottom'
+        }
+      ) => {
+        // 仅放行宿主顶层窗口，且拦截空白文案。
+        if (!this.isHostWindowSender(event.sender)) return false
+        const message = typeof options?.message === 'string' ? options.message.trim() : ''
+        if (!message) return false
+        pluginToastAPI.showToast({
+          message,
+          type: options.type,
+          duration: options.duration,
+          position: options.position
+        })
+        return true
+      }
     )
     ipcMain.handle('select-avatar', () => this.selectAvatar())
     ipcMain.handle('select-image-file', () => this.selectImageFile())
@@ -189,44 +323,24 @@ export class SystemAPI extends MainWindowClient {
   }
 
   /**
-   * 根据渲染进程提供的菜单描述构建并显示原生右键菜单。
-   * @param event 触发菜单的 IPC 事件
-   * @param menuItems 菜单项描述列表
-   * @returns 菜单创建并展示后结束的 Promise
+   * 为宿主打开独立菜单，并通过原有命令事件返回选择。
+   * @param event 触发菜单的 IPC 事件。
+   * @param menuItems 可跨 IPC 序列化的菜单项。
+   * @returns 菜单结束或拒绝非宿主请求时结束的 Promise。
    */
-  private async showContextMenu(event: Electron.IpcMainInvokeEvent, menuItems: any): Promise<void> {
-    const senderWebContents = event.sender
+  private async showContextMenu(
+    event: Electron.IpcMainInvokeEvent,
+    menuItems: GlassContextMenuItem[]
+  ): Promise<void> {
+    const { sender } = event
+    // 旧通道与独立菜单通道使用同一宿主校验。
+    if (!this.isHostWindowSender(sender)) return
+    const selectedId = await floatingOverlayWindowManager.showMenu(sender, menuItems)
 
-    const buildTemplate = (items: any[], senderWebContents: Electron.WebContents): any[] => {
-      return items.map((item: any) => {
-        const menuItem: any = {
-          label: item.label,
-          enabled: item.enabled !== false
-        }
-
-        if (item.submenu) {
-          menuItem.submenu = buildTemplate(item.submenu, senderWebContents)
-        } else {
-          menuItem.click = () => {
-            // 将命令发送到触发菜单的窗口，而不是总是发送到主窗口
-            senderWebContents.send('context-menu-command', item.id)
-          }
-        }
-
-        // 支持 checkbox 类型的菜单项
-        if (item.type === 'checkbox') {
-          menuItem.type = 'checkbox'
-          menuItem.checked = item.checked || false
-        }
-
-        return menuItem
-      })
+    // 菜单存续期间调用窗口可能已经关闭，只向仍有效的调用方回传。
+    if (selectedId !== null && !sender.isDestroyed()) {
+      sender.send('context-menu-command', selectedId)
     }
-
-    const template = buildTemplate(menuItems, senderWebContents)
-
-    const menu = Menu.buildFromTemplate(template)
-    menu.popup({ window: this.mainWindow ?? undefined })
   }
 
   public async selectAvatar(): Promise<any> {

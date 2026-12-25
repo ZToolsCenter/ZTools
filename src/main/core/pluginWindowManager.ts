@@ -309,7 +309,7 @@ class PluginWindowManager {
       void contents.insertCSS(GLOBAL_SCROLLBAR_CSS)
       void contents.insertCSS(buildPluginThemeCSS(getCurrentPluginThemeState()))
       void contents.insertCSS(
-        'body { font-family: system-ui, "PingFang SC", "Helvetica Neue", "Microsoft Yahei", sans-serif; }'
+        'body { font-family: "Inter Variable", "Inter", "MiSans VF", "MiSans", system-ui, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif; }'
       )
       // 保留首次 DOM 就绪时机，后续文档只重新注入样式。
       if (hasCommittedDocument) finishCreation(true)

@@ -1,9 +1,23 @@
 <script setup lang="ts">
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZPageShell,
+  ZProgressCircleButton,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSpinner,
+  ZTooltip
+} from '@ui'
+import { Database, FileText } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useToast, AdaptiveIcon, DetailPanel } from '@/components'
-import ProgressCircleButton from '@/components/common/ProgressCircleButton/ProgressCircleButton.vue'
+import { useToast, DetailPanel } from '@/components'
 import { weightedSearch } from '@/utils'
-import { useZtoolsSubInput } from '@/composables'
+import { useEscapeHandler, useZtoolsSubInput } from '@/composables'
 import { ACCOUNT_CHANGED_EVENT } from '@/composables/useZToolsAccount'
 
 const { success, error, confirm } = useToast()
@@ -419,22 +433,33 @@ async function handleClearData(): Promise<void> {
   }
 }
 
-// 处理 ESC 按键
-function handleKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    if (currentLevel.value === 'docDetail') {
-      e.stopPropagation()
-      closeDocDetailModal()
-    } else if (currentLevel.value === 'docList') {
-      e.stopPropagation()
-      closeDocListModal()
-    }
+/**
+ * 按文档详情优先于文档列表的顺序消费 ESC 并逐级返回。
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已关闭当前子层级时返回 true。
+ */
+function handleEscape(_event: KeyboardEvent): boolean {
+  // 三级详情页先退回二级文档列表，二级再退回主列表。
+  if (currentLevel.value === 'docDetail') {
+    closeDocDetailModal()
+    return true
   }
+  if (currentLevel.value === 'docList') {
+    closeDocListModal()
+    return true
+  }
+  return false
 }
+
+// 低于确认框（300）且高于 DetailPanel（50），保证删除/清空确认框优先关闭。
+useEscapeHandler(handleEscape, {
+  enabled: () => currentLevel.value !== 'main',
+  priority: 100
+})
 
 onMounted(() => {
   loadPluginData()
-  window.addEventListener('keydown', handleKeydown, true)
   window.addEventListener(ACCOUNT_CHANGED_EVENT, handleAccountStorageChanged)
   removeAccountStorageListener = window.ztools.internal.onSyncAccountStorageChanged?.(() => {
     handleAccountStorageChanged()
@@ -444,7 +469,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown, true)
   window.removeEventListener(ACCOUNT_CHANGED_EVENT, handleAccountStorageChanged)
   removeAccountStorageListener?.()
   removeDownloadProgressListener?.()
@@ -452,64 +476,91 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="data-management">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
     <!-- 主内容：插件列表 -->
     <Transition name="list-slide">
-      <div v-show="currentLevel === 'main'" class="main-content">
-        <div v-if="!isLoaded" class="empty">
-          <p>正在加载数据...</p>
+      <ZPageShell
+        v-show="currentLevel === 'main'"
+        title="数据管理"
+        description="查看、导出或清理各插件存储的文档与附件数据"
+        class="absolute inset-0"
+      >
+        <div
+          v-if="!isLoaded"
+          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+        >
+          <ZSpinner size="md" label="正在加载数据..." class="flex-col gap-3" />
         </div>
 
-        <div v-else-if="filteredPluginDataList.length === 0" class="empty">
-          <p>暂无插件数据</p>
-        </div>
+        <ZEmpty
+          v-else-if="filteredPluginDataList.length === 0"
+          :icon="Database"
+          title="暂无插件数据"
+          description="插件保存文档或附件后将展示在此列表中"
+          class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        />
 
-        <div v-else class="plugin-list">
-          <div
+        <div v-else class="flex flex-col gap-2">
+          <ZCard
             v-for="pluginData in filteredPluginDataList"
             :key="getPluginDataKey(pluginData)"
-            class="card plugin-card"
-            :class="{ 'ztools-card': pluginData.pluginName === 'ZTOOLS' }"
+            padding="none"
+            clickable
+            tabindex="0"
+            class="flex items-center gap-3.5 px-4 py-3 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
             @click="viewPluginDocs(pluginData)"
+            @keydown.enter.self="viewPluginDocs(pluginData)"
           >
             <!-- 图标区域（含 DEV 角标） -->
-            <div class="plugin-icon-wrapper">
+            <div class="relative size-10 shrink-0">
               <!-- 主程序特殊图标 -->
               <div
                 v-if="pluginData.pluginName === 'ZTOOLS'"
-                class="plugin-icon-placeholder ztools-icon"
+                class="flex size-10 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-selection-bg)] text-[var(--z-accent)]"
               >
-                <div class="i-z-database font-size-24px" />
+                <ZIcon name="database" :size="20" />
               </div>
               <!-- 插件图标 -->
-              <AdaptiveIcon
+              <ZAdaptiveIcon
                 v-else-if="getPluginLogo(pluginData)"
                 :src="getPluginLogo(pluginData)!"
-                class="plugin-icon"
+                class="size-10 rounded-[8px] object-cover"
                 alt="插件图标"
                 draggable="false"
               />
-              <div v-else class="plugin-icon-placeholder">
-                <div class="i-z-plugin font-size-24px"></div>
-              </div>
-              <span v-if="pluginData.isDevelopment" class="plugin-dev-badge">DEV</span>
-            </div>
-
-            <div class="plugin-info">
-              <h3 class="plugin-name">
-                <span>{{ getDisplayName(pluginData) }}</span>
-                <span v-if="!isPluginInstalled(pluginData)" class="plugin-missing-badge"
-                  >未安装</span
-                >
-              </h3>
-              <span class="doc-count"
-                >{{ pluginData.docCount }} 个文档 / {{ pluginData.attachmentCount }} 个附件</span
+              <div
+                v-else
+                class="flex size-10 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
               >
+                <ZIcon name="plugin" :size="20" />
+              </div>
+              <span
+                v-if="pluginData.isDevelopment"
+                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+              >
+                DEV
+              </span>
             </div>
 
-            <ProgressCircleButton
+            <div class="min-w-0 flex-1">
+              <h3
+                class="m-0 flex items-center gap-2 text-[13.5px] leading-snug text-[var(--z-fg)]"
+                :class="pluginData.pluginName === 'ZTOOLS' ? 'font-semibold' : 'font-medium'"
+              >
+                <span class="truncate">{{ getDisplayName(pluginData) }}</span>
+                <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
+                <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
+              </h3>
+              <span
+                class="mt-0.5 block font-mono text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
+              >
+                {{ pluginData.docCount }} 个文档 / {{ pluginData.attachmentCount }} 个附件
+              </span>
+            </div>
+
+            <ZProgressCircleButton
               v-if="canDownloadPlugin(pluginData)"
-              class="download-plugin-btn"
+              class="shrink-0"
               title="从官方市场下载安装"
               :active-title="
                 getDownloadState(pluginData.pluginName)?.status === 'installing'
@@ -526,56 +577,82 @@ onUnmounted(() => {
               "
               @click.stop="downloadPlugin(pluginData)"
             >
-              <div class="i-z-download font-size-16px" />
-            </ProgressCircleButton>
-            <button class="icon-btn" title="查看文档">
-              <div class="i-z-search font-size-18px" />
-            </button>
-          </div>
+              <ZIcon name="download" :size="16" />
+            </ZProgressCircleButton>
+            <ZTooltip content="查看文档" side="top">
+              <ZButton variant="icon" aria-label="查看文档">
+                <ZIcon name="search" :size="16" />
+              </ZButton>
+            </ZTooltip>
+          </ZCard>
         </div>
-      </div>
+      </ZPageShell>
     </Transition>
 
     <!-- 二级页面：文档列表 -->
     <DetailPanel
       v-show="currentLevel === 'docList'"
       :title="currentPluginDetailTitle"
+      :subtitle="`共 ${docKeys.length} 项记录`"
       :class="docListAnimationClass"
       @back="closeDocListModal"
     >
-      <div v-if="currentPluginData?.pluginName !== 'ZTOOLS'" class="detail-header-actions">
-        <button class="btn btn-danger" @click="handleClearData">
-          <div class="i-z-trash font-size-16px" />
+      <template v-if="currentPluginData?.pluginName !== 'ZTOOLS'" #header-right>
+        <ZButton variant="danger" size="xs" @click="handleClearData">
+          <ZIcon name="trash" :size="13" />
           <span>清空所有数据</span>
-        </button>
-      </div>
-      <div v-if="docKeys.length === 0" class="empty">暂无文档</div>
-      <div v-else class="doc-list">
-        <div
-          v-for="docItem in docKeys"
-          :key="docItem.key"
-          class="card doc-card"
-          :class="{ active: selectedDocKey === docItem.key }"
-          @click="viewDocContent(docItem.key)"
-        >
-          <span class="doc-key">{{ docItem.key }}</span>
-          <button
-            class="icon-btn delete-doc-btn"
-            title="删除文档"
-            @click.stop="deleteDocContent(docItem)"
+        </ZButton>
+      </template>
+
+      <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-3.5">
+        <ZEmpty
+          v-if="docKeys.length === 0"
+          :icon="FileText"
+          title="暂无文档"
+          class="min-h-[260px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        />
+
+        <div v-else class="flex flex-col gap-1.5">
+          <ZCard
+            v-for="docItem in docKeys"
+            :key="docItem.key"
+            padding="none"
+            clickable
+            tabindex="0"
+            class="flex items-center gap-2 px-3.5 py-2.5 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+            :class="
+              selectedDocKey === docItem.key && 'border-transparent bg-[var(--z-selection-bg)]'
+            "
+            @click="viewDocContent(docItem.key)"
+            @keydown.enter.self="viewDocContent(docItem.key)"
           >
-            <div class="i-z-trash font-size-16px" />
-          </button>
-          <button
-            class="icon-btn export-doc-btn"
-            title="导出文档"
-            @click.stop="exportDocContent(docItem)"
-          >
-            <div class="i-z-download font-size-16px" />
-          </button>
-          <span class="doc-type-badge" :class="`type-${docItem.type}`">
-            {{ docItem.type === 'document' ? '文档' : '附件' }}
-          </span>
+            <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--z-fg)]">
+              {{ docItem.key }}
+            </span>
+            <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
+              {{ docItem.type === 'document' ? '文档' : '附件' }}
+            </ZBadge>
+            <ZTooltip content="导出文档" side="top">
+              <ZButton
+                variant="icon"
+                class="hover:enabled:bg-[var(--primary-light-bg)] hover:enabled:text-[var(--z-accent)]"
+                aria-label="导出文档"
+                @click.stop="exportDocContent(docItem)"
+              >
+                <ZIcon name="download" :size="15" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip content="删除文档" side="top">
+              <ZButton
+                variant="icon"
+                class="hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                aria-label="删除文档"
+                @click.stop="deleteDocContent(docItem)"
+              >
+                <ZIcon name="trash" :size="15" />
+              </ZButton>
+            </ZTooltip>
+          </ZCard>
         </div>
       </div>
     </DetailPanel>
@@ -583,20 +660,28 @@ onUnmounted(() => {
     <!-- 三级页面：文档详情 -->
     <Transition name="slide">
       <DetailPanel v-if="currentLevel === 'docDetail'" title="文档详情" @back="closeDocDetailModal">
-        <div class="doc-detail-content">
-          <div class="doc-key-display">
-            <span class="label">Key:</span>
-            <span class="value">{{ selectedDocKey }}</span>
-          </div>
-          <div class="doc-key-display">
-            <span class="label">类型:</span>
-            <span class="value type-badge" :class="`type-${currentDocType}`">
-              {{ currentDocType === 'document' ? '文档' : '附件' }}
-            </span>
-          </div>
-          <div class="doc-content">
-            <pre>{{ formattedDocContent }}</pre>
-          </div>
+        <div class="mx-auto flex w-full max-w-[840px] flex-col gap-4 px-5 py-3.5">
+          <ZSettingGroup title="文档元信息">
+            <ZSettingRow label="文档标识 (Key)">
+              <code class="break-all font-mono text-[12.5px] text-[var(--z-fg)] select-text">
+                {{ selectedDocKey }}
+              </code>
+            </ZSettingRow>
+            <ZSettingRow label="类型">
+              <ZBadge :tone="currentDocType === 'document' ? 'accent' : 'purple'">
+                {{ currentDocType === 'document' ? '文档' : '附件' }}
+              </ZBadge>
+            </ZSettingRow>
+          </ZSettingGroup>
+
+          <ZSettingGroup title="内容预览">
+            <div class="cursor-text overflow-x-auto p-3.5 select-text">
+              <pre
+                class="m-0 font-mono text-[12px] leading-[1.6] break-all whitespace-pre-wrap text-[var(--z-fg)] select-text"
+                >{{ formattedDocContent }}</pre
+              >
+            </div>
+          </ZSettingGroup>
         </div>
       </DetailPanel>
     </Transition>
@@ -604,25 +689,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.data-management {
-  position: relative; /* 使详情面板能够覆盖该区域 */
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden; /* 防止滑动时出现滚动条 */
-  background: var(--bg-color);
-}
-
-/* 主内容区 */
-.main-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-}
-
-/* 列表滑动动画 */
 .list-slide-enter-active {
   transition:
     transform 0.2s ease-out,
@@ -635,27 +701,12 @@ onUnmounted(() => {
     opacity 0.15s ease;
 }
 
-.list-slide-enter-from {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.list-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
+.list-slide-enter-from,
 .list-slide-leave-to {
   transform: translateX(-100%);
   opacity: 0;
 }
 
-/* 二级页面进入动画（不使用 Transition，直接用 CSS animation） */
 .detail-animate-slide {
   animation: slideInFromRight 0.2s ease-out;
 }
@@ -686,296 +737,13 @@ onUnmounted(() => {
   }
 }
 
-.empty {
-  text-align: center;
-  padding: 40px 20px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.page-header-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 12px;
-}
-
-.page-header-actions .btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.plugin-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.plugin-card {
-  display: flex;
-  align-items: center;
-  padding: 14px 16px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.plugin-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-/* 主程序数据卡片特殊样式 */
-.plugin-card.ztools-card .plugin-name {
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-.plugin-icon-placeholder.ztools-icon {
-  background: var(--primary-color);
-  color: white;
-  opacity: 1;
-}
-
-.plugin-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  object-fit: cover;
-}
-
-.plugin-icon-placeholder {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--active-bg);
-  color: var(--text-secondary);
-  opacity: 0.6;
-}
-
-.plugin-icon-wrapper {
-  position: relative;
-  flex-shrink: 0;
-  margin-right: 14px;
-  width: 40px;
-  height: 40px;
-}
-
-.plugin-dev-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: #389e0d;
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.plugin-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.plugin-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 4px;
-}
-
-.plugin-missing-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--warning-bg, rgba(250, 173, 20, 0.14));
-  color: var(--warning-color, #ad6800);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  padding: 0 7px;
-  white-space: nowrap;
-}
-
-.doc-count {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.download-plugin-btn {
-  flex-shrink: 0;
-  margin-right: 8px;
-}
-
-.plugin-card .icon-btn {
-  color: var(--primary-color);
-}
-
-.plugin-card .icon-btn:hover {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.detail-header-actions {
-  padding: 16px;
-  border-bottom: 1px solid var(--divider-color);
-}
-
-.doc-list {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.doc-detail-content {
-  padding: 16px;
-}
-
-.doc-card {
-  padding: 10px 12px;
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  transition: all 0.2s;
-}
-
-.doc-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.doc-card.active {
-  background: var(--active-bg);
-}
-
-.doc-key {
-  flex: 1;
-  font-family: 'Consolas', 'Monaco', monospace;
-  font-size: 13px;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.delete-doc-btn,
-.export-doc-btn {
-  margin-left: 12px;
-  transition: all 0.2s;
-}
-
-.delete-doc-btn {
-  color: var(--danger-color);
-}
-
-.delete-doc-btn:hover {
-  background: var(--danger-light-bg);
-  color: var(--danger-color);
-}
-
-.export-doc-btn {
-  color: var(--primary-color);
-}
-
-.export-doc-btn:hover {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.doc-type-badge {
-  margin-left: 12px;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.doc-type-badge.type-document {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.doc-type-badge.type-attachment {
-  background: var(--purple-light-bg);
-  color: var(--purple-color);
-}
-
-.doc-key-display {
-  margin-bottom: 10px;
-  padding: 8px 12px;
-  background: var(--bg-color);
-  border-radius: 6px;
-  font-size: 13px;
-}
-
-.doc-key-display .label {
-  color: var(--text-secondary);
-  margin-right: 8px;
-  font-weight: 600;
-}
-
-.doc-key-display .value {
-  color: var(--text-primary);
-  font-family: 'Monaco', 'Menlo', monospace;
-}
-
-.doc-key-display .value.type-badge {
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
-}
-
-.doc-key-display .value.type-badge.type-document {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.doc-key-display .value.type-badge.type-attachment {
-  background: var(--purple-light-bg);
-  color: var(--purple-color);
-}
-
-.doc-content {
-  background: var(--bg-color);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 12px;
-  overflow-x: auto;
-  user-select: text;
-  cursor: text;
-}
-
-.doc-content pre {
-  margin: 0;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  word-break: break-all;
-  user-select: text;
+@media (prefers-reduced-motion: reduce) {
+  .list-slide-enter-active,
+  .list-slide-leave-active,
+  .detail-animate-slide,
+  .detail-animate-slide-reverse {
+    transition: none;
+    animation: none;
+  }
 }
 </style>

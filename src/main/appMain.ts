@@ -1,5 +1,5 @@
 import { platform } from '@electron-toolkit/utils'
-import { app, BrowserWindow, ipcMain, Menu, session, webContents } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, session, webContents, type WebContents } from 'electron'
 import log from 'electron-log'
 import path from 'path'
 import lmdbInstance, { storageManager } from './core/lmdb/lmdbInstance'
@@ -19,6 +19,7 @@ import {
   isLegacyImportWindowActive
 } from './core/firstRunStorageImport'
 import floatingBallManager from './core/floatingBallManager'
+import floatingOverlayWindowManager from './core/floatingOverlayWindowManager'
 import detachedWindowManager from './core/detachedWindowManager'
 import dndManager from './core/dndManager.js'
 import httpServer from './core/httpServer'
@@ -26,15 +27,19 @@ import mcpServer from './core/mcpServer'
 import { registerIconProtocolForSession, registerIconScheme } from './core/iconProtocol'
 import { getLogsPath } from './core/appData/appDataPaths'
 import { loadInternalPlugins } from './core/internalPluginLoader'
+import { BUNDLED_INTERNAL_PLUGIN_NAMES, getInternalPluginPath } from './core/internalPlugins'
 import { useAppKitWindowCornerMask } from './core/native'
 import pluginManager from './managers/pluginManager'
 import windowManager from './managers/windowManager'
 import superPanelManager from './core/superPanelManager'
+import { getTrustedHostWebContents } from './utils/windowMaterial'
 import { normalizeWindowBackground, type WindowBackground } from '@shared/windowBackground'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
 // Linux 使用透明窗口承载明暗叠色，因此与 macOS/Windows 一样支持窗口背景设置。
 const supportsWindowBackground = platform.isMacOS || platform.isWindows || platform.isLinux
+let activeWindowBackground: Partial<WindowBackground> | null = null
+let windowBackgroundPreviewOwner: WebContents | undefined
 
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
 let pendingZpxFile: string | null = null
@@ -45,21 +50,44 @@ let applicationInitialized = false
  * @returns 当前设备已设置的明暗背景色
  */
 function readWindowBackground(): Partial<WindowBackground> {
-  return normalizeWindowBackground(api.dbGet('settings-general')?.macWindowBackground)
+  return clampLinuxBackgroundAlpha(
+    normalizeWindowBackground(api.dbGet('settings-general')?.macWindowBackground)
+  )
 }
 
 /**
- * 将背景叠加色发送给当前打开的宿主窗口。
+ * 获取宿主窗口当前显示的背景覆盖值，优先使用仍在进行的预览。
+ * @returns 当前显示的明暗背景色覆盖值。
+ */
+export function getCurrentWindowBackground(): Partial<WindowBackground> {
+  return activeWindowBackground ?? readWindowBackground()
+}
+
+/**
+ * 将背景叠加色发送给宿主窗口和随包内置插件视图。
  * @param background 当前需要显示的明暗背景色覆盖值
  * @returns 无返回值
  */
 function broadcastWindowBackground(background: Partial<WindowBackground>): void {
-  // 宿主窗口共用默认会话，插件页面的背景由插件自身控制。
-  for (const window of BrowserWindow.getAllWindows()) {
-    const contents = window.webContents
-    if (!contents.isDestroyed() && contents.session === session.defaultSession) {
-      contents.send('update-window-background', background)
-    }
+  // 先收集默认会话的宿主页面，再合并有资格接收背景的插件视图。
+  const recipients = new Set(getTrustedHostWebContents())
+
+  // 按加载器使用的随包路径识别内置插件，避免同名插件接收宿主背景。
+  const bundledPaths = new Set<string>()
+  for (const name of BUNDLED_INTERNAL_PLUGIN_NAMES) {
+    const pluginPath = getInternalPluginPath(name)
+    bundledPaths.add(app.isPackaged ? pluginPath : path.join(pluginPath, 'public'))
+  }
+  for (const plugin of pluginManager.getAllPluginViews()) {
+    if (bundledPaths.has(plugin.path)) recipients.add(plugin.view.webContents)
+  }
+  for (const detached of detachedWindowManager.getAllWindows()) {
+    if (bundledPaths.has(detached.pluginPath)) recipients.add(detached.view.webContents)
+  }
+
+  // 分离期间同一视图可能出现在两处，只向仍然存活的接收方发送一次。
+  for (const contents of recipients) {
+    if (contents && !contents.isDestroyed()) contents.send('update-window-background', background)
   }
 }
 
@@ -89,17 +117,41 @@ function clampLinuxBackgroundAlpha(
 }
 
 /**
+ * 清除当前背景预览并解除预览来源的生命周期监听。
+ * @returns 无返回值。
+ */
+function clearWindowBackgroundPreview(): void {
+  // 预览结束或更换来源后，旧页面的退出不能影响后续预览。
+  windowBackgroundPreviewOwner?.removeListener('destroyed', restoreSavedWindowBackground)
+  windowBackgroundPreviewOwner?.removeListener('render-process-gone', restoreSavedWindowBackground)
+  windowBackgroundPreviewOwner = undefined
+  activeWindowBackground = null
+}
+
+/**
+ * 在预览页面关闭或进程退出时恢复当前设备已保存的背景。
+ * @returns 无返回值。
+ */
+function restoreSavedWindowBackground(): void {
+  // 先结束预览，确保后续读取与广播都使用持久化的颜色。
+  clearWindowBackgroundPreview()
+  broadcastWindowBackground(readWindowBackground())
+}
+
+/**
  * 预览、保存或重置指定主题的背景叠加色。
  * @param mode 要更新的主题
  * @param color 新 RGBA 色值，null 在预览时恢复保存值，在保存时移除覆盖值
  * @param preview 是否仅更新窗口预览
+ * @param sender 发起预览的页面，关闭或进程退出时自动清理预览
  * @returns 无返回值
  * @throws 保存设备设置失败时抛出错误
  */
 export function updateWindowBackground(
   mode: keyof WindowBackground,
   color: string | null,
-  preview: boolean
+  preview: boolean,
+  sender?: WebContents
 ): void {
   if (!supportsWindowBackground || (mode !== 'light' && mode !== 'dark')) return
 
@@ -109,20 +161,57 @@ export function updateWindowBackground(
   const background = clampLinuxBackgroundAlpha(
     normalizeWindowBackground({ ...saved, [mode]: color })
   )
+
+  // 记录当前预览，期间新打开的宿主也能使用同一组颜色。
   if (preview) {
-    broadcastWindowBackground(color === null ? saved : background)
+    clearWindowBackgroundPreview()
+    if (color !== null) {
+      activeWindowBackground = background
+      windowBackgroundPreviewOwner = sender
+      sender?.once('destroyed', restoreSavedWindowBackground)
+      sender?.once('render-process-gone', restoreSavedWindowBackground)
+    }
+    broadcastWindowBackground(activeWindowBackground ?? saved)
     return
   }
 
-  // 只在编辑完成时持久化，由设备变更监听通知窗口。
-  const result = api.dbPut('settings-general', { ...settings, macWindowBackground: background })
-  if (!result?.ok) {
-    broadcastWindowBackground(saved)
-    throw new Error(result?.message || result?.error || '窗口背景色保存失败')
+  // 保存成功时由设备变更监听发布持久化值，失败时恢复保存前的颜色。
+  let saveFailed = false
+  try {
+    const result = api.dbPut('settings-general', { ...settings, macWindowBackground: background })
+    if (!result?.ok) {
+      throw new Error(result?.message || result?.error || '窗口背景色保存失败')
+    }
+  } catch (error) {
+    saveFailed = true
+    throw error
+  } finally {
+    // 无论写入如何结束，都先解除预览，再按需通知窗口回滚。
+    clearWindowBackgroundPreview()
+    if (saveFailed) broadcastWindowBackground(saved)
   }
 }
 
-if (supportsWindowBackground) ipcMain.handle('get-window-background', readWindowBackground)
+if (supportsWindowBackground) {
+  ipcMain.handle(
+    'get-window-background',
+    /**
+     * 返回宿主渲染窗口当前使用的背景覆盖值。
+     * @param event 请求背景值的 IPC 事件。
+     * @returns 宿主的当前背景值，非宿主调用时返回空对象。
+     */
+    ({ sender }) => {
+      // 插件视图通过带权限校验的内部通道读取背景。
+      if (
+        BrowserWindow.fromWebContents(sender)?.webContents !== sender ||
+        sender.session !== session.defaultSession
+      ) {
+        return {}
+      }
+      return getCurrentWindowBackground()
+    }
+  )
+}
 
 // macOS 在 ready 事件前隐藏 Dock 图标，避免应用启动期间短暂显示。
 if (platform.isMacOS) {
@@ -343,6 +432,21 @@ app.whenReady().then(async () => {
   if (isE2ETest) {
     // 测试模式直接展示窗口，让自动化驱动无需依赖全局快捷键。
     mainWindow.once('ready-to-show', () => windowManager.showWindow())
+  } else if (mainWindow) {
+    /**
+     * 在主页面加载完毕后延迟预热隐藏浮层。
+     * @returns 无返回值。
+     */
+    const scheduleFloatingOverlayWarmup = (): void => {
+      floatingOverlayWindowManager.scheduleWarmup(() => windowManager.getMainWindow(), 300)
+    }
+
+    // 优先让主页面加载；若它已完成，直接开始计算预热延迟。
+    if (mainWindow.webContents.isLoading()) {
+      mainWindow.webContents.once('did-finish-load', scheduleFloatingOverlayWarmup)
+    } else {
+      scheduleFloatingOverlayWarmup()
+    }
   }
 
   // 初始化 API 和插件管理器
@@ -354,7 +458,7 @@ app.whenReady().then(async () => {
       pluginManager.refreshPluginCloseTimers()
       windowManager.scheduleMainWindowSleep()
       superPanelManager.refreshSleepSettings()
-      if (supportsWindowBackground) broadcastWindowBackground(readWindowBackground())
+      if (supportsWindowBackground) broadcastWindowBackground(getCurrentWindowBackground())
     })
     pluginManager.init(
       () => windowManager.getMainWindow(),
@@ -494,6 +598,10 @@ app.on('before-quit', (event) => {
   }
 })
 
+/**
+ * 在应用重新激活时恢复休眠主窗口，或在没有可用窗口时重建主窗口。
+ * @returns 无返回值。
+ */
 app.on('activate', () => {
   if (focusAccessibilityPermissionWindow()) return
 
@@ -501,7 +609,14 @@ app.on('activate', () => {
 
   if (windowManager.isMainWindowSleeping()) {
     windowManager.showWindow()
-  } else if (BrowserWindow.getAllWindows().length === 0) {
+    return
+  }
+  // 隐藏浮层只是复用缓存；主窗口和分离窗口仍阻止重复创建。
+  if (
+    BrowserWindow.getAllWindows().every(
+      (win) => !win.isVisible() && floatingOverlayWindowManager.isOverlayWindow(win)
+    )
+  ) {
     windowManager.createWindow()
   }
 })
