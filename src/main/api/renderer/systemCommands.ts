@@ -14,6 +14,10 @@ import { getExplorerFolderPathFromWindow } from '../../utils/common'
 interface SystemCommandContext {
   mainWindow: Electron.BrowserWindow | null
   pluginManager: PluginManager | null
+  /** 是否由超级面板触发本次系统指令。 */
+  isSuperPanelLaunch?: boolean
+  /** 触发本次系统指令的宿主窗口，例如正在展示的超级面板。 */
+  hostWindow?: Electron.BrowserWindow | null
 }
 
 function getSingleFilePathParam(param: any): string | undefined {
@@ -231,7 +235,13 @@ async function handleScreenshot(ctx: SystemCommandContext): Promise<any> {
 
   try {
     // autoConfirm=false：选区确定后进入编辑态，由用户标注/确认后再出图
-    const result = await screenCapture(ctx.mainWindow || undefined, { autoConfirm: false })
+    // 从超级面板启动截图时不做预截图优化，显式禁用预抓帧并传入面板宿主窗口，
+    // 确保面板隐藏稳定后再抓全新帧，避免拍到面板界面。
+    const result = await screenCapture(ctx.mainWindow || undefined, {
+      autoConfirm: false,
+      ...(ctx.isSuperPanelLaunch ? { usePrimedFrame: false } : {}),
+      hostWindows: [ctx.hostWindow ?? null]
+    })
     if (!result.image) {
       return { success: false, error: '未获取到截图内容' }
     }

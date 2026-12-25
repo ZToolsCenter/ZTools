@@ -3,7 +3,7 @@
     <div class="window-blur-layer" aria-hidden="true"></div>
     <div class="window-tint-layer" aria-hidden="true"></div>
     <div
-      class="app-container flex w-full flex-col overflow-hidden outline-none"
+      class="app-container relative z-[2] flex w-full flex-col overflow-hidden outline-none"
       :class="{
         'app-container__plugin rounded-none': currentView === ViewMode.Plugin,
         'rounded-[8px]': currentView !== ViewMode.Plugin,
@@ -1010,44 +1010,36 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Linux 毛玻璃：模糊层在最底，着色层在其上，正文内容位于两者之上。 */
+/* Linux 毛玻璃：模糊层按屏幕坐标铺在窗口背后，着色层盖在其上，正文再在其上。 */
 .window-blur-layer,
 .window-tint-layer {
-  position: absolute;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  position: fixed;
   pointer-events: none;
   user-select: none;
 }
 
+/* 只在 Linux 且拿到快照时绘制模糊层；坐标为负代表覆盖窗口左侧与上方的出血区。 */
 .window-blur-layer {
-  z-index: -2;
-  /* 模糊出血，避免窗口边缘采样不足而透明。 */
-  left: calc(-1 * var(--window-blur-bleed, 0px));
-  top: calc(-1 * var(--window-blur-bleed, 0px));
-  right: calc(-1 * var(--window-blur-bleed, 0px));
-  bottom: calc(-1 * var(--window-blur-bleed, 0px));
+  z-index: 0;
+  display: none;
+  left: var(--window-blur-left, 0px);
+  top: var(--window-blur-top, 0px);
+  width: var(--window-blur-width, 0px);
+  height: var(--window-blur-height, 0px);
   background-image: var(--window-blur-image, none);
-  background-size: var(--window-blur-size, 100% 100%);
-  background-position: var(--window-blur-position, 0 0);
+  background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: blur(var(--window-blur-radius, 0px));
-  -webkit-filter: blur(var(--window-blur-radius, 0px));
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  will-change: opacity;
+  filter: blur(var(--window-blur-radius, 18px));
 }
 
-/* 只在 Linux 且拿到快照时显示模糊层，其它平台/情况保持隐藏。 */
 .os-linux[data-window-blur='on'] .window-blur-layer {
-  opacity: 1;
+  display: block;
 }
 
-/* 着色层：Linux 下承载用户设置的 RGBA 叠色，压在模糊层之上。 */
+/* 着色层：相同铺放范围，承载用户设置的 RGBA 叠色，压在模糊层之上。 */
 .window-tint-layer {
-  z-index: -1;
+  z-index: 1;
+  inset: 0;
   display: none;
   background-color: var(--bg-color);
 }

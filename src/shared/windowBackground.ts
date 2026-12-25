@@ -18,10 +18,10 @@ const WINDOWS_SOLID_BACKGROUND: Readonly<WindowBackground> = {
   dark: '#303133ff'
 }
 
-// Linux 没有系统窗口材质，默认给出不透明实色；用户降低不透明度后由透明窗口透出桌面。
+// Linux 用透明窗口 + 正文叠色模拟系统材质：默认半透明，降低不透明度即可透出模糊后的桌面。
 const LINUX_WINDOW_BACKGROUND: Readonly<WindowBackground> = {
-  light: '#f4f4f4ff',
-  dark: '#303133ff'
+  light: '#f4f4f4a6',
+  dark: '#303133a6'
 }
 
 /**

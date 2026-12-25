@@ -60,6 +60,11 @@ import {
   normalizeWindowBackground,
   type WindowBackground
 } from '@shared/windowBackground'
+import {
+  MAX_WINDOW_BLUR_RADIUS,
+  MIN_WINDOW_BLUR_RADIUS,
+  normalizeWindowBlurSettings
+} from '@shared/windowBlur'
 
 const { success, error, info } = useToast()
 const { isDark } = useColorScheme()
@@ -386,6 +391,9 @@ const proxyUrl = ref('')
 
 const windowBackgroundDefaults = ref(getDefaultWindowBackground(platform.value))
 const windowBackground = ref({ ...windowBackgroundDefaults.value })
+// Linux 毛玻璃：是否启用截屏模糊，以及模糊强度（CSS px）。
+const windowBlurEnabled = ref(true)
+const windowBlurRadius = ref(18)
 const windowBackgroundOptions = [
   { mode: 'light', label: '明亮模式窗口背景色' },
   { mode: 'dark', label: '暗黑模式窗口背景色' }
@@ -1372,6 +1380,23 @@ async function resetWindowBackground(mode: keyof WindowBackground): Promise<void
   await saveWindowBackground(mode, null)
 }
 
+/**
+ * 保存 Linux 毛玻璃开关与强度；已显示的主窗口会在主进程下一次截屏时按新值重画。
+ * @param options 变更项
+ * @returns 保存完成后结束的 Promise
+ */
+async function saveWindowBlur(options?: { enabled?: boolean; radius?: number }): Promise<void> {
+  // 按范围规范化模糊开关与半径后写回通用设置。
+  if (options?.enabled !== undefined) windowBlurEnabled.value = options.enabled
+  if (options?.radius !== undefined) {
+    windowBlurRadius.value = Math.min(
+      MAX_WINDOW_BLUR_RADIUS,
+      Math.max(MIN_WINDOW_BLUR_RADIUS, Math.round(options.radius))
+    )
+  }
+  await saveSettings()
+}
+
 // 处理托盘图标显示变化
 async function handleTrayIconChange(): Promise<void> {
   try {
@@ -1631,6 +1656,9 @@ async function loadSettings(): Promise<void> {
       ...windowBackgroundDefaults.value,
       ...normalizeWindowBackground(data?.macWindowBackground)
     }
+    const blurSettings = normalizeWindowBlurSettings(data?.windowBlur)
+    windowBlurEnabled.value = blurSettings.enabled
+    windowBlurRadius.value = blurSettings.radius
 
     if (data) {
       opacity.value = data.opacity ?? 1
@@ -1726,6 +1754,7 @@ async function saveSettings(): Promise<void> {
 
     // 主进程合并本次字段，保留悬浮球专用入口和其他设置页写入的值。
     await window.ztools.internal.patchGeneralSettings({
+      windowBlur: { enabled: windowBlurEnabled.value, radius: windowBlurRadius.value },
       opacity: opacity.value,
       compactMainWindowHeader: compactMainWindowHeader.value,
       mainWindowSleepEnabled: mainWindowSleepEnabled.value,
@@ -2025,12 +2054,38 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <p
-        v-if="platform === 'linux'"
-        class="m-0 px-3.5 py-2 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]"
-      >
-        降低不透明度会为窗口加上毛玻璃模糊（X11 桌面），拖动时背景会跟着窗口移动。
-      </p>
+      <template v-if="platform === 'linux'">
+        <ZSettingRow
+          label="毛玻璃模糊"
+          description="唤出窗口时截取它下方的桌面并模糊；Wayland 会话不支持"
+        >
+          <ZSwitch
+            v-model="windowBlurEnabled"
+            aria-label="毛玻璃模糊"
+            @change="saveWindowBlur({ enabled: windowBlurEnabled })"
+          />
+        </ZSettingRow>
+
+        <ZSettingRow
+          v-if="windowBlurEnabled"
+          label="模糊强度"
+          description="数值越大越模糊，文字与图标保持清晰可读"
+        >
+          <div class="window-background-opacity">
+            <ZSlider
+              :model-value="windowBlurRadius"
+              :min="MIN_WINDOW_BLUR_RADIUS"
+              :max="MAX_WINDOW_BLUR_RADIUS"
+              :step="1"
+              aria-label="模糊强度"
+              class="w-[140px] flex-none"
+              @update:model-value="windowBlurRadius = $event"
+              @value-commit="saveWindowBlur({ radius: $event })"
+            />
+            <span aria-hidden="true">{{ windowBlurRadius }}px</span>
+          </div>
+        </ZSettingRow>
+      </template>
 
       <ZSettingRow
         label="主搜索窗口壁纸"

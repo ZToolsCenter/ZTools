@@ -69,6 +69,13 @@ export function getCommandId(cmd: CommandIdLike): string {
     }
   }
 
+  if (cmd.type === 'direct' && cmd.subType === 'system-setting') {
+    const normalizedPath = normalizeDirectAppPath(cmd.path)
+    if (normalizedPath) {
+      return `direct:system-setting:${normalizedPath}`
+    }
+  }
+
   return `${cmd.pluginName || ''}:${cmd.featureCode || ''}:${cmd.name}:${cmdType}`
 }
 

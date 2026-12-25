@@ -1367,13 +1367,44 @@ export class InternalPluginAPI extends MainWindowClient {
     // ==================== 超级面板 API ====================
     this.handleInternal(
       'internal:update-super-panel-config',
-      async (event, config: { enabled: boolean; mouseButton: string; longPressMs: number }) => {
+      async (event, config: Record<string, unknown>) => {
         this.requireApi(event, 'internal:update-super-panel-config')
-        // 转发给 superPanelManager
-        superPanelManager.updateConfig(config)
+        const sanitized: Record<string, boolean | string | number> = {}
+        if (typeof config?.enabled === 'boolean') sanitized.enabled = config.enabled
+        if (typeof config?.mouseButton === 'string') sanitized.mouseButton = config.mouseButton
+        if (typeof config?.longPressMs === 'number' && Number.isFinite(config.longPressMs))
+          sanitized.longPressMs = config.longPressMs
+
+        // 先转发给运行时管理器，再回写 settings-general 保持运行时与持久化配置一致。
+        superPanelManager.updateConfig(sanitized)
+        const stored: Record<string, unknown> = {}
+        if (sanitized.enabled !== undefined) stored.superPanelEnabled = sanitized.enabled
+        if (sanitized.mouseButton !== undefined)
+          stored.superPanelMouseButton = sanitized.mouseButton
+        if (sanitized.longPressMs !== undefined)
+          stored.superPanelLongPressMs = sanitized.longPressMs
+        if (Object.keys(stored).length > 0) {
+          const settings = databaseAPI.dbGet('settings-general') || {}
+          databaseAPI.dbPut('settings-general', { ...settings, ...stored })
+        }
         return { success: true }
       }
     )
+
+    this.handleInternal('internal:get-super-panel-state', async (event) => {
+      this.requireApi(event, 'internal:get-super-panel-state')
+      return superPanelManager.getPanelItems()
+    })
+
+    this.handleInternal('internal:mutate-super-panel-pinned', async (event, operation) => {
+      this.requireApi(event, 'internal:mutate-super-panel-pinned')
+      const result = superPanelManager.mutatePanel(operation)
+      if (result.success) {
+        // 设置页内的其他视图同步刷新；主渲染进程由管理器通知。
+        this.pluginManager?.broadcastToPluginWebContents('super-panel-pinned-changed')
+      }
+      return result
+    })
 
     this.handleInternal(
       'internal:update-super-panel-blocked-apps',

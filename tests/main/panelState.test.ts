@@ -79,4 +79,21 @@ describe('主进程面板文件夹操作', () => {
     expect(result[0]).toMatchObject({ isFolder: true, items: [a] })
     expect(result[0].id).toBeTruthy()
   })
+
+  it('新增指令支持追加、指定位置和加入现有文件夹，并拒绝重复与无效项', () => {
+    const d = command('d')
+    expect(applyPanelMutation([a], { action: 'add', item: d })).toEqual([a, d])
+    expect(
+      applyPanelMutation([a, b], { action: 'add', item: c, beforeKey: panelItemKey(a) })
+    ).toEqual([c, a, b])
+    expect(
+      applyPanelMutation([folder], { action: 'add', item: c, containerKey: panelItemKey(folder) })
+    ).toEqual([{ ...folder, items: [a, b, c] }])
+    expect(() => applyPanelMutation([a], { action: 'add', item: a })).toThrow('重复')
+    expect(() => applyPanelMutation([folder], { action: 'add', item: a })).toThrow('重复')
+    expect(() => applyPanelMutation([a], { action: 'add', item: folder })).toThrow('嵌套')
+    expect(() =>
+      applyPanelMutation([a], { action: 'add', item: b, containerKey: 'missing' })
+    ).toThrow('文件夹')
+  })
 })

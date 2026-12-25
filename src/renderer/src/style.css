@@ -4,6 +4,17 @@
 @source '../../ui';
 @import '@ui/styles/tokens.css';
 
+/* Linux 使用透明窗口，正文叠色随用户设置的明暗背景色与不透明度变化。 */
+.os-linux:root {
+  --z-canvas: var(--window-background-light, #f4f4f4a6);
+}
+
+@media (prefers-color-scheme: dark) {
+  .os-linux:root {
+    --z-canvas: var(--window-background-dark, #303133a6);
+  }
+}
+
 @layer base {
   * {
     margin: 0;
@@ -27,6 +38,7 @@
     background-color: transparent;
   }
 
+  /* 让模糊层/着色层的绝对定位以窗口为参照。 */
   .os-linux #app {
     position: relative;
   }

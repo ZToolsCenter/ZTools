@@ -1043,10 +1043,15 @@ declare global {
 
         // 超级面板
         updateSuperPanelConfig: (config: {
-          enabled: boolean
-          mouseButton: string
-          longPressMs: number
+          enabled?: boolean
+          mouseButton?: string
+          longPressMs?: number
         }) => Promise<{ success: boolean }>
+        getSuperPanelState: () => Promise<any[]>
+        mutateSuperPanelPinned: (
+          operation: import('@shared/commandService').PanelMutation
+        ) => Promise<import('@shared/commandService').PanelMutationResult>
+        onSuperPanelPinnedChanged: (callback: () => void) => () => void
         updateSuperPanelBlockedApps: (
           blockedApps: Array<{ app: string; bundleId?: string; label?: string }>
         ) => Promise<{ success: boolean }>

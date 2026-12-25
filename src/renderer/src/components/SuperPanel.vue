@@ -560,7 +560,7 @@ type FileLocationAddressBarTarget = Pick<
   | 'axSubrole'
 >
 
-const mode = ref<'pinned' | 'search' | 'loading'>('loading')
+const mode = ref<'pinned' | 'search' | 'loading'>('pinned')
 const pinnedCommands = ref<GridItem[]>([])
 const searchResults = ref<CommandItem[]>([])
 const contentSnapshot = ref<PanelSearchSnapshot>()
@@ -1742,7 +1742,7 @@ onUnmounted(() => {
 
 <style scoped>
 .super-panel {
-  /* 保持面板外壳透明，直接透出与主窗口共享的原生材质与 --window-background-* 叠色。 */
+  /* 保持面板外壳透明，直接透出与主窗口共享的原生材质、--window-background-* 叠色与 Linux 模糊/着色层。 */
   background: transparent;
 }
 
@@ -1751,43 +1751,36 @@ onUnmounted(() => {
   background: transparent;
 }
 
-/* Linux 毛玻璃层：与主窗口一致，模糊层在最底、着色层其上。 */
-.window-blur-layer,
-.window-tint-layer {
+/* Linux 毛玻璃层：与本窗口内的内容隔离，模糊层在最底、着色层其上。
+   坐标来自截屏时的屏幕位置，因此左侧/上方可以为负，由面板的 overflow 裁掉。 */
+.window-blur-layer {
   position: absolute;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  z-index: -2;
+  display: none;
+  left: var(--window-blur-left, 0px);
+  top: var(--window-blur-top, 0px);
+  width: var(--window-blur-width, 0px);
+  height: var(--window-blur-height, 0px);
   pointer-events: none;
   user-select: none;
-  z-index: -1;
-}
-
-.window-blur-layer {
-  left: calc(-1 * var(--window-blur-bleed, 0px));
-  top: calc(-1 * var(--window-blur-bleed, 0px));
-  right: calc(-1 * var(--window-blur-bleed, 0px));
-  bottom: calc(-1 * var(--window-blur-bleed, 0px));
   background-image: var(--window-blur-image, none);
-  background-size: var(--window-blur-size, 100% 100%);
-  background-position: var(--window-blur-position, 0 0);
+  background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: blur(var(--window-blur-radius, 0px));
-  -webkit-filter: blur(var(--window-blur-radius, 0px));
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  will-change: opacity;
+  filter: blur(var(--window-blur-radius, 18px));
 }
 
-/* 只在拿到快照时显示模糊层。 */
 .os-linux[data-window-blur='on'] .window-blur-layer {
-  opacity: 1;
+  display: block;
 }
 
 /* 着色层承载用户设置的 RGBA 叠色，默认隐藏，仅 Linux 显示。 */
 .window-tint-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   display: none;
+  pointer-events: none;
+  user-select: none;
   background-color: var(--bg-color);
 }
 

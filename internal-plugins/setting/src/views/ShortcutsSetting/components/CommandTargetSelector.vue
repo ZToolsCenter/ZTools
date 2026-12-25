@@ -291,7 +291,9 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
               <ZIcon v-else name="command" :size="14" />
             </ZIconBox>
             <div class="min-w-0 flex-1">
-              <div class="truncate text-[13px] leading-[1.35] font-medium text-[var(--z-fg)]">
+              <div
+                class="selector-item-title truncate text-[13px] leading-[1.35] font-medium text-[var(--z-fg)]"
+              >
                 {{ item.cmdName }}
               </div>
               <div

@@ -38,7 +38,7 @@ import {
 import { isWindows11 } from '../utils/windowUtils'
 import pluginManager from './pluginManager'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
-import { applyWindowBlurBeforeShow } from '../utils/windowBlur'
+import { applyWindowBlurOnShow, clearWindowBlur, handleWindowMoved } from '../utils/windowBlur'
 import { installWindowHoverReset } from '../utils/windowHover'
 import {
   normalizeCompactMainWindowHeader,
@@ -51,6 +51,8 @@ import type { SleepingSearch } from '../../shared/mainWindowSleep'
 import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
 
 const WINDOW_BLUR_DRAG_INPUT_CONSUMER = 'window-blur-drag'
+// 主窗口隐藏后等待多久释放模糊背景：等应用内部切到超级面板之类的后续唤出。
+const BLUR_RELEASE_DELAY_MS = 800
 const DEFAULT_MODAL_DIALOG_BLUR_HIDE_RELEASE_DELAY_MS = 500
 const WINDOWS_HOTKEY_REFOCUS_DELAY_MS = 80
 const WINDOWS_SEARCH_REVEAL_TIMEOUT_MS = 120
@@ -708,8 +710,19 @@ class WindowManager {
     const host = this.mainWindow
     // macOS Space 迁移会临时显示和隐藏窗口，只在实际退出时清除悬停。
     installWindowHoverReset(host, () => !this.isPreparingMacSpace)
+    // Linux 毛玻璃：跨屏移动后按新屏幕重新截取桌面。
+    if (platform.isLinux) {
+      /**
+       * 窗口移动时检查当前快照是否还覆盖主窗口。
+       * @returns 无返回值。
+       */
+      const onHostMoved = (): void => {
+        handleWindowMoved(host, () => databaseAPI.dbGet('settings-general'))
+      }
+      host.on('move', onHostMoved)
+    }
     /**
-     * 主窗口隐藏时回收当前宿主上的悬停、焦点和浮层状态。
+     * 主窗口隐藏时关闭浮层、清理焦点并安排回收后台资源。
      * @returns 无返回值。
      */
     const onHostHidden = (): void => {
@@ -721,6 +734,7 @@ class WindowManager {
       this.cancelWindowsHotkeyFocus()
       this.cancelSummonBlur()
       pluginManager.onMainWindowVisibilityChanged(false)
+      if (platform.isLinux) this.releaseHiddenWindowBlur(host)
       this.sleep.hide()
     }
     host.on('hide', onHostHidden)
@@ -1784,7 +1798,7 @@ class WindowManager {
       // 首次 show 在原生激活过程中执行，show 事件仍负责恢复渲染页输入状态。
       this.showWindowsHotkeyWindow(window)
     } else if (platform.isLinux && !window.isVisible()) {
-      // Linux：显示前截屏并预置毛玻璃快照，之后调低不透明度即可瞬间显示模糊。
+      // Linux 在主窗口仍隐藏时截取桌面，避免将窗口自身拍入毛玻璃背景。
       void this.showWindowWithBlur(window, options, request)
     } else {
       this.forceActivateWindow(options.doubleTap)
@@ -1792,10 +1806,11 @@ class WindowManager {
   }
 
   /**
-   * Linux 半透明背景：先截屏应用毛玻璃模糊，再显示主窗口。
+   * Linux 半透明背景：窗口隐藏时先截取桌面并下发快照，再显示窗口。
+   * 窗口一旦参与合成就会被拍进模糊背景，所以截屏必须发生在显示之前。
    * @param window 主窗口
    * @param options 本次唤出的前台及失焦处理选项
-   * @param request 本次唤出的请求序号，异步截屏返回后用于判断是否已被新请求取代
+   * @param request 本次唤出的请求序号，异步过程返回后用于判断是否已被新请求取代
    * @returns 显示流程结束后 resolve 的 Promise
    */
   private async showWindowWithBlur(
@@ -1803,14 +1818,30 @@ class WindowManager {
     options: WindowShowOptions,
     request: number
   ): Promise<void> {
-    try {
-      await applyWindowBlurBeforeShow(window)
-    } catch (error) {
-      console.warn('[Window] 应用毛玻璃模糊失败:', error)
-    }
+    await applyWindowBlurOnShow(window, () => databaseAPI.dbGet('settings-general'))
     // 截屏期间可能已被隐藏或再次唤出，旧请求不再显示窗口。
     if (request !== this.wakeRequest || window.isDestroyed()) return
     this.forceActivateWindow(options.doubleTap)
+  }
+
+  /**
+   * 主窗口隐藏时暂留模糊背景：同一应用内部随即弹出超级面板时，两者一起显示仍以桌面为背景。
+   * 前台换成其它应用时才真正清除，下次唤出重新截屏。
+   * @param window 刚刚隐藏的主窗口
+   * @returns 无返回值
+   */
+  private releaseHiddenWindowBlur(window: BrowserWindow): void {
+    setTimeout(() => {
+      // 期间又重新显示（含唤出流程）时保留当前快照。
+      if (window.isDestroyed() || window.isVisible()) return
+      const stillInternal =
+        BrowserWindow.getFocusedWindow() !== null ||
+        pluginManager.isPluginViewFocused() ||
+        pluginManager.getCurrentPluginPath() !== null
+      // 焦点还留在应用内（例如刚弹出的超级面板）：等真正离开后再统一释放。
+      if (stillInternal) return
+      clearWindowBlur(window)
+    }, BLUR_RELEASE_DELAY_MS)
   }
 
   /**
