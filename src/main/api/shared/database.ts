@@ -1,5 +1,4 @@
-import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import type { PluginManager } from '../../managers/pluginManager'
+import { ipcMain, IpcMainEvent, IpcMainInvokeEvent, type WebContents } from 'electron'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import pluginWindowManager from '../../core/pluginWindowManager'
 import { getPluginDataPath } from '../../core/appData/appDataPaths'
@@ -10,15 +9,25 @@ import {
   type PluginDataRecord
 } from '../../../shared/pluginRuntimeNamespace'
 
+interface PluginDataHost {
+  getPluginInfoByWebContents(contents: WebContents): { name: string } | null
+}
+
 /**
  * 数据库API模块 - 主程序和插件共享
  * 提供同步和异步两种API版本
  */
 export class DatabaseAPI {
-  private pluginManager: PluginManager | null = null
+  private pluginHost: PluginDataHost | null = null
 
-  public init(pluginManager: PluginManager): void {
-    this.pluginManager = pluginManager
+  /**
+   * 绑定插件身份查询并注册数据库 IPC。
+   * @param pluginHost 识别当前请求所属插件的运行时接口。
+   * @returns 无返回值。
+   */
+  public init(pluginHost: PluginDataHost): void {
+    // 在接收请求前绑定插件身份查询，供数据命名空间校验使用。
+    this.pluginHost = pluginHost
     this.setupIPC()
   }
 
@@ -42,13 +51,13 @@ export class DatabaseAPI {
   }
 
   /**
-   * 获取插件专属前缀
-   * 如果请求来自插件，返回对应 runtime namespace 的私有前缀
-   * 否则返回 null（主程序使用）
+   * 解析 IPC 请求所属的插件数据命名空间。
+   * @param event 同步或异步数据库请求。
+   * @returns 插件数据前缀，主程序调用时为 null。
    */
   private getPluginPrefix(event: IpcMainEvent | IpcMainInvokeEvent): string | null {
     // 1. 检查是否来自插件主 BrowserView
-    const pluginInfo = this.pluginManager?.getPluginInfoByWebContents(event.sender)
+    const pluginInfo = this.pluginHost?.getPluginInfoByWebContents(event.sender)
     if (pluginInfo) {
       return getPluginDataPrefix(pluginInfo.name)
     }

@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron'
 import type { PluginManager } from '../managers/pluginManager'
+import type { PluginLaunchOptions } from '../common/pluginLaunch'
 
 // 共享API（主程序和插件都能用）
 import clipboardAPI from './shared/clipboard'
@@ -350,16 +351,12 @@ class APIManager {
   }
 
   /**
-   * 启动插件（供其他模块使用）
+   * 使用统一指令入口启动应用或插件。
+   * @param options 启动目标及可选功能和输入参数。
+   * @returns 底层启动结果。
+   * @throws 底层启动器执行失败时抛出错误。
    */
-  public async launchPlugin(options: {
-    path: string
-    type?: 'direct' | 'plugin'
-    featureCode?: string
-    param?: any
-    name?: string
-    cmdType?: string
-  }): Promise<any> {
+  public async launchPlugin(options: PluginLaunchOptions): Promise<any> {
     return await appsAPI.launch(options)
   }
 

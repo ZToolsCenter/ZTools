@@ -214,6 +214,20 @@ if (supportsWindowBackground) {
   )
 }
 
+// 在创建窗口和初始化 IPC 前绑定宿主能力，供窗口重建与插件切换继续使用。
+floatingOverlayWindowManager.setHost({
+  mainWindow: windowManager,
+  superPanel: superPanelManager,
+  getWindowBackground: getCurrentWindowBackground
+})
+windowManager.setHost(api)
+pluginManager.setHost({
+  mainWindow: windowManager,
+  getLaunchParam: api.getLaunchParam.bind(api),
+  launchPlugin: api.launchPlugin.bind(api),
+  resizeWindow: api.resizeWindow.bind(api)
+})
+
 // Linux 毛玻璃：渲染层上报内容尺寸/主题变化，主进程据此重新截屏并重画背景。
 registerWindowBlurIpc(() => api.dbGet('settings-general'))
 

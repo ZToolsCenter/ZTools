@@ -151,13 +151,6 @@ vi.mock('electron', () => ({
   }))
 }))
 
-vi.mock('../../src/main/api', () => ({
-  default: {
-    dbGet: vi.fn(() => null),
-    launchPlugin: vi.fn()
-  }
-}))
-
 vi.mock('../../src/main/api/shared/database', () => ({
   default: {
     dbGet: mocks.dbGet,
@@ -199,6 +192,14 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
   default: {
     hasDetachedWindows: vi.fn(() => false)
   }
+}))
+
+vi.mock('../../src/main/core/floatingBallManager', () => ({
+  default: { isEnabled: vi.fn(() => false) }
+}))
+
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForHiddenHost: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/superPanelManager', () => ({

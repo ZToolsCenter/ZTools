@@ -8,8 +8,8 @@ import {
   WebContentsView
 } from 'electron'
 import type { FloatingPopoverAlign, FloatingPopoverAnchor } from '@shared/floatingPopover'
+import type { WindowBackground } from '@shared/windowBackground'
 import databaseAPI from '../api/shared/database'
-import { getCurrentWindowBackground } from '../appMain'
 import { getPreloadPath, getRendererPath } from './appBundlePath'
 import {
   attachHostWindowAppearance,
@@ -255,18 +255,20 @@ export async function loadFloatingOverlayWindow(win: BrowserWindow): Promise<voi
 /**
  * 读取并同步浮层打开时的原生与渲染外观。
  * @param win 等待显示的浮层窗口。
+ * @param getWindowBackground 获取宿主当前背景色的回调，包含正在进行的预览。
  * @param liveColors 尚在运行时预览的主题色，未设置时读已保存配置。
  * @returns 浮层渲染进程所需的当前外观。
  */
 export function getFloatingOverlayAppearance(
   win: BrowserWindow,
+  getWindowBackground: () => Partial<WindowBackground>,
   liveColors?: FloatingOverlayColors
 ): {
   isDark: boolean
   primaryColor?: string
   customColor?: string
   material: ReturnType<typeof getHostWindowMaterial>
-  windowBackground: ReturnType<typeof getCurrentWindowBackground>
+  windowBackground: Partial<WindowBackground>
 } {
   // 先刷新原生材质，再读取实际材质和当前背景预览状态。
   const settings = databaseAPI.dbGet('settings-general')
@@ -277,7 +279,7 @@ export function getFloatingOverlayAppearance(
     primaryColor: colors?.primaryColor,
     customColor: colors?.customColor,
     material: getHostWindowMaterial(win),
-    windowBackground: getCurrentWindowBackground()
+    windowBackground: getWindowBackground()
   }
 }
 

@@ -152,10 +152,6 @@ vi.mock('electron', () => ({
   }
 }))
 
-vi.mock('../../src/main/api', () => ({
-  default: { bindRecreatedMainWindow: mocks.bindRecreatedMainWindow }
-}))
-
 vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: mocks.dbGet } }))
 vi.mock('../../src/main/core/dndManager.js', () => ({
   default: { shouldIgnoreHotkeys: vi.fn(() => false) }
@@ -164,6 +160,12 @@ vi.mock('../../src/main/core/doubleTapManager.js', () => ({
   default: { register: mocks.registerDoubleTap }
 }))
 vi.mock('../../src/main/core/detachedWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/core/floatingBallManager', () => ({
+  default: { isEnabled: vi.fn(() => false) }
+}))
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForHiddenHost: vi.fn() }
+}))
 vi.mock('../../src/main/core/globalInputManager.js', () => ({
   default: { on: mocks.globalInputOn, acquire: vi.fn() }
 }))
@@ -221,11 +223,17 @@ type TestWindowManager = Omit<
 }
 
 /**
- * 重新加载单例并暴露两个快捷键入口，不绑定显示选项或内部计时器。
+ * 重新加载单例并绑定测试使用的窗口宿主接口。
  * @returns 当前用例独享的窗口管理器。
  */
 async function loadWindowManager(): Promise<TestWindowManager> {
   const { default: manager } = await import('../../src/main/managers/windowManager')
+  // 通过生产装配接口观察休眠后的重绑定。
+  manager.setHost({
+    bindRecreatedMainWindow: mocks.bindRecreatedMainWindow,
+    launchPlugin: vi.fn(),
+    handleGlobalShortcutTrigger: vi.fn()
+  })
   return manager as unknown as TestWindowManager
 }
 

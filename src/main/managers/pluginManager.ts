@@ -1,5 +1,5 @@
 import { MainWindowClient, type MainWindowSource } from '../common/mainWindowClient'
-import { session, shell, WebContents, WebContentsView } from 'electron'
+import { session, WebContents, WebContentsView } from 'electron'
 import fsSync from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
@@ -8,8 +8,9 @@ import hideWindowHtml from '../../../resources/hideWindow.html?asset'
 import mainPreload from '../../../resources/preload.js?asset'
 import { ensurePluginSessionPreload } from '../core/pluginSessionPreload'
 import { invalidatePluginManifest } from '../core/pluginManifestCache'
-import api from '../api'
+import { registerExternalLinkInterceptor } from '../core/pluginExternalLinks'
 import { WINDOW_DEFAULT_HEIGHT, WINDOW_WIDTH } from '../common/constants'
+import type { PluginLaunchOptions } from '../common/pluginLaunch'
 import { STANDARD_MAIN_WINDOW_HEADER_HEIGHT } from '../../shared/mainWindowLayout'
 import detachedWindowManager, {
   DETACHED_TITLEBAR_HEIGHT,
@@ -44,7 +45,6 @@ import {
 } from '../core/pluginViewReadiness'
 import devToolsShortcut, { getDevToolsMode } from '../utils/devToolsShortcut'
 import { clearWebContentsHover } from '../utils/windowHover'
-import windowManager from './windowManager'
 import {
   getDetachedWindowSizeKey,
   getPluginDataPrefix,
@@ -65,47 +65,6 @@ const PLUGIN_LAUNCH_READY_TIMEOUT_MS = 15000
 const PLUGIN_MAIN_PUSH_READY_TIMEOUT_MS = 5000
 const HEADLESS_FEATURE_TIMEOUT_MS = 30000
 const IDLE_CLOSE_RETRY_MS = 1000
-
-/**
- * 为插件视图注册外部链接拦截器
- * 同源 http/https 导航保留在插件内部，跨源链接使用系统默认浏览器打开，避免开发中插件热更新导致错误地在浏览器打开
- */
-export function registerExternalLinkInterceptor(webContents: WebContents): void {
-  const isHttpUrl = (url: string): boolean =>
-    url.startsWith('http://') || url.startsWith('https://')
-
-  const isSameHttpOrigin = (currentUrl: string, targetUrl: string): boolean => {
-    if (!isHttpUrl(currentUrl) || !isHttpUrl(targetUrl)) return false
-
-    try {
-      return new URL(currentUrl).origin === new URL(targetUrl).origin
-    } catch {
-      return false
-    }
-  }
-
-  // 拦截插件内部的页面跳转（如 <a href="..."> 点击）
-  webContents.on('will-navigate', (event, url) => {
-    const currentUrl = webContents.getURL()
-    if (isHttpUrl(url) && !isSameHttpOrigin(currentUrl, url)) {
-      event.preventDefault()
-      console.log('[Plugin] 拦截跨源页面跳转，使用默认浏览器打开:', {
-        from: currentUrl,
-        to: url
-      })
-      shell.openExternal(url)
-    }
-  })
-
-  // 拦截 target="_blank" 或 window.open 打开的链接，统一交给系统默认浏览器
-  webContents.setWindowOpenHandler(({ url }) => {
-    if (isHttpUrl(url)) {
-      console.log('[Plugin] 拦截新窗口打开，使用默认浏览器打开:', url)
-      shell.openExternal(url)
-    }
-    return { action: 'deny' }
-  })
-}
 
 interface PluginViewInfo {
   path: string
@@ -148,15 +107,40 @@ export interface PluginUpgradeRelaunchContext {
   detachedSnapshot?: DetachedPluginUpgradeSnapshot
 }
 
+interface PluginManagerHost {
+  mainWindow: {
+    getMainWindowHeaderHeight(): number
+    notifyBackToSearch(): void
+    updateFocusTarget(target: 'plugin'): void
+    hideWindow(): void
+  }
+  getLaunchParam(pluginPath: string): any
+  launchPlugin(options: PluginLaunchOptions): Promise<{ success: boolean; error?: string }>
+  resizeWindow(height: number): void
+}
+
 export class PluginManager extends MainWindowClient {
+  private host!: PluginManagerHost
+
+  /**
+   * 绑定插件视图需要的主窗操作和指令启动入口。
+   * @param host 主进程入口提供的主窗口与指令接口。
+   * @returns 无返回值。
+   */
+  public setHost(host: PluginManagerHost): void {
+    this.host = host
+  }
+
   // ==================== 插件配置/视图创建辅助方法 ====================
 
   /**
-   * 从数据库查询插件信息
+   * 从设备插件列表查询指定路径的插件。
+   * @param pluginPath 插件物理路径。
+   * @returns 插件记录，无法读取时为 null。
    */
   private fetchPluginInfoFromDB(pluginPath: string): any {
     try {
-      const plugins = api.dbGet('plugins')
+      const plugins = databaseAPI.dbGet('plugins')
       if (plugins && Array.isArray(plugins)) {
         return plugins.find((p: any) => p.path === pluginPath) || null
       }
@@ -467,7 +451,7 @@ export class PluginManager extends MainWindowClient {
   ): boolean {
     const lastState = this.pluginLastEnterState.get(pluginPath)
     if (!lastState) return false
-    const snapshot = input || api.getLaunchParam(pluginPath)
+    const snapshot = input || this.host.getLaunchParam(pluginPath)
     // 动态结果携带新的输入或选项，即使功能相同也必须触发进入事件。
     if (snapshot?.from === 'main' || snapshot?.option !== undefined) return false
     const currentCmdType = snapshot?.type || 'text'
@@ -533,7 +517,7 @@ export class PluginManager extends MainWindowClient {
     source: 'main-window' | 'detached-window' | 'launch-precheck',
     enterParam?: PluginEnterPayload
   ): boolean {
-    const launchSnapshot = structuredClone(enterParam ?? api.getLaunchParam(pluginPath))
+    const launchSnapshot = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
     if (this.isPluginMultiOpenAllowed(pluginPath)) {
       return false
     }
@@ -608,7 +592,7 @@ export class PluginManager extends MainWindowClient {
     launchMode?: PluginMainWindowLaunchState['mode']
   ): Promise<void> {
     if (!this.mainWindow) return
-    const payload = structuredClone(enterParam ?? api.getLaunchParam(pluginPath))
+    const payload = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
     const mode = launchMode ?? this.getMainWindowLaunchState(pluginPath, featureCode, payload).mode
 
     // 聚焦已有独立窗口不改变主窗口的视图或待完成请求。
@@ -651,7 +635,7 @@ export class PluginManager extends MainWindowClient {
 
       // 已就绪的缓存直接恢复；冷加载时各平台统一使用顶部栏高度加 1 DIP 的占位。
       if (!this.pluginView && !cached?.loading.isReady) {
-        api.resizeWindow(windowManager.getMainWindowHeaderHeight() + 1)
+        this.host.resizeWindow(this.host.mainWindow.getMainWindowHeaderHeight() + 1)
       }
       this.reloadStalledPluginView(cached)
 
@@ -703,7 +687,7 @@ export class PluginManager extends MainWindowClient {
     // 旧请求失败不得隐藏后来启动的插件，也不得清除其占位状态。
     if (this.activeLaunch !== request) return
     this.hidePluginView()
-    windowManager.notifyBackToSearch()
+    this.host.mainWindow.notifyBackToSearch()
   }
 
   /**
@@ -778,7 +762,7 @@ export class PluginManager extends MainWindowClient {
     })
 
     view.webContents.on('focus', () => {
-      windowManager.updateFocusTarget('plugin')
+      this.host.mainWindow.updateFocusTarget('plugin')
       if (!view.webContents.isDestroyed()) {
         devToolsShortcut.register(view.webContents, () => {
           void this.togglePluginDevTools(view.webContents, pluginPath)
@@ -838,7 +822,7 @@ export class PluginManager extends MainWindowClient {
 
       if (this.pluginView === view || this.activeLaunch?.pluginPath === pluginPath) {
         this.hidePluginView()
-        windowManager.notifyBackToSearch()
+        this.host.mainWindow.notifyBackToSearch()
         console.log('[Plugin] 插件崩溃，已返回搜索页面')
       }
 
@@ -915,7 +899,7 @@ export class PluginManager extends MainWindowClient {
    */
   private handlePluginViewExit(plugin: PluginViewInfo): void {
     try {
-      const data = api.dbGet('out-kill-plugin')
+      const data = databaseAPI.dbGet('out-kill-plugin')
       if (
         Array.isArray(data) &&
         data.includes(plugin.name) &&
@@ -1024,7 +1008,7 @@ export class PluginManager extends MainWindowClient {
       idle.timer.unref()
       return
     }
-    if (this.killPlugin(plugin.path) && isCurrent) windowManager.notifyBackToSearch()
+    if (this.killPlugin(plugin.path) && isCurrent) this.host.mainWindow.notifyBackToSearch()
   }
 
   /**
@@ -1083,8 +1067,8 @@ export class PluginManager extends MainWindowClient {
         pluginName,
         pluginPath,
         featureCode: lastEnterState?.featureCode || '',
-        cmdType: lastEnterState?.cmdType || api.getLaunchParam(pluginPath)?.type || 'text',
-        param: api.getLaunchParam(pluginPath) || {},
+        cmdType: lastEnterState?.cmdType || this.host.getLaunchParam(pluginPath)?.type || 'text',
+        param: this.host.getLaunchParam(pluginPath) || {},
         height: detachedSnapshot.viewHeight,
         detachedSnapshot
       }
@@ -1114,8 +1098,8 @@ export class PluginManager extends MainWindowClient {
       pluginPath,
       featureCode: lastEnterState?.featureCode || '',
       cmdName: cached?.cmdName,
-      cmdType: lastEnterState?.cmdType || api.getLaunchParam(pluginPath)?.type || 'text',
-      param: api.getLaunchParam(pluginPath) || {},
+      cmdType: lastEnterState?.cmdType || this.host.getLaunchParam(pluginPath)?.type || 'text',
+      param: this.host.getLaunchParam(pluginPath) || {},
       height
     }
 
@@ -1167,7 +1151,7 @@ export class PluginManager extends MainWindowClient {
     }
 
     // 旧视图已被安装器销毁时，从当前注册路径创建新版本视图。
-    return await api.launchPlugin({
+    return await this.host.launchPlugin({
       path: pluginPath,
       type: 'plugin',
       featureCode: context.featureCode || undefined,
@@ -1544,7 +1528,7 @@ export class PluginManager extends MainWindowClient {
     const success = this.killPlugin(pluginPath)
 
     if (success && this.mainWindow) {
-      windowManager.notifyBackToSearch()
+      this.host.mainWindow.notifyBackToSearch()
       // 主窗口获取焦点
       this.mainWindow.webContents.focus()
       console.log('[Plugin] 已终止插件并返回搜索页面')
@@ -1670,15 +1654,15 @@ export class PluginManager extends MainWindowClient {
     console.log('[Plugin] 设置插件高度:', height)
 
     // 顶部栏高度由当前紧凑模式统一决定。
-    const mainContentHeight = windowManager.getMainWindowHeaderHeight()
+    const mainContentHeight = this.host.mainWindow.getMainWindowHeaderHeight()
     // 计算总窗口高度
     const totalHeight = height + mainContentHeight
 
     // 使用固定宽度常量，避免多显示器 DPI 缩放导致 getSize() 返回被缩放的值
     const width = WINDOW_WIDTH
 
-    // 通过 api.resizeWindow 调整主窗口大小
-    api.resizeWindow(totalHeight)
+    // 交给窗口 API 处理主窗高度限制和布局事件。
+    this.host.resizeWindow(totalHeight)
 
     // 调整插件视图大小
     this.pluginView.setBounds({
@@ -1737,7 +1721,7 @@ export class PluginManager extends MainWindowClient {
   public updatePluginViewBounds(width: number, height: number): void {
     if (!this.pluginView) return
 
-    const mainContentHeight = windowManager.getMainWindowHeaderHeight()
+    const mainContentHeight = this.host.mainWindow.getMainWindowHeaderHeight()
     const viewHeight = height - mainContentHeight
 
     if (viewHeight > 0) {
@@ -2138,13 +2122,13 @@ export class PluginManager extends MainWindowClient {
     if (settings.hideMainWindowOnPluginEsc === true) {
       // 隐藏流程会按已强制为 immediately 的自动返回配置在后台退出插件。
       console.log('[Plugin] 插件按下 ESC，直接隐藏主窗口')
-      windowManager.hideWindow()
+      this.host.mainWindow.hideWindow()
       return
     }
 
     console.log('[Plugin] 插件按下 ESC 键 (Main Process)，返回搜索页面')
     this.hidePluginView()
-    windowManager.notifyBackToSearch()
+    this.host.mainWindow.notifyBackToSearch()
     // 主窗口获取焦点
     this.mainWindow?.webContents.focus()
   }
@@ -2184,7 +2168,7 @@ export class PluginManager extends MainWindowClient {
    */
   private getStoredDetachedSize(pluginName: string): { width: number; height: number } | null {
     try {
-      const sizes = api.dbGet('detached-window-sizes')
+      const sizes = databaseAPI.dbGet('detached-window-sizes')
       const sizeKey = getDetachedWindowSizeKey(pluginName)
       if (sizes && typeof sizes === 'object' && !Array.isArray(sizes) && sizes[sizeKey]) {
         const rawSize = sizes[sizeKey]
@@ -2218,7 +2202,7 @@ export class PluginManager extends MainWindowClient {
     featureCode: string,
     enterParam?: PluginEnterPayload
   ): Promise<{ success: boolean; error?: string }> {
-    const launchSnapshot = structuredClone(enterParam ?? api.getLaunchParam(pluginPath))
+    const launchSnapshot = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
     try {
       console.log('[Plugin] 直接在独立窗口中创建插件:', { pluginPath, featureCode })
 
@@ -2412,7 +2396,7 @@ export class PluginManager extends MainWindowClient {
 
       // 通知渲染进程插件已关闭
       this.mainWindow.webContents.send('plugin-closed')
-      windowManager.notifyBackToSearch()
+      this.host.mainWindow.notifyBackToSearch()
 
       // 清空当前引用
       this.pluginView = null

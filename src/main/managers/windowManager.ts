@@ -15,7 +15,6 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import trayIcon from '../../../resources/icons/trayTemplate@2x.png?asset'
 import windowsIcon from '../../../resources/icons/windows-icon.png?asset'
 
-import api from '../api'
 import databaseAPI from '../api/shared/database'
 import floatingBallManager from '../core/floatingBallManager'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
@@ -54,6 +53,7 @@ import type { GlassContextMenuItem } from '@shared/contextMenu'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
 import { HiddenWindowSleep } from '../common/hiddenWindowSleep'
+import type { PluginLaunchOptions } from '../common/pluginLaunch'
 
 const WINDOW_BLUR_DRAG_INPUT_CONSUMER = 'window-blur-drag'
 // 主窗口隐藏后等待多久释放模糊背景：等应用内部切到超级面板之类的后续唤出。
@@ -96,11 +96,18 @@ interface AppShortcutLaunchContext {
   pastedText: string | null
 }
 
+interface WindowManagerHost {
+  bindRecreatedMainWindow(window: BrowserWindow): void
+  launchPlugin(options: PluginLaunchOptions): Promise<{ success: boolean; error?: string }>
+  handleGlobalShortcutTrigger(target: string, context: AppShortcutLaunchContext): Promise<void>
+}
+
 /**
  * 窗口管理器
  * 负责主窗口的创建、显示/隐藏、快捷键注册等
  */
 class WindowManager {
+  private host!: WindowManagerHost
   private mainWindow: BrowserWindow | null = null
   private mainWindowLayoutHeight: number | undefined
   private readonly sleep = new HiddenWindowSleep(() => this.destroyHiddenMainWindow())
@@ -180,6 +187,15 @@ class WindowManager {
     pastedImage: null,
     pastedFiles: null,
     pastedText: null
+  }
+
+  /**
+   * 绑定主窗口重建和指令启动所需的服务。
+   * @param host 主进程入口提供的窗口重绑定与启动接口。
+   * @returns 无返回值。
+   */
+  public setHost(host: WindowManagerHost): void {
+    this.host = host
   }
 
   /**
@@ -578,7 +594,8 @@ class WindowManager {
     let win: BrowserWindow
     try {
       win = this.createWindow()
-      api.bindRecreatedMainWindow(win)
+      // 为重建的渲染页恢复指令和窗口事件。
+      this.host.bindRecreatedMainWindow(win)
     } catch (error) {
       // 回滚部分创建的宿主，保留休眠状态供下一次唤醒重试。
       const incomplete = this.mainWindow
@@ -2197,7 +2214,7 @@ class WindowManager {
       console.log('[Window] 找到设置插件:', settingPlugin.path)
 
       // 使用统一的 launch 方法启动设置插件
-      const result = await api.launchPlugin({
+      const result = await this.host.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
         featureCode: 'main',
@@ -2245,7 +2262,7 @@ class WindowManager {
       }
 
       // 复用设置插件现有的市场详情跳转事件协议。
-      const result = await api.launchPlugin({
+      const result = await this.host.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
         featureCode: 'function.plugin-market-search',
@@ -2274,10 +2291,11 @@ class WindowManager {
   }
 
   /**
-   * 从数据库查找 setting 插件
+   * 从设备插件列表查找设置插件。
+   * @returns 设置插件记录，未安装时为 null。
    */
   private findSettingPlugin(): any {
-    const plugins: any = api.dbGet('plugins')
+    const plugins: any = databaseAPI.dbGet('plugins')
     if (!plugins || !Array.isArray(plugins)) {
       console.error('[Window] 未找到插件列表')
       return null
@@ -2326,7 +2344,7 @@ class WindowManager {
 
       // 启动设置插件，使用 install-plugin feature code
       // payload 传入文件路径数组（与 "type": "files" cmd 格式一致）
-      const result = await api.launchPlugin({
+      const result = await this.host.launchPlugin({
         path: settingPlugin.path,
         type: 'plugin',
         featureCode: 'function.install-plugin?router=PluginInstaller',
@@ -2440,12 +2458,14 @@ class WindowManager {
   }
 
   /**
-   * 处理应用快捷键触发
+   * 将应用快捷键及已捕获的输入交给统一指令服务。
+   * @param target 快捷键配置的目标指令。
+   * @returns 指令处理结束的 Promise。
    */
   private async handleAppShortcut(target: string): Promise<void> {
     try {
-      // 调用 API 管理器的全局快捷键处理方法
-      await api.handleGlobalShortcutTrigger(target, this.appShortcutLaunchContext)
+      // 两个入口共用启动逻辑，保留快捷键采集的输入。
+      await this.host.handleGlobalShortcutTrigger(target, this.appShortcutLaunchContext)
     } catch (error) {
       console.error('[Window] 处理应用快捷键失败:', error)
     }

@@ -39,8 +39,7 @@ import type {
   MenuBounds,
   ScreenPoint
 } from '@shared/contextMenu'
-import superPanelManager from './superPanelManager'
-import windowManager from '../managers/windowManager'
+import type { WindowBackground } from '@shared/windowBackground'
 import {
   clampBounds,
   createFloatingOverlayWindow,
@@ -226,7 +225,20 @@ function getPopoverWorkArea(anchor: FloatingPopoverAnchor): Rectangle {
   }).workArea
 }
 
+interface FloatingOverlayHost {
+  mainWindow: {
+    getMainWindow(): BrowserWindow | null
+    acquireBlurHideSuppression(): () => void
+    recheckBlurHideAfterFloatingOverlay(): void
+  }
+  superPanel: {
+    recheckBlurHideAfterFloatingOverlay(): void
+  }
+  getWindowBackground(): Partial<WindowBackground>
+}
+
 class FloatingOverlayWindowManager {
+  private host!: FloatingOverlayHost
   private windows: BrowserWindow[] = []
   private loaded: Promise<void>[] = []
   private warmupTimer?: ReturnType<typeof setTimeout>
@@ -240,6 +252,15 @@ class FloatingOverlayWindowManager {
   private blurTimer: ReturnType<typeof setTimeout> | null = null
   private blurRelease: { timer: ReturnType<typeof setTimeout>; release: () => void } | null = null
   private primaryColor?: FloatingOverlayColors
+
+  /**
+   * 绑定主窗口、超级面板和背景预览的宿主接口。
+   * @param host 随窗口重建仍可读取当前状态的宿主接口。
+   * @returns 无返回值。
+   */
+  public setHost(host: FloatingOverlayHost): void {
+    this.host = host
+  }
 
   /**
    * 注册菜单和组件浮层通信，忽略其他窗口及旧会话的消息。
@@ -505,7 +526,7 @@ class FloatingOverlayWindowManager {
     const { minWidth, maxWidth } = options ?? {}
     this.beginOverlay()
     // 在复用根窗口前匹配调用宿主材质，托盘菜单以主窗口为参考。
-    this.refreshWindowMaterial(host ?? windowManager.getMainWindow())
+    this.refreshWindowMaterial(host ?? this.host.mainWindow.getMainWindow())
     const id = ++this.requestId
     const result = new Promise<string | null>((resolve) => {
       /**
@@ -822,7 +843,7 @@ class FloatingOverlayWindowManager {
         sessionId: session.windowId,
         payload: session.payload,
         workArea: { width, height },
-        ...getFloatingOverlayAppearance(win, this.primaryColor)
+        ...getFloatingOverlayAppearance(win, this.host.getWindowBackground, this.primaryColor)
       }
       this.renderedSessionId = session.windowId
       win.webContents.send('floating-popover:window-open', data)
@@ -872,7 +893,7 @@ class FloatingOverlayWindowManager {
       // 根菜单和子菜单使用同一个宿主材质来源。
       const win =
         this.windows[depth] ??
-        this.createWindow(depth, pending.host ?? windowManager.getMainWindow())
+        this.createWindow(depth, pending.host ?? this.host.mainWindow.getMainWindow())
       if (submenu) this.notifySubmenuState(pending.levels[depth - 1], submenu.parentIndex)
       await this.loaded[depth]
       if (this.pending !== pending || pending.levels[depth] !== level || win.isDestroyed()) return
@@ -887,7 +908,7 @@ class FloatingOverlayWindowManager {
         minWidth: depth === 0 ? pending.minWidth : undefined,
         maxWidth: depth === 0 ? pending.maxWidth : undefined,
         role: depth === 0 ? pending.role : 'menu',
-        ...getFloatingOverlayAppearance(win, this.primaryColor),
+        ...getFloatingOverlayAppearance(win, this.host.getWindowBackground, this.primaryColor),
         focusFirst: level.focusFirst
       }
       if (depth === 0) this.renderedSessionId = undefined
@@ -1059,7 +1080,7 @@ class FloatingOverlayWindowManager {
         return
       }
       host?.removeListener('blur', pending.onHostBlurBeforeReady)
-      pending.releaseBlurProtection = windowManager.acquireBlurHideSuppression()
+      pending.releaseBlurProtection = this.host.mainWindow.acquireBlurHideSuppression()
     }
     clearTimeout(level.readyTimer)
     level.positioned = true
@@ -1106,7 +1127,7 @@ class FloatingOverlayWindowManager {
       return
     }
     host.removeListener('blur', session.onHostBlurBeforeReady)
-    session.releaseBlurProtection = windowManager.acquireBlurHideSuppression()
+    session.releaseBlurProtection = this.host.mainWindow.acquireBlurHideSuppression()
     clearTimeout(session.readyTimer)
     session.positioned = true
     win.show()
@@ -1351,8 +1372,9 @@ class FloatingOverlayWindowManager {
       this.blurRelease = null
       release()
       if (recheck) {
-        windowManager.recheckBlurHideAfterFloatingOverlay()
-        superPanelManager.recheckBlurHideAfterFloatingOverlay()
+        // 释放令牌后再依次检查两个宿主的失焦隐藏条件。
+        this.host.mainWindow.recheckBlurHideAfterFloatingOverlay()
+        this.host.superPanel.recheckBlurHideAfterFloatingOverlay()
       }
     }, 50)
     this.blurRelease = { timer, release }

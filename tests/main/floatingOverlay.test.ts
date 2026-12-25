@@ -5,7 +5,6 @@ import type { FloatingPopoverOpenRequest, FloatingPopoverWindowOpen } from '@sha
 import type { ContextMenuOpen } from '@shared/contextMenu'
 import manager from '../../src/main/core/floatingOverlayWindowManager'
 import { WindowManager as NativeWindowManager } from '../../src/main/core/native/index.js'
-import windowManager from '../../src/main/managers/windowManager'
 import {
   clampBounds,
   FloatingOverlayBlurSuppression,
@@ -127,7 +126,6 @@ vi.mock('electron', async () => {
 })
 
 vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: () => null } }))
-vi.mock('../../src/main/appMain', () => ({ getCurrentWindowBackground: () => ({}) }))
 vi.mock('../../src/main/core/native/index.js', () => ({
   WindowManager: {
     hideNativeWindowForScreenshot: vi.fn()
@@ -146,16 +144,16 @@ vi.mock('../../src/main/utils/windowMaterial', async (importOriginal) => ({
   syncHostWindowAppearanceBeforeShow: vi.fn(),
   syncWindowsHostWindowMaterial: vi.fn()
 }))
-vi.mock('../../src/main/core/superPanelManager', () => ({
-  default: { recheckBlurHideAfterFloatingOverlay: vi.fn() }
-}))
-vi.mock('../../src/main/managers/windowManager', () => ({
-  default: {
-    acquireBlurHideSuppression: vi.fn(() => vi.fn()),
-    getMainWindow: vi.fn(() => null),
-    recheckBlurHideAfterFloatingOverlay: vi.fn()
-  }
-}))
+const windowManager = {
+  acquireBlurHideSuppression: vi.fn(() => vi.fn()),
+  getMainWindow: vi.fn<() => BrowserWindow | null>(() => null),
+  recheckBlurHideAfterFloatingOverlay: vi.fn()
+}
+manager.setHost({
+  mainWindow: windowManager,
+  superPanel: { recheckBlurHideAfterFloatingOverlay: vi.fn() },
+  getWindowBackground: vi.fn(() => ({}))
+})
 
 const workArea = { x: -600, y: 20, width: 600, height: 400 }
 const anchor = { left: -400, top: 80, right: -360, bottom: 100 }
