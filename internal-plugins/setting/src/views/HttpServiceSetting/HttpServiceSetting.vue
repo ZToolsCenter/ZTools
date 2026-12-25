@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
-import { ZBadge, ZButton, ZInput, ZPageShell, ZSettingGroup, ZSettingRow, ZSwitch } from '@ui'
+import {
+  ZBadge,
+  ZButton,
+  ZInput,
+  ZJsonViewer,
+  ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSwitch
+} from '@ui'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
@@ -15,7 +24,7 @@ const running = ref(false)
 
 const serviceAddress = computed(() => `http://127.0.0.1:${port.value}`)
 
-const responseExample = JSON.stringify({ code: 0, message: '操作成功' }, null, 2)
+const responseExample = { code: 0, message: '操作成功' }
 
 interface ApiEndpoint {
   method: 'GET' | 'POST'
@@ -298,18 +307,11 @@ onMounted(() => {
         <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
           {{ item.desc }}
         </p>
-        <pre
-          v-if="item.body"
-          class="mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 font-mono text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-[var(--z-fg)] select-text"
-          >{{ JSON.stringify(item.body, null, 2) }}</pre
-        >
+        <ZJsonViewer v-if="item.body" :data="item.body" :deep="3" compact class="mt-2.5" />
       </div>
 
       <ZSettingRow label="统一返回格式" vertical>
-        <pre
-          class="m-0 w-full rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 font-mono text-[12px] leading-[1.55] text-[var(--z-fg)] select-text"
-          >{{ responseExample }}</pre
-        >
+        <ZJsonViewer :data="responseExample" :deep="3" compact class="w-full" />
       </ZSettingRow>
     </ZSettingGroup>
   </ZPageShell>

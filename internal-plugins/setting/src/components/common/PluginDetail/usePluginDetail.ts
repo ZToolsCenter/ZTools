@@ -378,15 +378,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
-  function formatJsonData(data: any): string {
-    if (!data) return ''
-    try {
-      return JSON.stringify(data, null, 2)
-    } catch {
-      return String(data)
-    }
-  }
-
   function formatDate(dateStr?: string): string {
     if (!dateStr) return ''
     try {
@@ -571,7 +562,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     handleUninstall,
 
     // 工具
-    formatJsonData,
     formatDate,
     formatSize,
     openHomepage

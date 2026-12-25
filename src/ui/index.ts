@@ -53,6 +53,7 @@ export {
   type ZIconBoxTone
 } from './components/ZIconBox.vue'
 export { default as ZInput, type ZInputSize } from './components/ZInput.vue'
+export { default as ZJsonViewer } from './components/ZJsonViewer.vue'
 export { default as ZKbd } from './components/ZKbd.vue'
 export {
   default as ZMultiSelect,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
-import { ZBadge, ZButton, ZCollapsible, ZIcon } from '@ui'
+import { ZBadge, ZButton, ZCollapsible, ZIcon, ZJsonViewer } from '@ui'
 import { computed, ref } from 'vue'
 import { BaseDialog } from '../BaseDialog'
 
@@ -215,10 +215,7 @@ async function copyRule(): Promise<void> {
             <span>原始配置</span>
           </ZButton>
         </template>
-        <pre
-          class="m-0 max-h-[180px] overflow-auto rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] p-3 font-mono text-[12px] leading-[1.6] text-[var(--z-fg)] select-text"
-          >{{ rawJson }}</pre
-        >
+        <ZJsonViewer :data="command" :deep="3" max-height="220px" :virtual-height="200" />
       </ZCollapsible>
     </div>
 

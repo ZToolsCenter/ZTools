@@ -4,7 +4,6 @@
     class="scrollable-content max-h-[541px] overflow-x-hidden overflow-y-auto rounded-none px-0 pt-0 select-none"
     :class="navigationGrid.length > 0 ? 'pb-0.5' : 'pb-0'"
     @click="handleContainerClick"
-    @scroll="scrollPosition = ($event.target as HTMLElement).scrollTop"
   >
     <!-- 聚合模式 -->
     <AggregateView
@@ -46,10 +45,11 @@
     <!-- 列表模式 -->
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
+        ref="verticalListRef"
         :apps="allListModeResults"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
-        :scroll-top="scrollPosition"
+        :scroll-element="scrollContainerRef"
         @select="handleSelectApp"
         @contextmenu="(app, event) => handleAppContextMenu(app, 'search', event)"
       />
@@ -136,7 +136,7 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 
 // 内部状态
 const scrollContainerRef = ref<HTMLElement>()
-const scrollPosition = ref(0)
+const verticalListRef = ref<{ scrollToIndex: (index: number) => void } | null>(null)
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
 let contextMenuRequestId = 0
 const showGlassContextMenu = (window.ztools as Partial<GlassContextMenuBridge> | undefined)
@@ -348,7 +348,7 @@ watch(
 )
 
 /**
- * 滚动到键盘选中项，虚拟列表使用行高定位未挂载的项目。
+ * 滚动到键盘选中项，列表模式委托虚拟列表 scrollToIndex 定位未挂载项目。
  * @returns 无返回值
  */
 function scrollToSelectedItem(): void {
@@ -357,12 +357,8 @@ function scrollToSelectedItem(): void {
     return
   }
   if (searchMode.value === 'list') {
-    // 虚拟列表中目标可能尚未挂载，使用固定行高定位后再由页面渲染它。
-    const top = listModeSelectedIndex.value * 54
-    if (top < container.scrollTop) container.scrollTop = top
-    else if (top + 54 > container.scrollTop + container.clientHeight)
-      container.scrollTop = top + 54 - container.clientHeight
-    scrollPosition.value = container.scrollTop
+    // 列表模式由 @tanstack/vue-virtual 统一计算虚拟偏移并滚入视口。
+    verticalListRef.value?.scrollToIndex(listModeSelectedIndex.value)
     return
   }
 

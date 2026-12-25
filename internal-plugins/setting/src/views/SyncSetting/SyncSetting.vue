@@ -20,6 +20,12 @@ import { useToast, DetailPanel } from '@/components'
 import { ONLINE_SYNC_SERVER_URL } from '@/composables/useZToolsAccount'
 import { normalizeSyncServerUrl } from '@shared/syncServerUrl'
 import OfficialSyncSubscription from './OfficialSyncSubscription.vue'
+import ConflictDiffView from './ConflictDiffView.vue'
+import {
+  buildJsonSideBySideDiff,
+  formatConflictDiffSummary,
+  type ConflictDiffResult
+} from './conflictDiff'
 
 const { success, error, warning, confirm } = useToast()
 type DeploymentMode = 'official' | 'private'
@@ -84,7 +90,7 @@ const conflictDetail = ref<{
   winner: any
   conflicts: any[]
 } | null>(null)
-let conflictDiffCache = new WeakMap<object, ConflictDiffView>()
+let conflictDiffCache = new WeakMap<object, ConflictDiffResult>()
 
 // 状态映射
 const stateLabels: Record<string, string> = {
@@ -544,170 +550,17 @@ async function handleResolveConflict(
   }
 }
 
-function isPlainObject(value: unknown): value is Record<string, any> {
-  return Object.prototype.toString.call(value) === '[object Object]'
-}
-
-function sortForDisplay(value: any): any {
-  if (Array.isArray(value)) {
-    return value.map((item) => sortForDisplay(item))
-  }
-
-  if (isPlainObject(value)) {
-    return Object.keys(value)
-      .sort()
-      .reduce<Record<string, any>>((out, key) => {
-        out[key] = sortForDisplay(value[key])
-        return out
-      }, {})
-  }
-
-  return value
-}
-
-function stringifyForDiff(value: any): string {
-  return JSON.stringify(sortForDisplay(value), null, 2)
-}
-
-type DiffLineType = 'equal' | 'changed' | 'added' | 'removed' | 'empty'
-
-interface DiffSideLine {
-  lineNo: number | null
-  text: string
-  type: DiffLineType
-}
-
-interface DiffRow {
-  left: DiffSideLine
-  right: DiffSideLine
-}
-
-interface ConflictDiffView {
-  rows: DiffRow[]
-  changed: number
-  added: number
-  removed: number
-}
-
-function createDiffSideLine(lineNo: number | null, text: string, type: DiffLineType): DiffSideLine {
-  return { lineNo, text, type }
-}
-
-function splitDiffLines(value: any): string[] {
-  return stringifyForDiff(value).split('\n')
-}
-
-function alignChangedBlocks(leftBlock: string[], rightBlock: string[], rows: DiffRow[]): void {
-  const max = Math.max(leftBlock.length, rightBlock.length)
-  for (let index = 0; index < max; index += 1) {
-    const leftText = leftBlock[index]
-    const rightText = rightBlock[index]
-    if (leftText !== undefined && rightText !== undefined) {
-      rows.push({
-        left: createDiffSideLine(null, leftText, 'changed'),
-        right: createDiffSideLine(null, rightText, 'changed')
-      })
-    } else if (leftText !== undefined) {
-      rows.push({
-        left: createDiffSideLine(null, leftText, 'removed'),
-        right: createDiffSideLine(null, '', 'empty')
-      })
-    } else if (rightText !== undefined) {
-      rows.push({
-        left: createDiffSideLine(null, '', 'empty'),
-        right: createDiffSideLine(null, rightText, 'added')
-      })
-    }
-  }
-}
-
-function numberDiffRows(rows: DiffRow[]): DiffRow[] {
-  let leftLineNo = 1
-  let rightLineNo = 1
-  return rows.map((row) => {
-    const left = { ...row.left }
-    const right = { ...row.right }
-    if (left.type !== 'empty') {
-      left.lineNo = leftLineNo
-      leftLineNo += 1
-    }
-    if (right.type !== 'empty') {
-      right.lineNo = rightLineNo
-      rightLineNo += 1
-    }
-    return { left, right }
-  })
-}
-
-function buildJsonSideBySideDiff(winner: any, loser: any): ConflictDiffView {
-  const leftLines = splitDiffLines(winner)
-  const rightLines = splitDiffLines(loser)
-  const leftLength = leftLines.length
-  const rightLength = rightLines.length
-  const lcs: number[][] = Array.from({ length: leftLength + 1 }, () =>
-    Array(rightLength + 1).fill(0)
-  )
-
-  for (let i = leftLength - 1; i >= 0; i -= 1) {
-    for (let j = rightLength - 1; j >= 0; j -= 1) {
-      if (leftLines[i] === rightLines[j]) {
-        lcs[i][j] = lcs[i + 1][j + 1] + 1
-      } else {
-        lcs[i][j] = Math.max(lcs[i + 1][j], lcs[i][j + 1])
-      }
-    }
-  }
-
-  const rows: DiffRow[] = []
-  let i = 0
-  let j = 0
-  let leftBlock: string[] = []
-  let rightBlock: string[] = []
-
-  const flushBlocks = (): void => {
-    if (leftBlock.length === 0 && rightBlock.length === 0) return
-    alignChangedBlocks(leftBlock, rightBlock, rows)
-    leftBlock = []
-    rightBlock = []
-  }
-
-  while (i < leftLength || j < rightLength) {
-    if (i < leftLength && j < rightLength && leftLines[i] === rightLines[j]) {
-      flushBlocks()
-      rows.push({
-        left: createDiffSideLine(null, leftLines[i], 'equal'),
-        right: createDiffSideLine(null, rightLines[j], 'equal')
-      })
-      i += 1
-      j += 1
-      continue
-    }
-
-    if (j >= rightLength || (i < leftLength && lcs[i + 1][j] >= lcs[i][j + 1])) {
-      leftBlock.push(leftLines[i])
-      i += 1
-    } else {
-      rightBlock.push(rightLines[j])
-      j += 1
-    }
-  }
-  flushBlocks()
-
-  const numberedRows = numberDiffRows(rows)
-  return {
-    rows: numberedRows,
-    changed: numberedRows.filter(
-      (row) => row.left.type === 'changed' || row.right.type === 'changed'
-    ).length,
-    added: numberedRows.filter((row) => row.right.type === 'added').length,
-    removed: numberedRows.filter((row) => row.left.type === 'removed').length
-  }
-}
-
-function getConflictDiffView(conflict: any): ConflictDiffView {
+/**
+ * 读取或计算指定冲突分支与当前 winner 的并排 Diff 结果，并按冲突对象引用缓存。
+ *
+ * @param conflict 待对比的冲突分支文档对象。
+ * @returns 包含并排行数据与统计计数的对比结果。
+ */
+function getConflictDiffView(conflict: any): ConflictDiffResult {
   if (conflict && typeof conflict === 'object') {
     const cached = conflictDiffCache.get(conflict)
     if (cached) return cached
+    // 使用基于 jsdiff 的纯模块计算并缓存，避免模板重渲染反复执行 Diff。
     const next = buildJsonSideBySideDiff(conflictDetail.value?.winner, conflict)
     conflictDiffCache.set(conflict, next)
     return next
@@ -715,71 +568,14 @@ function getConflictDiffView(conflict: any): ConflictDiffView {
   return buildJsonSideBySideDiff(conflictDetail.value?.winner, conflict)
 }
 
-function getConflictDiffSummary(conflict: any): {
-  changed: number
-  added: number
-  removed: number
-} {
-  const diff = getConflictDiffView(conflict)
-  return {
-    changed: diff.changed,
-    added: diff.added,
-    removed: diff.removed
-  }
-}
-
-function shouldEmphasizeText(left: DiffSideLine, right: DiffSideLine): boolean {
-  return (
-    left.type === 'changed' && right.type === 'changed' && left.text.trim() !== right.text.trim()
-  )
-}
-
-function splitComparableLine(line: string): { prefix: string; value: string } {
-  const separatorIndex = line.indexOf(':')
-  if (separatorIndex === -1) {
-    return { prefix: '', value: line }
-  }
-  return {
-    prefix: line.slice(0, separatorIndex + 1),
-    value: line.slice(separatorIndex + 1)
-  }
-}
-
-function getInlineParts(
-  line: DiffSideLine,
-  peer: DiffSideLine
-): { prefix: string; value: string; changed: boolean } {
-  if (!shouldEmphasizeText(line, peer)) {
-    return { prefix: '', value: line.text, changed: false }
-  }
-  const current = splitComparableLine(line.text)
-  const other = splitComparableLine(peer.text)
-  if (current.prefix && current.prefix === other.prefix) {
-    return { prefix: current.prefix, value: current.value, changed: true }
-  }
-  return { prefix: '', value: line.text, changed: true }
-}
-
-function lineClass(line: DiffSideLine): string {
-  return `diff-line diff-line-${line.type}`
-}
-
-function sideLabel(type: DiffLineType): string {
-  switch (type) {
-    case 'added':
-      return '+'
-    case 'removed':
-      return '-'
-    case 'changed':
-      return '~'
-    default:
-      return ''
-  }
-}
-
+/**
+ * 生成冲突卡片头部展示的中文变更摘要。
+ *
+ * @param conflict 待汇总的冲突分支文档对象。
+ * @returns 形如“修改 X 行 · 新增 Y 行 · 删除 Z 行”的摘要文案。
+ */
 function summaryLabel(conflict: any): string {
-  const summary = getConflictDiffSummary(conflict)
-  return `修改 ${summary.changed} 行 · 新增 ${summary.added} 行 · 删除 ${summary.removed} 行`
+  return formatConflictDiffSummary(getConflictDiffView(conflict))
 }
 
 /**
@@ -1361,48 +1157,7 @@ onUnmounted(() => {
                   </ZButton>
                 </div>
 
-                <div class="side-by-side-diff">
-                  <div class="diff-pane-header">
-                    <div>Winner</div>
-                    <div>Conflict</div>
-                  </div>
-                  <div class="diff-body select-text">
-                    <div
-                      v-for="(row, rowIndex) in getConflictDiffView(item).rows"
-                      :key="`${item._rev || index}-${rowIndex}`"
-                      class="diff-row"
-                    >
-                      <div :class="lineClass(row.left)">
-                        <span class="diff-marker">{{ sideLabel(row.left.type) }}</span>
-                        <span class="diff-line-no">{{ row.left.lineNo || '' }}</span>
-                        <code>
-                          <template v-if="getInlineParts(row.left, row.right).prefix">
-                            {{ getInlineParts(row.left, row.right).prefix
-                            }}<mark>{{ getInlineParts(row.left, row.right).value }}</mark>
-                          </template>
-                          <template v-else-if="getInlineParts(row.left, row.right).changed">
-                            <mark>{{ getInlineParts(row.left, row.right).value }}</mark>
-                          </template>
-                          <template v-else>{{ row.left.text }}</template>
-                        </code>
-                      </div>
-                      <div :class="lineClass(row.right)">
-                        <span class="diff-marker">{{ sideLabel(row.right.type) }}</span>
-                        <span class="diff-line-no">{{ row.right.lineNo || '' }}</span>
-                        <code>
-                          <template v-if="getInlineParts(row.right, row.left).prefix">
-                            {{ getInlineParts(row.right, row.left).prefix
-                            }}<mark>{{ getInlineParts(row.right, row.left).value }}</mark>
-                          </template>
-                          <template v-else-if="getInlineParts(row.right, row.left).changed">
-                            <mark>{{ getInlineParts(row.right, row.left).value }}</mark>
-                          </template>
-                          <template v-else>{{ row.right.text }}</template>
-                        </code>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <ConflictDiffView :diff="getConflictDiffView(item)" />
               </ZCard>
             </div>
           </div>
@@ -1411,118 +1166,3 @@ onUnmounted(() => {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.side-by-side-diff {
-  --diff-pane-min-width: 520px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  border: 1px solid var(--z-card-border);
-  border-radius: 8px;
-  background: var(--z-control);
-}
-
-.diff-pane-header {
-  display: grid;
-  grid-template-columns: minmax(var(--diff-pane-min-width), 1fr) minmax(
-      var(--diff-pane-min-width),
-      1fr
-    );
-  min-width: calc(var(--diff-pane-min-width) * 2);
-  border-bottom: 1px solid var(--z-divider);
-  background: var(--z-surface);
-  color: var(--z-fg-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.diff-pane-header > div {
-  padding: 8px 12px;
-}
-
-.diff-pane-header > div:first-child {
-  border-right: 1px solid var(--z-divider);
-}
-
-.diff-body {
-  font-family: var(--z-font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.diff-row {
-  display: grid;
-  grid-template-columns: minmax(var(--diff-pane-min-width), 1fr) minmax(
-      var(--diff-pane-min-width),
-      1fr
-    );
-  min-width: calc(var(--diff-pane-min-width) * 2);
-}
-
-.diff-line {
-  display: grid;
-  grid-template-columns: 18px 42px minmax(0, 1fr);
-  min-height: 22px;
-  padding-right: 10px;
-  white-space: pre;
-}
-
-.diff-line:first-child {
-  border-right: 1px solid var(--z-divider);
-}
-
-.diff-marker,
-.diff-line-no {
-  user-select: none;
-  -webkit-user-select: none;
-  color: var(--z-fg-secondary);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.diff-marker {
-  padding-right: 4px;
-  font-weight: 700;
-}
-
-.diff-line-no {
-  padding-right: 8px;
-  opacity: 0.72;
-}
-
-.diff-line code {
-  overflow: visible;
-  color: var(--z-fg);
-  font-family: inherit;
-}
-
-.diff-line mark {
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--z-warning), transparent 70%);
-  color: inherit;
-}
-
-.diff-line-changed {
-  background: color-mix(in srgb, var(--z-warning), transparent 86%);
-}
-
-.diff-line-added {
-  background: color-mix(in srgb, var(--z-success), transparent 84%);
-}
-
-.diff-line-added .diff-marker {
-  color: var(--z-success);
-}
-
-.diff-line-removed {
-  background: color-mix(in srgb, var(--z-danger), transparent 86%);
-}
-
-.diff-line-removed .diff-marker {
-  color: var(--z-danger);
-}
-
-.diff-line-empty {
-  background: color-mix(in srgb, var(--z-fg-secondary), transparent 94%);
-}
-</style>

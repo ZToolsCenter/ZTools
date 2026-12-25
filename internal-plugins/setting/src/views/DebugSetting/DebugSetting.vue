@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import { useClipboard } from '@vueuse/core'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import {
   ZBadge,
@@ -13,7 +15,16 @@ import {
   type ZTabItem
 } from '@ui'
 import { Terminal } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComponentPublicInstance
+} from 'vue'
+import { useToast } from '@/components'
 
 interface LogEntry {
   id: number
@@ -24,6 +35,10 @@ interface LogEntry {
 }
 
 const MAX_LOGS = 5000
+const BOTTOM_SNAP_THRESHOLD = 30
+
+const { success, error } = useToast()
+const { copy, copied } = useClipboard({ legacy: true, copiedDuring: 1500 })
 
 const logContainer = ref<HTMLElement | null>(null)
 const enabled = ref(false)
@@ -32,6 +47,7 @@ const autoScroll = ref(true)
 const searchText = ref('')
 const allLogs = ref<LogEntry[]>([])
 const activeLevel = ref<'all' | 'error' | 'warn' | 'info' | 'debug' | 'verbose'>('all')
+let programmaticScrollToken = 0
 
 const levelOptions = [
   { key: 'all', label: 'ALL' },
@@ -112,35 +128,92 @@ const counts = computed(() => {
   return c
 })
 
-/** 处理新日志条目推送 */
-function handleLogEntries(entries: LogEntry[]): void {
-  if (paused.value) return
+const virtualizerOptions = computed(() => ({
+  count: filteredLogs.value.length,
+  getScrollElement: () => logContainer.value,
+  estimateSize: () => 28,
+  overscan: 16,
+  getItemKey: (index: number) => filteredLogs.value[index]?.id ?? index
+}))
 
-  allLogs.value.push(...entries)
+const rowVirtualizer = useVirtualizer(virtualizerOptions)
+const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
+const totalLogHeight = computed(() => rowVirtualizer.value.getTotalSize())
 
-  if (allLogs.value.length > MAX_LOGS) {
-    allLogs.value = allLogs.value.slice(-MAX_LOGS)
-  }
-
-  if (autoScroll.value) {
-    nextTick(() => {
-      const el = logContainer.value
-      if (el) el.scrollTop = el.scrollHeight
-    })
+/**
+ * 将已挂载的日志行 DOM 节点交给虚拟滚动器做动态测高，支持长日志自动换行。
+ *
+ * @param el Vue 模板 ref 回调传入的节点或组件实例。
+ * @returns 无返回值。
+ */
+function measureLogRow(el: Element | ComponentPublicInstance | null): void {
+  if (el instanceof HTMLElement) {
+    rowVirtualizer.value.measureElement(el)
   }
 }
 
-/** 用户切换开关 */
+/**
+ * 将虚拟日志列表平滑定位到底部，并在动态测高完成后修正最终滚动偏移。
+ *
+ * @returns 完成底端定位后结束的 Promise。
+ */
+async function snapToBottom(): Promise<void> {
+  const count = filteredLogs.value.length
+  if (count === 0) return
+
+  // 使用递增令牌标记程序触发的滚动，防止中途测高抖动误判为用户手动上滑。
+  const token = ++programmaticScrollToken
+  await nextTick()
+  if (token !== programmaticScrollToken) return
+
+  rowVirtualizer.value.scrollToIndex(count - 1, { align: 'end' })
+
+  // 末行若发生多行折行，需要在测高回写后的下一帧再次贴底。
+  requestAnimationFrame(() => {
+    if (token !== programmaticScrollToken) return
+    const el = logContainer.value
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+    requestAnimationFrame(() => {
+      if (token === programmaticScrollToken) {
+        programmaticScrollToken = 0
+      }
+    })
+  })
+}
+
+/**
+ * 处理主进程推送的新日志条目，裁剪至容量上限并在吸底开启时自动滚至底部。
+ *
+ * @param entries 新到达的日志条目数组。
+ * @returns 无返回值。
+ */
+function handleLogEntries(entries: LogEntry[]): void {
+  if (paused.value || entries.length === 0) return
+
+  // 追加新日志并保留最近 MAX_LOGS 条，控制内存与过滤耗时。
+  const nextLogs = allLogs.value.concat(entries)
+  allLogs.value = nextLogs.length > MAX_LOGS ? nextLogs.slice(-MAX_LOGS) : nextLogs
+
+  if (autoScroll.value) {
+    void snapToBottom()
+  }
+}
+
+/**
+ * 响应右上角实时日志开关切换，启停后端日志缓冲并同步订阅状态。
+ *
+ * @returns 启停操作与初始日志加载完成后结束的 Promise。
+ */
 async function handleToggle(): Promise<void> {
   if (enabled.value) {
     await window.ztools.internal.logEnable()
     const buffer = await window.ztools.internal.logGetBuffer()
     allLogs.value = buffer
     window.ztools.internal.onLogEntries(handleLogEntries)
-    nextTick(() => {
-      const el = logContainer.value
-      if (el) el.scrollTop = el.scrollHeight
-    })
+    autoScroll.value = true
+    await snapToBottom()
   } else {
     window.ztools.internal.offLogEntries(handleLogEntries)
     await window.ztools.internal.logDisable()
@@ -148,27 +221,73 @@ async function handleToggle(): Promise<void> {
   }
 }
 
+/**
+ * 清空当前缓冲日志列表。
+ *
+ * @returns 无返回值。
+ */
 function clearLogs(): void {
   allLogs.value = []
 }
 
+/**
+ * 切换实时日志接收暂停状态。
+ *
+ * @returns 无返回值。
+ */
 function togglePause(): void {
   paused.value = !paused.value
 }
 
-function handleScroll(): void {
-  const el = logContainer.value
-  if (!el) return
-  const isAtBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30
-  autoScroll.value = isAtBottom
+/**
+ * 将当前筛选后的日志按标准文本行格式复制到系统剪贴板。
+ *
+ * @returns 复制操作完成后结束的 Promise。
+ */
+async function copyFilteredLogs(): Promise<void> {
+  if (filteredLogs.value.length === 0) return
+  // 按时间戳、级别、来源、正文拼接，便于粘贴到 issue 或排查文档中。
+  const content = filteredLogs.value
+    .map(
+      (entry) =>
+        `[${formatTime(entry.timestamp)}] [${levelLabel(entry.level)}] [${entry.source}] ${entry.message}`
+    )
+    .join('\n')
+
+  try {
+    await copy(content)
+    if (copied.value) {
+      success(`已复制 ${filteredLogs.value.length} 条日志`)
+    } else {
+      error('复制日志失败')
+    }
+  } catch {
+    error('复制日志失败')
+  }
 }
 
+/**
+ * 监听容器滚动位置，用户手动上滑时暂停吸底，回到底部时自动恢复吸底。
+ *
+ * @returns 无返回值。
+ */
+function handleScroll(): void {
+  // 忽略程序自动滚底期间触发的中间滚动事件。
+  if (programmaticScrollToken !== 0) return
+  const el = logContainer.value
+  if (!el) return
+  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  autoScroll.value = distanceToBottom < BOTTOM_SNAP_THRESHOLD
+}
+
+/**
+ * 主动恢复吸底自动滚动并立即滚至最新日志处。
+ *
+ * @returns 无返回值。
+ */
 function scrollToBottom(): void {
   autoScroll.value = true
-  nextTick(() => {
-    const el = logContainer.value
-    if (el) el.scrollTop = el.scrollHeight
-  })
+  void snapToBottom()
 }
 
 function formatTime(ts: number): string {
@@ -181,6 +300,13 @@ function formatTime(ts: number): string {
   )
 }
 
+// 筛选条件变化时，如仍处于吸底模式则自动对齐到过滤结果底部。
+watch([activeLevel, searchText], () => {
+  if (autoScroll.value) {
+    void snapToBottom()
+  }
+})
+
 // 组件挂载时：查询后端状态，恢复 UI
 onMounted(async () => {
   const isEnabled = await window.ztools.internal.logIsEnabled()
@@ -191,10 +317,7 @@ onMounted(async () => {
     const buffer = await window.ztools.internal.logGetBuffer()
     allLogs.value = buffer
     window.ztools.internal.onLogEntries(handleLogEntries)
-    nextTick(() => {
-      const el = logContainer.value
-      if (el) el.scrollTop = el.scrollHeight
-    })
+    await snapToBottom()
   }
 })
 
@@ -251,6 +374,17 @@ onUnmounted(() => {
             input-class="search-input font-mono text-[12px]"
             placeholder="Filter logs..."
           />
+          <ZTooltip :content="copied ? '已复制' : '复制当前日志'">
+            <ZButton
+              variant="icon"
+              size="icon"
+              :disabled="filteredLogs.length === 0"
+              aria-label="复制当前日志"
+              @click="copyFilteredLogs"
+            >
+              <ZIcon :name="copied ? 'check' : 'copy'" :size="15" />
+            </ZButton>
+          </ZTooltip>
           <ZTooltip :content="paused ? '恢复实时' : '暂停'">
             <ZButton
               variant="icon"
@@ -270,43 +404,55 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- 日志列表 -->
+      <!-- 虚拟化日志列表 -->
       <div
         ref="logContainer"
-        class="flex-1 overflow-y-auto font-mono text-[12px] leading-[1.6] tabular-nums [contain:content]"
+        class="flex-1 overflow-y-auto font-mono text-[12px] leading-[1.6] tabular-nums [contain:strict]"
         @scroll="handleScroll"
       >
         <div
-          v-for="entry in filteredLogs"
-          :key="entry.id"
-          class="flex items-baseline gap-2.5 border-b border-solid border-[var(--z-divider)] px-3.5 py-1"
-          :class="{
-            'bg-[var(--z-danger-soft)]/50': entry.level === 'error',
-            'bg-[var(--z-warning-soft)]/50': entry.level === 'warn'
-          }"
+          v-if="filteredLogs.length > 0"
+          class="relative w-full"
+          :style="{ height: `${totalLogHeight}px` }"
         >
-          <span class="min-w-[82px] shrink-0 whitespace-nowrap text-[var(--z-fg-muted)]">
-            {{ formatTime(entry.timestamp) }}
-          </span>
-          <ZBadge
-            :tone="levelBadgeTone(entry.level)"
-            class="min-w-[46px] shrink-0 justify-center py-0 font-mono text-[10px] font-semibold tracking-[0.03em]"
-          >
-            {{ levelLabel(entry.level) }}
-          </ZBadge>
-          <span
-            class="min-w-[48px] max-w-[140px] shrink-0 truncate font-medium text-[var(--z-fg-secondary)]"
-          >
-            {{ entry.source }}
-          </span>
-          <span class="min-w-0 flex-1 break-all text-[var(--z-fg)] select-text">
-            {{ entry.message }}
-          </span>
+          <template v-for="virtualRow in virtualRows" :key="String(virtualRow.key)">
+            <div
+              v-if="filteredLogs[virtualRow.index]"
+              :ref="measureLogRow"
+              :data-index="virtualRow.index"
+              class="absolute top-0 left-0 flex w-full items-baseline gap-2.5 border-b border-solid border-[var(--z-divider)] px-3.5 py-1"
+              :style="{ transform: `translateY(${virtualRow.start}px)` }"
+              :class="{
+                'bg-[var(--z-danger-soft)]/50': filteredLogs[virtualRow.index].level === 'error',
+                'bg-[var(--z-warning-soft)]/50': filteredLogs[virtualRow.index].level === 'warn'
+              }"
+            >
+              <span class="min-w-[82px] shrink-0 whitespace-nowrap text-[var(--z-fg-muted)]">
+                {{ formatTime(filteredLogs[virtualRow.index].timestamp) }}
+              </span>
+              <ZBadge
+                :tone="levelBadgeTone(filteredLogs[virtualRow.index].level)"
+                class="min-w-[46px] shrink-0 justify-center py-0 font-mono text-[10px] font-semibold tracking-[0.03em]"
+              >
+                {{ levelLabel(filteredLogs[virtualRow.index].level) }}
+              </ZBadge>
+              <span
+                class="min-w-[48px] max-w-[140px] shrink-0 truncate font-medium text-[var(--z-fg-secondary)]"
+              >
+                {{ filteredLogs[virtualRow.index].source }}
+              </span>
+              <span
+                class="min-w-0 flex-1 break-all whitespace-pre-wrap text-[var(--z-fg)] select-text"
+              >
+                {{ filteredLogs[virtualRow.index].message }}
+              </span>
+            </div>
+          </template>
         </div>
 
         <!-- 空状态 -->
         <ZEmpty
-          v-if="filteredLogs.length === 0"
+          v-else
           :icon="Terminal"
           :title="allLogs.length === 0 ? '暂无日志，等待日志输出...' : '没有匹配的日志'"
           class="min-h-full font-sans"
@@ -325,16 +471,19 @@ onUnmounted(() => {
             {{ counts.warn }} warnings
           </span>
           <span class="font-medium">{{ counts.info }} info</span>
+          <span v-if="filteredLogs.length !== allLogs.length" class="text-[var(--z-fg-muted)]">
+            显示 {{ filteredLogs.length }} / {{ allLogs.length }}
+          </span>
         </div>
         <div class="flex items-center gap-2.5">
-          <ZTooltip content="自动滚动到底部">
+          <ZTooltip :content="autoScroll ? '正在自动吸底' : '回到底部并恢复自动滚动'">
             <ZButton
               :variant="autoScroll ? 'success' : 'default'"
               size="xs"
               @click="scrollToBottom"
             >
               <ZIcon name="arrow-down" :size="12" />
-              <span>Scroll</span>
+              <span>{{ autoScroll ? 'Scroll' : '回到底部' }}</span>
             </ZButton>
           </ZTooltip>
           <span class="inline-flex items-center gap-1.5 font-medium">

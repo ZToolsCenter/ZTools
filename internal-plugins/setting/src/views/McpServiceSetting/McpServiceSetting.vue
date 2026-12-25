@@ -7,6 +7,7 @@ import {
   ZCollapsible,
   ZEmpty,
   ZIcon,
+  ZJsonViewer,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -53,17 +54,15 @@ const mcpEndpoint = computed(() => `http://127.0.0.1:${MCP_PORT}/mcp`)
 const mcpEndpointWithKey = computed(
   () => `${mcpEndpoint.value}?key=${encodeURIComponent(apiKey.value)}`
 )
-const selectedToolJson = computed(() => {
-  if (!selectedTool.value) return ''
-  return JSON.stringify(
-    {
-      description: selectedTool.value.description,
-      inputSchema: selectedTool.value.inputSchema,
-      outputSchema: selectedTool.value.outputSchema
-    },
-    null,
-    2
-  )
+const selectedToolSchema = computed(() => {
+  if (!selectedTool.value) return null
+  return {
+    description: selectedTool.value.description,
+    inputSchema: selectedTool.value.inputSchema,
+    ...(selectedTool.value.outputSchema !== undefined
+      ? { outputSchema: selectedTool.value.outputSchema }
+      : {})
+  }
 })
 
 const pluginGroups = computed<McpPluginGroup[]>(() => {
@@ -379,12 +378,9 @@ onMounted(() => {
         @back="closeToolDetail"
       >
         <div class="px-5 py-3.5">
-          <ZCard padding="none" :hoverable="false" class="mx-auto max-w-[840px] overflow-hidden">
-            <pre
-              class="m-0 px-4 py-3.5 font-mono text-[12px] leading-[1.65] break-words whitespace-pre-wrap text-[var(--z-fg)] select-text"
-              >{{ selectedToolJson }}</pre
-            >
-          </ZCard>
+          <div class="mx-auto max-w-[840px]">
+            <ZJsonViewer :data="selectedToolSchema" :deep="4" :virtual-height="460" />
+          </div>
         </div>
       </DetailPanel>
     </Transition>

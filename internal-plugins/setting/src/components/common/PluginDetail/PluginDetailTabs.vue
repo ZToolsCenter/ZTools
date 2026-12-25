@@ -9,6 +9,7 @@ import {
   ZCollapsible,
   ZDropdown,
   ZEmpty,
+  ZJsonViewer,
   ZSpinner,
   ZTabs,
   type ZTabItem
@@ -103,15 +104,6 @@ watch(
     }
   }
 )
-
-function formatJsonData(data: any): string {
-  if (!data) return ''
-  try {
-    return JSON.stringify(data, null, 2)
-  } catch {
-    return String(data)
-  }
-}
 
 function formatDate(dateStr?: string): string {
   if (!dateStr) return ''
@@ -342,14 +334,7 @@ function openReadmeLink(event: MouseEvent): void {
                       </span>
                     </div>
                   </div>
-                  <div
-                    class="overflow-x-auto rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] p-3"
-                  >
-                    <pre
-                      class="m-0 break-all whitespace-pre-wrap font-mono text-[12px] leading-normal text-[var(--z-fg)] select-text"
-                      >{{ formatJsonData(currentDocContent) }}</pre
-                    >
-                  </div>
+                  <ZJsonViewer :data="currentDocContent" :deep="3" :virtual-height="360" />
                 </div>
               </ZCollapsible>
             </ZCard>

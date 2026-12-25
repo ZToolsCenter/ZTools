@@ -9,8 +9,10 @@
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",
+    "@tanstack/vue-virtual": "^3.14.4",
     "@vueuse/core": "^14.2.1",
     "clsx": "^2.1.1",
+    "diff": "^10.0.1",
     "dompurify": "^3.4.15",
     "lucide-vue-next": "^1.0.0",
     "marked": "^17.0.1",
@@ -18,10 +20,12 @@
     "reka-ui": "^2.12.0",
     "tailwind-merge": "^3.7.3",
     "vue": "^3.5.13",
+    "vue-json-pretty": "^2.6.0",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/diff": "^8.0.0",
     "@types/node": "^25.3.5",
     "@vitejs/plugin-vue": "^5.2.1",
     "@ztools-center/ztools-api-types": "^1.0.1",

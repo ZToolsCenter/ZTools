@@ -6,6 +6,7 @@ import {
   ZCard,
   ZEmpty,
   ZIcon,
+  ZJsonViewer,
   ZPageShell,
   ZProgressCircleButton,
   ZSettingGroup,
@@ -146,12 +147,6 @@ let loadRequestId = 0
 // 二级页面的动画类
 const docListAnimationClass = computed(() => {
   return `detail-animate-${docListAnimation.value}`
-})
-
-// 格式化文档内容
-const formattedDocContent = computed(() => {
-  if (!currentDocContent.value) return ''
-  return JSON.stringify(currentDocContent.value, null, 2)
 })
 
 const currentPluginDetailTitle = computed(() => {
@@ -674,11 +669,8 @@ onUnmounted(() => {
           </ZSettingGroup>
 
           <ZSettingGroup title="内容预览">
-            <div class="cursor-text overflow-x-auto p-3.5 select-text">
-              <pre
-                class="m-0 font-mono text-[12px] leading-[1.6] break-all whitespace-pre-wrap text-[var(--z-fg)] select-text"
-                >{{ formattedDocContent }}</pre
-              >
+            <div class="p-3">
+              <ZJsonViewer :data="currentDocContent" :deep="3" :virtual-height="420" />
             </div>
           </ZSettingGroup>
         </div>
