@@ -241,6 +241,68 @@ describe('aiProtocol adapters', () => {
     })
   })
 
+  it('parses split UTF-8 and CRLF/LF frames, joins data lines and stops at DONE', async () => {
+    const bytes = new TextEncoder().encode(
+      [
+        ': keepalive\r\n',
+        'event: content_block_delta\r\n',
+        'data: {"type":"content_block_delta","index":0,\r\n',
+        'data: "delta":{"type":"text_delta","text":"跨块🙂"}}\r\n\r\n',
+        'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-1","name":"lookup"}}\n\n',
+        ...['{"count":', '2}'].map(
+          (partial_json) =>
+            `data: ${JSON.stringify({
+              type: 'content_block_delta',
+              index: 1,
+              delta: { type: 'input_json_delta', partial_json }
+            })}\n\n`
+        ),
+        'data: {"type":"content_block_stop","index":1}\n\n'
+      ].join('')
+    )
+    const tail = new TextEncoder().encode(
+      'data:    \n\ndata:  [DONE]\n\ndata: trash after sentinel\n\n'
+    )
+    const cancelled = vi.fn()
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        /**
+         * 拆开每个字节发送，终止标记和后续垃圾放在同一个分块中。
+         * @param controller 测试流的控制器。
+         * @returns 无返回值。
+         */
+        start(controller) {
+          for (const byte of bytes) {
+            controller.enqueue(Uint8Array.of(byte))
+          }
+          controller.enqueue(tail)
+        },
+        cancel: cancelled
+      }),
+      { headers: { 'content-type': 'text/event-stream' } }
+    )
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    const onDelta = vi.fn()
+
+    const result = await createAdapter(createProvider('anthropic-messages')).stream(
+      { model: 'claude-test', messages: [{ role: 'user', content: '测试' }] },
+      new AbortController().signal,
+      onDelta
+    )
+
+    expect(result).toMatchObject({
+      content: '跨块🙂',
+      finishReason: 'tool_use',
+      toolCalls: [
+        { id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"count":2}' } }
+      ]
+    })
+    expect(
+      onDelta.mock.calls.map(([delta]) => delta.toolCall?.argumentsDelta).filter(Boolean)
+    ).toEqual(['{"count":', '2}'])
+    expect(cancelled).toHaveBeenCalledOnce()
+  })
+
   it('streams OpenAI Responses output and sends Responses generation fields', async () => {
     const fetchMock = vi.fn(async () =>
       createSseResponse([

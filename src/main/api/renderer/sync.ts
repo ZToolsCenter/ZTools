@@ -428,7 +428,7 @@ export class SyncAPI extends MainWindowClient {
         params: { currentPassword: string; newPassword: string }
       ): Promise<{ success: boolean; error?: string }> => {
         try {
-          let config = await this.loadOfficialConfig()
+          const config = await this.loadOfficialConfig()
           if (!config?.serverUrl || !config.token) return { success: false, error: '未登录' }
           if (!params.currentPassword || !params.newPassword) {
             return { success: false, error: '请输入当前密码和新密码' }
@@ -436,24 +436,15 @@ export class SyncAPI extends MainWindowClient {
 
           if (process.env.ZTOOLS_E2E !== '1') {
             // 先提交密码修改请求，服务端会在事务中校验旧密码并撤销全部会话。
-            const send = (activeConfig: SyncConfig): Promise<Response> =>
-              fetch(`${this.syncServerUrlToHttp(activeConfig.serverUrl)}/api/account/password`, {
+            const response = await this.requestWithOfficialRefresh(
+              config,
+              `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/password`,
+              {
                 method: 'PUT',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${activeConfig.token}`
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(params)
-              })
-            let response = await send(config)
-            if (response.status === 401 && config.refreshToken) {
-              // 仅在刷新结果仍属于原账号时重试，避免账号切换期间误操作。
-              const refreshed = await this.refreshOfficialToken(config)
-              if (refreshed) {
-                config = refreshed
-                response = await send(config)
               }
-            }
+            )
             const data = await response.json()
             if (!response.ok) return { success: false, error: data.error || '修改密码失败' }
           }
@@ -472,7 +463,7 @@ export class SyncAPI extends MainWindowClient {
 
     ipcMain.handle('account:delete', async () => {
       try {
-        let config = await this.loadOfficialConfig()
+        const config = await this.loadOfficialConfig()
         if (!config?.serverUrl || !config.token) {
           return { success: false, error: '未登录' }
         }
@@ -483,25 +474,11 @@ export class SyncAPI extends MainWindowClient {
 
         // E2E 只验证隔离实例中的界面与本地退出流程，不访问真实官方账号。
         if (process.env.ZTOOLS_E2E !== '1') {
-          /**
-           * 使用当前官方账号凭据请求删除服务端账号。
-           * @param activeConfig 本次请求使用的官方账号配置。
-           * @returns 服务端删除账号响应。
-           */
-          const send = (activeConfig: SyncConfig): Promise<Response> =>
-            fetch(`${this.syncServerUrlToHttp(activeConfig.serverUrl)}/api/account`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${activeConfig.token}` }
-            })
-
-          let response = await send(config)
-          if (response.status === 401 && config.refreshToken) {
-            const refreshed = await this.refreshOfficialToken(config)
-            if (refreshed) {
-              config = refreshed
-              response = await send(config)
-            }
-          }
+          const response = await this.requestWithOfficialRefresh(
+            config,
+            `${this.syncServerUrlToHttp(config.serverUrl)}/api/account`,
+            { method: 'DELETE' }
+          )
           const data = await response.json()
           if (!response.ok) {
             return { success: false, error: data.error || '删除账号失败' }
@@ -645,7 +622,7 @@ export class SyncAPI extends MainWindowClient {
 
     ipcMain.handle('sync:get-account-stats', async () => {
       try {
-        let config = await this.loadOfficialConfig()
+        const config = await this.loadOfficialConfig()
         if (!config?.serverUrl || !config.token) {
           return { success: false, error: '未登录' }
         }
@@ -661,24 +638,10 @@ export class SyncAPI extends MainWindowClient {
             }
           }
         }
-        let response = await fetch(
-          `${this.syncServerUrlToHttp(config.serverUrl)}/api/console/client/stats`,
-          {
-            headers: { Authorization: `Bearer ${config.token}` }
-          }
+        const response = await this.requestWithOfficialRefresh(
+          config,
+          `${this.syncServerUrlToHttp(config.serverUrl)}/api/console/client/stats`
         )
-        if (response.status === 401 && config.refreshToken) {
-          const refreshed = await this.refreshOfficialToken(config)
-          if (refreshed) {
-            config = refreshed
-            response = await fetch(
-              `${this.syncServerUrlToHttp(config.serverUrl)}/api/console/client/stats`,
-              {
-                headers: { Authorization: `Bearer ${config.token}` }
-              }
-            )
-          }
-        }
         const data = await response.json()
         if (!response.ok) {
           return { success: false, error: data.error || '获取云空间统计失败' }
@@ -766,7 +729,7 @@ export class SyncAPI extends MainWindowClient {
 
     ipcMain.handle('sync:get-account-profile', async () => {
       try {
-        let config = await this.loadOfficialConfig()
+        const config = await this.loadOfficialConfig()
         if (!config?.serverUrl || !config.token) {
           return { success: false, error: '未登录' }
         }
@@ -777,24 +740,10 @@ export class SyncAPI extends MainWindowClient {
             profile: { uid: config.username || '', nickname: '', avatarUrl: '' }
           }
         }
-        let response = await fetch(
-          `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/profile`,
-          {
-            headers: { Authorization: `Bearer ${config.token}` }
-          }
+        const response = await this.requestWithOfficialRefresh(
+          config,
+          `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/profile`
         )
-        if (response.status === 401 && config.refreshToken) {
-          const refreshed = await this.refreshOfficialToken(config)
-          if (refreshed) {
-            config = refreshed
-            response = await fetch(
-              `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/profile`,
-              {
-                headers: { Authorization: `Bearer ${config.token}` }
-              }
-            )
-          }
-        }
         const data = await response.json()
         if (!response.ok) {
           return { success: false, error: data.error || '获取账号资料失败' }
@@ -809,29 +758,20 @@ export class SyncAPI extends MainWindowClient {
 
     ipcMain.handle('sync:upload-account-avatar', async (_event, avatarPath: string) => {
       try {
-        let config = await this.loadOfficialConfig()
+        const config = await this.loadOfficialConfig()
         if (!config?.serverUrl || !config.token) {
           return { success: false, error: '未登录' }
         }
-        const send = async (activeConfig: SyncConfig): Promise<Response> => {
-          const filePath = avatarPath.startsWith('file://') ? fileURLToPath(avatarPath) : avatarPath
-          const data = await readFile(filePath)
-          const form = new FormData()
-          form.append('file', new Blob([new Uint8Array(data)]), path.basename(filePath))
-          return fetch(`${this.syncServerUrlToHttp(activeConfig.serverUrl)}/api/account/avatar`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${activeConfig.token}` },
-            body: form
-          })
-        }
-        let response = await send(config)
-        if (response.status === 401 && config.refreshToken) {
-          const refreshed = await this.refreshOfficialToken(config)
-          if (refreshed) {
-            config = refreshed
-            response = await send(config)
-          }
-        }
+        // 重试时沿用同一份头像数据，避免用户修改原文件后发送不同内容。
+        const filePath = avatarPath.startsWith('file://') ? fileURLToPath(avatarPath) : avatarPath
+        const avatar = await readFile(filePath)
+        const form = new FormData()
+        form.append('file', new Blob([new Uint8Array(avatar)]), path.basename(filePath))
+        const response = await this.requestWithOfficialRefresh(
+          config,
+          `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/avatar`,
+          { method: 'POST', body: form }
+        )
         const data = await response.json()
         if (!response.ok) {
           return { success: false, error: data.error || '头像上传失败' }
@@ -1063,31 +1003,23 @@ export class SyncAPI extends MainWindowClient {
         params: { nickname: string }
       ): Promise<{ success: boolean; error?: string; profile?: any }> => {
         try {
-          let config = await this.loadOfficialConfig()
+          const config = await this.loadOfficialConfig()
           if (!config?.token) return { success: false, error: '未登录' }
-          const send = (activeConfig: SyncConfig): Promise<Response> =>
-            fetch(`${this.syncServerUrlToHttp(activeConfig.serverUrl)}/api/account/nickname`, {
+          const response = await this.requestWithOfficialRefresh(
+            config,
+            `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/nickname`,
+            {
               method: 'PUT',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${activeConfig.token}`
-              },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ nickname: params.nickname })
-            })
-          let response = await send(config)
-          if (response.status === 401 && config.refreshToken) {
-            const refreshed = await this.refreshOfficialToken(config)
-            if (refreshed) {
-              config = refreshed
-              response = await send(config)
             }
-          }
+          )
           const data = await response.json()
           if (!response.ok) {
             return { success: false, error: data.error || '更新昵称失败' }
           }
           // 服务端返回最终资料后同步本地快照，避免昵称展示不一致。
-          cacheUserProfile(data)
+          cacheUserProfile(data, config.username || '')
           return { success: true, profile: data }
         } catch (error: any) {
           return { success: false, error: error.message }
@@ -1174,23 +1106,17 @@ export class SyncAPI extends MainWindowClient {
         return { success: false, error: '登录状态已变更，请重新登录' }
       }
       const endpoint = `${this.syncServerUrlToHttp(config.serverUrl)}/api/account/official-sync/subscription`
-      /**
-       * 使用同一账号令牌发送请求，认证刷新后保留原购买请求号。
-       * @param token 当前官方账号令牌。
-       * @returns 官方同步接口的响应。
-       */
-      const send = (token: string): Promise<Response> =>
-        fetch(endpoint, {
+      // 刷新后原样重放订单体，服务端继续使用同一去重请求号。
+      const response = await this.requestWithOfficialRefresh(
+        config,
+        endpoint,
+        {
           method: purchase ? 'POST' : 'GET',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: purchase ? JSON.stringify(purchase) : undefined,
-          signal: AbortSignal.timeout(15_000)
-        })
-      let response = await send(config.token)
-      if (response.status === 401 && config.refreshToken) {
-        const refreshed = await this.refreshOfficialToken(config)
-        if (refreshed?.token) response = await send(refreshed.token)
-      }
+          headers: { 'Content-Type': 'application/json' },
+          body: purchase ? JSON.stringify(purchase) : undefined
+        },
+        15_000
+      )
       const data = await response.json().catch(() => null)
       if (!response.ok || !data) {
         return {
@@ -1227,28 +1153,24 @@ export class SyncAPI extends MainWindowClient {
         return { success: false, error: '登录状态已变更，请重新打开个人中心' }
       }
       const endpoint = `${this.syncServerUrlToHttp(config.serverUrl)}/api/quark-promotions/${action}`
-      /**
-       * 使用指定的同一账号令牌发送一次推广请求。
-       * @param token 当前有效的官方账号令牌。
-       * @returns 推广接口返回的 HTTP 响应。
-       */
-      const send = (token: string): Promise<Response> =>
-        fetch(endpoint, {
+      const response = await this.requestWithOfficialRefresh(
+        config,
+        endpoint,
+        {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: payload ? JSON.stringify(payload) : undefined,
-          signal: AbortSignal.timeout(15_000)
-        })
-
-      let response = await send(config.token)
-      if (response.status === 401 && config.refreshToken) {
-        const refreshed = await this.refreshOfficialToken(config)
-        if (refreshed?.token) response = await send(refreshed.token)
-      }
+          headers: { 'Content-Type': 'application/json' },
+          body: payload ? JSON.stringify(payload) : undefined
+        },
+        15_000
+      )
       const data = await response.json().catch(() => null)
       if (!response.ok || !data) {
         const message = response.status === 401 ? '登录已过期，请重新登录' : data?.error || fallback
         return { success: false, error: message }
+      }
+      // 校验成功时把服务端确认的余额合并到设备资料缓存。
+      if (action === 'verify' && data.verified === true) {
+        cacheUserProfile({ zCoinBalance: data.zCoinBalance }, uid)
       }
       return { success: true, data }
     } catch {
@@ -1285,7 +1207,7 @@ export class SyncAPI extends MainWindowClient {
       }
 
       const bindFor = 'bindFor' in request ? request.bindFor : undefined
-      let account = bindFor ? await this.loadOfficialConfig() : null
+      const account = bindFor ? await this.loadOfficialConfig() : null
       // 绑定只能使用发起操作时的账号。
       if (bindFor && (!account?.token || account.username !== bindFor)) {
         return { success: false, error: '当前 ZTools 账号已切换，请重新发起绑定' }
@@ -1300,29 +1222,22 @@ export class SyncAPI extends MainWindowClient {
         request.action === 'start'
           ? { bind: Boolean(bindFor) }
           : { sessionId: request.sessionId, pollToken: request.pollToken }
-      /**
-       * 发送授权请求，绑定请求可在刷新登录凭据后原样重试。
-       * @param token 本次请求使用的 ZTools 访问令牌。
-       * @returns 官方 Server 的 HTTP 响应。
-       */
-      const send = (token?: string): Promise<Response> => {
-        const headers = new Headers({ 'Content-Type': 'application/json' })
-        if (token) headers.set('Authorization', `Bearer ${token}`)
-        return fetch(origin + endpoint + path, {
+      const response = await this.requestWithOfficialRefresh(
+        account,
+        origin + endpoint + path,
+        {
           method: 'POST',
-          headers,
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
-          redirect: 'error',
-          signal: AbortSignal.timeout(10000)
-        })
-      }
-      let response = await send(account?.token)
-      if (response.status === 401 && account?.refreshToken) {
-        account = await this.refreshOfficialToken(account)
-        if (account) response = await send(account.token)
-      }
+          redirect: 'error'
+        },
+        10_000
+      )
       const data = (await response.json()) as LinuxDOAuthResponse & { authorizationUrl?: string }
       if (!response.ok) return { success: false, error: data.error || unavailable }
+      if (request.action === 'bind' && account) {
+        void this.cacheLinuxDOBinding(account, data)
+      }
       if (request.action !== 'start') return { ...data, success: true }
 
       // 授权页面由系统浏览器打开，轮询凭证只留在 ZTools。
@@ -1350,22 +1265,84 @@ export class SyncAPI extends MainWindowClient {
   }
 
   /**
-   * 刷新官方账号凭据，并拒绝复用刷新期间切换到的其他账号。
-   * @param config 发起请求时使用的官方账号配置。
-   * @returns 同一账号的最新完整配置；刷新失败、凭据失效或账号切换时返回 null。
+   * 将服务端确认的 LINUX DO 绑定资料合并到当前账号的缓存。
+   * @param account 发起绑定的官方账号配置。
+   * @param data 成功的绑定响应。
+   * @returns 缓存更新或兜底资料读取结束后的 Promise。
    */
-  private async refreshOfficialToken(config: SyncConfig): Promise<SyncConfig | null> {
-    if (!config.refreshToken) return null
+  private async cacheLinuxDOBinding(account: SyncConfig, data: LinuxDOAuthResponse): Promise<void> {
+    const uid = account.username || ''
+    if (typeof data.linuxDoUsername === 'string') {
+      cacheUserProfile({ linuxDoUsername: data.linuxDoUsername }, uid)
+      return
+    }
+
+    // 省略绑定资料的响应从账号接口补齐，绑定成功无需等待缓存回填。
+    if (process.env.ZTOOLS_E2E === '1') return
+    try {
+      const response = await this.requestWithOfficialRefresh(
+        account,
+        `${this.syncServerUrlToHttp(account.serverUrl)}/api/account/profile`,
+        {},
+        10_000
+      )
+      if (!response.ok) {
+        await response.body?.cancel()
+        return
+      }
+      const profile = await response.json()
+      if (typeof profile?.linuxDoUsername === 'string' && (!profile.uid || profile.uid === uid)) {
+        cacheUserProfile({ linuxDoUsername: profile.linuxDoUsername }, uid)
+      }
+    } catch (error) {
+      console.warn('[Sync API] 缓存 LINUX DO 绑定资料失败:', error)
+    }
+  }
+
+  /**
+   * 发送官方 HTTP 请求，仅在同一账号成功刷新后重试一次 401。
+   * @param config 发起时的官方账号配置，匿名请求传 null。
+   * @param url 官方 API 地址。
+   * @param init 可重放的 HTTP 请求选项，包括原始订单请求号或表单。
+   * @param timeoutMs 单次请求的超时毫秒数。
+   * @returns 首次响应或重试响应，刷新失败时保留首次 401 响应。
+   * @throws 请求或刷新服务抛出异常时向调用方传播。
+   */
+  private async requestWithOfficialRefresh(
+    config: SyncConfig | null,
+    url: string,
+    init: RequestInit = {},
+    timeoutMs?: number
+  ): Promise<Response> {
+    /**
+     * 使用指定访问令牌发送一次请求，每次重试获得完整的超时时间。
+     * @param token 当前尝试使用的访问令牌。
+     * @returns 官方服务的 HTTP 响应。
+     */
+    const send = (token?: string): Promise<Response> => {
+      const headers = new Headers(init.headers)
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+      const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : init.signal
+      return fetch(url, { ...init, headers, signal })
+    }
+
+    const response = await send(config?.token)
+    if (response.status !== 401 || !config?.refreshToken) return response
+
+    // 刷新服务合并同一凭据的并发刷新，并可能返回切换后账号的会话。
     const result = await refreshOfficialAccountTokens(config.refreshToken)
-    if (result.status !== 'refreshed' && result.status !== 'reused') return null
+    if (result.status !== 'refreshed' && result.status !== 'reused') return response
     if (
       !result.session.token ||
       result.session.serverUrl !== config.serverUrl ||
       result.session.username !== (config.username || '')
     ) {
-      return null
+      return response
     }
-    return { ...config, ...result.session }
+
+    // 只在确实重试时释放旧响应体，失败分支仍可读取服务端错误消息。
+    void response.body?.cancel().catch(() => undefined)
+    return send(result.session.token)
   }
 
   /**

@@ -51,8 +51,27 @@ const TASK_PREFIX = 'task:'
 const RETRY_DELAYS = [1000, 2000, 5000, 10000, 30000, 60000, 300000]
 
 export class SyncTaskStore {
+  private readonly changeListeners = new Set<() => void>()
+
   constructor(private taskDb: any) {}
 
+  /**
+   * 订阅持久化任务的增删和状态变化。
+   * @param listener 任务写入成功后的通知回调。
+   * @returns 取消订阅的函数。
+   */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener)
+    return () => {
+      this.changeListeners.delete(listener)
+    }
+  }
+
+  /**
+   * 插入任务或更新现有任务，同时保留未覆盖的重试信息。
+   * @param task 待持久化的任务及可选的状态和重试时间。
+   * @returns 已持久化的任务。
+   */
   upsert(task: {
     id: string
     type: SyncTaskType
@@ -73,7 +92,7 @@ export class SyncTaskStore {
       createdAt: existing?.createdAt || now,
       updatedAt: now
     }
-    this.taskDb.putSync(this.key(task.id), JSON.stringify(next))
+    this.writeTask(next)
     return next
   }
 
@@ -81,16 +100,42 @@ export class SyncTaskStore {
     return this.parse(this.taskDb.get(this.key(id)))
   }
 
+  /**
+   * 按重试时间和创建时间返回持久化的同步任务。
+   * @returns 排序后的任务列表。
+   */
   list(): SyncTask[] {
-    const result: SyncTask[] = []
+    return Array.from(this.readTasks()).sort(
+      (a, b) => a.nextRetryAt - b.nextRetryAt || a.createdAt - b.createdAt
+    )
+  }
+
+  /**
+   * 查询最近一个待重试任务的到期时间，包括已经到期的任务。
+   * @returns 最早到期时间，无待重试任务时返回 undefined。
+   */
+  nextPendingRetryAt(): number | undefined {
+    let earliest: number | undefined
+    // 定时器只需要最早的时间戳，无需为整张表排序。
+    for (const task of this.readTasks()) {
+      if (task.status !== 'pending' || !Number.isFinite(task.nextRetryAt)) continue
+      if (earliest === undefined || task.nextRetryAt < earliest) earliest = task.nextRetryAt
+    }
+    return earliest
+  }
+
+  /**
+   * 遍历任务数据库中的有效记录。
+   * @returns 按数据库顺序读取任务的迭代器。
+   */
+  private *readTasks(): IterableIterator<SyncTask> {
     for (const { value } of this.taskDb.getRange({
       start: TASK_PREFIX,
       end: `${TASK_PREFIX}\xFF`
     })) {
       const task = this.parse(value)
-      if (task) result.push(task)
+      if (task) yield task
     }
-    return result.sort((a, b) => a.nextRetryAt - b.nextRetryAt || a.createdAt - b.createdAt)
   }
 
   due(now = Date.now()): SyncTask[] {
@@ -133,8 +178,14 @@ export class SyncTaskStore {
     })
   }
 
+  /**
+   * 删除任务，并通知调度器重新检查到期时间。
+   * @param id 要删除的任务 ID。
+   * @returns 无返回值。
+   */
   remove(id: string): void {
     this.taskDb.removeSync(this.key(id))
+    this.notifyChange()
   }
 
   clear(): number {
@@ -166,12 +217,36 @@ export class SyncTaskStore {
     }
   }
 
+  /**
+   * 持久化任务字段变更并通知订阅方。
+   * @param id 要更新的任务 ID。
+   * @param patch 要覆盖的任务字段。
+   * @returns 更新后的任务，任务不存在时返回 null。
+   */
   private update(id: string, patch: Partial<SyncTask>): SyncTask | null {
     const existing = this.get(id)
     if (!existing) return null
     const next = { ...existing, ...patch }
-    this.taskDb.putSync(this.key(id), JSON.stringify(next))
+    this.writeTask(next)
     return next
+  }
+
+  /**
+   * 保存完整任务，待写入成功后再通知订阅方。
+   * @param task 要写入的任务。
+   * @returns 无返回值。
+   */
+  private writeTask(task: SyncTask): void {
+    this.taskDb.putSync(this.key(task.id), JSON.stringify(task))
+    this.notifyChange()
+  }
+
+  /**
+   * 通知订阅方任务表已更改。
+   * @returns 无返回值。
+   */
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) listener()
   }
 
   private key(id: string): string {

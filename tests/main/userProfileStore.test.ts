@@ -87,7 +87,9 @@ describe('user profile store', () => {
     cacheUserProfile({
       uid: 'zing',
       nickname: 'New nickname',
-      avatarUrl: 'https://z-tools.top/avatar/new.png'
+      avatarUrl: 'https://z-tools.top/avatar/new.png',
+      zCoinBalance: 25,
+      linuxDoUsername: 'forum-user'
     })
 
     expect(lmdbPut).toHaveBeenCalledWith({
@@ -97,6 +99,38 @@ describe('user profile store', () => {
         uid: 'zing',
         nickname: 'New nickname',
         avatarUrl: 'https://z-tools.top/avatar/new.png',
+        zCoinBalance: 25,
+        linuxDoUsername: 'forum-user',
+        updatedAt: expect.any(Number)
+      }
+    })
+  })
+
+  it('merges a partial update into the originating account cache', () => {
+    lmdbGet.mockReturnValueOnce({
+      _rev: '4-existing',
+      data: {
+        uid: 'zing',
+        nickname: 'Zing',
+        avatarUrl: '',
+        zCoinBalance: 5,
+        linuxDoUsername: 'forum-user'
+      }
+    })
+
+    cacheUserProfile({ zCoinBalance: 12 }, 'zing')
+    cacheUserProfile({ uid: 'other', nickname: 'Other' }, 'zing')
+
+    expect(lmdbPut).toHaveBeenCalledOnce()
+    expect(lmdbPut).toHaveBeenCalledWith({
+      _id: 'ZTOOLS/account-profile-cache:zing',
+      _rev: '4-existing',
+      data: {
+        uid: 'zing',
+        nickname: 'Zing',
+        avatarUrl: '',
+        zCoinBalance: 12,
+        linuxDoUsername: 'forum-user',
         updatedAt: expect.any(Number)
       }
     })

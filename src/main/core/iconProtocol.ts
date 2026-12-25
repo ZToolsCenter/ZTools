@@ -1,5 +1,6 @@
 import { protocol } from 'electron'
 import { promises as fs } from 'fs'
+import { LRUCache } from 'lru-cache'
 import path from 'path'
 import settingsFallbackIcon from '../../renderer/src/assets/image/settings-fill.png?asset'
 import { IconExtractor, WindowsSettingsNative } from './native/index'
@@ -9,27 +10,7 @@ import {
   WINDOWS_SETTING_ICON_PREFIX
 } from './systemSettings/windowsSettingsTargets'
 
-/** 图标内存缓存（LRU 淘汰，Map 按插入顺序迭代） */
-const iconMemoryCache = new Map<string, Buffer>()
-const MAX_ICON_CACHE = 128
-
-/**
- * 写入图标缓存（LRU 淘汰）
- * 命中时先 delete 再 set，保证该 key 移到 Map 末尾（最近使用）
- */
-function setIconCache(key: string, buffer: Buffer): void {
-  // 已存在则先删除，重新插入以刷新顺序
-  if (iconMemoryCache.has(key)) {
-    iconMemoryCache.delete(key)
-  } else if (iconMemoryCache.size >= MAX_ICON_CACHE) {
-    // 淘汰最早插入（最久未使用）的条目
-    const oldest = iconMemoryCache.keys().next().value
-    if (oldest !== undefined) {
-      iconMemoryCache.delete(oldest)
-    }
-  }
-  iconMemoryCache.set(key, buffer)
-}
+const iconMemoryCache = new LRUCache<string, Buffer>({ max: 128 })
 
 /**
  * 判断文件内容是否具有 PNG 文件签名。
@@ -172,19 +153,21 @@ export function registerIconScheme(): void {
 /**
  * 获取文件图标的 base64 Data URL（异步）
  * 支持文件路径或文件扩展名（如 ".txt"）
+ * @param filePath 文件路径或扩展名。
+ * @returns 包含 PNG 图标的 Data URL。
+ * @throws 无法提取图标时抛出错误。
  */
 export async function getFileIconAsBase64(filePath: string): Promise<string> {
   // 命中内存缓存（刷新 LRU 顺序）
   const cached = iconMemoryCache.get(filePath)
   if (cached) {
-    setIconCache(filePath, cached)
     return `data:image/png;base64,${cached.toString('base64')}`
   }
 
   const buffer = await extractIconQueued(filePath)
 
   // 写入内存缓存
-  setIconCache(filePath, buffer)
+  iconMemoryCache.set(filePath, buffer)
 
   return `data:image/png;base64,${buffer.toString('base64')}`
 }
@@ -192,6 +175,8 @@ export async function getFileIconAsBase64(filePath: string): Promise<string> {
 /**
  * 在指定 session 中注册 ztools-icon:// 协议 handler
  * 供内置插件使用（外部插件不需要访问应用图标）
+ * @param targetSession 要处理图标请求的 Electron 会话。
+ * @returns 无返回值。
  */
 export function registerIconProtocolForSession(targetSession: Electron.Session): void {
   if (targetSession.protocol.isProtocolHandled('ztools-icon')) {
@@ -206,7 +191,6 @@ export function registerIconProtocolForSession(targetSession: Electron.Session):
       // 命中内存缓存：刷新 LRU 并返回
       const cached = iconMemoryCache.get(iconPath)
       if (cached) {
-        setIconCache(iconPath, cached)
         return createIconResponse(cached)
       }
 
@@ -214,7 +198,7 @@ export function registerIconProtocolForSession(targetSession: Electron.Session):
       const buffer = await extractIconQueued(iconPath)
 
       // 写入内存缓存
-      setIconCache(iconPath, buffer)
+      iconMemoryCache.set(iconPath, buffer)
 
       return createIconResponse(buffer)
     } catch (error) {

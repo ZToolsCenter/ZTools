@@ -2,10 +2,11 @@ import { is } from '@electron-toolkit/utils'
 import crypto from 'crypto'
 import { app, ipcMain, nativeImage } from 'electron'
 import fs from 'fs/promises'
+import { LRUCache } from 'lru-cache'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
-const analysisCache = new Map<string, ImageAnalysisResult>()
+const analysisCache = new LRUCache<string, ImageAnalysisResult>({ max: 512 })
 
 interface ImageAnalysisResult {
   isSimpleIcon: boolean // 是否是简单图标
@@ -14,6 +15,11 @@ interface ImageAnalysisResult {
   needsAdaptation: boolean // 是否需要自适应
 }
 
+/**
+ * 按图片内容分析主色，并缓存最近使用的结果。
+ * @param imagePath 本地图片路径、文件 URL 或 Data URL。
+ * @returns 图片颜色和自适应结果。不支持或处理失败时返回默认结果。
+ */
 export async function analyzeImage(imagePath: string): Promise<ImageAnalysisResult> {
   try {
     // 1. 处理不同格式的图片输入
@@ -81,9 +87,8 @@ export async function analyzeImage(imagePath: string): Promise<ImageAnalysisResu
 
     // 计算哈希并检查缓存
     const bufferHash = crypto.createHash('md5').update(imageBuffer).digest('hex')
-    if (analysisCache.has(bufferHash)) {
-      return analysisCache.get(bufferHash)!
-    }
+    const cached = analysisCache.get(bufferHash)
+    if (cached) return cached
 
     // 2. 使用 Electron nativeImage 加载图片
     const image = nativeImage.createFromBuffer(imageBuffer)

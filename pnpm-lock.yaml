@@ -35,9 +35,15 @@ importers:
       electron-updater:
         specifier: 6.8.9
         version: 6.8.9(supports-color@8.1.1)
+      eventsource-parser:
+        specifier: ^3.1.1
+        version: 3.1.1
       lmdb:
         specifier: ^3.4.4
         version: 3.4.4
+      lru-cache:
+        specifier: 11.2.4
+        version: 11.2.4
       minimatch:
         specifier: 10.1.1
         version: 10.1.1
@@ -1906,6 +1912,10 @@ packages:
   esutils@2.0.3:
     resolution: {integrity: sha512-kVscqXk4OCp68SZ0dkgEKVi6/8ij300KBWTJq32P/dYeWTSwK41WyTxalN1eRmA5Z9UU/LX9D7FWSmV9SAYx6g==}
     engines: {node: '>=0.10.0'}
+
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+    engines: {node: '>=18.0.0'}
 
   expect-type@1.3.0:
     resolution: {integrity: sha512-knvyeauYhqjOYvQ66MznSMs83wmHrCycNEN6Ao+2AeYEfxUIkuiVxdEa1qlGEPK+We3n0THiDciYSsCcgW/DoA==}
@@ -5072,6 +5082,8 @@ snapshots:
       '@types/estree': 1.0.8
 
   esutils@2.0.3: {}
+
+  eventsource-parser@3.1.1: {}
 
   expect-type@1.3.0: {}
 

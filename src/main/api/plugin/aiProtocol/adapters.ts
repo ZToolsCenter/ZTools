@@ -1,3 +1,4 @@
+import { createParser, type EventSourceMessage } from 'eventsource-parser'
 import OpenAI from 'openai'
 import type { AiProvider } from '../../../../shared/aiProviderShared.js'
 import type {
@@ -854,14 +855,14 @@ interface AnthropicToolCallAccumulator {
  * @throws 流中断或收到 error 事件时抛出错误
  */
 async function parseAnthropicSse(
-  body: ReadableStream<Uint8Array> | null,
+  body: Response['body'],
   onDelta: (delta: AdapterDelta) => void,
   context: AiReplayContext
 ): Promise<AssistantTurn> {
   if (!body) throw new Error('Anthropic 流式响应缺少 body')
-  const reader = body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  let endOfStream = false
+  let receivedDone = false
   let fullContent = ''
   let fullReasoning = ''
   let finishReason: string | undefined
@@ -871,113 +872,131 @@ async function parseAnthropicSse(
   const toolBlocks = new Map<number, AnthropicToolCallAccumulator>()
   const nativeBlocks = new Map<number, Record<string, unknown>>()
 
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
+  /**
+   * 将完整 SSE 事件应用到当前 Anthropic 回复和增量回调。
+   * @param message 解析器派发的 SSE 消息。
+   * @returns 无返回值。
+   * @throws JSON 无效或收到服务端错误事件时抛出错误。
+   */
+  function onEvent({ data }: EventSourceMessage): void {
+    if (receivedDone) return
+    const payload = data.trim()
+    if (!payload) return
+    // 部分 Anthropic 中转复用 OpenAI 终止哨兵，同一 chunk 中的后续事件也应忽略。
+    if (payload === '[DONE]') {
+      receivedDone = true
+      return
+    }
+    const event = JSON.parse(payload) as Record<string, unknown>
+    const type = typeof event.type === 'string' ? event.type : ''
 
-    // SSE 事件以空行分隔，逐块解析后保留未完成的尾部。
-    const events = buffer.split(/\r?\n\r?\n/)
-    buffer = events.pop() ?? ''
-    for (const rawEvent of events) {
-      const data = extractSseData(rawEvent)
-      if (!data) continue
-      // 部分 Anthropic 中转复用 OpenAI SSE 终止哨兵，收到后直接结束当前事件批次。
-      if (data === '[DONE]') continue
-      const event = JSON.parse(data) as Record<string, unknown>
-      const type = typeof event.type === 'string' ? event.type : ''
-
-      if (type === 'content_block_start') {
-        const index = event.index as number
-        const block = event.content_block as Record<string, unknown> | undefined
-        const serializableBlock = toJsonValue(block)
-        if (serializableBlock && typeof serializableBlock === 'object') {
-          nativeBlocks.set(index, serializableBlock as Record<string, unknown>)
-        }
-        if (block && block.type === 'tool_use') {
-          toolBlocks.set(index, {
-            id: typeof block.id === 'string' ? block.id : '',
-            name: typeof block.name === 'string' ? block.name : '',
-            args: ''
+    if (type === 'content_block_start') {
+      const index = event.index as number
+      const block = event.content_block as Record<string, unknown> | undefined
+      const serializableBlock = toJsonValue(block)
+      if (serializableBlock && typeof serializableBlock === 'object') {
+        nativeBlocks.set(index, serializableBlock as Record<string, unknown>)
+      }
+      if (block && block.type === 'tool_use') {
+        toolBlocks.set(index, {
+          id: typeof block.id === 'string' ? block.id : '',
+          name: typeof block.name === 'string' ? block.name : '',
+          args: ''
+        })
+      }
+    } else if (type === 'content_block_delta') {
+      const index = event.index as number
+      const delta = event.delta as Record<string, unknown> | undefined
+      if (!delta) return
+      // 文本增量：回传并累积为最终内容。
+      if (delta.type === 'text_delta' && typeof delta.text === 'string') {
+        fullContent += delta.text
+        const block = nativeBlocks.get(index) ?? { type: 'text', text: '' }
+        block.text = `${typeof block.text === 'string' ? block.text : ''}${delta.text}`
+        nativeBlocks.set(index, block)
+        onDelta({ content: delta.text })
+      } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+        fullReasoning += delta.thinking
+        const block = nativeBlocks.get(index) ?? { type: 'thinking', thinking: '' }
+        block.thinking = `${typeof block.thinking === 'string' ? block.thinking : ''}${delta.thinking}`
+        nativeBlocks.set(index, block)
+        onDelta({ reasoningContent: delta.thinking })
+      } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
+        // signature 必须与 thinking 块一起回放，否则 Anthropic 会拒绝后续工具轮次。
+        const block = nativeBlocks.get(index) ?? { type: 'thinking', thinking: '' }
+        block.signature = `${typeof block.signature === 'string' ? block.signature : ''}${delta.signature}`
+        nativeBlocks.set(index, block)
+      } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
+        const accumulator = toolBlocks.get(index)
+        if (accumulator) accumulator.args += delta.partial_json
+        if (accumulator) {
+          onDelta({
+            toolCall: {
+              index,
+              id: accumulator.id,
+              name: accumulator.name,
+              argumentsDelta: delta.partial_json
+            }
           })
         }
-      } else if (type === 'content_block_delta') {
-        const index = event.index as number
-        const delta = event.delta as Record<string, unknown> | undefined
-        if (!delta) continue
-        // 文本增量：回传并累积为最终内容。
-        if (delta.type === 'text_delta' && typeof delta.text === 'string') {
-          fullContent += delta.text
-          const block = nativeBlocks.get(index) ?? { type: 'text', text: '' }
-          block.text = `${typeof block.text === 'string' ? block.text : ''}${delta.text}`
-          nativeBlocks.set(index, block)
-          onDelta({ content: delta.text })
-        } else if (delta.type === 'thinking_delta' && typeof delta.thinking === 'string') {
-          fullReasoning += delta.thinking
-          const block = nativeBlocks.get(index) ?? { type: 'thinking', thinking: '' }
-          block.thinking = `${typeof block.thinking === 'string' ? block.thinking : ''}${delta.thinking}`
-          nativeBlocks.set(index, block)
-          onDelta({ reasoningContent: delta.thinking })
-        } else if (delta.type === 'signature_delta' && typeof delta.signature === 'string') {
-          // signature 必须与 thinking 块一起回放，否则 Anthropic 会拒绝后续工具轮次。
-          const block = nativeBlocks.get(index) ?? { type: 'thinking', thinking: '' }
-          block.signature = `${typeof block.signature === 'string' ? block.signature : ''}${delta.signature}`
-          nativeBlocks.set(index, block)
-        } else if (delta.type === 'input_json_delta' && typeof delta.partial_json === 'string') {
-          const accumulator = toolBlocks.get(index)
-          if (accumulator) accumulator.args += delta.partial_json
-          if (accumulator) {
-            onDelta({
-              toolCall: {
-                index,
-                id: accumulator.id,
-                name: accumulator.name,
-                argumentsDelta: delta.partial_json
-              }
-            })
-          }
-        }
-      } else if (type === 'message_start') {
-        const message = event.message as Record<string, unknown> | undefined
-        const initialUsage = message?.usage
-        if (initialUsage && typeof initialUsage === 'object') {
-          Object.assign(usageSource, initialUsage)
-          usage = normalizeAiTokenUsage(usageSource)
-          if (usage) onDelta({ usage })
-        }
-      } else if (type === 'message_delta') {
-        const messageDelta = event.delta as Record<string, unknown> | undefined
-        if (typeof messageDelta?.stop_reason === 'string') finishReason = messageDelta.stop_reason
-        if (event.usage && typeof event.usage === 'object') Object.assign(usageSource, event.usage)
+      }
+    } else if (type === 'message_start') {
+      const message = event.message as Record<string, unknown> | undefined
+      const initialUsage = message?.usage
+      if (initialUsage && typeof initialUsage === 'object') {
+        Object.assign(usageSource, initialUsage)
         usage = normalizeAiTokenUsage(usageSource)
         if (usage) onDelta({ usage })
-      } else if (type === 'content_block_stop') {
-        const index = event.index as number
-        const accumulator = toolBlocks.get(index)
-        if (accumulator) {
-          // 工具调用参数为累积的 JSON 片段，解析失败时回退为空对象。
-          let input: unknown
-          try {
-            input = accumulator.args ? JSON.parse(accumulator.args) : {}
-          } catch {
-            input = {}
-          }
-          const block = nativeBlocks.get(index) ?? {
-            type: 'tool_use',
-            id: accumulator.id,
-            name: accumulator.name
-          }
-          block.input = input
-          nativeBlocks.set(index, block)
-          toolBlocks.delete(index)
-        }
-      } else if (type === 'error') {
-        const error = event.error as Record<string, unknown> | undefined
-        throw new Error(
-          `Anthropic 流式响应错误: ${typeof error?.message === 'string' ? error.message : data}`
-        )
       }
+    } else if (type === 'message_delta') {
+      const messageDelta = event.delta as Record<string, unknown> | undefined
+      if (typeof messageDelta?.stop_reason === 'string') finishReason = messageDelta.stop_reason
+      if (event.usage && typeof event.usage === 'object') Object.assign(usageSource, event.usage)
+      usage = normalizeAiTokenUsage(usageSource)
+      if (usage) onDelta({ usage })
+    } else if (type === 'content_block_stop') {
+      const index = event.index as number
+      const accumulator = toolBlocks.get(index)
+      if (accumulator) {
+        // 工具调用参数为累积的 JSON 片段，解析失败时回退为空对象。
+        let input: unknown
+        try {
+          input = accumulator.args ? JSON.parse(accumulator.args) : {}
+        } catch {
+          input = {}
+        }
+        const block = nativeBlocks.get(index) ?? {
+          type: 'tool_use',
+          id: accumulator.id,
+          name: accumulator.name
+        }
+        block.input = input
+        nativeBlocks.set(index, block)
+        toolBlocks.delete(index)
+      }
+    } else if (type === 'error') {
+      const error = event.error as Record<string, unknown> | undefined
+      throw new Error(
+        `Anthropic 流式响应错误: ${typeof error?.message === 'string' ? error.message : data}`
+      )
     }
+  }
+
+  const parser = createParser({ onEvent })
+  try {
+    // 解码器保留跨 chunk 的 UTF-8 字节，解析器负责事件边界和多行字段。
+    while (!receivedDone) {
+      const { done, value } = await reader.read()
+      if (done) {
+        endOfStream = true
+        break
+      }
+      parser.feed(value)
+    }
+  } finally {
+    // 正常结束前收到哨兵或解析失败时，取消上游，避免连接继续发送数据。
+    if (!endOfStream) await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
   }
 
   const nativeContent = Array.from(nativeBlocks.entries())
@@ -992,19 +1011,4 @@ async function parseAnthropicSse(
     finishReason: finishReason || (turn.toolCalls.length ? 'tool_use' : 'end_turn'),
     usage
   }
-}
-
-/**
- * 从单个 SSE 事件文本中提取 data 字段的 JSON 负载。
- * @param rawEvent 单个 SSE 事件的原始文本
- * @returns data 字段拼接后的字符串；无 data 行时返回 null
- */
-function extractSseData(rawEvent: string): string | null {
-  const dataLines: string[] = []
-  for (const line of rawEvent.split(/\r?\n/)) {
-    if (line.startsWith('data:')) {
-      dataLines.push(line.slice(5).trimStart())
-    }
-  }
-  return dataLines.length ? dataLines.join('\n') : null
 }
