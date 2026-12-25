@@ -40,7 +40,7 @@ export function showWeChatPaymentWindow(
       styles: `
         .dialog-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .payment { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; padding-block: 8px; text-align: center; }
-        .amount { font-family: var(--font-mono); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .amount { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
         .qr-frame { display: inline-flex; padding: 8px; border-radius: 10px; background: #ffffff; border: 1px solid var(--border); box-shadow: var(--card-shadow); }
         .qr-frame img { display: block; width: 176px; height: 176px; border-radius: 4px; image-rendering: pixelated; }
         .status { font-size: 12px; color: var(--text-secondary); }

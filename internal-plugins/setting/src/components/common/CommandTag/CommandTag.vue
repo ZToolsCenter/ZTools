@@ -95,7 +95,7 @@ function getFileType(command?: Command): string | undefined {
       <!-- 任意文本 -->
       <template v-else-if="command.type === 'over'">
         <span class="tag-badge">{{ command.name }}</span>
-        <span class="tag-badge font-mono tabular-nums">
+        <span class="tag-badge tabular-nums">
           {{ getMinLength(command) }}-{{ getMaxLength(command) }}
         </span>
         <ZIcon name="text" :size="12" class="tag-icon" />
@@ -110,7 +110,7 @@ function getFileType(command?: Command): string | undefined {
       <!-- 文件/文件夹 -->
       <template v-else-if="command.type === 'files'">
         <span class="tag-badge">{{ command.name }}</span>
-        <span v-if="getExtensions(command).length > 0" class="tag-badge font-mono">
+        <span v-if="getExtensions(command).length > 0" class="tag-badge">
           {{ getExtensions(command).slice(0, 3).join(', ') }}
           {{ getExtensions(command).length > 3 ? '...' : '' }}
         </span>

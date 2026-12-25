@@ -212,7 +212,7 @@ onMounted(() => {
             type="number"
             min="1024"
             max="65535"
-            class="w-[116px] font-mono tabular-nums"
+            class="w-[116px] tabular-nums"
             @blur="handlePortChange"
           />
         </ZSettingRow>

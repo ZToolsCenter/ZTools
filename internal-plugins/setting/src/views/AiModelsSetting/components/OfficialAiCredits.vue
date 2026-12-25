@@ -146,17 +146,14 @@ async function performCheckin(): Promise<void> {
       aria-label="AI 积分余额"
     >
       <span>余额</span>
-      <span
-        v-if="loadingCredits"
-        class="font-mono text-[13px] font-semibold text-[var(--z-accent)]"
-      >
+      <span v-if="loadingCredits" class="text-[13px] font-semibold text-[var(--z-accent)]">
         加载中
       </span>
       <ZTooltip v-else content="使用 Z 币兑换">
         <ZButton
           variant="ghost"
           type="button"
-          class="!h-auto !border-0 !bg-transparent !p-0 font-mono text-[13px] font-bold tabular-nums text-[var(--z-accent)] hover:underline hover:underline-offset-3 focus-visible:underline"
+          class="!h-auto !border-0 !bg-transparent !p-0 text-[13px] font-bold tabular-nums text-[var(--z-accent)] hover:underline hover:underline-offset-3 focus-visible:underline"
           :aria-label="`AI 积分余额 ${displayCreditBalance}，使用 Z 币兑换`"
           @click="showExchangeDialog = true"
         >

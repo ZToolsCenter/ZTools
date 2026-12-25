@@ -188,7 +188,7 @@ function getBadgeClasses(item: ZTabItem): string {
           v-if="item.badge !== undefined && item.badge !== ''"
           :class="
             cn(
-              'tab-count ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums transition-colors duration-150',
+              'tab-count ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-px text-[10.5px] tabular-nums transition-colors duration-150',
               getBadgeClasses(item)
             )
           "

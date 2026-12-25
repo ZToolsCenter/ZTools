@@ -164,16 +164,14 @@ function onSwitchTab(tabId: TabId): void {
             <div class="flex items-center justify-center text-[var(--z-fg-secondary)]">
               <Cpu :size="15" aria-hidden="true" />
             </div>
-            <div v-if="memoryLoading" class="font-mono text-[14px] text-[var(--z-fg-secondary)]">
-              ...
-            </div>
+            <div v-if="memoryLoading" class="text-[14px] text-[var(--z-fg-secondary)]">...</div>
             <div
               v-else-if="memoryInfo"
-              class="font-mono text-[14px] font-medium tabular-nums text-[var(--z-fg)]"
+              class="text-[14px] font-medium tabular-nums text-[var(--z-fg)]"
             >
               {{ memoryInfo.total }} MB
             </div>
-            <div v-else class="font-mono text-[14px] font-medium text-[var(--z-fg)]">-</div>
+            <div v-else class="text-[14px] font-medium text-[var(--z-fg)]">-</div>
           </div>
         </template>
       </template>

@@ -132,7 +132,7 @@ async function purchase(): Promise<void> {
         class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
       >
         <span class="text-[var(--z-fg-secondary)]">可用余额</span>
-        <strong class="font-mono font-semibold tabular-nums text-[var(--z-fg)]">
+        <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
           {{ balance.toLocaleString() }} Z 币
         </strong>
       </div>

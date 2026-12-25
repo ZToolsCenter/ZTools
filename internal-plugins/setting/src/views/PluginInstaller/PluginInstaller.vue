@@ -248,7 +248,7 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
           <code class="font-mono text-[12.5px] text-[var(--z-fg)]">{{ pluginInfo.name }}</code>
         </ZSettingRow>
         <ZSettingRow label="版本号">
-          <ZBadge tone="accent" class="font-mono tabular-nums">v{{ pluginInfo.version }}</ZBadge>
+          <ZBadge tone="accent" class="tabular-nums">v{{ pluginInfo.version }}</ZBadge>
         </ZSettingRow>
         <ZSettingRow label="开发者">
           <span class="text-[13px] font-medium text-[var(--z-fg)]">{{ pluginInfo.author }}</span>

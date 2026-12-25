@@ -243,7 +243,10 @@ onUnmounted(() => unsubscribe?.())
               <div
                 class="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
               >
-                <span class="truncate font-mono tabular-nums">
+                <span
+                  class="truncate tabular-nums"
+                  :class="task.schedule.kind === 'cron' && 'font-mono'"
+                >
                   {{ describeSchedule(task.schedule) }}
                 </span>
                 <ZBadge v-if="!task.plugin && !findTarget(task.target) && !loading" tone="danger">

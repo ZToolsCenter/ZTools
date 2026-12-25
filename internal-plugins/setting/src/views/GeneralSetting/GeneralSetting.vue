@@ -210,7 +210,6 @@ const hotkeyQuickActionItems = computed<ZDropdownItem[]>(() => [
   ...hotkeyPresets.value.map((preset) => ({
     key: `preset:${preset.value}`,
     label: preset.label,
-    mono: true,
     shortcut: hotkey.value === preset.value ? '当前' : undefined
   })),
   {
@@ -2114,9 +2113,7 @@ onUnmounted(() => {
           </div>
           <div class="flex min-w-0 flex-col items-end gap-1.5">
             <ZTooltip v-if="searchWallpaper" :content="searchWallpaper.path">
-              <span
-                class="max-w-[176px] truncate font-mono text-[11.5px] text-[var(--z-fg-secondary)]"
-              >
+              <span class="max-w-[176px] truncate text-[11.5px] text-[var(--z-fg-secondary)]">
                 {{ searchWallpaperFileName }}
               </span>
             </ZTooltip>
@@ -2385,7 +2382,7 @@ onUnmounted(() => {
             :step="1"
             required
             aria-label="隐藏后等待时间"
-            class="w-[120px] font-mono tabular-nums"
+            class="w-[120px] tabular-nums"
             @change.capture="changeMainWindowSleepSeconds"
           />
           <span class="text-[12.5px] text-[var(--z-fg-secondary)]">秒</span>
@@ -2437,7 +2434,7 @@ onUnmounted(() => {
             :step="1"
             required
             aria-label="插件延时关闭时间"
-            class="w-[86px] min-w-0 font-mono tabular-nums"
+            class="w-[86px] min-w-0 tabular-nums"
             @change.capture="changePluginCloseDelayValue"
           />
           <ZSelect
@@ -2465,7 +2462,7 @@ onUnmounted(() => {
             v-model.number="windowDefaultHeight"
             type="number"
             :min="200"
-            class="w-[120px] font-mono tabular-nums"
+            class="w-[120px] tabular-nums"
             placeholder="600"
             @blur="handleWindowDefaultHeightChange"
             @keyup.enter="handleWindowDefaultHeightChange"
@@ -2485,7 +2482,7 @@ onUnmounted(() => {
             type="number"
             :min="1"
             :max="3650"
-            class="w-[120px] font-mono tabular-nums"
+            class="w-[120px] tabular-nums"
             placeholder="180"
             @blur="handleClipboardRetentionDaysChange"
             @keyup.enter="handleClipboardRetentionDaysChange"
@@ -2536,7 +2533,7 @@ onUnmounted(() => {
           type="number"
           :min="200"
           :max="3000"
-          class="w-[120px] font-mono tabular-nums"
+          class="w-[120px] tabular-nums"
           placeholder="500"
           @blur="handleSuperPanelLongPressMsChange"
           @keyup.enter="handleSuperPanelLongPressMsChange"
@@ -2727,7 +2724,6 @@ onUnmounted(() => {
 .window-background-opacity span:last-child {
   min-width: 3.8ch;
   text-align: right;
-  font-family: var(--z-font-mono);
   font-size: 12px;
   color: var(--z-fg);
 }

@@ -335,7 +335,7 @@ function openReadmeLink(event: MouseEvent): void {
                       class="flex items-center gap-1.5 text-[12px]"
                     >
                       <span class="font-medium text-[var(--z-fg-secondary)]">更新时间:</span>
-                      <span class="font-mono tabular-nums text-[var(--z-fg)]">
+                      <span class="tabular-nums text-[var(--z-fg)]">
                         {{
                           formatDate(currentDocContent._updatedAt || currentDocContent.updatedAt)
                         }}

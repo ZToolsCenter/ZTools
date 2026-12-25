@@ -932,7 +932,7 @@ async function handleInstallFromNpm(data: {
               @click="filterStatus = 'upgradable'"
             >
               <span class="size-1.5 rounded-full bg-[var(--z-danger)]"></span>
-              <span class="font-mono tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
+              <span class="tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
               <ZIcon name="chevron-right" :size="12" />
             </ZButton>
 
@@ -1014,7 +1014,7 @@ async function handleInstallFromNpm(data: {
               </ZIconBox>
               <span
                 v-if="plugin.isDevelopment"
-                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
               >
                 DEV
               </span>
@@ -1034,11 +1034,11 @@ async function handleInstallFromNpm(data: {
                 class="flex flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
               >
                 <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
-                <ZBadge class="plugin-version font-mono tabular-nums">v{{ plugin.version }}</ZBadge>
+                <ZBadge class="plugin-version tabular-nums">v{{ plugin.version }}</ZBadge>
                 <ZBadge
                   v-if="plugin.hasUpdate && plugin.latestVersion"
                   tone="accent"
-                  class="font-mono tabular-nums"
+                  class="tabular-nums"
                 >
                   → v{{ plugin.latestVersion }}
                 </ZBadge>

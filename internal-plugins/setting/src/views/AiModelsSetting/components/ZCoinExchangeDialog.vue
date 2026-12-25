@@ -116,7 +116,7 @@ function completeExchange(result: ZCoinExchange): void {
         class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
       >
         <span class="text-[var(--z-fg-secondary)]">可用余额</span>
-        <strong class="font-mono font-semibold tabular-nums text-[var(--z-fg)]">
+        <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
           {{ profile.zCoinBalance?.toLocaleString() ?? '—' }} Z 币
         </strong>
       </div>
@@ -137,12 +137,12 @@ function completeExchange(result: ZCoinExchange): void {
           v-model.trim="input"
           inputmode="numeric"
           maxlength="6"
-          class="box-border font-mono tabular-nums"
+          class="box-border tabular-nums"
           :disabled="submitting"
         />
         <p v-if="valid" class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]">
           获得
-          <strong class="font-mono font-semibold tabular-nums text-[var(--z-fg)]">
+          <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
             {{ quantity / 10 }}
           </strong>
           AI 积分
@@ -165,8 +165,8 @@ function completeExchange(result: ZCoinExchange): void {
         </p>
       </form>
       <p v-else class="m-0 text-[13px] leading-relaxed text-[var(--z-fg)]" role="status">
-        已扣除 <span class="font-mono tabular-nums">{{ exchange.zCoinAmount }}</span> Z 币，正在发放
-        <span class="font-mono tabular-nums">{{ exchange.creditAmount }}</span> AI 积分
+        已扣除 <span class="tabular-nums">{{ exchange.zCoinAmount }}</span> Z 币，正在发放
+        <span class="tabular-nums">{{ exchange.creditAmount }}</span> AI 积分
       </p>
       <p
         v-if="formError"

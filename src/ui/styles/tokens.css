@@ -86,7 +86,7 @@
   --z-font-sans:
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --z-font-mono:
-    'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
+    'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
 
   --z-canvas: #f4f4f4;
   --z-fg: #333333;

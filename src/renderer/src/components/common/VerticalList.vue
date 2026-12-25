@@ -27,7 +27,7 @@
         />
         <span
           v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-          class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+          class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
           >DEV</span
         >
       </div>

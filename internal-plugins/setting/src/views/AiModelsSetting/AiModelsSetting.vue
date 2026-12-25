@@ -428,13 +428,13 @@ defineExpose({
                   </span>
                 </td>
                 <td>
-                  <ZBadge tone="neutral" class="font-mono text-[11px] tabular-nums">
+                  <ZBadge tone="neutral" class="text-[11px] tabular-nums">
                     {{ formatContextWindow(model.capabilities.contextWindow) }}
                   </ZBadge>
                 </td>
-                <td class="font-mono tabular-nums">{{ model.pricing?.input || '—' }}</td>
-                <td class="font-mono tabular-nums">{{ model.pricing?.output || '—' }}</td>
-                <td class="font-mono tabular-nums">
+                <td class="tabular-nums">{{ model.pricing?.input || '—' }}</td>
+                <td class="tabular-nums">{{ model.pricing?.output || '—' }}</td>
+                <td class="tabular-nums">
                   {{ model.pricing?.cacheRead || '—' }}
                 </td>
                 <td>
@@ -530,13 +530,13 @@ defineExpose({
                     </span>
                   </td>
                   <td>
-                    <ZBadge tone="neutral" class="font-mono text-[11px] tabular-nums">
+                    <ZBadge tone="neutral" class="text-[11px] tabular-nums">
                       {{ formatContextWindow(model.capabilities.contextWindow) }}
                     </ZBadge>
                   </td>
-                  <td class="font-mono tabular-nums">{{ model.pricing?.input || '—' }}</td>
-                  <td class="font-mono tabular-nums">{{ model.pricing?.output || '—' }}</td>
-                  <td class="font-mono tabular-nums">
+                  <td class="tabular-nums">{{ model.pricing?.input || '—' }}</td>
+                  <td class="tabular-nums">{{ model.pricing?.output || '—' }}</td>
+                  <td class="tabular-nums">
                     {{ model.pricing?.cacheRead || '—' }}
                   </td>
                   <td>
@@ -691,7 +691,7 @@ defineExpose({
       <div
         class="provider-meta flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px] text-[var(--z-fg-secondary)]"
       >
-        <span class="font-mono tabular-nums">{{ provider.selectedModels.length }} 个模型</span>
+        <span class="tabular-nums">{{ provider.selectedModels.length }} 个模型</span>
         <span>{{ formatLabel(provider.apiFormat) }}</span>
         <span class="font-mono tabular-nums">{{ maskApiKey(provider.apiKey) }}</span>
       </div>

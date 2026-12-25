@@ -336,7 +336,7 @@ function formatDetailTime(value: number): string {
                 >
                   {{ item.title }}
                 </strong>
-                <time class="shrink-0 font-mono text-[11px] tabular-nums text-[var(--z-fg-muted)]">
+                <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
                   {{ formatTime(item.createdAt) }}
                 </time>
               </div>
@@ -425,7 +425,7 @@ function formatDetailTime(value: number): string {
                 >
                   {{ selectedAnnouncement.title }}
                 </h2>
-                <time class="font-mono text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
+                <time class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                   {{ formatDetailTime(selectedAnnouncement.createdAt) }}
                 </time>
               </div>

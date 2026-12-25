@@ -685,7 +685,7 @@ function handleSave(): void {
                 >
                   模型
                 </h3>
-                <span class="font-mono text-[11.5px] tabular-nums text-[var(--z-fg-muted)]">
+                <span class="text-[11.5px] tabular-nums text-[var(--z-fg-muted)]">
                   {{ selectedModelIds.size }} 个已选择
                 </span>
               </div>
@@ -769,7 +769,7 @@ function handleSave(): void {
                       :min="contextWindowMinK"
                       :max="contextWindowMaxK"
                       step="1"
-                      class="box-border h-8 min-w-0 px-2 py-1 font-mono text-[12px] tabular-nums"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
                       type="number"
                       @input="
                         updateContextWindowK(
@@ -833,7 +833,7 @@ function handleSave(): void {
                       min="0"
                       max="2"
                       step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 font-mono text-[12px] tabular-nums"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
                       type="number"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'fixed'
@@ -860,7 +860,7 @@ function handleSave(): void {
                       min="0"
                       max="2"
                       step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 font-mono text-[12px] tabular-nums"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
                       type="number"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'
@@ -882,7 +882,7 @@ function handleSave(): void {
                       min="0"
                       max="2"
                       step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 font-mono text-[12px] tabular-nums"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
                       type="number"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'
@@ -904,7 +904,7 @@ function handleSave(): void {
                       min="0"
                       max="2"
                       step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 font-mono text-[12px] tabular-nums"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
                       type="number"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'

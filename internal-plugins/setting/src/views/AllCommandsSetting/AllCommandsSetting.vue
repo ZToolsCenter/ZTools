@@ -850,10 +850,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
-            >
+            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
               {{ source.count }}
             </ZBadge>
           </ZButton>
@@ -890,10 +887,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
-            >
+            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>
@@ -938,10 +932,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px font-mono text-[10.5px] tabular-nums"
-            >
+            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>
@@ -959,7 +950,7 @@ onMounted(async () => {
           </span>
           <span
             v-if="activeSource"
-            class="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+            class="shrink-0 text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
           >
             {{ activeTab === 'text' ? textFeaturesCount : matchFeaturesCount }} 项
           </span>
@@ -1009,7 +1000,7 @@ onMounted(async () => {
                       <ZButton
                         variant="ghost"
                         size="xs"
-                        class="ml-2 shrink-0 font-mono tabular-nums"
+                        class="ml-2 shrink-0 tabular-nums"
                         :aria-expanded="group.expanded"
                         :aria-label="`${group.expanded ? '收起' : '展开'}${cmd.name}相关指令`"
                         @click="toggleSystemGroup(group.key)"

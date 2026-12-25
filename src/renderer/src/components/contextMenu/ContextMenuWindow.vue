@@ -462,7 +462,7 @@ onBeforeUnmount(() => {
           />
           <span
             v-else-if="item.shortcut"
-            class="shrink-0 font-mono text-[11px] tabular-nums text-[var(--z-fg-secondary)]"
+            class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-secondary)]"
             >{{ item.shortcut }}</span
           >
         </button>

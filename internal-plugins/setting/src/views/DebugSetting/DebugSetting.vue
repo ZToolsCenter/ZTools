@@ -237,7 +237,7 @@ onUnmounted(() => {
           :items="levelTabItems"
           size="sm"
           aria-label="日志级别筛选"
-          class="[&_.tab-btn]:font-mono [&_.tab-btn]:text-[11px]"
+          class="[&_.tab-btn]:text-[11px]"
           @update:model-value="handleLevelChange"
         />
 
@@ -315,7 +315,7 @@ onUnmounted(() => {
 
       <!-- 底部状态栏 -->
       <div
-        class="flex shrink-0 items-center justify-between border-t border-solid border-[var(--z-divider)] px-3.5 py-1.5 font-mono text-[11px] tabular-nums text-[var(--z-fg-secondary)]"
+        class="flex shrink-0 items-center justify-between border-t border-solid border-[var(--z-divider)] px-3.5 py-1.5 text-[11px] tabular-nums text-[var(--z-fg-secondary)]"
       >
         <div class="flex items-center gap-3">
           <span v-if="counts.error > 0" class="font-medium text-[var(--z-danger)]">

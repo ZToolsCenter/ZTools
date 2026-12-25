@@ -213,7 +213,7 @@ function openRepository(): void {
           <div class="flex items-center justify-center text-[var(--z-fg-secondary)]">
             <SquareCheckBig :size="15" aria-hidden="true" />
           </div>
-          <div class="font-mono text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
+          <div class="text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
             {{ plugin.version || '-' }}
           </div>
         </div>
@@ -225,7 +225,7 @@ function openRepository(): void {
             <div class="flex items-center justify-center text-[var(--z-fg-secondary)]">
               <ZIcon name="download" :size="15" :stroke-width="2" />
             </div>
-            <div class="font-mono text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
+            <div class="text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
               {{ formatSize(plugin.size) || '-' }}
             </div>
           </div>
@@ -238,7 +238,7 @@ function openRepository(): void {
             <div class="flex items-center justify-center text-[var(--z-fg-secondary)]">
               <ChartLine :size="15" aria-hidden="true" />
             </div>
-            <div class="font-mono text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
+            <div class="text-[14px] font-medium tabular-nums text-[var(--z-fg)]">
               {{ formattedDownloadCount }}
             </div>
           </div>

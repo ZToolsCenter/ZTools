@@ -175,7 +175,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
           :columns="isRecharge ? 3 : 5"
           :disabled="submitting"
           :aria-label="isRecharge ? '充值数量' : '赞助金额'"
-          item-class="font-mono tabular-nums"
+          item-class="tabular-nums"
           @update:model-value="handlePresetSelect"
         />
 
@@ -191,7 +191,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
             v-model.trim="input"
             inputmode="numeric"
             maxlength="6"
-            class="font-mono tabular-nums"
+            class="tabular-nums"
             :disabled="submitting"
           />
           <p class="m-0 text-[12px] text-[var(--z-fg-secondary)]">
@@ -207,7 +207,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
       </form>
 
       <div v-else class="grid justify-items-center gap-3 py-1.5 text-center">
-        <p class="m-0 font-mono text-[18px] font-semibold tabular-nums text-[var(--z-fg)]">
+        <p class="m-0 text-[18px] font-semibold tabular-nums text-[var(--z-fg)]">
           <template v-if="isRecharge">{{ order.zCoinAmount }} Z 币 · </template>¥{{ order.amount }}
         </p>
         <img

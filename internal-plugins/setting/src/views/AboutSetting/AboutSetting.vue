@@ -248,9 +248,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
             >
               ZTools
             </h2>
-            <ZBadge class="px-2 py-0.5 font-mono text-[12px] tabular-nums">
-              v{{ appVersion }}
-            </ZBadge>
+            <ZBadge class="px-2 py-0.5 text-[12px] tabular-nums"> v{{ appVersion }} </ZBadge>
           </div>
           <p class="m-0 text-[13px] leading-[1.45] text-[var(--z-fg-secondary)]">
             跨平台轻量级效率启动器与插件工具箱
@@ -303,7 +301,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           </div>
           <div class="mb-0.5 text-[11.5px] text-[var(--z-fg-secondary)]">QQ 交流群</div>
           <div
-            class="inline-flex items-center gap-1 font-mono text-[12.5px] font-semibold tabular-nums text-[var(--z-fg)]"
+            class="inline-flex items-center gap-1 text-[12.5px] font-semibold tabular-nums text-[var(--z-fg)]"
           >
             1076942619
             <ZIcon
@@ -364,13 +362,13 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
     <!-- 核心技术栈（L1 分组卡片，保留 .about-techs .tech-tag 契约） -->
     <ZSettingGroup title="运行环境与核心技术">
       <div class="about-techs flex flex-wrap gap-2 px-3.5 py-3">
-        <ZBadge class="tech-tag px-2.5 py-1 font-mono text-[12px] tabular-nums">
+        <ZBadge class="tech-tag px-2.5 py-1 text-[12px] tabular-nums">
           {{ electronVersion ? `Electron ${electronVersion}` : 'Electron' }}
         </ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 font-mono text-[12px] tabular-nums">Vue 3</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 font-mono text-[12px] tabular-nums">TypeScript</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 font-mono text-[12px] tabular-nums">LMDB</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 font-mono text-[12px] tabular-nums">Fuse.js</ZBadge>
+        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">Vue 3</ZBadge>
+        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">TypeScript</ZBadge>
+        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">LMDB</ZBadge>
+        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">Fuse.js</ZBadge>
       </div>
     </ZSettingGroup>
 

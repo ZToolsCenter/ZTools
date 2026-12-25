@@ -428,7 +428,7 @@ onUnmounted(() => {
                 <time
                   v-if="!row.localInstallTimeUnknown"
                   :datetime="row.installedAt"
-                  class="font-mono text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+                  class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
                 >
                   {{ row.source === 'local-merge' ? '本机安装于' : '首次安装于' }}
                   {{ dateFormat.format(new Date(row.installedAt)) }}

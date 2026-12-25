@@ -536,7 +536,7 @@ onUnmounted(() => {
               </div>
               <span
                 v-if="pluginData.isDevelopment"
-                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 font-mono text-[8.5px] leading-none font-bold text-white"
+                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
               >
                 DEV
               </span>
@@ -551,9 +551,7 @@ onUnmounted(() => {
                 <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
                 <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
               </h3>
-              <span
-                class="mt-0.5 block font-mono text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
-              >
+              <span class="mt-0.5 block text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                 {{ pluginData.docCount }} 个文档 / {{ pluginData.attachmentCount }} 个附件
               </span>
             </div>

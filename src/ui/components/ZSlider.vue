@@ -125,7 +125,7 @@ function setTooltipVisible(visible: boolean): void {
       v-if="showTooltip"
       v-show="tooltipVisible"
       :style="{ left: tooltipPosition }"
-      class="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[var(--z-accent-solid)] px-2 py-[3px] font-mono text-[11.5px] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-sm)] after:content-[''] after:absolute after:-bottom-[4px] after:left-1/2 after:-translate-x-1/2 after:w-0 after:h-0 after:border-l-[4px] after:border-l-transparent after:border-r-[4px] after:border-r-transparent after:border-t-[4px] after:border-t-[var(--z-accent-solid)]"
+      class="pointer-events-none absolute bottom-[calc(100%+6px)] left-0 z-10 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[var(--z-accent-solid)] px-2 py-[3px] text-[11.5px] font-semibold tabular-nums text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-sm)] after:content-[''] after:absolute after:-bottom-[4px] after:left-1/2 after:-translate-x-1/2 after:w-0 after:h-0 after:border-l-[4px] after:border-l-transparent after:border-r-[4px] after:border-r-transparent after:border-t-[4px] after:border-t-[var(--z-accent-solid)]"
     >
       {{ formatter(modelValue) }}
     </div>

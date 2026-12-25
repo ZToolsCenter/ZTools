@@ -150,7 +150,7 @@ export function renderPluginRequestDialog(
         :root {
           color-scheme: ${isDark ? 'dark' : 'light'};
           --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-          --font-mono: 'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
+          --font-mono: 'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
           --bg: ${isDark ? '#303133' : '#f4f4f4'};
           --card-bg: ${isDark ? 'rgba(255,255,255,0.045)' : '#ffffff'};
           --surface-subtle: ${isDark ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.032)'};

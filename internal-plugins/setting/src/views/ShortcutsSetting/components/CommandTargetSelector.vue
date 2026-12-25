@@ -247,7 +247,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
           {{ selectorTitle }}
         </div>
         <span
-          class="inline-flex h-[20px] min-w-[24px] shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-1.5 font-mono text-[11px] font-medium tabular-nums text-[var(--z-fg-secondary)]"
+          class="inline-flex h-[20px] min-w-[24px] shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-1.5 text-[11px] font-medium tabular-nums text-[var(--z-fg-secondary)]"
         >
           {{ selectorCount }}
         </span>

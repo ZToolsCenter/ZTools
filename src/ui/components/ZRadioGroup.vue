@@ -192,7 +192,7 @@ function handleItemClick(option: ZRadioOption): void {
         <span v-if="$slots.trailing || option.trailing" class="shrink-0">
           <slot name="trailing" :option="option" :checked="option.value === modelValue">
             <span
-              class="font-mono text-[13px] font-semibold tabular-nums"
+              class="text-[13px] font-semibold tabular-nums"
               :class="option.value === modelValue ? 'text-[var(--z-accent)]' : 'text-[var(--z-fg)]'"
             >
               {{ option.trailing }}

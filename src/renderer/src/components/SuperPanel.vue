@@ -1860,7 +1860,6 @@ onUnmounted(() => {
   border-radius: 999px;
   background: var(--z-success-solid);
   color: #ffffff;
-  font-family: var(--z-font-mono);
   font-size: 8.5px;
   font-weight: 700;
   line-height: 1;

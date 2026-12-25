@@ -306,7 +306,7 @@ function handleSave(): void {
           <span class="font-medium text-[var(--z-fg)]">接下来的运行时间</span>
           <ol
             v-if="preview.times.length"
-            class="mt-1.5 mb-0 space-y-0.5 ps-[20px] font-mono text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
+            class="mt-1.5 mb-0 space-y-0.5 ps-[20px] text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
           >
             <li v-for="at in preview.times" :key="at">{{ formatPreview(at) }}</li>
           </ol>
@@ -319,7 +319,7 @@ function handleSave(): void {
           v-model.number="minutes"
           min="1"
           step="1"
-          class="box-border w-[90px] font-mono tabular-nums"
+          class="box-border w-[90px] tabular-nums"
           type="number"
         />
         分钟运行一次
@@ -354,8 +354,9 @@ function handleSave(): void {
     <template #target>
       <ZCard v-if="task?.plugin" padding="md" :hoverable="false" class="space-y-1.5">
         <div class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">插件 / 任务标识</div>
-        <div class="break-all font-mono text-[13px] font-medium text-[var(--z-fg)]">
-          {{ task.plugin.pluginTitle }} / {{ task.plugin.key }}
+        <div class="break-all text-[13px] font-medium text-[var(--z-fg)]">
+          {{ task.plugin.pluginTitle }} /
+          <code class="font-mono text-[12.5px]">{{ task.plugin.key }}</code>
         </div>
       </ZCard>
       <CommandTargetSelector

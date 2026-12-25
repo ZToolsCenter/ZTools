@@ -359,7 +359,7 @@ watch(
         granularity="minute"
         :disabled="disabled"
         :aria-label="ariaLabel || placeholder"
-        class="flex min-w-0 flex-1 items-center font-mono text-[13px] leading-none tabular-nums text-[var(--z-fg)] select-none outline-none"
+        class="flex min-w-0 flex-1 items-center text-[13px] leading-none tabular-nums text-[var(--z-fg)] select-none outline-none"
         @update:model-value="handleFieldUpdate"
         @focusin="handleFieldFocusIn"
       >

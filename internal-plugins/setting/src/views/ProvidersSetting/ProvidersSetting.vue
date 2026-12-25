@@ -94,12 +94,12 @@ function handleAiEditorVisibleChange(visible: boolean): void {
             v-if="activeTab === 'ai' && aiModelsRef"
             class="flex items-baseline gap-1.5 text-[12px] text-[var(--z-fg-secondary)]"
           >
-            <strong class="font-mono text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
               {{ aiModelsRef.providerCount }}
             </strong>
             <span>个供应商</span>
             <span class="mx-1 h-3 w-px bg-[var(--z-divider)]" />
-            <strong class="font-mono text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
               {{ aiModelsRef.modelCount }}
             </strong>
             <span>个模型</span>

@@ -243,7 +243,7 @@ onMounted(() => {
                 >
                   支持 MCP 的插件
                 </h3>
-                <ZBadge tone="neutral" class="font-mono tabular-nums">
+                <ZBadge tone="neutral" class="tabular-nums">
                   {{ pluginGroups.length }}
                 </ZBadge>
               </div>

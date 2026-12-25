@@ -354,7 +354,7 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
   .value {
     color: rgba(255, 255, 255, 0.95);
     font-size: 13px;
-    font-family: 'SFMono-Regular', 'Cascadia Code', Consolas, 'JetBrains Mono', ui-monospace, Menlo, monospace;
+    font-family: 'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
     text-align: right;
     word-break: break-all;
   }

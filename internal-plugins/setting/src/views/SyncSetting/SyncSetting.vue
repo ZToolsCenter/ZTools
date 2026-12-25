@@ -1043,7 +1043,7 @@ onUnmounted(() => {
             <div class="flex min-w-0 flex-col gap-1">
               <span class="text-[11.5px] text-[var(--z-fg-secondary)]">当前登录用户</span>
               <span
-                class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
+                class="break-all text-[13px] leading-snug text-[var(--z-fg)]"
                 data-testid="private-sync-current-user"
               >
                 {{ savedPrivateUsername }}
@@ -1280,7 +1280,7 @@ onUnmounted(() => {
                   class="flex flex-wrap items-center gap-2.5 text-[12px] text-[var(--z-fg-secondary)]"
                 >
                   <span class="font-mono">当前 winner: {{ item.winningRev || '未知' }}</span>
-                  <span class="font-mono tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
+                  <span class="tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
                   <ZBadge v-if="item.deleted" tone="danger">已删除</ZBadge>
                 </div>
               </div>

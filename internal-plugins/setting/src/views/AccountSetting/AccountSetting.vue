@@ -511,7 +511,7 @@ function formatBytes(value?: number): string {
     <!-- 账号资料 -->
     <ZSettingGroup title="账号资料" aria-label="账号资料">
       <ZSettingRow label="用户名">
-        <span class="font-mono text-[13px] text-[var(--z-fg)] break-all">{{ username }}</span>
+        <span class="text-[13px] text-[var(--z-fg)] break-all">{{ username }}</span>
       </ZSettingRow>
 
       <ZSettingRow label="昵称">
@@ -553,7 +553,7 @@ function formatBytes(value?: number): string {
             <ZButton
               variant="ghost"
               type="button"
-              class="!size-4 !min-w-0 cursor-help !rounded-full !border !border-solid !border-[var(--z-fg-muted)] !p-0 font-mono text-[10px] leading-none font-semibold text-[var(--z-fg-secondary)] hover:!border-[var(--z-border-strong)] hover:!bg-transparent hover:!text-[var(--z-fg)]"
+              class="!size-4 !min-w-0 cursor-help !rounded-full !border !border-solid !border-[var(--z-fg-muted)] !p-0 text-[10px] leading-none font-semibold text-[var(--z-fg-secondary)] hover:!border-[var(--z-border-strong)] hover:!bg-transparent hover:!text-[var(--z-fg)]"
               aria-label="了解 Z 币"
             >
               ?
@@ -564,7 +564,7 @@ function formatBytes(value?: number): string {
           <span class="inline-flex items-center gap-1.5">
             <img :src="zCoinIcon" width="18" height="18" class="shrink-0" alt="" />
             <span
-              class="font-mono text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
+              class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
               data-testid="zcoin-balance"
             >
               {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
@@ -588,10 +588,7 @@ function formatBytes(value?: number): string {
     <!-- 账号安全 -->
     <ZSettingGroup title="账号安全" aria-label="账号安全">
       <ZSettingRow v-if="linuxDOEnabled || accountProfile.linuxDoUsername" label="LINUX DO">
-        <span
-          v-if="accountProfile.linuxDoUsername"
-          class="font-mono text-[13px] text-[var(--z-fg)]"
-        >
+        <span v-if="accountProfile.linuxDoUsername" class="text-[13px] text-[var(--z-fg)]">
           @{{ accountProfile.linuxDoUsername }}
         </span>
         <ZButton v-else size="sm" :disabled="bindingLinuxDO" @click="bindLinuxDO">
@@ -639,10 +636,7 @@ function formatBytes(value?: number): string {
             class="mt-1 h-[22px] w-20 rounded bg-[var(--z-control)] animate-pulse"
             aria-hidden="true"
           />
-          <strong
-            v-else
-            class="font-mono text-[17px] font-semibold tabular-nums text-[var(--z-fg)]"
-          >
+          <strong v-else class="text-[17px] font-semibold tabular-nums text-[var(--z-fg)]">
             {{ item.value }}
           </strong>
         </div>

@@ -2,7 +2,7 @@
   <div
     role="button"
     tabindex="0"
-    class="hotkey-input inline-flex shrink-0 min-w-[150px] items-center justify-center gap-1.5 rounded-[7px] border border-solid font-mono font-medium tracking-[0.02em] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+    class="hotkey-input inline-flex shrink-0 min-w-[150px] items-center justify-center gap-1.5 rounded-[7px] border border-solid font-medium tracking-[0.02em] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
     :class="[
       size === 'sm'
         ? 'h-[30px] min-h-[30px] px-2.5 text-[12px]'
@@ -22,7 +22,7 @@
     <span
       :class="[
         'truncate',
-        isPlaceholder && 'font-sans font-normal tracking-normal text-[var(--z-fg-placeholder)]'
+        isPlaceholder && 'font-normal tracking-normal text-[var(--z-fg-placeholder)]'
       ]"
     >
       {{ displayHotkey }}

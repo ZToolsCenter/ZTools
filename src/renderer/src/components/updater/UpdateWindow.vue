@@ -23,7 +23,7 @@
             <ZBadge
               v-if="displayVersion"
               tone="accent"
-              class="shrink-0 rounded-full px-2 py-[2px] font-mono text-[11.5px] leading-tight font-semibold tracking-[-0.01em] tabular-nums"
+              class="shrink-0 rounded-full px-2 py-[2px] text-[11.5px] leading-tight font-semibold tracking-[-0.01em] tabular-nums"
             >
               {{ displayVersion }}
             </ZBadge>
@@ -107,7 +107,7 @@
             </div>
             <span
               v-if="status === 'downloading'"
-              class="shrink-0 font-mono text-[11.5px] font-medium tabular-nums text-fg-secondary"
+              class="shrink-0 text-[11.5px] font-medium tabular-nums text-fg-secondary"
             >
               {{ progressText }}
             </span>

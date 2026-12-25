@@ -192,7 +192,7 @@ async function submitCode(): Promise<void> {
         </p>
         <p
           v-if="promotion?.remainingAttempts !== undefined"
-          class="mt-[3px] mb-0 w-[68%] font-mono text-[clamp(10px,1.85cqw,11px)] tabular-nums text-[#445572]"
+          class="mt-[3px] mb-0 w-[68%] text-[clamp(10px,1.85cqw,11px)] tabular-nums text-[#445572]"
         >
           剩余 {{ promotion.remainingAttempts }} 次尝试
         </p>
