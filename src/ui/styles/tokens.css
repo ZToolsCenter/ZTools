@@ -618,13 +618,22 @@ body {
     -ms-overflow-style: none;
   }
 
-  /* 表单控件统一继承正文无衬线字体，避免缺少 Preflight 时回退为浏览器默认控件字体。 */
+  /* 表单控件与键帽统一继承正文无衬线字体，避免缺少 Preflight 时落入浏览器默认控件字体或 UA monospace（Windows 下会回退为 Courier New / 宋体）。 */
   button,
   input,
   optgroup,
   select,
-  textarea {
+  textarea,
+  kbd {
     font-family: inherit;
+  }
+
+  /* 代码语义标签显式绑定统一等宽栈，防止裸 <code>/<pre>/<samp>/<tt> 触发浏览器默认 UA monospace（Courier New / 宋体）。 */
+  code,
+  pre,
+  samp,
+  tt {
+    font-family: var(--z-font-mono);
   }
 
   /* 仅允许输入控件与显式声明的可复制内容块选中文本，其余桌面 UI 保持不可选中。 */

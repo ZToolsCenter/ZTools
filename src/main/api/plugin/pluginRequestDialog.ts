@@ -205,7 +205,10 @@ export function renderPluginRequestDialog(
           user-select: text;
           -webkit-user-select: text;
         }
-        code, pre {
+        button, input, select, textarea, kbd {
+          font-family: inherit;
+        }
+        code, pre, samp, tt {
           font-family: var(--font-mono);
         }
         .dialog-header {
