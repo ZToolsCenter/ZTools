@@ -7,6 +7,7 @@ import hideWindowHtml from '../../../resources/hideWindow.html?asset'
 
 import mainPreload from '../../../resources/preload.js?asset'
 import { ensurePluginSessionPreload } from '../core/pluginSessionPreload'
+import { invalidatePluginManifest } from '../core/pluginManifestCache'
 import api from '../api'
 import { WINDOW_DEFAULT_HEIGHT, WINDOW_WIDTH } from '../common/constants'
 import { STANDARD_MAIN_WINDOW_HEADER_HEIGHT } from '../../shared/mainWindowLayout'
@@ -678,6 +679,8 @@ export class PluginManager extends MainWindowClient {
     const contents = plugin?.view.webContents
     if (!plugin || !contents || contents.isDestroyed()) return
     if (plugin.loading.isReady || contents.isLoading()) return
+    // 重载会重新执行 preload，先让能力声明读取最新清单。
+    invalidatePluginManifest(plugin.path)
     console.warn('[Plugin] 缓存插件页面未就绪且已停止加载，重新加载:', {
       pluginPath: plugin.path,
       url: contents.getURL()
@@ -1377,6 +1380,8 @@ export class PluginManager extends MainWindowClient {
    */
   public killPlugin(pluginPath: string): boolean {
     try {
+      // 重启开发插件时，新 preload 应读取最新的能力声明。
+      invalidatePluginManifest(pluginPath)
       console.log('[Plugin] killPlugin 开始:', { pluginPath })
       const wasPreparing = this.preloadTasks.delete(pluginPath)
       if (this.activeLaunch?.pluginPath === pluginPath) this.releaseMainWindowLaunch()

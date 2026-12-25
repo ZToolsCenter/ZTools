@@ -43,7 +43,8 @@ export default defineConfig({
       '@tanstack/vue-virtual',
       'vue-json-pretty',
       'class-variance-authority',
-      'vue-draggable-plus'
+      'vue-draggable-plus',
+      'zod'
     ],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

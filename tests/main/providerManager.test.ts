@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mockDbGet = vi.hoisted(() => vi.fn())
 const mockDbPut = vi.hoisted(() => vi.fn())
 const mockReadFileSync = vi.hoisted(() => vi.fn())
+const mockStatSync = vi.hoisted(() => vi.fn())
+let manifestRevision = 0
 
 vi.mock('electron', () => ({
   ipcMain: {
@@ -14,6 +16,7 @@ vi.mock('electron', () => ({
 vi.mock('fs', () => ({
   default: {
     readFileSync: mockReadFileSync,
+    statSync: mockStatSync,
     existsSync: vi.fn()
   },
   readFileSync: mockReadFileSync,
@@ -39,6 +42,7 @@ describe('providerManager', () => {
     vi.clearAllMocks()
     // 默认无已安装插件、无配置
     mockDbGet.mockReturnValue([])
+    mockStatSync.mockReturnValue({ ino: 1, size: 0, mtimeMs: ++manifestRevision, ctimeMs: 0 })
     mockReadFileSync.mockImplementation(() => {
       throw new Error('no plugin.json')
     })

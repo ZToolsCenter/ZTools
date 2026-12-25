@@ -17,6 +17,8 @@
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
+    "check:deps": "depcruise --config .dependency-cruiser.cjs src",
+    "check:unused": "knip",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "pnpm typecheck:node && pnpm typecheck:web",
@@ -69,7 +71,8 @@
     "uiohook-napi": "^1.5.4",
     "ws": "^8.20.0",
     "xz-decompress": "0.2.3",
-    "yaml": "^2.8.2"
+    "yaml": "^2.8.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "3.0.0",
@@ -92,6 +95,7 @@
     "clsx": "^2.1.1",
     "concurrently": "^9.1.2",
     "cross-env": "^10.1.0",
+    "dependency-cruiser": "^18.9.1",
     "diff": "^10.0.1",
     "dompurify": "^3.5.0",
     "electron": "35.0.0-alpha.2",
@@ -99,6 +103,7 @@
     "electron-vite": "^4.0.1",
     "eslint": "^9.36.0",
     "eslint-plugin-vue": "^10.4.0",
+    "knip": "^6.58.0",
     "lucide-vue-next": "^1.0.0",
     "marked": "^17.0.1",
     "node-gyp": "^12.1.0",

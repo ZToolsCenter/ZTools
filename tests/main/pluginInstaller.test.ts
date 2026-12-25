@@ -217,6 +217,49 @@ describe('PluginInstallerAPI package installation', () => {
     )
   })
 
+  it('preserves the installed ZIP plugin when the worker fails to decompress an entry', async () => {
+    const goodPackage = await createPackage('1.0.0', { zip: true })
+    const corruptPackage = await createPackage('2.0.0', { zip: true })
+    const context = createInstaller()
+    const first = await context.installer.installPluginFromPath(goodPackage)
+
+    // 只破坏页面的压缩数据，清单预览仍能成功，失败发生在真实工作线程中。
+    const archive = await fs.readFile(corruptPackage)
+    const entry = new AdmZip(archive).getEntry('index.html')!
+    const compressed = entry.getCompressedData()
+    const offset = archive.indexOf(compressed)
+    expect(offset).toBeGreaterThan(0)
+    archive[offset] = 0xff
+    await fs.writeFile(corruptPackage, archive)
+
+    const result = await context.installer.installPluginFromPath(corruptPackage)
+
+    expect(result.success).toBe(false)
+    expect(context.killPluginByName).toHaveBeenCalledTimes(1)
+    expect(context.getPlugins()).toEqual([first.plugin])
+    await expect(fs.readFile(path.join(first.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
+      '1.0.0'
+    )
+    await expect(fs.readdir(path.join(state.pluginDir, '.installing'))).resolves.toEqual([])
+  })
+
+  it('restores the ZIP directory when switching the registry fails', async () => {
+    const firstPackage = await createPackage('1.0.0', { zip: true })
+    const secondPackage = await createPackage('2.0.0', { zip: true })
+    const context = createInstaller()
+    const first = await context.installer.installPluginFromPath(firstPackage)
+    context.failNextRegistryWrite()
+
+    const second = await context.installer.installPluginFromPath(secondPackage)
+
+    expect(second).toMatchObject({ success: false, error: 'registry write failed' })
+    expect(context.getPlugins()).toEqual([first.plugin])
+    await expect(fs.readFile(path.join(first.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
+      '1.0.0'
+    )
+    await expect(fs.readdir(path.join(state.pluginDir, '.installing'))).resolves.toEqual([])
+  })
+
   it('supports upgrading from ZPX to ZIP', async () => {
     const zpxPackage = await createPackage('1.0.0')
     const zipPackage = await createPackage('2.0.0', { zip: true })

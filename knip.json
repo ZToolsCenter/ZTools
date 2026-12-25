@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "ignoreBinaries": [
+    "gdbus",
+    "gnome-screenshot",
+    "grim",
+    "gsettings",
+    "ioreg",
+    "maim",
+    "scrot",
+    "slurp",
+    "spectacle",
+    "wmctrl"
+  ],
+  "ignoreDependencies": ["app-builder-lib", "original-fs"],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "src/main/api/platformUpdater/{disabled,macos,windows}.ts",
+        "src/main/core/**/*Worker.{mjs,ts}",
+        "src/preload/{scheduled-task-request,wechat-payment}.ts",
+        "src/renderer/src/{main,*-main}.ts",
+        "scripts/*.{cjs,mjs}",
+        "tests/e2e/fixtures/*.cjs"
+      ],
+      "project": ["src/**/*.{css,js,mjs,ts,vue}", "scripts/*.{cjs,mjs}", "tests/**/*.{ts,cjs}"],
+      "paths": {
+        "/src/*": ["src/renderer/src/*"],
+        "@shared/*": ["src/shared/*"],
+        "@renderer/*": ["src/renderer/src/*"],
+        "@ui": ["src/ui/index.ts"],
+        "@ui/*": ["src/ui/*"],
+        "@platform-updater": ["src/main/api/platformUpdater/windows.ts"]
+      },
+      "electron-vite": { "config": ["electron.vite.config.ts"] },
+      "vitest": { "config": ["vitest.config.ts"], "entry": ["tests/**/*.test.ts"] },
+      "playwright": {
+        "config": ["playwright.e2e.config.ts"],
+        "entry": ["tests/e2e/**/*.spec.ts"]
+      }
+    },
+    "internal-plugins/setting": {
+      "entry": ["src/main.ts"],
+      "project": ["src/**/*.{css,ts,vue}"],
+      "ignoreDependencies": [
+        "@internationalized/date",
+        "clsx",
+        "dompurify",
+        "marked",
+        "tailwind-merge"
+      ],
+      "paths": {
+        "/src/*": ["src/*"],
+        "@/*": ["src/*"],
+        "@shared/*": ["../../src/shared/*"],
+        "@ui": ["../../src/ui/index.ts"],
+        "@ui/*": ["../../src/ui/*"]
+      }
+    }
+  }
+}

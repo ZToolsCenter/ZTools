@@ -1,18 +1,12 @@
-import { createServer, IncomingMessage, ServerResponse, Server } from 'http'
-import { randomBytes } from 'crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import fsSync from 'fs'
 import path from 'path'
 import windowManager from '../managers/windowManager'
 import databaseAPI from '../api/shared/database'
 import lmdbInstance from './lmdb/lmdbInstance'
 import { getPluginDataPrefix } from '../../shared/pluginRuntimeNamespace'
-import { listenHttpServer } from './listenHttpServer'
-
-interface HttpServerConfig {
-  enabled: boolean
-  port: number
-  apiKey: string
-}
+import { httpRequestBodySchema } from '../../shared/schemas/httpMcp'
+import { HttpServiceBase, readHttpJsonBody, sendHttpResponse } from './httpServiceBase'
 
 interface ApiResponse {
   code: number
@@ -50,14 +44,8 @@ const PLUGIN_COMMAND_TYPES = ['text', 'over', 'regex', 'img', 'files', 'window']
 const DB_KEY = 'settings-http-server'
 const DEFAULT_PORT = 36578
 
-class HttpServer {
-  private server: Server | null = null
+class HttpServer extends HttpServiceBase {
   private pluginLauncher: PluginLauncher | null = null
-  private config: HttpServerConfig = {
-    enabled: false,
-    port: DEFAULT_PORT,
-    apiKey: ''
-  }
 
   /**
    * 注入插件启动器，供 HTTP 接口复用应用内统一启动链路。
@@ -69,114 +57,14 @@ class HttpServer {
   }
 
   /**
-   * 读取配置并在已启用时启动 HTTP 服务。
-   * @returns 初始化完成后结束的 Promise。
-   * @throws 监听失败时拒绝。
+   * 处理 HTTP 入口的 CORS、鉴权和路由。
+   * @param req 当前入站请求。
+   * @param res 当前请求的响应对象。
+   * @returns 请求处理完成后结束的 Promise。
    */
-  public async init(): Promise<void> {
-    await this.loadConfig()
-    if (this.config.enabled) {
-      await this.start()
-    }
-  }
-
-  public async loadConfig(): Promise<HttpServerConfig> {
-    try {
-      const saved = databaseAPI.dbGet(DB_KEY)
-      if (saved) {
-        this.config = {
-          enabled: saved.enabled ?? false,
-          port: saved.port ?? DEFAULT_PORT,
-          apiKey: saved.apiKey || this.generateApiKey()
-        }
-      }
-    } catch (error) {
-      console.error('[HttpServer] 加载配置失败:', error)
-    }
-    return this.config
-  }
-
-  public async saveConfig(config: Partial<HttpServerConfig>): Promise<HttpServerConfig> {
-    this.config = { ...this.config, ...config }
-    databaseAPI.dbPut(DB_KEY, {
-      enabled: this.config.enabled,
-      port: this.config.port,
-      apiKey: this.config.apiKey
-    })
-    return this.config
-  }
-
-  public getConfig(): HttpServerConfig {
-    if (!this.config.apiKey) {
-      this.config.apiKey = this.generateApiKey()
-      this.saveConfig({ apiKey: this.config.apiKey })
-    }
-    return { ...this.config }
-  }
-
-  public generateApiKey(): string {
-    return randomBytes(16).toString('hex')
-  }
-
-  /**
-   * 在本机回环地址启动 HTTP 服务，并等待端口绑定完成。
-   * @returns 服务成功监听后完成的 Promise。
-   * @throws 绑定失败或启动被取消时拒绝。
-   */
-  public async start(): Promise<void> {
-    // 先释放旧监听，允许在保存配置时重用同一端口。
-    this.stop()
-    const { port } = this.config
-    const server = createServer((req, res) => this.handleRequest(req, res))
-    this.server = server
-
-    try {
-      await listenHttpServer(server, port, '127.0.0.1')
-      // 仅当前实例可报告启动成功或处理运行期错误。
-      if (this.server !== server) throw new Error('HTTP 服务启动已取消')
-      server.on('error', (error) => {
-        console.error('[HttpServer] 服务器错误:', error)
-        if (this.server === server) this.stop()
-      })
-      console.log(`[HttpServer] 服务已启动: http://127.0.0.1:${port}`)
-    } catch (error) {
-      // 较早的启动失败时不能清除随后创建的监听实例。
-      if (this.server === server) this.server = null
-      throw error
-    }
-  }
-
-  public stop(): void {
-    if (this.server) {
-      this.server.close(() => {
-        console.log('[HttpServer] 服务已停止')
-      })
-      this.server = null
-    }
-  }
-
-  public isRunning(): boolean {
-    return this.server !== null && this.server.listening
-  }
-
-  private sendJson(res: ServerResponse, statusCode: number, body: ApiResponse): void {
-    res.writeHead(statusCode, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-    })
-    res.end(JSON.stringify(body))
-  }
-
-  private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  protected async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-      })
-      res.end()
+      sendHttpResponse(res, 204)
       return
     }
 
@@ -184,66 +72,34 @@ class HttpServer {
 
     // GET / 无需认证，返回欢迎信息
     if (req.method === 'GET' && url === '/') {
-      this.sendJson(res, 200, { code: 0, message: 'Hello ZTools' })
+      sendHttpResponse(res, 200, { code: 0, message: 'Hello ZTools' })
       return
     }
 
     if (req.method !== 'POST') {
-      this.sendJson(res, 405, { code: 405, message: '仅支持 POST 请求' })
+      sendHttpResponse(res, 405, { code: 405, message: '仅支持 POST 请求' })
       return
     }
 
     const authHeader = req.headers['authorization']
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null
     if (!token || token !== this.config.apiKey) {
-      this.sendJson(res, 401, { code: 401, message: 'API 密钥无效' })
+      sendHttpResponse(res, 401, { code: 401, message: 'API 密钥无效' })
       return
     }
 
     try {
-      const body = await this.readBody(req)
+      // 只有对象正文才能交给 HTTP 路由处理。
+      const body = httpRequestBodySchema.parse(await readHttpJsonBody(req))
       const result = await this.routeRequest(url, body)
-      this.sendJson(res, 200, result)
+      sendHttpResponse(res, 200, result)
     } catch (error) {
       console.error('[HttpServer] 请求处理失败:', error)
-      this.sendJson(res, 500, {
+      sendHttpResponse(res, 500, {
         code: 500,
         message: error instanceof Error ? error.message : '内部服务器错误'
       })
     }
-  }
-
-  private readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = []
-      let size = 0
-      const MAX_BODY_SIZE = 1024 * 1024 // 1MB
-
-      req.on('data', (chunk: Buffer) => {
-        size += chunk.length
-        if (size > MAX_BODY_SIZE) {
-          reject(new Error('请求体过大'))
-          req.destroy()
-          return
-        }
-        chunks.push(chunk)
-      })
-
-      req.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf-8')
-        if (!raw) {
-          resolve({})
-          return
-        }
-        try {
-          resolve(JSON.parse(raw))
-        } catch {
-          reject(new Error('无效的 JSON 格式'))
-        }
-      })
-
-      req.on('error', reject)
-    })
   }
 
   /**
@@ -557,4 +413,4 @@ class HttpServer {
   }
 }
 
-export default new HttpServer()
+export default new HttpServer('HttpServer', '127.0.0.1', DB_KEY, DEFAULT_PORT)

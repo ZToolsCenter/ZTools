@@ -1,8 +1,8 @@
 import { ipcMain, type WebContents } from 'electron'
-import fsSync from 'fs'
-import path from 'path'
 import type { PluginManager } from '../../managers/pluginManager'
 import databaseAPI from '../../api/shared/database'
+import { readPluginManifest } from '../pluginManifestCache'
+import { WebContentsCapabilityRegistry } from '../webContentsCapabilityRegistry'
 import {
   ALL_PROVIDER_TYPES,
   BUILTIN_PROVIDER_PREFIX,
@@ -31,9 +31,6 @@ interface BuiltinProviderDefinition {
   isReady?: () => boolean
 }
 
-/** 等待插件 provider 注册完成的超时时间 */
-const PROVIDER_REGISTER_TIMEOUT_MS = 5000
-
 /**
  * Provider 管理器。
  *
@@ -45,10 +42,7 @@ class ProviderManager {
   private pluginManager: PluginManager | null = null
   /** 已注册的内置 provider 定义（id -> definition） */
   private builtinProviders = new Map<string, BuiltinProviderDefinition>()
-  /** webContents.id => 已通过 ztools.registerProvider 注册的 key 集合 */
-  private registeredProviders = new Map<number, Set<string>>()
-  /** webContents.id:key => 等待注册完成的回调 */
-  private waiters = new Map<string, Array<() => void>>()
+  private readonly registrations = new WebContentsCapabilityRegistry()
 
   public init(pluginManager: PluginManager): void {
     this.pluginManager = pluginManager
@@ -94,21 +88,13 @@ class ProviderManager {
 
   /**
    * 读取某个插件的 providers 声明。
+   * @param pluginPath 插件目录或 ASAR 路径。
+   * @returns 合法的 provider 声明。
    */
   public getDeclaredProvidersByPath(pluginPath: string): PluginProvidersField {
-    try {
-      const pluginJsonPath = path.join(pluginPath, 'plugin.json')
-      const pluginConfig = JSON.parse(fsSync.readFileSync(pluginJsonPath, 'utf-8')) as {
-        providers?: PluginProvidersField
-      }
-      const providers = pluginConfig.providers
-      if (!providers || typeof providers !== 'object' || Array.isArray(providers)) {
-        return {}
-      }
-      return this.sanitizeDeclaredProviders(providers)
-    } catch {
-      return {}
-    }
+    const providers = readPluginManifest(pluginPath)?.providers
+    if (!providers || typeof providers !== 'object' || Array.isArray(providers)) return {}
+    return this.sanitizeDeclaredProviders(providers as PluginProvidersField)
   }
 
   /**
@@ -261,6 +247,9 @@ class ProviderManager {
 
   /**
    * 确保目标插件已加载且对应 key 的 provider 已注册。
+   * @param pluginPath 要加载的插件路径。
+   * @param key 清单中的 provider 键。
+   * @returns 已就绪的 WebContents，无法就绪时为 null。
    */
   public async ensurePluginProviderReady(
     pluginPath: string,
@@ -273,15 +262,19 @@ class ProviderManager {
     }
     if (!webContents) return null
 
-    if (this.isProviderRegistered(webContents, key)) {
-      return webContents
-    }
-    await this.waitForProviderRegistration(webContents, key)
-    return this.isProviderRegistered(webContents, key) ? webContents : null
+    // 后台页面创建后，preload 可能仍在执行。
+    return (await this.registrations.wait(webContents, key)) ? webContents : null
   }
 
   // ==================== 运行时注册跟踪 ====================
 
+  /**
+   * 校验插件声明后登记 preload 注册的 provider。
+   * @param webContents 发起注册的插件页面。
+   * @param key 清单中的 provider 键。
+   * @returns 无返回值。
+   * @throws 键无效、页面身份未知或清单未声明该键时抛错。
+   */
   private registerProvider(webContents: WebContents, key: string): void {
     if (!key || typeof key !== 'string') {
       throw new Error('provider key 不能为空')
@@ -292,60 +285,11 @@ class ProviderManager {
     }
     // 必须在 plugin.json 声明了对应 key 才允许注册
     const declared = this.getDeclaredProvidersByPath(pluginInfo.path)
-    if (!declared[key]) {
+    if (!Object.hasOwn(declared, key)) {
       throw new Error(`插件未在 plugin.json 声明 "${key}" provider`)
     }
 
-    let set = this.registeredProviders.get(webContents.id)
-    if (!set) {
-      set = new Set<string>()
-      this.registeredProviders.set(webContents.id, set)
-      webContents.once('destroyed', () => {
-        this.registeredProviders.delete(webContents.id)
-      })
-    }
-    set.add(key)
-    this.resolveWaiters(webContents.id, key)
-  }
-
-  private isProviderRegistered(webContents: WebContents, key: string): boolean {
-    return this.registeredProviders.get(webContents.id)?.has(key) ?? false
-  }
-
-  private async waitForProviderRegistration(webContents: WebContents, key: string): Promise<void> {
-    if (this.isProviderRegistered(webContents, key)) return
-    const waiterKey = `${webContents.id}:${key}`
-    await new Promise<void>((resolve, reject) => {
-      let wrappedResolve: (() => void) | null = null
-      const timeout = setTimeout(() => {
-        if (wrappedResolve) this.removeWaiter(waiterKey, wrappedResolve)
-        reject(new Error(`等待 ${key} provider 注册超时`))
-      }, PROVIDER_REGISTER_TIMEOUT_MS)
-
-      wrappedResolve = (): void => {
-        clearTimeout(timeout)
-        resolve()
-      }
-      const list = this.waiters.get(waiterKey) || []
-      list.push(wrappedResolve)
-      this.waiters.set(waiterKey, list)
-    }).catch(() => undefined)
-  }
-
-  private resolveWaiters(webContentsId: number, key: string): void {
-    const waiterKey = `${webContentsId}:${key}`
-    const list = this.waiters.get(waiterKey)
-    if (!list?.length) return
-    this.waiters.delete(waiterKey)
-    for (const resolve of list) resolve()
-  }
-
-  private removeWaiter(waiterKey: string, target: () => void): void {
-    const list = this.waiters.get(waiterKey)
-    if (!list?.length) return
-    const next = list.filter((w) => w !== target)
-    if (next.length > 0) this.waiters.set(waiterKey, next)
-    else this.waiters.delete(waiterKey)
+    this.registrations.register(webContents, key)
   }
 
   // ==================== 配置持久化 ====================

@@ -115,31 +115,31 @@ export class InternalPluginAPI extends MainWindowClient {
   }
 
   /**
-   * 注册 internal IPC 通道并登记到通道注册表。
-   * 统一经注册表登记后，插件申请与设置页展示才能引用真实存在的通道名。
-   * @param channel 通道名（internal: 前缀）
-   * @param handler 通道处理函数
-   * @returns 无返回值
+   * 注册通道并执行其授权策略，校验成功后才调用实际处理器。
+   * @param channel 通道名，同时用于通道级授权。
+   * @param handler 已授权调用的处理函数。
+   * @param policy 调用方需要满足的权限策略。
+   * @returns 无返回值。
    */
-  private handleInternal(
+  private handleProtectedInternal(
     channel: string,
-    handler: (event: IpcMainInvokeEvent, ...args: any[]) => any
+    handler: (event: IpcMainInvokeEvent, ...args: any[]) => any,
+    policy: 'granted' | 'bundled-setting' = 'granted'
   ): void {
     registerInternalApiChannel(channel)
-    ipcMain.handle(channel, handler)
-  }
-
-  /**
-   * 校验调用方是否有权访问指定 internal 通道，无权时抛出权限错误。
-   * @param event IPC 事件对象
-   * @param apiName 通道名
-   * @returns 无返回值
-   * @throws 调用方未获授权时抛出 PermissionDeniedError
-   */
-  private requireApi(event: IpcMainInvokeEvent, apiName: string): void {
-    if (!requireInternalPlugin(this.pluginManager, event, apiName)) {
-      throw new PermissionDeniedError(apiName)
-    }
+    ipcMain.handle(channel, (event, ...args) => {
+      // 设置插件专属通道根据内置包身份放行，通道授权由通用策略单独处理。
+      const caller =
+        policy === 'bundled-setting'
+          ? this.pluginManager?.getInternalApiCallerInfo(event.sender)
+          : undefined
+      const allowed =
+        policy === 'bundled-setting'
+          ? caller?.name === 'setting' && caller.isBundledInternal
+          : requireInternalPlugin(this.pluginManager, event, channel)
+      if (!allowed) throw new PermissionDeniedError(channel)
+      return handler(event, ...args)
+    })
   }
 
   /**
@@ -148,27 +148,24 @@ export class InternalPluginAPI extends MainWindowClient {
    */
   private setupIPC(): void {
     // ==================== 数据库 API (ZTOOLS/ 命名空间) ====================
-    this.handleInternal('internal:db-put', (event, key: string, value: any) => {
-      this.requireApi(event, 'internal:db-put')
+    this.handleProtectedInternal('internal:db-put', (_event, key: string, value: any) => {
       return databaseAPI.dbPut(key, value)
     })
 
-    this.handleInternal('internal:db-get', (event, key: string) => {
-      this.requireApi(event, 'internal:db-get')
+    this.handleProtectedInternal('internal:db-get', (_event, key: string) => {
       return databaseAPI.dbGet(key)
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:patch-general-settings',
       /**
        * 将提交的字段合并到最新的通用设置。
-       * @param event 发起更新的 IPC 事件。
+       * @param _event 发起更新的 IPC 事件。
        * @param patch 本次要写入的字段。
        * @returns 数据库写入结果。
        * @throws 调用方无权写入、提交的数据无效或数据库写入失败时拒绝请求。
        */
-      (event, patch: Record<string, unknown>) => {
-        this.requireApi(event, 'internal:patch-general-settings')
+      (_event, patch: Record<string, unknown>) => {
         if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
           throw new TypeError('通用设置更新必须是对象')
         }
@@ -180,14 +177,12 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // ==================== 应用启动 API ====================
-    this.handleInternal('internal:launch', async (event, options: any) => {
-      this.requireApi(event, 'internal:launch')
+    this.handleProtectedInternal('internal:launch', async (_event, options: any) => {
       console.log('[Internal] 启动应用', options)
       return await commandsAPI.launch(options)
     })
 
-    this.handleInternal('internal:quit-app', async (event) => {
-      this.requireApi(event, 'internal:quit-app')
+    this.handleProtectedInternal('internal:quit-app', async (_event) => {
       // 与托盘「退出」一致：设置退出标志后再 quit，否则 before-quit 会阻止并只隐藏窗口
       windowManager.setQuitting(true)
       app.quit()
@@ -195,18 +190,14 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // ==================== 指令管理 API ====================
-    this.handleInternal('internal:get-commands', (event) => {
-      this.requireApi(event, 'internal:get-commands')
-
+    this.handleProtectedInternal('internal:get-commands', (_event) => {
       // 读取设置页目标所用的原始指令目录，由数据变更通知触发目录更新。
       return commandsAPI.getCommands()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-command-aliases',
-      async (event, aliases: CommandAliasStore) => {
-        this.requireApi(event, 'internal:update-command-aliases')
-
+      async (_event, aliases: CommandAliasStore) => {
         const inputCommandCount = Object.keys(aliases || {}).length
         const inputAliasCount = Object.values(aliases || {}).reduce(
           (count, entries) => count + (Array.isArray(entries) ? entries.length : 0),
@@ -251,133 +242,134 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // ==================== 插件管理 API ====================
-    this.handleInternal('internal:get-plugins', async (event) => {
-      this.requireApi(event, 'internal:get-plugins')
+    this.handleProtectedInternal('internal:get-plugins', async (_event) => {
       return await pluginsAPI.getPlugins()
     })
 
-    this.handleInternal('internal:get-disabled-plugins', async (event) => {
-      this.requireApi(event, 'internal:get-disabled-plugins')
+    this.handleProtectedInternal('internal:get-disabled-plugins', async (_event) => {
       return pluginsAPI.getDisabledPlugins()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:set-plugin-disabled',
-      async (event, pluginPath: string, disabled: boolean) => {
-        this.requireApi(event, 'internal:set-plugin-disabled')
+      async (_event, pluginPath: string, disabled: boolean) => {
         return await pluginsAPI.setPluginDisabled(pluginPath, disabled)
       }
     )
 
-    this.handleInternal('internal:get-all-plugins', async (event) => {
-      this.requireApi(event, 'internal:get-all-plugins')
+    this.handleProtectedInternal('internal:get-all-plugins', async (_event) => {
       return await pluginsAPI.getAllPlugins()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:set-plugin-main-push-enabled',
-      async (event, pluginName: string, enabled: boolean) => {
-        this.requireApi(event, 'internal:set-plugin-main-push-enabled')
+      async (_event, pluginName: string, enabled: boolean) => {
         return await pluginsAPI.setPluginMainPushEnabled(pluginName, enabled)
       }
     )
 
-    this.handleInternal('internal:select-plugin-file', async (event) => {
-      this.requireApi(event, 'internal:select-plugin-file')
+    this.handleProtectedInternal('internal:select-plugin-file', async (_event) => {
       return await pluginsAPI.installer.selectPluginFile()
     })
 
-    this.handleInternal('internal:import-plugin', async (event) => {
-      this.requireApi(event, 'internal:import-plugin')
+    this.handleProtectedInternal('internal:import-plugin', async (_event) => {
       return await pluginsAPI.installer.importPlugin()
     })
 
-    this.handleInternal('internal:read-plugin-info-from-zpx', async (event, zpxPath: string) => {
-      this.requireApi(event, 'internal:read-plugin-info-from-zpx')
-      return await pluginsAPI.installer.readPluginInfoFromZpx(zpxPath)
-    })
+    this.handleProtectedInternal(
+      'internal:read-plugin-info-from-zpx',
+      async (_event, zpxPath: string) => {
+        return await pluginsAPI.installer.readPluginInfoFromZpx(zpxPath)
+      }
+    )
 
-    this.handleInternal('internal:install-plugin-from-path', async (event, zpxPath: string) => {
-      this.requireApi(event, 'internal:install-plugin-from-path')
-      return await pluginsAPI.installer.installPluginFromPath(zpxPath)
-    })
+    this.handleProtectedInternal(
+      'internal:install-plugin-from-path',
+      async (_event, zpxPath: string) => {
+        return await pluginsAPI.installer.installPluginFromPath(zpxPath)
+      }
+    )
 
-    this.handleInternal('internal:import-dev-plugin', async (event, pluginJsonPath?: string) => {
-      this.requireApi(event, 'internal:import-dev-plugin')
-      return await pluginsAPI.devProjects.importDevPlugin(pluginJsonPath)
-    })
+    this.handleProtectedInternal(
+      'internal:import-dev-plugin',
+      async (_event, pluginJsonPath?: string) => {
+        return await pluginsAPI.devProjects.importDevPlugin(pluginJsonPath)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-dev-project-meta',
       async (
-        event,
+        _event,
         projectName: string,
         meta: { title?: string; description?: string; platform?: string[]; author?: string }
       ) => {
-        this.requireApi(event, 'internal:update-dev-project-meta')
         return await pluginsAPI.devProjects.updateDevProjectMeta(projectName, meta)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:upsert-dev-project-by-config-path',
-      async (event, pluginJsonPath: string) => {
-        this.requireApi(event, 'internal:upsert-dev-project-by-config-path')
+      async (_event, pluginJsonPath: string) => {
         return await pluginsAPI.devProjects.upsertDevProjectByConfigPath(pluginJsonPath)
       }
     )
 
-    this.handleInternal('internal:get-dev-projects', async (event) => {
-      this.requireApi(event, 'internal:get-dev-projects')
+    this.handleProtectedInternal('internal:get-dev-projects', async (_event) => {
       return await pluginsAPI.devProjects.getDevProjects()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-dev-projects-order',
-      async (event, pluginNames: string[]) => {
-        this.requireApi(event, 'internal:update-dev-projects-order')
+      async (_event, pluginNames: string[]) => {
         return await pluginsAPI.devProjects.updateDevProjectsOrder(pluginNames)
       }
     )
 
-    this.handleInternal('internal:remove-dev-project', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:remove-dev-project')
-      return await pluginsAPI.devProjects.removeDevProject(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:remove-dev-project',
+      async (_event, pluginName: string) => {
+        return await pluginsAPI.devProjects.removeDevProject(pluginName)
+      }
+    )
 
-    this.handleInternal('internal:install-dev-plugin', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:install-dev-plugin')
-      return await pluginsAPI.devProjects.installDevPlugin(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:install-dev-plugin',
+      async (_event, pluginName: string) => {
+        return await pluginsAPI.devProjects.installDevPlugin(pluginName)
+      }
+    )
 
-    this.handleInternal('internal:uninstall-dev-plugin', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:uninstall-dev-plugin')
-      return await pluginsAPI.devProjects.uninstallDevPlugin(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:uninstall-dev-plugin',
+      async (_event, pluginName: string) => {
+        return await pluginsAPI.devProjects.uninstallDevPlugin(pluginName)
+      }
+    )
 
-    this.handleInternal('internal:validate-dev-project', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:validate-dev-project')
-      return await pluginsAPI.devProjects.validateDevProject(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:validate-dev-project',
+      async (_event, pluginName: string) => {
+        return await pluginsAPI.devProjects.validateDevProject(pluginName)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:select-dev-project-config',
-      async (event, pluginName: string, configPath?: string) => {
-        this.requireApi(event, 'internal:select-dev-project-config')
+      async (_event, pluginName: string, configPath?: string) => {
         return await pluginsAPI.devProjects.selectDevProjectConfig(pluginName, configPath)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:package-dev-project',
       async (
-        event,
+        _event,
         pluginName: string,
         packagePath?: string,
         version?: string,
         outputMode?: 'save' | 'temporary'
       ) => {
-        this.requireApi(event, 'internal:package-dev-project')
         return await pluginsAPI.devProjects.packageDevProject(
           pluginName,
           packagePath,
@@ -387,143 +379,120 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:delete-plugin',
-      async (event, pluginPath: string, options?: DeletePluginOptions) => {
-        this.requireApi(event, 'internal:delete-plugin')
+      async (_event, pluginPath: string, options?: DeletePluginOptions) => {
         return await pluginsAPI.deletePlugin(pluginPath, options)
       }
     )
 
-    this.handleInternal('internal:get-running-plugins', async (event) => {
-      this.requireApi(event, 'internal:get-running-plugins')
+    this.handleProtectedInternal('internal:get-running-plugins', async (_event) => {
       return pluginsAPI.getRunningPlugins()
     })
 
-    this.handleInternal('internal:kill-plugin', async (event, pluginPath: string) => {
-      this.requireApi(event, 'internal:kill-plugin')
+    this.handleProtectedInternal('internal:kill-plugin', async (_event, pluginPath: string) => {
       return pluginsAPI.killPlugin(pluginPath)
     })
 
-    this.handleInternal('internal:get-market-install-history', (event) => {
-      this.requireApi(event, 'internal:get-market-install-history')
+    this.handleProtectedInternal('internal:get-market-install-history', (_event) => {
       return getMarketInstallHistory()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:delete-market-install-history',
-      (event, username: string, names: string[]) => {
-        // 只有内置设置页可以删除账号的安装记录。
-        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
-        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
-          throw new PermissionDeniedError('internal:delete-market-install-history')
-        }
+      (_event, username: string, names: string[]) => {
         return pluginsAPI.deleteMarketInstallHistory(username, names)
-      }
+      },
+      'bundled-setting'
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:merge-local-market-install-history',
-      (event, username: string) => {
-        // 仅设置插件接受用户的合并操作，账号和候选记录交由主进程校验。
-        const caller = this.pluginManager?.getInternalApiCallerInfo(event.sender)
-        if (caller?.name !== 'setting' || !caller.isBundledInternal) {
-          throw new PermissionDeniedError('internal:merge-local-market-install-history')
-        }
+      (_event, username: string) => {
         return pluginsAPI.mergeLocalMarketInstallHistory(username)
-      }
+      },
+      'bundled-setting'
     )
 
-    this.handleInternal('internal:fetch-plugin-market', async (event) => {
-      this.requireApi(event, 'internal:fetch-plugin-market')
+    this.handleProtectedInternal('internal:fetch-plugin-market', async (_event) => {
       return await pluginsAPI.market.fetchPluginMarket()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:fetch-plugin-market-recommendations',
-      async (event, limit?: number) => {
-        this.requireApi(event, 'internal:fetch-plugin-market-recommendations')
+      async (_event, limit?: number) => {
         return await pluginsAPI.market.fetchPluginMarketRecommendations(limit)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:fetch-plugin-market-comments',
-      async (event, pluginName: string, page?: number, pageSize?: number, anchorId?: number) => {
-        this.requireApi(event, 'internal:fetch-plugin-market-comments')
+      async (_event, pluginName: string, page?: number, pageSize?: number, anchorId?: number) => {
         return await pluginsAPI.market.fetchComments(pluginName, page, pageSize, anchorId)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:create-plugin-market-comment',
-      async (event, input: { pluginName: string; content: string; parentId?: number | null }) => {
-        this.requireApi(event, 'internal:create-plugin-market-comment')
+      async (_event, input: { pluginName: string; content: string; parentId?: number | null }) => {
         return await pluginsAPI.market.createComment(input)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:toggle-plugin-market-comment-like',
-      async (event, commentId: number) => {
-        this.requireApi(event, 'internal:toggle-plugin-market-comment-like')
+      async (_event, commentId: number) => {
         return await pluginsAPI.market.toggleCommentLike(commentId)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:delete-plugin-market-comment',
-      async (event, commentId: number) => {
-        this.requireApi(event, 'internal:delete-plugin-market-comment')
+      async (_event, commentId: number) => {
         return await pluginsAPI.market.deleteComment(commentId)
       }
     )
 
-    this.handleInternal('internal:notification-summary', async (event) => {
-      this.requireApi(event, 'internal:notification-summary')
+    this.handleProtectedInternal('internal:notification-summary', async (_event) => {
       return await notificationsAPI.summary()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:notification-list',
-      async (event, beforeId?: number, limit?: number, unreadOnly?: boolean) => {
-        this.requireApi(event, 'internal:notification-list')
+      async (_event, beforeId?: number, limit?: number, unreadOnly?: boolean) => {
         return await notificationsAPI.list(beforeId, limit, unreadOnly)
       }
     )
 
-    this.handleInternal('internal:notification-mark-read', async (event, id: number) => {
-      this.requireApi(event, 'internal:notification-mark-read')
+    this.handleProtectedInternal('internal:notification-mark-read', async (_event, id: number) => {
       return await notificationsAPI.markRead(id)
     })
 
-    this.handleInternal('internal:notification-mark-all-read', async (event) => {
-      this.requireApi(event, 'internal:notification-mark-all-read')
+    this.handleProtectedInternal('internal:notification-mark-all-read', async (_event) => {
       return await notificationsAPI.markAllRead()
     })
 
-    this.handleInternal('internal:notification-archive', async (event, id: number) => {
-      this.requireApi(event, 'internal:notification-archive')
+    this.handleProtectedInternal('internal:notification-archive', async (_event, id: number) => {
       return await notificationsAPI.archive(id)
     })
 
-    this.handleInternal('internal:install-plugin-from-market', async (event, plugin: any) => {
-      this.requireApi(event, 'internal:install-plugin-from-market')
-      return await pluginsAPI.installer.installPluginFromMarket(plugin, event.sender)
-    })
+    this.handleProtectedInternal(
+      'internal:install-plugin-from-market',
+      async (event, plugin: any) => {
+        return await pluginsAPI.installer.installPluginFromMarket(plugin, event.sender)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:cancel-plugin-market-download',
-      async (event, pluginNameOrTaskId: string) => {
-        this.requireApi(event, 'internal:cancel-plugin-market-download')
+      async (_event, pluginNameOrTaskId: string) => {
         return pluginsAPI.installer.cancelPluginMarketDownload(pluginNameOrTaskId)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:install-plugin-from-npm',
-      async (event, options: { packageName: string; useChinaMirror?: boolean }) => {
-        this.requireApi(event, 'internal:install-plugin-from-npm')
+      async (_event, options: { packageName: string; useChinaMirror?: boolean }) => {
         return await pluginsAPI.installer.installPluginFromNpm(
           options.packageName,
           options.useChinaMirror
@@ -531,48 +500,44 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:get-plugin-readme',
-      async (event, pluginPathOrName: string, pluginName?: string) => {
-        this.requireApi(event, 'internal:get-plugin-readme')
+      async (_event, pluginPathOrName: string, pluginName?: string) => {
         return await pluginsAPI.getPluginReadme(pluginPathOrName, pluginName)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:get-plugin-release-history',
-      async (event, pluginName: string, offset?: number) => {
-        this.requireApi(event, 'internal:get-plugin-release-history')
+      async (_event, pluginName: string, offset?: number) => {
         return await pluginsAPI.market.fetchReleaseHistory(pluginName, offset)
       }
     )
 
-    this.handleInternal('internal:get-plugin-doc-keys', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:get-plugin-doc-keys')
-      return await databaseAPI.getPluginDocKeys(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:get-plugin-doc-keys',
+      async (_event, pluginName: string) => {
+        return await databaseAPI.getPluginDocKeys(pluginName)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:get-plugin-doc',
-      async (event, pluginName: string, docKey: string) => {
-        this.requireApi(event, 'internal:get-plugin-doc')
+      async (_event, pluginName: string, docKey: string) => {
         return await databaseAPI.getPluginDoc(pluginName, docKey)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:delete-plugin-doc',
-      async (event, pluginName: string, docKey: string) => {
-        this.requireApi(event, 'internal:delete-plugin-doc')
+      async (_event, pluginName: string, docKey: string) => {
         return await databaseAPI.deletePluginDoc(pluginName, docKey)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:export-plugin-doc',
       async (event, pluginName: string, docKey: string) => {
-        this.requireApi(event, 'internal:export-plugin-doc')
-
         const result = await databaseAPI.getPluginDoc(pluginName, docKey)
         if (!result.success) return result
 
@@ -601,35 +566,36 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:get-plugin-data-stats', async (event) => {
-      this.requireApi(event, 'internal:get-plugin-data-stats')
+    this.handleProtectedInternal('internal:get-plugin-data-stats', async (_event) => {
       return await databaseAPI.getPluginDataStats()
     })
 
-    this.handleInternal('internal:clear-plugin-data', async (event, pluginName: string) => {
-      this.requireApi(event, 'internal:clear-plugin-data')
-      return await databaseAPI.clearPluginData(pluginName)
-    })
+    this.handleProtectedInternal(
+      'internal:clear-plugin-data',
+      async (_event, pluginName: string) => {
+        return await databaseAPI.clearPluginData(pluginName)
+      }
+    )
 
-    this.handleInternal('internal:export-all-plugins', async (event) => {
-      this.requireApi(event, 'internal:export-all-plugins')
+    this.handleProtectedInternal('internal:export-all-plugins', async (_event) => {
       return await pluginsAPI.installer.exportAllPlugins()
     })
 
-    this.handleInternal('internal:get-plugin-memory-info', async (event, pluginPath: string) => {
-      this.requireApi(event, 'internal:get-plugin-memory-info')
-      try {
-        const memoryInfo = await this.pluginManager?.getPluginMemoryInfo(pluginPath)
-        return { success: true, data: memoryInfo }
-      } catch (error: unknown) {
-        console.error('[Internal API] 获取内存信息失败:', error)
-        return { success: false, error: error instanceof Error ? error.message : '获取失败' }
+    this.handleProtectedInternal(
+      'internal:get-plugin-memory-info',
+      async (_event, pluginPath: string) => {
+        try {
+          const memoryInfo = await this.pluginManager?.getPluginMemoryInfo(pluginPath)
+          return { success: true, data: memoryInfo }
+        } catch (error: unknown) {
+          console.error('[Internal API] 获取内存信息失败:', error)
+          return { success: false, error: error instanceof Error ? error.message : '获取失败' }
+        }
       }
-    })
+    )
 
     // ==================== AI 供应商管理 API ====================
-    this.handleInternal('internal:ai-providers-get-all', async (event) => {
-      this.requireApi(event, 'internal:ai-providers-get-all')
+    this.handleProtectedInternal('internal:ai-providers-get-all', async (_event) => {
       try {
         const providers = aiModelsAPI.getAllProviders()
         return { success: true, data: providers }
@@ -641,8 +607,7 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal('internal:ai-providers-get-official', async (event) => {
-      this.requireApi(event, 'internal:ai-providers-get-official')
+    this.handleProtectedInternal('internal:ai-providers-get-official', async (_event) => {
       try {
         return { success: true, data: await aiModelsAPI.getOfficialProvider() }
       } catch (error: unknown) {
@@ -653,36 +618,34 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal('internal:ai-providers-add', async (event, provider: any) => {
-      this.requireApi(event, 'internal:ai-providers-add')
+    this.handleProtectedInternal('internal:ai-providers-add', async (_event, provider: any) => {
       return aiModelsAPI.addProvider(provider)
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:ai-providers-update',
-      async (event, provider: any): Promise<any> => {
-        this.requireApi(event, 'internal:ai-providers-update')
+      async (_event, provider: any): Promise<any> => {
         return aiModelsAPI.updateProvider(provider)
       }
     )
 
-    this.handleInternal('internal:ai-providers-delete', async (event, providerId: string) => {
-      this.requireApi(event, 'internal:ai-providers-delete')
-      return aiModelsAPI.deleteProvider(providerId)
-    })
+    this.handleProtectedInternal(
+      'internal:ai-providers-delete',
+      async (_event, providerId: string) => {
+        return aiModelsAPI.deleteProvider(providerId)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:ai-providers-set-enabled',
-      async (event, providerId: string, enabled: boolean) => {
-        this.requireApi(event, 'internal:ai-providers-set-enabled')
+      async (_event, providerId: string, enabled: boolean) => {
         return aiModelsAPI.setProviderEnabled(providerId, enabled)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:ai-providers-fetch-models',
-      async (event, apiUrl: string, apiKey: string) => {
-        this.requireApi(event, 'internal:ai-providers-fetch-models')
+      async (_event, apiUrl: string, apiKey: string) => {
         try {
           const data = await aiModelsAPI.fetchModels(apiUrl, apiKey)
           return { success: true, data }
@@ -696,8 +659,7 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // ==================== Provider（翻译 / OCR 等）管理 API ====================
-    this.handleInternal('internal:providers-get-all', async (event, type?: string) => {
-      this.requireApi(event, 'internal:providers-get-all')
+    this.handleProtectedInternal('internal:providers-get-all', async (_event, type?: string) => {
       try {
         const data = providerManager.getAllProviders(type as never)
         return { success: true, data }
@@ -709,8 +671,7 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal('internal:providers-get-settings', async (event) => {
-      this.requireApi(event, 'internal:providers-get-settings')
+    this.handleProtectedInternal('internal:providers-get-settings', async (_event) => {
       try {
         return { success: true, data: providerManager.getSettings() }
       } catch (error: unknown) {
@@ -721,10 +682,9 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:providers-set-enabled',
-      async (event, providerId: string, enabled: boolean) => {
-        this.requireApi(event, 'internal:providers-set-enabled')
+      async (_event, providerId: string, enabled: boolean) => {
         try {
           const data = providerManager.setEnabled(providerId, enabled)
           return { success: true, data }
@@ -737,10 +697,9 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:providers-set-default',
-      async (event, type: string, providerId: string) => {
-        this.requireApi(event, 'internal:providers-set-default')
+      async (_event, type: string, providerId: string) => {
         try {
           const data = providerManager.setDefault(type as never, providerId)
           return { success: true, data }
@@ -753,22 +712,23 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:providers-get-params', async (event, providerId: string) => {
-      this.requireApi(event, 'internal:providers-get-params')
-      try {
-        return { success: true, data: providerManager.getParams(providerId) }
-      } catch (error: unknown) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : '未知错误'
+    this.handleProtectedInternal(
+      'internal:providers-get-params',
+      async (_event, providerId: string) => {
+        try {
+          return { success: true, data: providerManager.getParams(providerId) }
+        } catch (error: unknown) {
+          return {
+            success: false,
+            error: error instanceof Error ? error.message : '未知错误'
+          }
         }
       }
-    })
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:providers-set-params',
-      async (event, providerId: string, params: Record<string, unknown>) => {
-        this.requireApi(event, 'internal:providers-set-params')
+      async (_event, providerId: string, params: Record<string, unknown>) => {
         try {
           const data = providerManager.setParams(providerId, params)
           return { success: true, data }
@@ -782,31 +742,28 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 超级面板翻译状态（供翻译 tab 展示内置 Bergamot 引擎状态）
-    this.handleInternal('internal:providers-translation-status', async (event) => {
-      this.requireApi(event, 'internal:providers-translation-status')
+    this.handleProtectedInternal('internal:providers-translation-status', async (_event) => {
       return translationManager.getStatus()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:providers-translation-set-enabled',
-      async (event, enabled: boolean) => {
-        this.requireApi(event, 'internal:providers-translation-set-enabled')
+      async (_event, enabled: boolean) => {
         translationManager.updateEnabled(enabled)
         return { success: true }
       }
     )
 
     // ==================== 全局快捷键 API ====================
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:register-global-shortcut',
       async (
-        event,
+        _event,
         shortcut: string,
         target: string,
         autoCopy?: boolean,
         preScreenshotOptimization?: boolean
       ) => {
-        this.requireApi(event, 'internal:register-global-shortcut')
         return settingsAPI.registerGlobalShortcut(
           shortcut,
           target,
@@ -816,106 +773,98 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:unregister-global-shortcut', async (event, shortcut: string) => {
-      this.requireApi(event, 'internal:unregister-global-shortcut')
-      return settingsAPI.unregisterGlobalShortcut(shortcut)
-    })
+    this.handleProtectedInternal(
+      'internal:unregister-global-shortcut',
+      async (_event, shortcut: string) => {
+        return settingsAPI.unregisterGlobalShortcut(shortcut)
+      }
+    )
 
-    this.handleInternal('internal:start-hotkey-recording', async (event) => {
-      this.requireApi(event, 'internal:start-hotkey-recording')
+    this.handleProtectedInternal('internal:start-hotkey-recording', async (_event) => {
       return await settingsAPI.startHotkeyRecording()
     })
 
-    this.handleInternal('internal:get-current-shortcut', async (event) => {
-      this.requireApi(event, 'internal:get-current-shortcut')
+    this.handleProtectedInternal('internal:get-current-shortcut', async (_event) => {
       return settingsAPI.getCurrentShortcutValue()
     })
 
-    this.handleInternal('internal:update-shortcut', async (event, shortcut: string) => {
-      this.requireApi(event, 'internal:update-shortcut')
+    this.handleProtectedInternal('internal:update-shortcut', async (_event, shortcut: string) => {
       return await settingsAPI.updateShortcut(shortcut)
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-global-shortcut-config',
       async (
-        event,
+        _event,
         shortcut: string,
         config: { autoCopy: boolean; preScreenshotOptimization: boolean }
       ) => {
-        this.requireApi(event, 'internal:update-global-shortcut-config')
         return await settingsAPI.updateGlobalShortcutConfig(shortcut, config)
       }
     )
 
     // ==================== 应用快捷键 API ====================
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:register-app-shortcut',
-      async (event, shortcut: string, target: string) => {
-        this.requireApi(event, 'internal:register-app-shortcut')
+      async (_event, shortcut: string, target: string) => {
         return settingsAPI.registerAppShortcut(shortcut, target)
       }
     )
 
-    this.handleInternal('internal:unregister-app-shortcut', async (event, shortcut: string) => {
-      this.requireApi(event, 'internal:unregister-app-shortcut')
-      return settingsAPI.unregisterAppShortcut(shortcut)
-    })
+    this.handleProtectedInternal(
+      'internal:unregister-app-shortcut',
+      async (_event, shortcut: string) => {
+        return settingsAPI.unregisterAppShortcut(shortcut)
+      }
+    )
 
     // ==================== 定时任务 API ====================
-    this.handleInternal('internal:get-scheduled-tasks', async (event) => {
-      this.requireApi(event, 'internal:get-scheduled-tasks')
+    this.handleProtectedInternal('internal:get-scheduled-tasks', async (_event) => {
       return getScheduledTaskService().list()
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:preview-scheduled-task',
-      (event, schedule: ScheduledTaskSchedule) => {
-        this.requireApi(event, 'internal:preview-scheduled-task')
+      (_event, schedule: ScheduledTaskSchedule) => {
         return previewScheduledTask(schedule)
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:save-scheduled-task',
-      async (event, draft: ScheduledTaskDraft) => {
-        this.requireApi(event, 'internal:save-scheduled-task')
+      async (_event, draft: ScheduledTaskDraft) => {
         return await getScheduledTaskService().save(draft)
       }
     )
 
-    this.handleInternal('internal:delete-scheduled-task', async (event, id: string) => {
-      this.requireApi(event, 'internal:delete-scheduled-task')
+    this.handleProtectedInternal('internal:delete-scheduled-task', async (_event, id: string) => {
       return getScheduledTaskService().remove(id)
     })
 
-    this.handleInternal('internal:run-scheduled-task', async (event, id: string) => {
-      this.requireApi(event, 'internal:run-scheduled-task')
+    this.handleProtectedInternal('internal:run-scheduled-task', async (_event, id: string) => {
       return await getScheduledTaskService().runNow(id)
     })
 
     // ==================== 系统设置 API ====================
-    this.handleInternal('internal:set-window-opacity', async (event, opacity: number) => {
-      this.requireApi(event, 'internal:set-window-opacity')
+    this.handleProtectedInternal('internal:set-window-opacity', async (_event, opacity: number) => {
       return await windowAPI.setWindowOpacity(opacity)
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:get-window-background',
       /**
        * 读取宿主当前显示的明暗背景覆盖值，包括进行中的预览。
-       * @param event 发起请求的插件 IPC 事件。
+       * @param _event 发起请求的插件 IPC 事件。
        * @returns 当前的明暗背景覆盖值。
        * @throws 调用方未获此内部 API 的权限时抛出错误。
        */
-      (event) => {
+      (_event) => {
         // 通过内置 API 鉴权后才读取宿主设置。
-        this.requireApi(event, 'internal:get-window-background')
         return getCurrentWindowBackground()
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-window-background',
       /**
        * 鉴权后预览或保存宿主背景，并将预览绑定到调用页面。
@@ -928,84 +877,82 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       (event, mode: keyof WindowBackground, color: string | null, preview: boolean) => {
         // 使用内置设置通道的现有鉴权，避免普通插件修改宿主外观。
-        this.requireApi(event, 'internal:update-window-background')
         updateWindowBackground(mode, color, preview, event.sender)
       }
     )
 
-    this.handleInternal('internal:set-window-default-height', async (event, height: number) => {
-      this.requireApi(event, 'internal:set-window-default-height')
-      return await settingsAPI.setWindowDefaultHeight(height)
-    })
+    this.handleProtectedInternal(
+      'internal:set-window-default-height',
+      async (_event, height: number) => {
+        return await settingsAPI.setWindowDefaultHeight(height)
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:set-compact-main-window-header',
-      async (event, enabled: boolean) => {
-        this.requireApi(event, 'internal:set-compact-main-window-header')
+      async (_event, enabled: boolean) => {
         return settingsAPI.setCompactMainWindowHeader(enabled)
       }
     )
 
-    this.handleInternal('internal:select-avatar', async (event) => {
-      this.requireApi(event, 'internal:select-avatar')
+    this.handleProtectedInternal('internal:select-avatar', async (_event) => {
       return await systemAPI.selectAvatar()
     })
 
-    this.handleInternal('internal:select-image-file', async (event) => {
-      this.requireApi(event, 'internal:select-image-file')
+    this.handleProtectedInternal('internal:select-image-file', async (_event) => {
       return await systemAPI.selectImageFile()
     })
 
-    this.handleInternal('internal:select-search-wallpaper', async (event) => {
-      this.requireApi(event, 'internal:select-search-wallpaper')
+    this.handleProtectedInternal('internal:select-search-wallpaper', async (_event) => {
       return await systemAPI.selectSearchWallpaper()
     })
 
-    this.handleInternal('internal:set-theme', async (event, theme: string) => {
-      this.requireApi(event, 'internal:set-theme')
+    this.handleProtectedInternal('internal:set-theme', async (_event, theme: string) => {
       return await settingsAPI.setTheme(theme)
     })
 
-    this.handleInternal('internal:set-tray-icon-visible', async (event, visible: boolean) => {
-      this.requireApi(event, 'internal:set-tray-icon-visible')
-      return await windowAPI.setTrayIconVisible(visible)
-    })
+    this.handleProtectedInternal(
+      'internal:set-tray-icon-visible',
+      async (_event, visible: boolean) => {
+        return await windowAPI.setTrayIconVisible(visible)
+      }
+    )
 
-    this.handleInternal('internal:get-window-material', (event) => {
-      this.requireApi(event, 'internal:get-window-material')
+    this.handleProtectedInternal('internal:get-window-material', (event) => {
       return getHostWindowMaterial(getPluginHostWindow(event.sender, this.mainWindow))
     })
 
-    this.handleInternal('internal:set-launch-at-login', async (event, enabled: boolean) => {
-      this.requireApi(event, 'internal:set-launch-at-login')
-      return await settingsAPI.setLaunchAtLogin(enabled)
-    })
+    this.handleProtectedInternal(
+      'internal:set-launch-at-login',
+      async (_event, enabled: boolean) => {
+        return await settingsAPI.setLaunchAtLogin(enabled)
+      }
+    )
 
-    this.handleInternal('internal:get-launch-at-login', async (event) => {
-      this.requireApi(event, 'internal:get-launch-at-login')
+    this.handleProtectedInternal('internal:get-launch-at-login', async (_event) => {
       return await settingsAPI.getLaunchAtLogin()
     })
 
     // 设置代理配置
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:set-proxy-config',
-      async (event, config: { enabled: boolean; url: string }) => {
-        this.requireApi(event, 'internal:set-proxy-config')
+      async (_event, config: { enabled: boolean; url: string }) => {
         return await settingsAPI.setProxyConfig(config)
       }
     )
 
     // 通知主渲染进程更新搜索框提示文字
-    this.handleInternal('internal:update-placeholder', async (event, placeholder: string) => {
-      this.requireApi(event, 'internal:update-placeholder')
-      // 广播到主渲染进程
-      this.mainWindow?.webContents.send('update-placeholder', placeholder)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:update-placeholder',
+      async (_event, placeholder: string) => {
+        // 广播到主渲染进程
+        this.mainWindow?.webContents.send('update-placeholder', placeholder)
+        return { success: true }
+      }
+    )
 
     // 通知主渲染进程更新头像
-    this.handleInternal('internal:update-avatar', async (event, avatar: string) => {
-      this.requireApi(event, 'internal:update-avatar')
+    this.handleProtectedInternal('internal:update-avatar', async (_event, avatar: string) => {
       // 广播到主渲染进程
       this.mainWindow?.webContents.send('update-avatar', avatar)
 
@@ -1016,11 +963,9 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // 主搜索壁纸只属于宿主搜索视图，不向超级面板或分离窗口广播。
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-search-wallpaper',
-      async (event, wallpaper: SearchWallpaperConfig | null) => {
-        this.requireApi(event, 'internal:update-search-wallpaper')
-
+      async (_event, wallpaper: SearchWallpaperConfig | null) => {
         // 在跨进程边界再次规范化，避免无效路径配置进入主渲染进程。
         const normalizedWallpaper = normalizeSearchWallpaperConfig(wallpaper)
         this.mainWindow?.webContents.send('update-search-wallpaper', normalizedWallpaper)
@@ -1029,37 +974,38 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 通知主渲染进程更新自动粘贴配置
-    this.handleInternal('internal:update-auto-paste', async (event, autoPaste: string) => {
-      this.requireApi(event, 'internal:update-auto-paste')
-      // 广播到主渲染进程
-      this.mainWindow?.webContents.send('update-auto-paste', autoPaste)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:update-auto-paste',
+      async (_event, autoPaste: string) => {
+        // 广播到主渲染进程
+        this.mainWindow?.webContents.send('update-auto-paste', autoPaste)
+        return { success: true }
+      }
+    )
 
     // 通知主渲染进程更新自动清空配置
-    this.handleInternal('internal:update-auto-clear', async (event, autoClear: string) => {
-      this.requireApi(event, 'internal:update-auto-clear')
-      // 广播到主渲染进程
-      this.mainWindow?.webContents.send('update-auto-clear', autoClear)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:update-auto-clear',
+      async (_event, autoClear: string) => {
+        // 广播到主渲染进程
+        this.mainWindow?.webContents.send('update-auto-clear', autoClear)
+        return { success: true }
+      }
+    )
 
     // 更新自动返回搜索配置（直接通知主进程）
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-auto-back-to-search',
-      async (event, autoBackToSearch: string) => {
-        this.requireApi(event, 'internal:update-auto-back-to-search')
+      async (_event, autoBackToSearch: string) => {
         // 直接通知 windowManager 更新配置
         await windowAPI.updateAutoBackToSearch(autoBackToSearch)
         return { success: true }
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-hide-main-window-on-plugin-esc',
-      async (event, enabled: boolean) => {
-        this.requireApi(event, 'internal:update-hide-main-window-on-plugin-esc')
-
+      async (_event, enabled: boolean) => {
         const hideMainWindowOnPluginEsc = enabled === true
         // 主渲染层处理顶部栏获得焦点时的 ESC，插件 WebContents 路径由主进程读取持久化配置。
         this.mainWindow?.webContents.send(
@@ -1075,20 +1021,18 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 更新窗口呼出位置策略（直接通知主进程）
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-window-position-strategy',
-      async (event, strategy: string) => {
-        this.requireApi(event, 'internal:update-window-position-strategy')
+      async (_event, strategy: string) => {
         await windowAPI.updateWindowPositionStrategy(strategy)
         return { success: true }
       }
     )
 
     // 通知主渲染进程更新显示最近使用配置
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-show-recent-in-search',
-      async (event, showRecentInSearch: boolean) => {
-        this.requireApi(event, 'internal:update-show-recent-in-search')
+      async (_event, showRecentInSearch: boolean) => {
         // 广播到主渲染进程
         this.mainWindow?.webContents.send('update-show-recent-in-search', showRecentInSearch)
         return { success: true }
@@ -1096,52 +1040,46 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 通知主渲染进程更新匹配推荐配置
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-match-recommendation',
-      async (event, showMatchRecommendation: boolean) => {
-        this.requireApi(event, 'internal:update-match-recommendation')
+      async (_event, showMatchRecommendation: boolean) => {
         this.mainWindow?.webContents.send('update-match-recommendation', showMatchRecommendation)
         return { success: true }
       }
     )
 
     // 通知主渲染进程更新最近使用行数
-    this.handleInternal('internal:update-recent-rows', async (event, rows: number) => {
-      this.requireApi(event, 'internal:update-recent-rows')
+    this.handleProtectedInternal('internal:update-recent-rows', async (_event, rows: number) => {
       // 广播到主渲染进程
       this.mainWindow?.webContents.send('update-recent-rows', rows)
       return { success: true }
     })
 
     // 通知主渲染进程更新固定栏行数
-    this.handleInternal('internal:update-pinned-rows', async (event, rows: number) => {
-      this.requireApi(event, 'internal:update-pinned-rows')
+    this.handleProtectedInternal('internal:update-pinned-rows', async (_event, rows: number) => {
       // 广播到主渲染进程
       this.mainWindow?.webContents.send('update-pinned-rows', rows)
       return { success: true }
     })
 
     // 通知主渲染进程更新搜索框模式
-    this.handleInternal('internal:update-search-mode', async (event, mode: string) => {
-      this.requireApi(event, 'internal:update-search-mode')
+    this.handleProtectedInternal('internal:update-search-mode', async (_event, mode: string) => {
       // 广播到主渲染进程
       this.mainWindow?.webContents.send('update-search-mode', mode)
       return { success: true }
     })
 
     // 通知主渲染进程更新 Tab 键目标指令
-    this.handleInternal('internal:update-tab-target', async (event, target: string) => {
-      this.requireApi(event, 'internal:update-tab-target')
+    this.handleProtectedInternal('internal:update-tab-target', async (_event, target: string) => {
       // 广播到主渲染进程
       this.mainWindow?.webContents.send('update-tab-target', target)
       return { success: true }
     })
 
     // 通知主渲染进程更新 Tab 键功能配置
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-tab-key-function',
-      async (event, mode: 'navigate' | 'target-command') => {
-        this.requireApi(event, 'internal:update-tab-key-function')
+      async (_event, mode: 'navigate' | 'target-command') => {
         // 广播到主渲染进程
         this.mainWindow?.webContents.send('update-tab-key-function', mode)
         return { success: true }
@@ -1149,18 +1087,19 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 通知主渲染进程更新空格打开指令配置
-    this.handleInternal('internal:update-space-open-command', async (event, enabled: boolean) => {
-      this.requireApi(event, 'internal:update-space-open-command')
-      // 广播到主渲染进程
-      this.mainWindow?.webContents.send('update-space-open-command', enabled)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:update-space-open-command',
+      async (_event, enabled: boolean) => {
+        // 广播到主渲染进程
+        this.mainWindow?.webContents.send('update-space-open-command', enabled)
+        return { success: true }
+      }
+    )
 
     // 通知主渲染进程更新悬浮球双击目标指令
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-floating-ball-double-click-command',
-      async (event, command: string) => {
-        this.requireApi(event, 'internal:update-floating-ball-double-click-command')
+      async (_event, command: string) => {
         // 广播到主渲染进程
         this.mainWindow?.webContents.send('update-floating-ball-double-click-command', command)
         // 同步更新 floatingBallManager 的双击命令，使其立即生效
@@ -1170,14 +1109,16 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 通知主渲染进程更新本地应用搜索配置
-    this.handleInternal('internal:update-local-app-search', async (event, enabled: boolean) => {
-      this.requireApi(event, 'internal:update-local-app-search')
-      // 更新 commandsAPI 中的配置
-      commandsAPI.setLocalAppSearch(enabled)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:update-local-app-search',
+      async (_event, enabled: boolean) => {
+        // 更新 commandsAPI 中的配置
+        commandsAPI.setLocalAppSearch(enabled)
+        return { success: true }
+      }
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:show-glass-context-menu',
       /**
        * 以插件视图为调用方打开独立菜单。
@@ -1189,11 +1130,10 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       async (event, items: GlassContextMenuItem[], options?: GlassContextMenuShowOptions) => {
         // 通过内部通道授权后才允许菜单接管窗口焦点。
-        this.requireApi(event, 'internal:show-glass-context-menu')
         return floatingOverlayWindowManager.showMenu(event.sender, items, options)
       }
     )
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:close-glass-context-menu',
       /**
        * 关闭该插件视图打开的独立菜单。
@@ -1203,11 +1143,10 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       (event) => {
         // 内部通道先鉴权，再由浮层管理器校验菜单归属。
-        this.requireApi(event, 'internal:close-glass-context-menu')
         return floatingOverlayWindowManager.closeMenu(event.sender)
       }
     )
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:floating-popover-open',
       /**
        * 以插件视图为调用方打开通用浮层。
@@ -1218,11 +1157,10 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       (event, request: FloatingPopoverOpenRequest) => {
         // 与独立菜单共用内部权限规则，按注册通道鉴权。
-        this.requireApi(event, 'internal:floating-popover-open')
         return floatingOverlayWindowManager.openPopover(event.sender, request)
       }
     )
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:floating-popover-sync',
       /**
        * 同步插件视图所持有会话的浮层载荷。
@@ -1239,11 +1177,10 @@ export class InternalPluginAPI extends MainWindowClient {
         payload: FloatingPopoverPayload,
         anchor?: FloatingPopoverAnchor
       ) => {
-        this.requireApi(event, 'internal:floating-popover-sync')
         return floatingOverlayWindowManager.syncPopover(event.sender, sessionId, payload, anchor)
       }
     )
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:floating-popover-close',
       /**
        * 关闭当前插件视图持有的浮层会话。
@@ -1253,24 +1190,22 @@ export class InternalPluginAPI extends MainWindowClient {
        * @throws 调用方未获授权时抛出 PermissionDeniedError。
        */
       (event, sessionId: string) => {
-        this.requireApi(event, 'internal:floating-popover-close')
         return floatingOverlayWindowManager.closePopover(event.sender, sessionId)
       }
     )
 
     // 通知主渲染进程更新主题色
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-primary-color',
       /**
        * 校验设置页权限并发布主题色变更。
-       * @param event 发起更新的 IPC 事件。
+       * @param _event 发起更新的 IPC 事件。
        * @param primaryColor 主题色名称。
        * @param customColor 自定义主题色。
        * @returns 发布成功结果的 Promise。
        * @throws 调用方无权更新主题色时拒绝请求。
        */
-      async (event, primaryColor: string, customColor?: string) => {
-        this.requireApi(event, 'internal:update-primary-color')
+      async (_event, primaryColor: string, customColor?: string) => {
         // 通过主窗口的广播入口，让打开的独立窗口收到同一次更新。
         windowManager.broadcastPrimaryColor(primaryColor, customColor)
 
@@ -1279,10 +1214,9 @@ export class InternalPluginAPI extends MainWindowClient {
     )
 
     // 通知主渲染进程更新亚克力透明度
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-acrylic-opacity',
-      async (event, lightOpacity: number, darkOpacity: number) => {
-        this.requireApi(event, 'internal:update-acrylic-opacity')
+      async (_event, lightOpacity: number, darkOpacity: number) => {
         // 广播到主渲染进程
         this.mainWindow?.webContents.send('update-acrylic-opacity', { lightOpacity, darkOpacity })
 
@@ -1307,68 +1241,64 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // ==================== 应用更新 API ====================
-    this.handleInternal('internal:updater-check-update', async (event) => {
-      this.requireApi(event, 'internal:updater-check-update')
+    this.handleProtectedInternal('internal:updater-check-update', async (_event) => {
       return await updaterAPI.checkUpdate()
     })
 
-    this.handleInternal('internal:updater-start-update', async (event) => {
-      this.requireApi(event, 'internal:updater-start-update')
+    this.handleProtectedInternal('internal:updater-start-update', async (_event) => {
       return await updaterAPI.startUpdate()
     })
 
-    this.handleInternal('internal:updater-set-auto-check', async (event, enabled: boolean) => {
-      this.requireApi(event, 'internal:updater-set-auto-check')
-      updaterAPI.setAutoCheck(enabled)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:updater-set-auto-check',
+      async (_event, enabled: boolean) => {
+        updaterAPI.setAutoCheck(enabled)
+        return { success: true }
+      }
+    )
 
     // ==================== 其他 API ====================
-    this.handleInternal('internal:reveal-in-finder', async (event, path: string) => {
-      this.requireApi(event, 'internal:reveal-in-finder')
+    this.handleProtectedInternal('internal:reveal-in-finder', async (_event, path: string) => {
       return await systemAPI.revealInFinder(path)
     })
 
     // 通知主渲染进程禁用指令列表已更改
-    this.handleInternal('internal:notify-disabled-commands-changed', async (event) => {
-      this.requireApi(event, 'internal:notify-disabled-commands-changed')
+    this.handleProtectedInternal('internal:notify-disabled-commands-changed', async (_event) => {
       this.mainWindow?.webContents.send('disabled-commands-changed')
       return { success: true }
     })
 
     // 通知主渲染进程插件列表已更改：失效指令缓存并刷新已安装列表与搜索索引
-    this.handleInternal('internal:notify-plugins-changed', async (event) => {
-      this.requireApi(event, 'internal:notify-plugins-changed')
+    this.handleProtectedInternal('internal:notify-plugins-changed', async (_event) => {
       pluginsAPI.notifyPluginsChanged()
       return { success: true }
     })
 
     // 采纳已存在于插件目录的实体并登记到注册表（同名已注册时为 no-op）
-    this.handleInternal('internal:adopt-plugin-entity', async (event, entityPath: string) => {
-      this.requireApi(event, 'internal:adopt-plugin-entity')
-      return await pluginsAPI.installer.adoptExistingEntity(entityPath)
-    })
+    this.handleProtectedInternal(
+      'internal:adopt-plugin-entity',
+      async (_event, entityPath: string) => {
+        return await pluginsAPI.installer.adoptExistingEntity(entityPath)
+      }
+    )
 
     // 固定指令到搜索窗口
-    this.handleInternal('internal:pin-app', async (event, app: any) => {
-      this.requireApi(event, 'internal:pin-app')
+    this.handleProtectedInternal('internal:pin-app', async (_event, app: any) => {
       return commandsAPI.pinApp(app)
     })
 
     // 取消固定指令
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:unpin-app',
-      async (event, appPath: string, featureCode?: string, name?: string) => {
-        this.requireApi(event, 'internal:unpin-app')
+      async (_event, appPath: string, featureCode?: string, name?: string) => {
         return commandsAPI.unpinApp(appPath, featureCode, name)
       }
     )
 
     // ==================== 超级面板 API ====================
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-super-panel-config',
-      async (event, config: Record<string, unknown>) => {
-        this.requireApi(event, 'internal:update-super-panel-config')
+      async (_event, config: Record<string, unknown>) => {
         const sanitized: Record<string, boolean | string | number> = {}
         if (typeof config?.enabled === 'boolean') sanitized.enabled = config.enabled
         if (typeof config?.mouseButton === 'string') sanitized.mouseButton = config.mouseButton
@@ -1391,114 +1321,104 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:get-super-panel-state', async (event) => {
-      this.requireApi(event, 'internal:get-super-panel-state')
+    this.handleProtectedInternal('internal:get-super-panel-state', async (_event) => {
       return superPanelManager.getPanelItems()
     })
 
-    this.handleInternal('internal:mutate-super-panel-pinned', async (event, operation) => {
-      this.requireApi(event, 'internal:mutate-super-panel-pinned')
-      const result = superPanelManager.mutatePanel(operation)
-      if (result.success) {
-        // 设置页内的其他视图同步刷新；主渲染进程由管理器通知。
-        this.pluginManager?.broadcastToPluginWebContents('super-panel-pinned-changed')
+    this.handleProtectedInternal(
+      'internal:mutate-super-panel-pinned',
+      async (_event, operation) => {
+        const result = superPanelManager.mutatePanel(operation)
+        if (result.success) {
+          // 设置页内的其他视图同步刷新；主渲染进程由管理器通知。
+          this.pluginManager?.broadcastToPluginWebContents('super-panel-pinned-changed')
+        }
+        return result
       }
-      return result
-    })
+    )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-super-panel-blocked-apps',
-      async (event, blockedApps: Array<{ app: string; bundleId?: string; label?: string }>) => {
-        this.requireApi(event, 'internal:update-super-panel-blocked-apps')
+      async (_event, blockedApps: Array<{ app: string; bundleId?: string; label?: string }>) => {
         superPanelManager.updateBlockedApps(blockedApps)
         return { success: true }
       }
     )
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-wakeup-blacklist',
-      async (event, blacklist: Array<{ app: string; bundleId?: string; label?: string }>) => {
-        this.requireApi(event, 'internal:update-wakeup-blacklist')
+      async (_event, blacklist: Array<{ app: string; bundleId?: string; label?: string }>) => {
         windowManager.updateWakeupBlacklist(blacklist)
         return { success: true }
       }
     )
 
-    this.handleInternal('internal:set-game-mode', async (event, v: boolean) => {
-      this.requireApi(event, 'internal:set-game-mode')
+    this.handleProtectedInternal('internal:set-game-mode', async (_event, v: boolean) => {
       dndManager.manualEnabled = v
       windowManager.refreshTrayMenu()
       return { success: true }
     })
 
-    this.handleInternal('internal:set-ignore-hotkeys-on-fullscreen', async (event, v: boolean) => {
-      this.requireApi(event, 'internal:set-ignore-hotkeys-on-fullscreen')
-      dndManager.setIgnoreOnFullscreen(v)
-      return { success: true }
-    })
+    this.handleProtectedInternal(
+      'internal:set-ignore-hotkeys-on-fullscreen',
+      async (_event, v: boolean) => {
+        dndManager.setIgnoreOnFullscreen(v)
+        return { success: true }
+      }
+    )
 
-    this.handleInternal('internal:get-current-window-info', async (event) => {
-      this.requireApi(event, 'internal:get-current-window-info')
+    this.handleProtectedInternal('internal:get-current-window-info', async (_event) => {
       return clipboardManager.getCurrentWindow()
     })
 
     // ==================== 超级面板翻译 API ====================
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:update-super-panel-translate',
-      async (event, enabled: boolean) => {
-        this.requireApi(event, 'internal:update-super-panel-translate')
+      async (_event, enabled: boolean) => {
         translationManager.updateEnabled(enabled)
         return { success: true }
       }
     )
 
-    this.handleInternal('internal:get-translation-status', async (event) => {
-      this.requireApi(event, 'internal:get-translation-status')
+    this.handleProtectedInternal('internal:get-translation-status', async (_event) => {
       return translationManager.getStatus()
     })
 
     // ==================== 图片分析 API ====================
-    this.handleInternal('internal:analyze-image', async (event, imagePath: string) => {
-      this.requireApi(event, 'internal:analyze-image')
+    this.handleProtectedInternal('internal:analyze-image', async (_event, imagePath: string) => {
       return await analyzeImage(imagePath)
     })
 
     // ==================== 调试日志 API ====================
-    this.handleInternal('internal:log-enable', async (event) => {
-      this.requireApi(event, 'internal:log-enable')
+    this.handleProtectedInternal('internal:log-enable', async (event) => {
       logCollector.enable(event.sender)
       // 联动原生层日志：调试控制台开启后原生日志才写入临时目录
       NativeLogger.setEnabled(true)
       return { success: true }
     })
 
-    this.handleInternal('internal:log-disable', async (event) => {
-      this.requireApi(event, 'internal:log-disable')
+    this.handleProtectedInternal('internal:log-disable', async (event) => {
       logCollector.disable(event.sender)
       // 联动原生层日志：调试控制台关闭后停止向临时目录写入
       NativeLogger.setEnabled(false)
       return { success: true }
     })
 
-    this.handleInternal('internal:log-get-buffer', async (event) => {
-      this.requireApi(event, 'internal:log-get-buffer')
+    this.handleProtectedInternal('internal:log-get-buffer', async (_event) => {
       return logCollector.getBufferedLogs()
     })
 
-    this.handleInternal('internal:log-is-enabled', async (event) => {
-      this.requireApi(event, 'internal:log-is-enabled')
+    this.handleProtectedInternal('internal:log-is-enabled', async (_event) => {
       return logCollector.isEnabled()
     })
 
-    this.handleInternal('internal:log-subscribe', async (event) => {
-      this.requireApi(event, 'internal:log-subscribe')
+    this.handleProtectedInternal('internal:log-subscribe', async (event) => {
       logCollector.addSubscriber(event.sender)
       return { success: true }
     })
 
     // ==================== HTTP 服务 API ====================
-    this.handleInternal('internal:http-server-get-config', async (event) => {
-      this.requireApi(event, 'internal:http-server-get-config')
+    this.handleProtectedInternal('internal:http-server-get-config', async (_event) => {
       try {
         const config = httpServer.getConfig()
         return { success: true, config }
@@ -1510,17 +1430,16 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:http-server-save-config',
       /**
        * 保存 HTTP 服务配置并等待服务应用启停状态。
-       * @param event 发起保存的 IPC 事件。
+       * @param _event 发起保存的 IPC 事件。
        * @param config 待保存的服务配置。
        * @returns 保存及启动结果，失败时附带原因。
        * @throws 调用方未获授权时拒绝请求。
        */
-      async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
-        this.requireApi(event, 'internal:http-server-save-config')
+      async (_event, config: { enabled: boolean; port: number; apiKey: string }) => {
         try {
           const savedConfig = await httpServer.saveConfig(config)
 
@@ -1541,8 +1460,7 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:http-server-regenerate-key', async (event) => {
-      this.requireApi(event, 'internal:http-server-regenerate-key')
+    this.handleProtectedInternal('internal:http-server-regenerate-key', async (_event) => {
       try {
         const newKey = httpServer.generateApiKey()
         await httpServer.saveConfig({ apiKey: newKey })
@@ -1555,14 +1473,12 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal('internal:http-server-status', async (event) => {
-      this.requireApi(event, 'internal:http-server-status')
+    this.handleProtectedInternal('internal:http-server-status', async (_event) => {
       return { success: true, running: httpServer.isRunning() }
     })
 
     // ==================== MCP 服务 API ====================
-    this.handleInternal('internal:mcp-server-get-config', async (event) => {
-      this.requireApi(event, 'internal:mcp-server-get-config')
+    this.handleProtectedInternal('internal:mcp-server-get-config', async (_event) => {
       try {
         // 读取当前 MCP 服务配置；缺失 API Key 时会在 getConfig 内补齐。
         const config = mcpServer.getConfig()
@@ -1575,17 +1491,16 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     })
 
-    this.handleInternal(
+    this.handleProtectedInternal(
       'internal:mcp-server-save-config',
       /**
        * 保存 MCP 服务配置并等待服务应用启停状态。
-       * @param event 发起保存的 IPC 事件。
+       * @param _event 发起保存的 IPC 事件。
        * @param config 待保存的服务配置。
        * @returns 保存及启动结果，失败时附带原因。
        * @throws 调用方未获授权时拒绝请求。
        */
-      async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
-        this.requireApi(event, 'internal:mcp-server-save-config')
+      async (_event, config: { enabled: boolean; port: number; apiKey: string }) => {
         try {
           const savedConfig = await mcpServer.saveConfig(config)
 
@@ -1606,8 +1521,7 @@ export class InternalPluginAPI extends MainWindowClient {
       }
     )
 
-    this.handleInternal('internal:mcp-server-regenerate-key', async (event) => {
-      this.requireApi(event, 'internal:mcp-server-regenerate-key')
+    this.handleProtectedInternal('internal:mcp-server-regenerate-key', async (_event) => {
       try {
         // 仅更新密钥，不直接改动启停状态，由现有服务继续使用新配置。
         const newKey = mcpServer.generateApiKey()
@@ -1622,14 +1536,12 @@ export class InternalPluginAPI extends MainWindowClient {
     })
 
     // 查询 MCP 服务运行状态
-    this.handleInternal('internal:mcp-server-status', async (event) => {
-      this.requireApi(event, 'internal:mcp-server-status')
+    this.handleProtectedInternal('internal:mcp-server-status', async (_event) => {
       return { success: true, running: mcpServer.isRunning() }
     })
 
     // 获取所有已安装插件中声明的 MCP 工具列表
-    this.handleInternal('internal:mcp-server-tools', async (event) => {
-      this.requireApi(event, 'internal:mcp-server-tools')
+    this.handleProtectedInternal('internal:mcp-server-tools', async (_event) => {
       return {
         success: true,
         // 返回所有已安装插件声明的工具，供设置页展示与调试。

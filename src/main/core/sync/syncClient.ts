@@ -26,6 +26,7 @@ import {
 import { ACCOUNT_SYNC_PREFIXES } from '../storage/storageRouting'
 import { SYNC_SUBSCRIPTION_REQUIRED } from '../../../shared/officialSyncSubscription'
 import { isOfficialSyncServerUrl } from '../../../shared/syncServerUrl'
+import { syncServerMessageSchema } from '../../../shared/schemas/syncProtocol'
 import {
   clearInvalidStoredAccessToken,
   loadStoredSyncConfig,
@@ -353,13 +354,7 @@ export class SyncClient extends EventEmitter {
     })
 
     ws.on('message', (raw: WebSocket.Data) => {
-      if (this.ws !== ws) return
-      try {
-        const msg: ServerMessage = JSON.parse(raw.toString())
-        this.handleMessage(msg)
-      } catch (err) {
-        console.error('[SyncClient] 消息解析失败:', err)
-      }
+      if (this.ws === ws) this.handleSocketMessage(raw)
     })
 
     ws.on('close', (code, reason) => {
@@ -391,6 +386,39 @@ export class SyncClient extends EventEmitter {
       console.error('[SyncClient] WebSocket 错误:', err)
       this.setState('error')
     })
+  }
+
+  /**
+   * 校验并分发 WebSocket 入站消息，日志只保留错误位置。
+   * @param raw 当前连接收到的消息正文。
+   * @returns 无返回值。
+   */
+  private handleSocketMessage(raw: WebSocket.Data): void {
+    let payload: unknown
+    try {
+      const buffer =
+        typeof raw === 'string' || Buffer.isBuffer(raw)
+          ? raw
+          : Array.isArray(raw)
+            ? Buffer.concat(raw)
+            : Buffer.from(raw)
+      payload = JSON.parse(buffer.toString())
+    } catch {
+      console.warn('[SyncClient] 忽略非 JSON 消息')
+      return
+    }
+
+    // 消息必须通过校验才能修改同步状态或写入文档。
+    const parsed = syncServerMessageSchema.safeParse(payload)
+    if (!parsed.success) {
+      console.warn('[SyncClient] 忽略无效协议消息:', parsed.error.issues[0]?.path)
+      return
+    }
+    try {
+      this.handleMessage(parsed.data)
+    } catch (error) {
+      console.error('[SyncClient] 消息处理失败:', error)
+    }
   }
 
   /**
@@ -476,7 +504,7 @@ export class SyncClient extends EventEmitter {
         break
 
       case 'checkpoint':
-        this.handleRemoteCheckpoint(msg.checkpoint)
+        this.handleRemoteCheckpoint(msg.checkpoint ?? undefined)
         break
 
       case 'checkpoint_ok':

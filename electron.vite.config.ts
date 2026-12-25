@@ -38,7 +38,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/main/index.ts')
+          index: resolve(__dirname, 'src/main/index.ts'),
+          pluginZipWorker: resolve(__dirname, 'src/main/core/pluginZipWorker.mjs')
         }
       }
     }

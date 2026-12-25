@@ -8,6 +8,7 @@ import { normalizeIconPath } from '../../common/iconUtils'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import providerManager from '../../core/provider/providerManager'
+import { invalidatePluginManifest } from '../../core/pluginManifestCache'
 import {
   deleteMarketInstallRecords,
   getMarketInstallHistory,
@@ -86,10 +87,14 @@ export class PluginsAPI extends MainWindowClient {
   public init(mainWindow: MainWindowSource, pluginManager: PluginManager): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
-    const host = this
+    /**
+     * 在依赖实际需要窗口时解析当前宿主。
+     * @returns 当前窗口实例，休眠时为 null。
+     */
+    const getMainWindow = (): Electron.BrowserWindow | null => this.mainWindow
     this.devProjects = new PluginDevProjectsAPI({
       get mainWindow() {
-        return host.mainWindow
+        return getMainWindow()
       },
       get pluginManager() {
         return pluginManager
@@ -104,7 +109,7 @@ export class PluginsAPI extends MainWindowClient {
     this.market = new PluginMarketAPI()
     this.installer = new PluginInstallerAPI({
       get mainWindow() {
-        return host.mainWindow
+        return getMainWindow()
       },
       get pluginManager() {
         return pluginManager
@@ -985,6 +990,7 @@ export class PluginsAPI extends MainWindowClient {
 
       plugins.splice(pluginIndex, 1)
       databaseAPI.dbPut('plugins', plugins)
+      invalidatePluginManifest(pluginPath)
 
       this.devProjects.removePluginUsageData(pluginInfo.name)
 

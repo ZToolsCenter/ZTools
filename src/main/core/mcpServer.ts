@@ -1,28 +1,8 @@
 import { app } from 'electron'
-import { createServer, IncomingMessage, ServerResponse, Server } from 'http'
-import { randomBytes } from 'crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import pluginToolsAPI from '../api/plugin/tools'
-import databaseAPI from '../api/shared/database'
-import { listenHttpServer } from './listenHttpServer'
-
-/**
- * MCP 服务持久化配置。
- */
-interface McpServerConfig {
-  enabled: boolean
-  port: number
-  apiKey: string
-}
-
-/**
- * MCP 当前使用的 JSON-RPC 请求结构。
- */
-interface JsonRpcRequest {
-  jsonrpc?: string
-  id?: string | number | null
-  method?: string
-  params?: Record<string, unknown>
-}
+import { jsonRpcRequestSchema, type JsonRpcRequest } from '../../shared/schemas/httpMcp'
+import { HttpServiceBase, readHttpJsonBody, sendHttpResponse } from './httpServiceBase'
 
 /**
  * JSON-RPC 响应结构。
@@ -59,162 +39,24 @@ const MCP_PROTOCOL_VERSION = '2025-06-18'
  * MCP 服务实现。
  * 当前使用单一 HTTP 端点 `/mcp` 承载 JSON-RPC 2.0 请求。
  */
-class McpServer {
-  private server: Server | null = null
-  private config: McpServerConfig = {
-    enabled: false,
-    port: DEFAULT_PORT,
-    apiKey: ''
-  }
-
+class McpServer extends HttpServiceBase {
   /**
-   * 初始化服务配置，并在启用状态下自动启动。
-   * @returns 初始化完成后结束的 Promise。
-   * @throws 监听失败时拒绝。
+   * 处理 MCP 单端点的 CORS、鉴权和请求读取。
+   * @param req 当前入站请求。
+   * @param res 当前请求的响应对象。
+   * @returns 请求处理完成后结束的 Promise。
    */
-  public async init(): Promise<void> {
-    await this.loadConfig()
-    if (this.config.enabled) {
-      await this.start()
-    }
-  }
-
-  /**
-   * 从数据库加载 MCP 服务配置。
-   */
-  public async loadConfig(): Promise<McpServerConfig> {
-    try {
-      const saved = databaseAPI.dbGet(DB_KEY)
-      if (saved) {
-        this.config = {
-          enabled: saved.enabled ?? false,
-          port: saved.port ?? DEFAULT_PORT,
-          apiKey: saved.apiKey || this.generateApiKey()
-        }
-      }
-    } catch (error) {
-      console.error('[McpServer] 加载配置失败:', error)
-    }
-    return this.config
-  }
-
-  /**
-   * 保存 MCP 服务配置到数据库。
-   */
-  public async saveConfig(config: Partial<McpServerConfig>): Promise<McpServerConfig> {
-    this.config = { ...this.config, ...config }
-    databaseAPI.dbPut(DB_KEY, {
-      enabled: this.config.enabled,
-      port: this.config.port,
-      apiKey: this.config.apiKey
-    })
-    return this.config
-  }
-
-  /**
-   * 获取当前配置；若缺少 API Key，会即时生成并落库。
-   */
-  public getConfig(): McpServerConfig {
-    if (!this.config.apiKey) {
-      this.config.apiKey = this.generateApiKey()
-      this.saveConfig({ apiKey: this.config.apiKey })
-    }
-    return { ...this.config }
-  }
-
-  /**
-   * 生成用于本地 MCP 访问鉴权的随机 API Key。
-   */
-  public generateApiKey(): string {
-    return randomBytes(16).toString('hex')
-  }
-
-  /**
-   * 启动 MCP HTTP 服务，并等待端口绑定完成。
-   * @returns 服务成功监听后完成的 Promise。
-   * @throws 绑定失败或启动被取消时拒绝。
-   */
-  public async start(): Promise<void> {
-    // 先释放旧监听，允许在保存配置时重用同一端口。
-    this.stop()
-    const { port } = this.config
-    const server = createServer((req, res) => this.handleRequest(req, res))
-    this.server = server
-
-    try {
-      // 监听全部网卡地址，允许局域网内其他设备通过本机 IP 访问。
-      await listenHttpServer(server, port, '0.0.0.0')
-      if (this.server !== server) throw new Error('MCP 服务启动已取消')
-      server.on('error', (error) => {
-        console.error('[McpServer] 服务器错误:', error)
-        if (this.server === server) this.stop()
-      })
-      console.log(`[McpServer] 服务已启动: http://0.0.0.0:${port}/mcp`)
-    } catch (error) {
-      // 较早的启动失败时不能清除随后创建的监听实例。
-      if (this.server === server) this.server = null
-      throw error
-    }
-  }
-
-  /**
-   * 停止 MCP HTTP 服务。
-   */
-  public stop(): void {
-    if (this.server) {
-      this.server.close(() => {
-        console.log('[McpServer] 服务已停止')
-      })
-      this.server = null
-    }
-  }
-
-  /**
-   * 返回服务当前是否处于监听状态。
-   */
-  public isRunning(): boolean {
-    return this.server !== null && this.server.listening
-  }
-
-  /**
-   * 发送 JSON 响应，并附带 MCP 所需的基础 CORS 头。
-   */
-  private sendRawJson(res: ServerResponse, statusCode: number, body: unknown): void {
-    res.writeHead(statusCode, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-    })
-    res.end(JSON.stringify(body))
-  }
-
-  /**
-   * 返回空响应，主要用于 OPTIONS 和 JSON-RPC notification。
-   */
-  private sendNoContent(res: ServerResponse): void {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-    })
-    res.end()
-  }
-
-  /**
-   * 处理所有进入 MCP 服务的 HTTP 请求。
-   */
-  private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  protected async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method === 'OPTIONS') {
-      this.sendNoContent(res)
+      sendHttpResponse(res, 204)
       return
     }
 
-    const requestUrl = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`)
+    const requestUrl = new URL(req.url || '/', 'http://127.0.0.1')
     const pathname = requestUrl.pathname
 
     if (req.method === 'GET' && pathname === '/mcp') {
-      this.sendRawJson(res, 200, {
+      sendHttpResponse(res, 200, {
         name: 'ZTools MCP',
         protocolVersion: MCP_PROTOCOL_VERSION,
         message: 'Use POST /mcp with JSON-RPC 2.0'
@@ -238,75 +80,39 @@ class McpServer {
     }
 
     try {
-      const body = await this.readBody(req)
+      const body = await readHttpJsonBody(req)
       await this.handleMcpRequest(res, body)
     } catch (error) {
       console.error('[McpServer] 请求处理失败:', error)
       this.sendMcpError(
         res,
         null,
-        -32603,
+        error instanceof SyntaxError ? -32700 : -32603,
         error instanceof Error ? error.message : 'Internal error'
       )
     }
   }
 
   /**
-   * 读取并解析请求体，仅接受 JSON 对象。
-   */
-  private readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = []
-      let size = 0
-      const maxBodySize = 1024 * 1024
-
-      req.on('data', (chunk: Buffer) => {
-        size += chunk.length
-        if (size > maxBodySize) {
-          reject(new Error('请求体过大'))
-          req.destroy()
-          return
-        }
-        chunks.push(chunk)
-      })
-
-      req.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf-8')
-        if (!raw) {
-          resolve({})
-          return
-        }
-        try {
-          resolve(JSON.parse(raw))
-        } catch {
-          reject(new Error('无效的 JSON 格式'))
-        }
-      })
-
-      req.on('error', reject)
-    })
-  }
-
-  /**
    * 校验 JSON-RPC 基础结构，并将请求转发到 MCP 路由层。
+   * @param res 当前请求的响应对象。
+   * @param body 已解析的 JSON 值。
+   * @returns 请求处理完成后结束的 Promise。
    */
-  private async handleMcpRequest(
-    res: ServerResponse,
-    body: Record<string, unknown>
-  ): Promise<void> {
-    const request = body as JsonRpcRequest
+  private async handleMcpRequest(res: ServerResponse, body: unknown): Promise<void> {
+    // 拒绝无法识别的请求结构，避免把非法 id 或参数传到路由层。
+    const parsed = jsonRpcRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      this.sendMcpError(res, null, -32600, 'Invalid Request')
+      return
+    }
+    const request = parsed.data
     const id = request.id ?? null
 
     try {
-      // 这里只接受标准 JSON-RPC 2.0 请求，避免把普通 HTTP 调用混入 MCP 入口。
-      if (request.jsonrpc !== '2.0' || typeof request.method !== 'string' || !request.method) {
-        this.sendMcpError(res, id, -32600, 'Invalid Request')
-        return
-      }
-
       const result = await this.routeMcpRequest(request)
       if (request.id === undefined) {
-        this.sendNoContent(res)
+        sendHttpResponse(res, 204)
         return
       }
       this.sendMcpResult(res, id, result)
@@ -417,6 +223,10 @@ class McpServer {
 
   /**
    * 发送 JSON-RPC 成功结果。
+   * @param res 当前请求的响应对象。
+   * @param id 对应请求的 ID。
+   * @param result 方法执行结果。
+   * @returns 无返回值。
    */
   private sendMcpResult(res: ServerResponse, id: string | number | null, result: unknown): void {
     const response: JsonRpcResponse = {
@@ -424,11 +234,17 @@ class McpServer {
       id,
       result
     }
-    this.sendRawJson(res, 200, response)
+    sendHttpResponse(res, 200, response)
   }
 
   /**
    * 发送 JSON-RPC 错误结果。
+   * @param res 当前请求的响应对象。
+   * @param id 对应请求的 ID，无法识别时为 null。
+   * @param code JSON-RPC 错误码。
+   * @param message 错误说明。
+   * @param data 可选的错误详情。
+   * @returns 无返回值。
    */
   private sendMcpError(
     res: ServerResponse,
@@ -446,8 +262,8 @@ class McpServer {
         ...(data !== undefined ? { data } : {})
       }
     }
-    this.sendRawJson(res, 200, response)
+    sendHttpResponse(res, 200, response)
   }
 }
 
-export default new McpServer()
+export default new McpServer('McpServer', '0.0.0.0', DB_KEY, DEFAULT_PORT)

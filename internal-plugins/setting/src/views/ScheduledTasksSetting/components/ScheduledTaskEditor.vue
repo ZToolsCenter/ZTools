@@ -24,6 +24,7 @@ import {
   type ScheduledTaskSchedule,
   type ScheduledTaskView
 } from '@shared/scheduledTasks'
+import { scheduledTaskDraftSchema } from '@shared/schemas/scheduledTask'
 import { WEEKDAY_OPTIONS, toDateTimeLocal } from '../ScheduledTasksSetting'
 
 type ScheduleKind = ScheduledTaskSchedule['kind']
@@ -82,15 +83,22 @@ const isPower = computed(
 const powerRepeatBlocked = computed(
   () => isPower.value && (kind.value === 'interval' || kind.value === 'cron')
 )
+const submission = computed(() =>
+  scheduledTaskDraftSchema.safeParse({
+    id: props.task?.id,
+    name: name.value,
+    target: props.task?.plugin ? props.task.target : target.value?.value,
+    // 编辑时保留停用状态；已结束的单次任务改期后等同重新启用。
+    enabled: props.task?.schedule.kind === 'once' ? true : (props.task?.enabled ?? true),
+    schedule: buildSchedule(),
+    catchUp: catchUp.value && !isPower.value
+  })
+)
 const canSave = computed(
   () =>
-    (!!props.task?.plugin || !!target.value) &&
+    submission.value.success &&
     !props.saving &&
     !powerRepeatBlocked.value &&
-    (kind.value !== 'weekly' || days.value.length > 0) &&
-    (kind.value !== 'interval' || (Number.isInteger(minutes.value) && minutes.value >= 1)) &&
-    (kind.value !== 'once' || !!onceAt.value) &&
-    ((kind.value !== 'daily' && kind.value !== 'weekly') || !!time.value) &&
     (kind.value !== 'cron' || (!!preview.value && !preview.value.error))
 )
 
@@ -200,20 +208,13 @@ function buildSchedule(): ScheduledTaskSchedule {
 }
 
 /**
- * 提交编辑结果，保存校验由主进程完成。
+ * 提交通过共享校验和当前预览检查的任务。
  * @returns 无返回值
  */
 function handleSave(): void {
-  if (!canSave.value) return
-  emit('save', {
-    id: props.task?.id,
-    name: name.value,
-    target: props.task?.plugin ? props.task.target : target.value!.value,
-    // 编辑时保留停用状态；已结束的单次任务改期后等同重新启用。
-    enabled: props.task?.schedule.kind === 'once' ? true : (props.task?.enabled ?? true),
-    schedule: buildSchedule(),
-    catchUp: catchUp.value && !isPower.value
-  })
+  const result = submission.value
+  if (!canSave.value || !result.success) return
+  emit('save', result.data)
 }
 </script>
 

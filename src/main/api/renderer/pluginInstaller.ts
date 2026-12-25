@@ -33,6 +33,8 @@ import {
   requestPluginMarket
 } from './pluginMarketConfig'
 import { getPluginsPath } from '../../core/appData/appDataPaths'
+import { invalidatePluginManifest } from '../../core/pluginManifestCache'
+import { extractPluginZip } from '../../core/pluginZipExtraction'
 import { bindMarketInstallHistory } from '../../core/storage/marketInstallHistory'
 
 /** 插件的本地安装目录 */
@@ -567,6 +569,9 @@ export class PluginInstallerAPI {
 
       if (existingIndex !== -1) {
         console.log('[Plugins] 插件已存在，执行覆盖安装:', pluginName)
+        // 旧记录可能指向版本化归档，失效时使用它实际登记的路径。
+        const previousPath = existingPlugins[existingIndex]?.path
+        if (previousPath) invalidatePluginManifest(previousPath)
 
         // 终止正在运行的插件
         try {
@@ -591,6 +596,7 @@ export class PluginInstallerAPI {
       // 9. 移动到插件目录
       await fs.mkdir(PLUGIN_DIR, { recursive: true })
       await fs.rename(packageDir, targetPath)
+      invalidatePluginManifest(targetPath)
 
       console.log('[Plugins] 插件已安装到:', targetPath)
 
@@ -883,6 +889,8 @@ export class PluginInstallerAPI {
         isAsarFile ? 'asar' : 'directory'
       )
       this.deps.writeInstalledPlugins([...existingPlugins, pluginInfo])
+      // 同步落盘的实体重新登记后，运行时应以当前清单声明为准。
+      invalidatePluginManifest(resolved)
       try {
         this.logInstalledFeatures(pluginConfig)
         this.deps.notifyPluginsChanged()
@@ -944,7 +952,7 @@ export class PluginInstallerAPI {
         stagedUnpackedPath = prepared.unpackedPath
       } else {
         stagedDirectoryPath = path.join(workDir, 'plugin')
-        new AdmZip(filePath).extractAllTo(stagedDirectoryPath, true)
+        await extractPluginZip(filePath, stagedDirectoryPath)
         authoritativeConfig = JSON.parse(
           await fs.readFile(path.join(stagedDirectoryPath, 'plugin.json'), 'utf-8')
         )
@@ -997,6 +1005,9 @@ export class PluginInstallerAPI {
 
       this.deps.writeInstalledPlugins(nextPlugins)
       registryCommitted = true
+      // 切换后重新读取新旧路径的声明，覆盖 ZIP 在同一路径升级的情况。
+      invalidatePluginManifest(pluginPath)
+      if (previousPlugin?.path) invalidatePluginManifest(previousPlugin.path)
       const warnings: string[] = []
       // 注册切换后刷新仍保存物理路径的兼容数据。
       if (previousPlugin?.path && previousPlugin.path !== pluginPath) {
@@ -1030,6 +1041,8 @@ export class PluginInstallerAPI {
           await this.rollbackPublishedPackage(publishedPath, publishedKind, directoryBackupPath)
         } catch (rollbackError) {
           console.error('[Plugins] 清理安装失败后的新实体失败:', rollbackError)
+        } finally {
+          invalidatePluginManifest(publishedPath)
         }
       }
       console.error('[Plugins] 安装插件失败:', error)
