@@ -118,6 +118,10 @@ async function loadConfig(): Promise<void> {
   }
 }
 
+/**
+ * 保存 MCP 服务配置，并更新页面上的监听状态。
+ * @returns 设置处理结束后完成的 Promise。
+ */
 async function saveConfig(): Promise<void> {
   try {
     const result = await window.ztools.internal.mcpServerSaveConfig({
@@ -126,12 +130,10 @@ async function saveConfig(): Promise<void> {
       apiKey: apiKey.value
     })
 
+    // 启动或重启失败时也从主进程刷新实际服务状态。
     if (!result.success) {
       error(`保存失败：${result.error}`)
-      return
-    }
-
-    if (result.config) {
+    } else if (result.config) {
       apiKey.value = result.config.apiKey
     }
 

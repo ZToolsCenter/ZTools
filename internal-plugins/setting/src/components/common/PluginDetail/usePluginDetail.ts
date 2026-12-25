@@ -7,6 +7,7 @@ import {
   normalizeConfigList,
   isMainPushPluginEnabled
 } from '@shared/pluginSettings'
+import { comparePluginVersions } from '@shared/pluginVersion'
 
 export interface UsePluginDetailOptions {
   plugin: Ref<PluginItem>
@@ -323,26 +324,10 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
-  // 版本比较函数
-  function compareVersions(v1: string, v2: string): number {
-    if (!v1 || !v2) return 0
-    const parts1 = v1.split('.').map(Number)
-    const parts2 = v2.split('.').map(Number)
-    const len = Math.max(parts1.length, parts2.length)
-
-    for (let i = 0; i < len; i++) {
-      const num1 = parts1[i] || 0
-      const num2 = parts2[i] || 0
-      if (num1 < num2) return -1
-      if (num1 > num2) return 1
-    }
-    return 0
-  }
-
   // 判断是否可以升级
   const canUpgrade = computed(() => {
     if (!plugin.value.installed || !plugin.value.localVersion || !plugin.value.version) return false
-    return compareVersions(plugin.value.localVersion, plugin.value.version) < 0
+    return (comparePluginVersions(plugin.value.localVersion, plugin.value.version) ?? 0) < 0
   })
 
   // 处理卸载

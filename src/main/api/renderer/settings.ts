@@ -22,7 +22,7 @@ import type { GlobalShortcutPreparation } from '../index'
 import api from '../index'
 import databaseAPI from '../shared/database'
 import { normalizeCompactMainWindowHeader } from '../../../shared/mainWindowLayout'
-import { toElectronAccelerator } from '../../../shared/shortcut'
+import { getDoubleTapModifier, toElectronAccelerator } from '../../../shared/shortcut'
 import detachedWindowManager from '../../core/detachedWindowManager'
 import { applyHostWindowOpacity, syncAllHostWindowOpacity } from '../../utils/windowMaterial'
 
@@ -107,7 +107,12 @@ export class SettingsAPI extends MainWindowClient {
     })
   }
 
-  // 判断某个快捷键是否应由 native 接管监听。
+  /**
+   * 判断快捷键是否应由 Windows 原生监听后端接管。
+   * @param shortcut 内部格式的快捷键。
+   * @param preScreenshotOptimization 是否启用预截图优化。
+   * @returns 是否使用原生优化后端。
+   */
   private shouldUseNativeOptimizedShortcut(
     shortcut: string,
     preScreenshotOptimization: boolean
@@ -115,7 +120,7 @@ export class SettingsAPI extends MainWindowClient {
     return (
       process.platform === 'win32' &&
       preScreenshotOptimization &&
-      !this.isDoubleTapShortcut(shortcut)
+      getDoubleTapModifier(shortcut) === null
     )
   }
 
@@ -189,8 +194,9 @@ export class SettingsAPI extends MainWindowClient {
    * @returns 无返回值。
    */
   private unregisterGlobalShortcutBackend(shortcut: string): void {
-    if (this.isDoubleTapShortcut(shortcut)) {
-      const modifier = this.getDoubleTapModifier(shortcut)
+    // 双击修饰键由自己的监听器管理，无需注销 Electron 加速键。
+    const modifier = getDoubleTapModifier(shortcut)
+    if (modifier) {
       doubleTapManager.unregister(modifier)
       return
     }
@@ -528,24 +534,14 @@ export class SettingsAPI extends MainWindowClient {
     return getCurrentShortcut()
   }
 
-  private static readonly MODIFIER_NAMES = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
-
-  // 判断是否为双击修饰键快捷键（如 "Command+Command"）
-  private isDoubleTapShortcut(shortcut: string): boolean {
-    const parts = shortcut.split('+')
-    return (
-      parts.length === 2 && parts[0] === parts[1] && SettingsAPI.MODIFIER_NAMES.includes(parts[0])
-    )
-  }
-
-  // 从双击快捷键字符串中提取修饰键名称
-  private getDoubleTapModifier(shortcut: string): string {
-    return shortcut.split('+')[0]
-  }
-
   /**
    * 注册全局快捷键。
    * 触发时会按需采集当前外部应用中的选中文本，再把上下文交给上层统一处理。
+   * @param shortcut 内部格式的快捷键。
+   * @param target 快捷键关联的指令目标。
+   * @param autoCopy 触发时是否自动复制选中内容。
+   * @param preScreenshotOptimization 是否启用预截图优化。
+   * @returns 注册结果，可能附带降级状态或失败原因。
    */
   public async registerGlobalShortcut(
     shortcut: string,
@@ -578,8 +574,9 @@ export class SettingsAPI extends MainWindowClient {
         this.unregisterGlobalShortcutBackend(shortcut)
       }
 
-      if (this.isDoubleTapShortcut(shortcut)) {
-        const modifier = this.getDoubleTapModifier(shortcut)
+      // 通过共享规则识别能够交给双击监听器的修饰键。
+      const modifier = getDoubleTapModifier(shortcut)
+      if (modifier) {
         doubleTapManager.unregister(modifier)
         doubleTapManager.register(modifier, () => {
           console.log(`双击修饰键触发: ${shortcut} -> ${target}`)

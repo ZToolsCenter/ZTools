@@ -3,6 +3,7 @@ import { createServer, IncomingMessage, ServerResponse, Server } from 'http'
 import { randomBytes } from 'crypto'
 import pluginToolsAPI from '../api/plugin/tools'
 import databaseAPI from '../api/shared/database'
+import { listenHttpServer } from './listenHttpServer'
 
 /**
  * MCP 服务持久化配置。
@@ -68,11 +69,13 @@ class McpServer {
 
   /**
    * 初始化服务配置，并在启用状态下自动启动。
+   * @returns 初始化完成后结束的 Promise。
+   * @throws 监听失败时拒绝。
    */
   public async init(): Promise<void> {
     await this.loadConfig()
     if (this.config.enabled) {
-      this.start()
+      await this.start()
     }
   }
 
@@ -127,34 +130,30 @@ class McpServer {
   }
 
   /**
-   * 启动 MCP HTTP 服务。
+   * 启动 MCP HTTP 服务，并等待端口绑定完成。
+   * @returns 服务成功监听后完成的 Promise。
+   * @throws 绑定失败或启动被取消时拒绝。
    */
-  public start(): boolean {
-    if (this.server) {
-      this.stop()
-    }
+  public async start(): Promise<void> {
+    // 先释放旧监听，允许在保存配置时重用同一端口。
+    this.stop()
+    const { port } = this.config
+    const server = createServer((req, res) => this.handleRequest(req, res))
+    this.server = server
 
     try {
-      this.server = createServer((req, res) => this.handleRequest(req, res))
-
-      this.server.on('error', (error: NodeJS.ErrnoException) => {
-        console.error('[McpServer] 服务器错误:', error)
-        if (error.code === 'EADDRINUSE') {
-          console.error(`[McpServer] 端口 ${this.config.port} 已被占用`)
-        }
-        this.server = null
-      })
-
       // 监听全部网卡地址，允许局域网内其他设备通过本机 IP 访问。
-      this.server.listen(this.config.port, '0.0.0.0', () => {
-        console.log(`[McpServer] 服务已启动: http://0.0.0.0:${this.config.port}/mcp`)
+      await listenHttpServer(server, port, '0.0.0.0')
+      if (this.server !== server) throw new Error('MCP 服务启动已取消')
+      server.on('error', (error) => {
+        console.error('[McpServer] 服务器错误:', error)
+        if (this.server === server) this.stop()
       })
-
-      return true
+      console.log(`[McpServer] 服务已启动: http://0.0.0.0:${port}/mcp`)
     } catch (error) {
-      console.error('[McpServer] 启动失败:', error)
-      this.server = null
-      return false
+      // 较早的启动失败时不能清除随后创建的监听实例。
+      if (this.server === server) this.server = null
+      throw error
     }
   }
 

@@ -91,30 +91,39 @@ async function loadConfig(): Promise<void> {
   }
 }
 
-async function saveConfig(): Promise<void> {
+/**
+ * 保存 HTTP 服务配置，并更新页面上的监听状态。
+ * @returns 配置应用成功时返回 true，失败时返回 false。
+ */
+async function saveConfig(): Promise<boolean> {
   try {
     const result = await window.ztools.internal.httpServerSaveConfig({
       enabled: enabled.value,
       port: port.value,
       apiKey: apiKey.value
     })
-    if (result.success) {
-      if (result.config) {
-        apiKey.value = result.config.apiKey
-      }
-      const statusResult = await window.ztools.internal.httpServerStatus()
-      running.value = statusResult.success ? (statusResult.running ?? false) : false
-    } else {
+    // 监听失败也要更新状态，例如切换到占用端口时旧监听已经停止。
+    if (!result.success) {
       error(`保存失败：${result.error}`)
+    } else if (result.config) {
+      apiKey.value = result.config.apiKey
     }
+    const statusResult = await window.ztools.internal.httpServerStatus()
+    running.value = statusResult.success ? (statusResult.running ?? false) : false
+    return result.success
   } catch (err: unknown) {
     error(`保存失败：${err instanceof Error ? err.message : '未知错误'}`)
+    return false
   }
 }
 
+/**
+ * 应用 HTTP 服务开关设置，确认监听成功后提示用户。
+ * @returns 设置处理结束后完成的 Promise。
+ */
 async function handleToggle(): Promise<void> {
-  await saveConfig()
-  if (enabled.value) {
+  const saved = await saveConfig()
+  if (saved && enabled.value && running.value) {
     success('HTTP 服务已启动')
   }
 }

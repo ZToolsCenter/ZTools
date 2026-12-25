@@ -44,7 +44,12 @@ import {
   normalizeCompactMainWindowHeader,
   resolveMainWindowHeaderHeight
 } from '../../shared/mainWindowLayout'
-import { formatShortcutForDisplay, toElectronAccelerator } from '../../shared/shortcut'
+import {
+  formatShortcutForDisplay,
+  getDoubleTapModifier,
+  MODIFIER_NAMES,
+  toElectronAccelerator
+} from '../../shared/shortcut'
 import type { GlassContextMenuItem } from '@shared/contextMenu'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
@@ -117,7 +122,6 @@ class WindowManager {
   private currentShortcut = 'Option+Z' // 当前注册的快捷键
   private isDoubleTapMode = false // 当前呼出快捷键是否为双击修饰键模式
   private shortcutRegistrationError: string | null = null // 最近一次快捷键注册失败的原因
-  private static readonly MODIFIER_NAMES = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
   private isQuitting = false // 是否正在退出应用
   private previousActiveWindow: {
     app?: string
@@ -1234,16 +1238,6 @@ class WindowManager {
   }
 
   /**
-   * 判断是否为双击修饰键快捷键（如 "Ctrl+Ctrl"）
-   */
-  private isDoubleTapShortcut(shortcut: string): boolean {
-    const parts = shortcut.split('+')
-    return (
-      parts.length === 2 && parts[0] === parts[1] && WindowManager.MODIFIER_NAMES.includes(parts[0])
-    )
-  }
-
-  /**
    * 注册全局快捷键（支持双击修饰键）
    * @param shortcut 要注册的快捷键字符串；省略时沿用当前快捷键。
    * @returns 是否注册成功。
@@ -1264,8 +1258,8 @@ class WindowManager {
     }
 
     // 双击修饰键模式：通过 doubleTapManager 注册
-    if (this.isDoubleTapShortcut(keyToRegister)) {
-      const modifier = keyToRegister.split('+')[0]
+    const modifier = getDoubleTapModifier(keyToRegister)
+    if (modifier) {
       doubleTapManager.register(modifier, () => {
         if (!dndManager.shouldIgnoreHotkeys()) this.toggleWindowFromDoubleTap()
       })
@@ -2403,7 +2397,7 @@ class WindowManager {
 
     // 主键（转换为标准格式）
     const mainKey = this.normalizeKey(input.key)
-    if (mainKey && !WindowManager.MODIFIER_NAMES.includes(mainKey)) {
+    if (mainKey && !MODIFIER_NAMES.includes(mainKey)) {
       keys.push(mainKey)
     }
 

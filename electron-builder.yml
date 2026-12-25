@@ -34,8 +34,6 @@ extraResources:
     to: THIRD-PARTY-NOTICES.txt
 asarUnpack:
   - resources/**
-  - '**/node_modules/sharp/**/*'
-  - '**/node_modules/@img/**/*'
 fileAssociations:
   - ext: zpx
     name: ZTools Plugin

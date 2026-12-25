@@ -5,7 +5,7 @@ import path from 'path'
 import plist from 'simple-plist'
 import { extractAcronym } from '../../utils/common'
 import { getMacApplicationPaths } from '../../utils/systemPaths'
-import { Command } from './types'
+import type { ApplicationScanResult } from './types'
 import { pLimit } from './utils'
 
 interface LocalizedAppMetadata {
@@ -328,19 +328,27 @@ async function getAppDisplayInfo(appPath: string): Promise<LocalizedAppMetadata>
   return { name, aliases }
 }
 
-// 递归收集目录下的 .app bundle
-// - 遇到 .app 目录：收集，不再深入（避免把 *.app 内部的 helper 子 app 扫进来）
-// - 遇到普通目录且 depth > 0：下钻一层
-//   这样可覆盖浏览器 PWA（~/Applications/Chrome Apps.localized/*.app、
-//   Edge Apps.localized 等）以及 /Applications/Microsoft Office/*.app 这类嵌套应用
-// - 符号链接：readdir 不跟随，指向目录的链接 isDirectory() 为 false，需用 stat 解析真实类型，
-//   否则像 /Applications/Safari.app 这类被链接的应用会被漏扫
-async function collectAppBundles(dir: string, depth: number, out: string[]): Promise<void> {
+/**
+ * 收集目录内的应用包及链接，并在指定深度内检查普通子目录。
+ * @param dir 当前要扫描的目录。
+ * @param depth 应继续扫描的普通子目录层数。
+ * @param out 用于累积应用包路径的列表。
+ * @param errors 用于累积目录和链接读取失败的列表。
+ * @returns 当前目录是否成功读取。
+ */
+async function collectAppBundles(
+  dir: string,
+  depth: number,
+  out: string[],
+  errors: string[]
+): Promise<boolean> {
   let entries: fsSync.Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
-  } catch {
-    return
+  } catch (error) {
+    // 用户应用目录可能尚未创建，缺失目录和读取失败分别处理。
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.push(`${dir}: ${error}`)
+    return false
   }
 
   for (const entry of entries) {
@@ -351,40 +359,51 @@ async function collectAppBundles(dir: string, depth: number, out: string[]): Pro
     if (!isDirectory && entry.isSymbolicLink()) {
       try {
         isDirectory = (await fs.stat(fullPath)).isDirectory()
-      } catch {
-        continue // 断链 / 无权限，跳过
+      } catch (error) {
+        // 忽略断链，其余错误可能导致已安装应用漏扫。
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.push(`${fullPath}: ${error}`)
+        continue
       }
     }
     if (!isDirectory) continue
 
+    // 应用包内部可能包含辅助应用，收集顶层 bundle 后停止下钻。
     if (entry.name.endsWith('.app')) {
       out.push(fullPath)
       continue
     }
 
     if (depth > 0) {
-      await collectAppBundles(fullPath, depth - 1, out)
+      await collectAppBundles(fullPath, depth - 1, out, errors)
     }
   }
+  return true
 }
 
-export async function scanApplications(): Promise<Command[]> {
+/**
+ * 扫描 macOS 本地应用，报告影响缓存安全性的枚举失败。
+ * @returns 扫描到的应用、扫描完整性和错误摘要。
+ */
+export async function scanApplications(): Promise<ApplicationScanResult> {
+  const errors: string[] = []
+  console.time('[Scanner] 扫描应用')
   try {
-    console.time('[Scanner] 扫描应用')
-
     // 扫描常用应用目录（与 AppWatcher 监听路径共用同一数据源）
     // Utilities 是 /System/Applications 的直接子目录，depth=1 已自动覆盖，无需显式列出
     const searchPaths = getMacApplicationPaths()
 
     const collected: string[] = []
+    let readableDirs = 0
 
     // 读取所有应用路径（下钻一层以覆盖浏览器 PWA 等嵌套在子目录中的 .app）
     for (const searchPath of searchPaths) {
-      await collectAppBundles(searchPath, 1, collected)
+      if (await collectAppBundles(searchPath, 1, collected, errors)) readableDirs++
     }
 
-    // 不同搜索路径可能扫到同一 .app（如 /System/Applications/Utilities 既被显式列出
-    // 又会从 /System/Applications 下钻命中），按路径去重
+    // 所有应用目录都不可读时，保留旧缓存并等待后续重试。
+    if (readableDirs === 0) errors.push('没有可读取的 macOS 应用目录')
+
+    // 避免重叠的搜索路径生成重复指令。
     const allAppPaths = [...new Set(collected)]
 
     console.log(`[Scanner] 找到 ${allAppPaths.length} 个应用`)
@@ -421,12 +440,13 @@ export async function scanApplications(): Promise<Command[]> {
     // 限制并发数为 50
     const apps = await pLimit(tasks, 50)
 
-    console.timeEnd('[Scanner] 扫描应用')
     console.log(`[Scanner] 成功加载 ${apps.length} 个应用`)
 
-    return apps
+    return { apps, complete: errors.length === 0, errors }
   } catch (error) {
     console.error('[Scanner] 扫描应用失败:', error)
-    return []
+    return { apps: [], complete: false, errors: [...errors, String(error)] }
+  } finally {
+    console.timeEnd('[Scanner] 扫描应用')
   }
 }

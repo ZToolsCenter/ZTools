@@ -34,8 +34,7 @@ export default defineConfig({
         '@platform-updater': getPlatformUpdaterEntry()
       }
     },
-    // Bundle ESM-only uuid for the CommonJS main process on Electron's Node 22.9.
-    plugins: [externalizeDepsPlugin({ exclude: ['uuid'] })],
+    plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
         input: {

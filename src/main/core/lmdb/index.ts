@@ -1,7 +1,7 @@
 import { open } from 'lmdb'
 import { EventEmitter } from 'events'
 import fs from 'fs'
-import { DbDoc, DbResult, LmdbConfig, ChangeEntry, SyncMeta } from './types'
+import { DbDoc, DbResult, LmdbConfig, ChangeEntry, SyncMeta, AttachmentMetadata } from './types'
 import { SyncApi } from './syncApi'
 import { PromiseApi } from './promiseApi'
 
@@ -34,7 +34,7 @@ export default class LmdbDatabase extends EventEmitter {
     allDocs: (key?: string | string[]) => Promise<DbDoc[]>
     postAttachment: (id: string, attachment: Buffer | Uint8Array, type: string) => Promise<DbResult>
     getAttachment: (id: string) => Promise<Uint8Array | null>
-    getAttachmentType: (id: string) => Promise<string | null>
+    getAttachmentType: (id: string) => Promise<AttachmentMetadata | null>
     getSyncMeta: (id: string) => Promise<SyncMeta | null>
   }
 
@@ -210,7 +210,7 @@ export default class LmdbDatabase extends EventEmitter {
    * @param id 附件文档 ID
    * @returns 附件元数据对象，不存在返回 null
    */
-  getAttachmentType(id: string): any | null {
+  getAttachmentType(id: string): AttachmentMetadata | null {
     return this.syncApi.getAttachmentType(id)
   }
 

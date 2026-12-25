@@ -1363,8 +1363,6 @@ declare global {
         shortcut: string,
         config: { autoCopy: boolean; preScreenshotOptimization: boolean }
       ) => Promise<{ success: boolean; error?: string }>
-      // 窗口相关
-      windowPaste: () => Promise<{ success: boolean; error?: string }>
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       onUpdateSubInputPlaceholder: (

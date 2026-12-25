@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, nativeTheme, screen, WebContentsView } from 'electron'
 import { fileURLToPath, pathToFileURL } from 'url'
-import { v4 as uuidv4 } from 'uuid'
+import { randomUUID } from 'node:crypto'
 import databaseAPI from '../api/shared/database'
 import { WindowManager as NativeWindowManager } from './native/index.js'
 import { isWindows11 } from '../utils/windowUtils'
@@ -361,7 +361,7 @@ class DetachedWindowManager {
     }
   ): BrowserWindow | null {
     try {
-      const windowId = uuidv4()
+      const windowId = randomUUID()
 
       // 新窗口直接使用持久化密度，避免标题栏首次显示后再跳变。
       const settings = databaseAPI.dbGet('settings-general')

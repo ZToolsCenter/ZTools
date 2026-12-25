@@ -1512,19 +1512,23 @@ export class InternalPluginAPI extends MainWindowClient {
 
     this.handleInternal(
       'internal:http-server-save-config',
+      /**
+       * 保存 HTTP 服务配置并等待服务应用启停状态。
+       * @param event 发起保存的 IPC 事件。
+       * @param config 待保存的服务配置。
+       * @returns 保存及启动结果，失败时附带原因。
+       * @throws 调用方未获授权时拒绝请求。
+       */
       async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
         this.requireApi(event, 'internal:http-server-save-config')
         try {
-          const wasRunning = httpServer.isRunning()
           const savedConfig = await httpServer.saveConfig(config)
 
-          if (savedConfig.enabled && !wasRunning) {
-            httpServer.start()
-          } else if (!savedConfig.enabled && wasRunning) {
+          // 等待实际绑定结果，再向设置页返回成功。
+          if (savedConfig.enabled) {
+            await httpServer.start()
+          } else {
             httpServer.stop()
-          } else if (savedConfig.enabled && wasRunning) {
-            httpServer.stop()
-            httpServer.start()
           }
 
           return { success: true, config: savedConfig }
@@ -1573,20 +1577,23 @@ export class InternalPluginAPI extends MainWindowClient {
 
     this.handleInternal(
       'internal:mcp-server-save-config',
+      /**
+       * 保存 MCP 服务配置并等待服务应用启停状态。
+       * @param event 发起保存的 IPC 事件。
+       * @param config 待保存的服务配置。
+       * @returns 保存及启动结果，失败时附带原因。
+       * @throws 调用方未获授权时拒绝请求。
+       */
       async (event, config: { enabled: boolean; port: number; apiKey: string }) => {
         this.requireApi(event, 'internal:mcp-server-save-config')
         try {
-          const wasRunning = mcpServer.isRunning()
           const savedConfig = await mcpServer.saveConfig(config)
 
-          // 配置变更后按运行状态决定启动、停止或重启服务。
-          if (savedConfig.enabled && !wasRunning) {
-            mcpServer.start()
-          } else if (!savedConfig.enabled && wasRunning) {
+          // 等待实际绑定结果，再向设置页返回成功。
+          if (savedConfig.enabled) {
+            await mcpServer.start()
+          } else {
             mcpServer.stop()
-          } else if (savedConfig.enabled && wasRunning) {
-            mcpServer.stop()
-            mcpServer.start()
           }
 
           return { success: true, config: savedConfig }

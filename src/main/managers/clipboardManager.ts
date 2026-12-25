@@ -4,7 +4,7 @@ import { existsSync, promises as fs } from 'fs'
 import path from 'path'
 
 import os from 'os'
-import { v4 as uuidv4 } from 'uuid'
+import { randomUUID } from 'node:crypto'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import { getClipboardPath } from '../core/appData/appDataPaths'
 import {
@@ -336,7 +336,7 @@ class ClipboardManager {
       }
 
       return {
-        id: uuidv4(),
+        id: randomUUID(),
         type: 'file',
         timestamp: Date.now(),
         hash,
@@ -373,7 +373,7 @@ class ClipboardManager {
           'MB'
         )
         return {
-          id: uuidv4(),
+          id: randomUUID(),
           type: 'image',
           timestamp: Date.now(),
           hash: createHash('md5').update(buffer).digest('hex'),
@@ -385,7 +385,7 @@ class ClipboardManager {
       await this.checkAndCleanImageStorage()
 
       // 保存图片
-      const imageName = `${Date.now()}-${uuidv4().slice(0, 8)}.png`
+      const imageName = `${Date.now()}-${randomUUID().slice(0, 8)}.png`
       const imagePath = path.join(this.IMAGE_DIR, imageName)
       await fs.writeFile(imagePath, buffer)
 
@@ -394,7 +394,7 @@ class ClipboardManager {
       const resolution = `${width} * ${height}`
 
       return {
-        id: uuidv4(),
+        id: randomUUID(),
         type: 'image',
         timestamp: Date.now(),
         hash: createHash('md5').update(buffer).digest('hex'),
@@ -426,7 +426,7 @@ class ClipboardManager {
     this.resolveLastCopiedSequenceWaiters(this.lastCopiedContent)
 
     return {
-      id: uuidv4(),
+      id: randomUUID(),
       type: 'text',
       timestamp: Date.now(),
       hash: createHash('md5').update(text).digest('hex'),

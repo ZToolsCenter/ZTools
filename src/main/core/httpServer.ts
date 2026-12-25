@@ -6,6 +6,7 @@ import windowManager from '../managers/windowManager'
 import databaseAPI from '../api/shared/database'
 import lmdbInstance from './lmdb/lmdbInstance'
 import { getPluginDataPrefix } from '../../shared/pluginRuntimeNamespace'
+import { listenHttpServer } from './listenHttpServer'
 
 interface HttpServerConfig {
   enabled: boolean
@@ -67,10 +68,15 @@ class HttpServer {
     this.pluginLauncher = launcher
   }
 
+  /**
+   * 读取配置并在已启用时启动 HTTP 服务。
+   * @returns 初始化完成后结束的 Promise。
+   * @throws 监听失败时拒绝。
+   */
   public async init(): Promise<void> {
     await this.loadConfig()
     if (this.config.enabled) {
-      this.start()
+      await this.start()
     }
   }
 
@@ -112,31 +118,31 @@ class HttpServer {
     return randomBytes(16).toString('hex')
   }
 
-  public start(): boolean {
-    if (this.server) {
-      this.stop()
-    }
+  /**
+   * 在本机回环地址启动 HTTP 服务，并等待端口绑定完成。
+   * @returns 服务成功监听后完成的 Promise。
+   * @throws 绑定失败或启动被取消时拒绝。
+   */
+  public async start(): Promise<void> {
+    // 先释放旧监听，允许在保存配置时重用同一端口。
+    this.stop()
+    const { port } = this.config
+    const server = createServer((req, res) => this.handleRequest(req, res))
+    this.server = server
 
     try {
-      this.server = createServer((req, res) => this.handleRequest(req, res))
-
-      this.server.on('error', (error: NodeJS.ErrnoException) => {
+      await listenHttpServer(server, port, '127.0.0.1')
+      // 仅当前实例可报告启动成功或处理运行期错误。
+      if (this.server !== server) throw new Error('HTTP 服务启动已取消')
+      server.on('error', (error) => {
         console.error('[HttpServer] 服务器错误:', error)
-        if (error.code === 'EADDRINUSE') {
-          console.error(`[HttpServer] 端口 ${this.config.port} 已被占用`)
-        }
-        this.server = null
+        if (this.server === server) this.stop()
       })
-
-      this.server.listen(this.config.port, '127.0.0.1', () => {
-        console.log(`[HttpServer] 服务已启动: http://127.0.0.1:${this.config.port}`)
-      })
-
-      return true
+      console.log(`[HttpServer] 服务已启动: http://127.0.0.1:${port}`)
     } catch (error) {
-      console.error('[HttpServer] 启动失败:', error)
-      this.server = null
-      return false
+      // 较早的启动失败时不能清除随后创建的监听实例。
+      if (this.server === server) this.server = null
+      throw error
     }
   }
 

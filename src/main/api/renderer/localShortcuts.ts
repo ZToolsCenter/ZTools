@@ -94,7 +94,20 @@ export class LocalShortcutsAPI extends MainWindowClient {
   }
 
   /**
-   * 添加本地启动项（通过文件选择对话框）
+   * 持久化本地启动项列表，写入失败时阻止后续的变更通知。
+   * @param shortcuts 待保存的启动项列表。
+   * @returns 无返回值。
+   * @throws 数据库写入失败时抛出。
+   */
+  private saveShortcuts(shortcuts: LocalShortcut[]): void {
+    const result = databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, shortcuts)
+    if (!result?.ok) throw new Error(result?.message || '保存本地启动项失败')
+  }
+
+  /**
+   * 通过文件选择对话框添加本地启动项。
+   * @param type 可选项目的类型。
+   * @returns 添加结果或失败原因。
    */
   private async addShortcut(
     type: 'file' | 'folder'
@@ -205,8 +218,8 @@ export class LocalShortcutsAPI extends MainWindowClient {
       // 添加到列表
       shortcuts.push(shortcut)
 
-      // 保存到数据库
-      databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, shortcuts)
+      // 持久化成功后才通知指令列表刷新。
+      this.saveShortcuts(shortcuts)
 
       console.log('[LocalShortcut] 添加本地启动项成功:', shortcut.name)
 
@@ -221,7 +234,9 @@ export class LocalShortcutsAPI extends MainWindowClient {
   }
 
   /**
-   * 添加本地启动项（通过文件路径）
+   * 通过文件路径添加本地启动项。
+   * @param selectedPath 选择的文件、文件夹或应用路径。
+   * @returns 添加结果或失败原因。
    */
   private async addShortcutByPath(
     selectedPath: string
@@ -310,8 +325,8 @@ export class LocalShortcutsAPI extends MainWindowClient {
       // 添加到列表
       shortcuts.push(shortcut)
 
-      // 保存到数据库
-      databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, shortcuts)
+      // 持久化成功后才通知指令列表刷新。
+      this.saveShortcuts(shortcuts)
 
       console.log('[LocalShortcut] 添加本地启动项成功:', shortcut.name)
 
@@ -326,7 +341,9 @@ export class LocalShortcutsAPI extends MainWindowClient {
   }
 
   /**
-   * 删除本地启动项
+   * 删除指定本地启动项。
+   * @param id 待删除的启动项 ID。
+   * @returns 删除结果或失败原因。
    */
   private async deleteShortcut(id: string): Promise<{ success: boolean; error?: string }> {
     try {
@@ -337,7 +354,8 @@ export class LocalShortcutsAPI extends MainWindowClient {
         return { success: false, error: '未找到该项目' }
       }
 
-      databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, filtered)
+      // 持久化成功后才通知指令列表刷新。
+      this.saveShortcuts(filtered)
 
       console.log('[LocalShortcut] 删除本地启动项成功:', id)
 
@@ -352,7 +370,10 @@ export class LocalShortcutsAPI extends MainWindowClient {
   }
 
   /**
-   * 更新本地启动项别名
+   * 更新本地启动项别名及其搜索拼音。
+   * @param id 待更新的启动项 ID。
+   * @param alias 新别名，空字符串表示清除。
+   * @returns 更新结果或失败原因。
    */
   private async updateAlias(
     id: string,
@@ -377,8 +398,8 @@ export class LocalShortcutsAPI extends MainWindowClient {
         .split(' ')
         .join('')
 
-      // 保存到数据库
-      databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, shortcuts)
+      // 持久化成功后才通知指令列表刷新。
+      this.saveShortcuts(shortcuts)
 
       console.log(
         '[LocalShortcut] 更新本地启动项别名成功:',
@@ -424,6 +445,10 @@ export class LocalShortcutsAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 批量移除路径已失效的本地启动项。
+   * @returns 清理结果或失败原因。
+   */
   private async deleteNotExistShortcut(): Promise<{ success: boolean; error?: string }> {
     try {
       const shortcuts = this.getAllShortcuts()
@@ -449,7 +474,8 @@ export class LocalShortcutsAPI extends MainWindowClient {
         }
       }
 
-      databaseAPI.dbPut(LOCAL_SHORTCUTS_KEY, existShortcuts)
+      // 持久化成功后才通知指令列表刷新。
+      this.saveShortcuts(existShortcuts)
 
       console.log('[LocalShortcut] 删除失效本地启动项成功:', notExistShortcuts.toString())
 

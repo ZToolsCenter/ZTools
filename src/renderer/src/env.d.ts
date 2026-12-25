@@ -253,11 +253,7 @@ declare global {
       // 数据库相关
       dbPut: (key: string, data: any) => Promise<any>
       dbGet: (key: string) => Promise<any>
-      dbRemove: (bucket: string, doc: any) => Promise<any>
-      dbBulkDocs: (bucket: string, docs: any[]) => Promise<any>
-      dbAllDocs: (bucket: string, key: string | string[]) => Promise<any>
       // 窗口相关
-      windowPaste: () => Promise<{ success: boolean; error?: string }>
       onWindowInfoChanged: (
         callback: (windowInfo: {
           app: string
@@ -279,6 +275,11 @@ declare global {
         data: string | Array<{ isFile: boolean; isDirectory: boolean; name: string; path: string }>
         timestamp: number
       } | null>
+      // 悬浮球
+      floatingBall: {
+        setEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+        getEnabled: () => Promise<boolean>
+      }
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       setSubInputValue: (text: string) => Promise<boolean>

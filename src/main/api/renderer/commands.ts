@@ -380,6 +380,18 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
+   * 写入应用缓存条目，将数据库结果中的失败交给调用方处理。
+   * @param key 缓存键。
+   * @param value 待持久化的缓存值。
+   * @returns 无返回值。
+   * @throws 数据库写入失败时抛出。
+   */
+  private writeAppCacheEntry(key: string, value: unknown): void {
+    const result = databaseAPI.dbPut(key, value)
+    if (!result?.ok) throw new Error(`${key}: ${result?.message || '写入失败'}`)
+  }
+
+  /**
    * 使用最新 UWP 条目替换缓存中的旧 UWP 条目并持久化。
    *
    * @param cachedApps 已确认版本有效的应用缓存。
@@ -397,9 +409,10 @@ export class AppsAPI extends MainWindowClient {
       ),
       ...uwpScan.apps
     ]
-    databaseAPI.dbPut('cached-commands', apps)
+    // 应用列表写入成功后才推进用于检测包变化的快照。
+    this.writeAppCacheEntry('cached-commands', apps)
     if (uwpScan.packageSnapshot) {
-      databaseAPI.dbPut(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY, uwpScan.packageSnapshot)
+      this.writeAppCacheEntry(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY, uwpScan.packageSnapshot)
     }
     console.log(`[Commands] UWP 应用缓存已独立刷新，共 ${apps.length} 个应用`)
     return apps
@@ -471,12 +484,12 @@ export class AppsAPI extends MainWindowClient {
     // 注意：windowsScanner 已经在扫描时生成了 ztools-icon:// 协议 URL
     // 不需要再进行图标提取或文件转换，直接使用扫描结果即可
 
-    // 保存到数据库缓存
+    // 应用列表写入成功后才更新版本和 UWP 快照，失败时避免报告刷新成功。
     try {
-      databaseAPI.dbPut('cached-commands', apps)
-      databaseAPI.dbPut(AppsAPI.APP_CACHE_VERSION_KEY, AppsAPI.APP_CACHE_VERSION)
+      this.writeAppCacheEntry('cached-commands', apps)
+      this.writeAppCacheEntry(AppsAPI.APP_CACHE_VERSION_KEY, AppsAPI.APP_CACHE_VERSION)
       if (process.platform === 'win32' && uwpScanSucceeded && uwpPackageSnapshot) {
-        databaseAPI.dbPut(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY, uwpPackageSnapshot)
+        this.writeAppCacheEntry(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY, uwpPackageSnapshot)
       }
       console.log('[Commands] 应用列表已缓存到数据库')
       return { apps, cacheUpdated: true }
@@ -487,7 +500,8 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 刷新应用缓存（当检测到应用文件夹变化时调用）
+   * 刷新应用缓存，并在持久化成功后更新指令索引。
+   * @returns 刷新尝试结束后完成的 Promise。
    */
   public async refreshAppsCache(): Promise<void> {
     if (!this.isLocalAppSearchEnabled) {
@@ -502,7 +516,7 @@ export class AppsAPI extends MainWindowClient {
         this.invalidateCommandsCache(true)
         console.log('[Commands] 应用缓存刷新成功')
       } else {
-        console.warn('[Commands] 应用扫描不完整，已保留原缓存')
+        console.warn('[Commands] 应用缓存刷新未完成')
       }
     } catch (error) {
       console.error('[Commands] 刷新应用缓存失败:', error)

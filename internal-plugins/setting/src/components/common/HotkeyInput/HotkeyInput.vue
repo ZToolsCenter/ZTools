@@ -34,7 +34,11 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useToast } from '@/components/common/Toast'
 import { useEscapeHandler } from '@/composables'
-import { formatShortcutForDisplay } from '@shared/shortcut'
+import {
+  DOUBLE_TAP_INTERVAL,
+  formatShortcutForDisplay,
+  getDoubleTapModifier
+} from '@shared/shortcut'
 
 interface Props {
   modelValue: string
@@ -116,15 +120,6 @@ const CODE_TO_ACCELERATOR: Record<string, string> = {
   NumpadEnter: 'Return'
 }
 
-const DOUBLE_TAP_INTERVAL = 400
-const MODIFIER_NAMES = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
-
-function isDoubleTapFormat(value: string): boolean {
-  if (!value) return false
-  const parts = value.split('+')
-  return parts.length === 2 && parts[0] === parts[1] && MODIFIER_NAMES.includes(parts[0])
-}
-
 const { warning } = useToast()
 
 const isRecording = ref(false)
@@ -162,9 +157,6 @@ const displayHotkey = computed(() => {
       return formatShortcutForDisplay(recordedKeys.value.join('+'), props.platform)
     }
     return '请按下快捷键...'
-  }
-  if (isDoubleTapFormat(props.modelValue)) {
-    return formatShortcutForDisplay(props.modelValue, props.platform)
   }
   return formatShortcutForDisplay(props.modelValue, props.platform) || props.placeholder
 })
@@ -288,6 +280,11 @@ function handleKeyDown(e: KeyboardEvent): void {
   recordedKeys.value = keys
 }
 
+/**
+ * 根据按键释放事件确认录制的快捷键，或等待第二次修饰键点击。
+ * @param e 当前按键释放事件。
+ * @returns 无返回值。
+ */
 function handleKeyUp(e: KeyboardEvent): void {
   e.preventDefault()
   e.stopPropagation()
@@ -316,14 +313,16 @@ function handleKeyUp(e: KeyboardEvent): void {
 
     const now = Date.now()
 
-    // 检查是否匹配第二次 tap
+    // 使用主进程相同的规则判断连续释放的两个修饰键是否可以注册。
+    const previousTap = lastModifierOnlyTap.value
+    const shortcut = previousTap ? `${previousTap.modifier}+${modifier}` : ''
     if (
-      lastModifierOnlyTap.value &&
-      lastModifierOnlyTap.value.modifier === modifier &&
-      now - lastModifierOnlyTap.value.time < DOUBLE_TAP_INTERVAL
+      previousTap &&
+      getDoubleTapModifier(shortcut) &&
+      now - previousTap.time < DOUBLE_TAP_INTERVAL
     ) {
       clearDoubleTapTimer()
-      confirmShortcut(`${modifier}+${modifier}`)
+      confirmShortcut(shortcut)
       return
     }
 
