@@ -1,7 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
-import svgLoader from 'vite-svg-loader'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
@@ -72,7 +71,7 @@ export default defineConfig({
         '@ui': resolve(__dirname, 'src/ui')
       }
     },
-    plugins: [vue(), tailwindcss(), svgLoader()],
+    plugins: [vue(), tailwindcss()],
     server: {
       port: 5174,
       host: '127.0.0.1',

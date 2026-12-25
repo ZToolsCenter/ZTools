@@ -35,7 +35,7 @@ export default defineConfig({
     }
   ],
   resolve: {
-    dedupe: ['vue', 'reka-ui', 'lucide-vue-next'],
+    dedupe: ['vue', 'reka-ui', 'lucide-vue-next', '@vueuse/core'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@shared': fileURLToPath(new URL('../../src/shared', import.meta.url)),
