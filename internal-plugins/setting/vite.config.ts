@@ -41,7 +41,9 @@ export default defineConfig({
       'lucide-vue-next',
       '@vueuse/core',
       '@tanstack/vue-virtual',
-      'vue-json-pretty'
+      'vue-json-pretty',
+      'class-variance-authority',
+      'vue-draggable-plus'
     ],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -5,6 +5,7 @@ import {
   ZDropdown,
   ZIcon,
   ZInput,
+  ZNumberInput,
   ZPageShell,
   ZRadioGroup,
   ZSelect,
@@ -317,36 +318,54 @@ const pluginCloseDelayMax = computed(() =>
 
 /**
  * 校验并保存用户提交的回收延时。
- * @param event 数值输入框的变更事件。
+ *
+ * @param nextSeconds 数值输入框提交的秒数。
  * @returns 保存完成后结束的 Promise。
  */
-async function changeMainWindowSleepSeconds(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
+async function changeMainWindowSleepSeconds(nextSeconds: number): Promise<void> {
   // 保留上一次有效值，避免空输入、零或小数触发立即销毁。
-  if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {
-    input.value = String(mainWindowSleepSeconds.value)
+  if (!Number.isSafeInteger(nextSeconds) || nextSeconds < 1) {
     error('请输入大于 0 的整数秒数')
     return
   }
-  mainWindowSleepSeconds.value = input.valueAsNumber
+  mainWindowSleepSeconds.value = nextSeconds
   await saveSettings()
 }
 
 /**
+ * 回收延时被清空回滚时给出错误提示。
+ *
+ * @returns 无返回值。
+ */
+function handleInvalidMainWindowSleepSeconds(): void {
+  // 保持与原输入校验一致的错误反馈文案。
+  error('请输入大于 0 的整数秒数')
+}
+
+/**
  * 保存输入的插件关闭时长，输入无效时恢复上次保存的数值。
- * @param event 数值输入框提交的变更事件。
+ *
+ * @param nextValue 数值输入框提交的时长值。
  * @returns 保存完成后结束的 Promise。
  */
-async function changePluginCloseDelayValue(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
+async function changePluginCloseDelayValue(nextValue: number): Promise<void> {
   // 使用同一时长上限，避免数值在主进程中被转换为无效定时器。
-  if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {
-    input.value = String(pluginCloseDelay.value.value)
+  if (!Number.isSafeInteger(nextValue) || nextValue < 0 || nextValue > pluginCloseDelayMax.value) {
     error(`请输入 0 到 ${pluginCloseDelayMax.value} 之间的整数`)
     return
   }
-  pluginCloseDelay.value.value = input.valueAsNumber
+  pluginCloseDelay.value.value = nextValue
   await saveSettings()
+}
+
+/**
+ * 插件关闭时长被清空回滚时给出范围错误提示。
+ *
+ * @returns 无返回值。
+ */
+function handleInvalidPluginCloseDelayValue(): void {
+  // 提示当前单位下允许的合法整数区间。
+  error(`请输入 0 到 ${pluginCloseDelayMax.value} 之间的整数`)
 }
 
 /**
@@ -2375,15 +2394,14 @@ onUnmounted(() => {
 
       <ZSettingRow v-if="mainWindowSleepEnabled" label="隐藏后等待时间">
         <div class="flex items-center gap-2">
-          <ZInput
+          <ZNumberInput
             :model-value="mainWindowSleepSeconds"
-            type="number"
             :min="1"
             :step="1"
-            required
             aria-label="隐藏后等待时间"
-            class="w-[120px] tabular-nums"
-            @change.capture="changeMainWindowSleepSeconds"
+            class="w-[120px]"
+            @change="changeMainWindowSleepSeconds"
+            @invalid="handleInvalidMainWindowSleepSeconds"
           />
           <span class="text-[12.5px] text-[var(--z-fg-secondary)]">秒</span>
         </div>
@@ -2426,16 +2444,15 @@ onUnmounted(() => {
         description="退出插件或隐藏主窗口后开始计时，继续使用时取消计时。设为 0 可停用。"
       >
         <div class="flex shrink-0 items-center gap-2">
-          <ZInput
+          <ZNumberInput
             :model-value="pluginCloseDelay.value"
-            type="number"
             :min="0"
             :max="pluginCloseDelayMax"
             :step="1"
-            required
             aria-label="插件延时关闭时间"
-            class="w-[86px] min-w-0 tabular-nums"
-            @change.capture="changePluginCloseDelayValue"
+            class="w-[96px] min-w-0"
+            @change="changePluginCloseDelayValue"
+            @invalid="handleInvalidPluginCloseDelayValue"
           />
           <ZSelect
             :model-value="pluginCloseDelay.unit"
@@ -2458,14 +2475,14 @@ onUnmounted(() => {
 
       <ZSettingRow label="插件默认高度" description="设置进入插件时的默认高度（像素）">
         <div class="flex items-center gap-2">
-          <ZInput
-            v-model.number="windowDefaultHeight"
-            type="number"
+          <ZNumberInput
+            v-model="windowDefaultHeight"
             :min="200"
-            class="w-[120px] tabular-nums"
+            :step="1"
+            aria-label="插件默认高度"
+            class="w-[120px]"
             placeholder="600"
-            @blur="handleWindowDefaultHeightChange"
-            @keyup.enter="handleWindowDefaultHeightChange"
+            @change="handleWindowDefaultHeightChange"
           />
           <ZTooltip v-if="windowDefaultHeight !== 541" content="重置">
             <ZButton size="icon" aria-label="重置插件默认高度" @click="resetWindowDefaultHeight">
@@ -2477,15 +2494,15 @@ onUnmounted(() => {
 
       <ZSettingRow label="剪贴板历史保存天数" description="剪贴板历史记录的保留时长（天）">
         <div class="flex items-center gap-2">
-          <ZInput
-            v-model.number="clipboardRetentionDays"
-            type="number"
+          <ZNumberInput
+            v-model="clipboardRetentionDays"
             :min="1"
             :max="3650"
-            class="w-[120px] tabular-nums"
+            :step="1"
+            aria-label="剪贴板历史保存天数"
+            class="w-[120px]"
             placeholder="180"
-            @blur="handleClipboardRetentionDaysChange"
-            @keyup.enter="handleClipboardRetentionDaysChange"
+            @change="handleClipboardRetentionDaysChange"
           />
           <ZTooltip v-if="clipboardRetentionDays !== 180" content="重置">
             <ZButton
@@ -2528,15 +2545,15 @@ onUnmounted(() => {
         label="长按响应时间"
         description="长按鼠标按键多少毫秒后弹出超级面板"
       >
-        <ZInput
-          v-model.number="superPanelLongPressMs"
-          type="number"
+        <ZNumberInput
+          v-model="superPanelLongPressMs"
           :min="200"
           :max="3000"
-          class="w-[120px] tabular-nums"
+          :step="1"
+          aria-label="长按响应时间"
+          class="w-[120px]"
           placeholder="500"
-          @blur="handleSuperPanelLongPressMsChange"
-          @keyup.enter="handleSuperPanelLongPressMsChange"
+          @change="handleSuperPanelLongPressMsChange"
         />
       </ZSettingRow>
 

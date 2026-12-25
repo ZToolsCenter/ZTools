@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, useAttrs, type Component, type HTMLAttributes, type StyleValue } from 'vue'
 import { X } from 'lucide-vue-next'
+import { zControlSurfaceVariants, type ZControlSize } from '../styles/variants'
 import ZIcon from './ZIcon.vue'
 import { cn } from '../utils/cn'
 
 defineOptions({ inheritAttrs: false })
 
-export type ZInputSize = 'sm' | 'md' | 'lg'
+export type ZInputSize = ZControlSize
 
 const props = withDefaults(
   defineProps<{
@@ -42,12 +43,6 @@ const emit = defineEmits<{
 
 const attrs = useAttrs()
 const inputEl = ref<HTMLInputElement | null>(null)
-
-const SIZE_CLASSES: Record<ZInputSize, string> = {
-  sm: 'h-[30px] min-h-[30px] px-2.5 text-[12.5px]',
-  md: 'h-[32px] min-h-[32px] px-3 text-[13px]',
-  lg: 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]'
-}
 
 const iconSize = computed(() => (props.size === 'sm' ? 13 : 14))
 const hasValue = computed(() => String(props.modelValue ?? '').length > 0)
@@ -110,9 +105,8 @@ defineExpose({ focus, select, inputEl })
     :style="wrapperStyle"
     :class="
       cn(
-        'group relative flex w-full items-center gap-2 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] focus-within:bg-[var(--z-control)] focus-within:border-[var(--z-accent)] focus-within:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
-        SIZE_CLASSES[size],
-        disabled && 'opacity-45 pointer-events-none',
+        zControlSurfaceVariants({ size, focusMode: 'within', disabled }),
+        'relative flex w-full items-center gap-2',
         props.class
       )
     "

@@ -3,15 +3,16 @@ import { computed, onMounted, watch } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import '@ui/styles/markdown.css'
 import {
+  ZAccordion,
   ZBadge,
   ZButton,
   ZCard,
-  ZCollapsible,
   ZDropdown,
   ZEmpty,
   ZJsonViewer,
   ZSpinner,
   ZTabs,
+  type ZAccordionItem,
   type ZTabItem
 } from '@ui'
 import { CommandTag, MatchCommandDetailDialog } from '@/components'
@@ -74,6 +75,28 @@ const tabItems = computed<ZTabItem[]>(() =>
     label: tab.label
   }))
 )
+const docAccordionItems = computed<ZAccordionItem<DocItem>[]>(() =>
+  props.docKeys.map((item) => ({
+    value: item.key,
+    data: item
+  }))
+)
+
+/**
+ * 响应存储数据手风琴展开或收起变更，并通知父级按需加载或收起对应文档详情。
+ *
+ * @param nextValue ZAccordion 派发的当前展开文档键。
+ * @returns 无返回值。
+ */
+function handleDataAccordionChange(nextValue: string | string[]): void {
+  // 展开新项时直接派发新条目，收起当前项时按原 expandedDataId 派发以触发父级收起逻辑。
+  const nextKey = typeof nextValue === 'string' ? nextValue : ''
+  const targetKey = nextKey || props.expandedDataId
+  const targetItem = props.docKeys.find((item) => item.key === targetKey)
+  if (targetItem) {
+    emit('toggle-data-detail', targetItem)
+  }
+}
 
 /**
  * 响应插件详情分段标签切换并通知父级更新当前页签。
@@ -270,75 +293,64 @@ function openReadmeLink(event: MouseEvent): void {
               {{ isClearing ? '清除中...' : '清除全部数据' }}
             </ZButton>
           </div>
-          <div class="flex flex-col gap-2">
-            <ZCard
-              v-for="item in docKeys"
-              :key="item.key"
-              padding="none"
-              :hoverable="false"
-              class="overflow-hidden transition-colors duration-150"
-              :class="expandedDataId === item.key && '!bg-[var(--z-selection-bg)]'"
-            >
-              <ZCollapsible
-                :open="expandedDataId === item.key"
-                unmount-on-hide
-                @update:open="emit('toggle-data-detail', item)"
+          <ZAccordion
+            :items="docAccordionItems"
+            :model-value="expandedDataId"
+            unmount-on-hide
+            item-class="data-[state=open]:!bg-[var(--z-selection-bg)]"
+            @update:model-value="handleDataAccordionChange"
+          >
+            <template #trigger="{ data: item, open }">
+              <ZButton
+                variant="ghost"
+                class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-3.5 !py-2.5 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
               >
-                <template #trigger="{ open }">
-                  <ZButton
-                    variant="ghost"
-                    class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-3.5 !py-2.5 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
-                  >
-                    <span
-                      class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
-                    >
-                      {{ item.key }}
-                    </span>
-                    <div class="flex shrink-0 items-center gap-2">
-                      <ZBadge :tone="item.type === 'document' ? 'accent' : 'purple'">
-                        {{ item.type === 'document' ? '文档' : '附件' }}
-                      </ZBadge>
-                      <ChevronRight
-                        class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                        :class="open && 'rotate-90'"
-                        :size="16"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </ZButton>
-                </template>
-                <div class="border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5">
-                  <div class="mb-3 flex flex-wrap gap-4">
-                    <div class="flex items-center gap-1.5 text-[12px]">
-                      <span class="font-medium text-[var(--z-fg-secondary)]">类型:</span>
-                      <ZBadge :tone="currentDocType === 'document' ? 'accent' : 'purple'">
-                        {{ currentDocType === 'document' ? '文档' : '附件' }}
-                      </ZBadge>
-                    </div>
-                    <div
-                      v-if="currentDocContent?._rev"
-                      class="flex items-center gap-1.5 text-[12px]"
-                    >
-                      <span class="font-medium text-[var(--z-fg-secondary)]">版本:</span>
-                      <span class="font-mono text-[var(--z-fg)]">{{ currentDocContent._rev }}</span>
-                    </div>
-                    <div
-                      v-if="currentDocContent?._updatedAt || currentDocContent?.updatedAt"
-                      class="flex items-center gap-1.5 text-[12px]"
-                    >
-                      <span class="font-medium text-[var(--z-fg-secondary)]">更新时间:</span>
-                      <span class="tabular-nums text-[var(--z-fg)]">
-                        {{
-                          formatDate(currentDocContent._updatedAt || currentDocContent.updatedAt)
-                        }}
-                      </span>
-                    </div>
-                  </div>
-                  <ZJsonViewer :data="currentDocContent" :deep="3" :virtual-height="360" />
+                <span
+                  class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
+                >
+                  {{ item.key }}
+                </span>
+                <div class="flex shrink-0 items-center gap-2">
+                  <ZBadge :tone="item.type === 'document' ? 'accent' : 'purple'">
+                    {{ item.type === 'document' ? '文档' : '附件' }}
+                  </ZBadge>
+                  <ChevronRight
+                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                    :class="open && 'rotate-90'"
+                    :size="16"
+                    aria-hidden="true"
+                  />
                 </div>
-              </ZCollapsible>
-            </ZCard>
-          </div>
+              </ZButton>
+            </template>
+
+            <template #content>
+              <div class="border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5">
+                <div class="mb-3 flex flex-wrap gap-4">
+                  <div class="flex items-center gap-1.5 text-[12px]">
+                    <span class="font-medium text-[var(--z-fg-secondary)]">类型:</span>
+                    <ZBadge :tone="currentDocType === 'document' ? 'accent' : 'purple'">
+                      {{ currentDocType === 'document' ? '文档' : '附件' }}
+                    </ZBadge>
+                  </div>
+                  <div v-if="currentDocContent?._rev" class="flex items-center gap-1.5 text-[12px]">
+                    <span class="font-medium text-[var(--z-fg-secondary)]">版本:</span>
+                    <span class="font-mono text-[var(--z-fg)]">{{ currentDocContent._rev }}</span>
+                  </div>
+                  <div
+                    v-if="currentDocContent?._updatedAt || currentDocContent?.updatedAt"
+                    class="flex items-center gap-1.5 text-[12px]"
+                  >
+                    <span class="font-medium text-[var(--z-fg-secondary)]">更新时间:</span>
+                    <span class="tabular-nums text-[var(--z-fg)]">
+                      {{ formatDate(currentDocContent._updatedAt || currentDocContent.updatedAt) }}
+                    </span>
+                  </div>
+                </div>
+                <ZJsonViewer :data="currentDocContent" :deep="3" :virtual-height="360" />
+              </div>
+            </template>
+          </ZAccordion>
         </div>
         <ZEmpty
           v-else

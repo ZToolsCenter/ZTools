@@ -13,6 +13,7 @@ import {
 } from '@ui'
 import { Terminal } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { VueDraggable, type DraggableEvent } from 'vue-draggable-plus'
 import { useToast } from '@/components'
 import type { PanelMutation, PanelMutationResult } from '@shared/commandService'
 import { getPanelItemKey } from '@shared/commandService'
@@ -40,6 +41,30 @@ interface PinnedFolder {
 
 type PinnedItem = PinnedCommand | PinnedFolder
 
+// 过滤交互控件，防止点击按钮、重命名输入框或可编辑文件夹标题时误触排序拖拽。
+const DRAG_INTERACTIVE_FILTER = 'button, input, a, .folder-name-editable, .folder-rename-input'
+
+const topLevelGroup = {
+  name: 'super-panel-top',
+  pull: true,
+  put: false
+}
+
+const folderChildrenGroup = {
+  name: 'super-panel-folder-items',
+  pull: true,
+  /**
+   * 仅允许普通指令拖入文件夹内部，禁止文件夹嵌套合并。
+   *
+   * @param _to 目标 Sortable 实例。
+   * @param _from 来源 Sortable 实例。
+   * @param dragEl 当前被拖拽的 DOM 节点。
+   * @returns 可放进文件夹时返回 true，否则返回 false。
+   */
+  put: (_to: unknown, _from: unknown, dragEl: HTMLElement): boolean =>
+    !dragEl.classList.contains('folder-card')
+}
+
 const emit = defineEmits<{
   /** 请求打开添加内容详情层，参数为可选的目标文件夹键。 */
   (e: 'add', containerKey?: string): void
@@ -55,6 +80,7 @@ let renameSettled = false
 
 /**
  * 判断面板项目是否为文件夹。
+ *
  * @param item 面板项目。
  * @returns 是否为文件夹。
  */
@@ -64,6 +90,7 @@ function isFolder(item: PinnedItem): item is PinnedFolder {
 
 /**
  * 读取面板固定内容结构。
+ *
  * @returns 列表加载完成后结束的 Promise。
  */
 async function loadPanelItems(): Promise<void> {
@@ -76,6 +103,7 @@ async function loadPanelItems(): Promise<void> {
 
 /**
  * 在挂载重命名输入框时聚焦并选中默认文本（避免 v-for 内字符串 ref 收集为数组）。
+ *
  * @param el 模板函数 ref 传入的组件实例或 DOM 元素。
  * @returns 无返回值。
  */
@@ -92,6 +120,7 @@ function focusRenameInputOnMount(el: unknown): void {
 
 /**
  * 进入文件夹名称的内联编辑状态并聚焦选中原文本。
+ *
  * @param folder 要重命名的文件夹。
  * @returns 无返回值。
  */
@@ -103,6 +132,7 @@ function startRenameFolder(folder: PinnedFolder): void {
 
 /**
  * 取消文件夹重命名并丢弃未提交的草稿。
+ *
  * @returns 无返回值。
  */
 function cancelRenameFolder(): void {
@@ -114,6 +144,7 @@ function cancelRenameFolder(): void {
 
 /**
  * 校验并提交文件夹新名称，由主进程统一持久化后刷新列表。
+ *
  * @param folder 要重命名的文件夹。
  * @returns 无返回值。
  */
@@ -137,6 +168,7 @@ function confirmRenameFolder(folder: PinnedFolder): void {
 
 /**
  * 处理内联重命名输入框的回车提交与 Esc 取消快捷键。
+ *
  * @param event 原生键盘事件。
  * @param folder 正在重命名的文件夹。
  * @returns 无返回值。
@@ -155,6 +187,7 @@ function handleRenameKeydown(event: KeyboardEvent, folder: PinnedFolder): void {
 
 /**
  * 提交面板内容变更，并用主进程返回的最新快照刷新本地列表。
+ *
  * @param operation 面板内容操作。
  * @returns 操作是否成功。
  */
@@ -181,6 +214,7 @@ async function submitMutation(operation: PanelMutation): Promise<boolean> {
 
 /**
  * 删除面板项目或文件夹内单个指令。
+ *
  * @param key 项目身份键。
  * @param name 项目显示名称。
  * @param parentKey 若目标位于文件夹内，则为所属文件夹键。
@@ -202,6 +236,7 @@ async function removePinnedItem(key: string, name: string, parentKey?: string): 
 
 /**
  * 解散文件夹并把内部指令放回顶层。
+ *
  * @param folder 目标文件夹。
  * @returns 操作完成后结束的 Promise。
  */
@@ -213,6 +248,7 @@ async function ungroupFolder(folder: PinnedFolder): Promise<void> {
 
 /**
  * 把文件夹内的指令移出到顶层。
+ *
  * @param folder 所属文件夹。
  * @param command 内部指令。
  * @returns 操作完成后结束的 Promise。
@@ -234,30 +270,8 @@ const draggingKey = ref<string | null>(null)
 const dragOverKey = ref<string | null>(null)
 
 /**
- * 记录拖动开始的项目身份。
- * @param key 被拖动的项目键。
- * @param event 拖动事件。
- * @returns 无返回值。
- */
-function handleDragStart(key: string, event: DragEvent): void {
-  draggingKey.value = key
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', key)
-  }
-}
-
-/**
- * 清除拖动状态。
- * @returns 无返回值。
- */
-function handleDragEnd(): void {
-  draggingKey.value = null
-  dragOverKey.value = null
-}
-
-/**
  * 查找某个指令当前所属的顶层文件夹身份键。
+ *
  * @param commandKey 指令的项目身份键。
  * @returns 所属文件夹身份键；不在任何文件夹内时返回 undefined。
  */
@@ -277,108 +291,274 @@ const isDraggingFolderChild = computed(() =>
 )
 
 /**
- * 在拖动经过项目时标记可放置目标。
- * @param key 目标项目键。
- * @param event 拖动事件。
+ * 记录原生拖放开始的项目身份（兼容跨容器移出放置区与 E2E 合成 DragEvent）。
+ *
+ * @param key 被拖动的项目键。
+ * @param event 原生拖动事件。
  * @returns 无返回值。
  */
-function handleDragOver(key: string, event: DragEvent): void {
-  if (!draggingKey.value || draggingKey.value === key) return
+function handleNativeDragStart(key: string, event: DragEvent): void {
+  draggingKey.value = key
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', key)
+  }
+}
+
+/**
+ * 在文件夹子项通过 Sortable 开始拖拽时同步记录拖拽源键，以展示底部移出放置区。
+ *
+ * @param folder 所属文件夹。
+ * @param event Sortable 拖拽开始事件。
+ * @returns 无返回值。
+ */
+function handleFolderSortableStart(
+  folder: PinnedFolder,
+  event: DraggableEvent<PinnedCommand>
+): void {
+  const index = event.oldIndex
+  if (typeof index !== 'number') return
+  const child = folder.items[index]
+  if (child) {
+    draggingKey.value = getPanelItemKey(child)
+  }
+}
+
+/**
+ * 清除跨容器拖拽高亮与活动拖拽键状态。
+ *
+ * @returns 无返回值。
+ */
+function clearDragState(): void {
+  draggingKey.value = null
+  dragOverKey.value = null
+}
+
+/**
+ * 在新一轮拖拽按下时立即结束列表内残留的 Sortable 补间锁与目标忽略引用，
+ * 避免连续快速拖拽在 200ms 动画尚未收尾时被 SortableJS 丢弃，同时完整保留单次拖拽中的 200ms 平滑排序动画。
+ *
+ * @param event 捕获阶段指针或鼠标按下事件。
+ * @returns 无返回值。
+ */
+function settlePendingSortableAnimation(event: Event): void {
+  const container = event.currentTarget
+  if (!(container instanceof HTMLElement)) return
+  // 清理容器挂载的 Sortable 实例残留的 _ignoreWhileAnimating，避免上一次落位目标在 200ms 内拒绝新拖拽。
+  const lists = container.querySelectorAll<HTMLElement>('.pinned-list, .folder-items-list')
+  for (const listEl of lists) {
+    const record = listEl as unknown as Record<string, unknown>
+    for (const key of Object.keys(record)) {
+      if (!key.startsWith('Sortable')) continue
+      const instance = record[key] as { _ignoreWhileAnimating?: Element | null } | null
+      if (instance && '_ignoreWhileAnimating' in instance) {
+        instance._ignoreWhileAnimating = null
+      }
+    }
+  }
+  // 仅在新的按下交互开始时清理上一轮已落位元素的动画定时器和行内 transform。
+  const items = container.querySelectorAll<
+    HTMLElement & { animated?: number | false; animatingX?: boolean; animatingY?: boolean }
+  >('.pinned-row, .folder-card, .folder-item')
+  for (const el of items) {
+    if (typeof el.animated === 'number') {
+      clearTimeout(el.animated)
+      el.animated = false
+      el.animatingX = false
+      el.animatingY = false
+      el.style.transition = ''
+      el.style.transform = ''
+    }
+  }
+}
+
+/**
+ * 更新本地文件夹子项数组，供 VueDraggable v-model 在动画重排期间保持响应。
+ *
+ * @param folder 目标文件夹。
+ * @param nextItems 重排后的指令列表。
+ * @returns 无返回值。
+ */
+function updateFolderItems(folder: PinnedFolder, nextItems: PinnedCommand[]): void {
+  // 仅更新本地响应式副本，真正持久化由 Sortable 的 update/add 事件提交主进程。
+  folder.items = nextItems
+}
+
+/**
+ * 处理顶层列表内的 Sortable 重排完成事件并持久化到主进程。
+ *
+ * @param event Sortable 更新事件。
+ * @returns 无返回值。
+ */
+function handleTopSortUpdate(event: DraggableEvent<PinnedItem>): void {
+  const newIndex = event.newIndex
+  if (typeof newIndex !== 'number') return
+  const movedItem = pinnedItems.value[newIndex]
+  if (!movedItem) return
+  // VueDraggable 已先将列表更新到新顺序，直接读取后继元素作为精确的 beforeKey。
+  const nextItem = pinnedItems.value[newIndex + 1]
+  void submitMutation({
+    action: 'move',
+    sourceKey: getPanelItemKey(movedItem),
+    beforeKey: nextItem ? getPanelItemKey(nextItem) : undefined
+  }).then((ok) => {
+    if (ok) success('已调整顺序')
+  })
+}
+
+/**
+ * 处理文件夹内部的 Sortable 重排完成事件并持久化到主进程。
+ *
+ * @param folder 目标文件夹。
+ * @param event Sortable 更新事件。
+ * @returns 无返回值。
+ */
+function handleFolderSortUpdate(folder: PinnedFolder, event: DraggableEvent<PinnedCommand>): void {
+  const newIndex = event.newIndex
+  if (typeof newIndex !== 'number') return
+  const movedCommand = folder.items[newIndex]
+  if (!movedCommand) return
+  // 同文件夹重排携带 containerKey 与新位置的后继锚点，确保与后端排序语义一致。
+  const nextCommand = folder.items[newIndex + 1]
+  void submitMutation({
+    action: 'move',
+    sourceKey: getPanelItemKey(movedCommand),
+    beforeKey: nextCommand ? getPanelItemKey(nextCommand) : undefined,
+    containerKey: getPanelItemKey(folder)
+  }).then((ok) => {
+    if (ok) success('已调整顺序')
+  })
+}
+
+/**
+ * 处理通过 Sortable 跨列表拖入文件夹的新增事件（来自顶层或其他文件夹）。
+ *
+ * @param folder 目标文件夹。
+ * @param event Sortable 跨容器拖入事件。
+ * @returns 无返回值。
+ */
+function handleFolderSortableAdd(folder: PinnedFolder, event: DraggableEvent<PinnedCommand>): void {
+  const newIndex = event.newIndex
+  if (typeof newIndex !== 'number') return
+  const movedItem = folder.items[newIndex] as PinnedItem | undefined
+  if (!movedItem || isFolder(movedItem)) return
+  // 跨容器移入统一使用 targetKey 交由主进程完成合并并刷新最新快照。
+  void submitMutation({
+    action: 'move',
+    sourceKey: getPanelItemKey(movedItem),
+    targetKey: getPanelItemKey(folder)
+  }).then((ok) => {
+    if (ok) success(`已移入「${folder.name}」`)
+  })
+}
+
+/**
+ * 在文件夹内子项拖经顶层条目时高亮目标，不干扰顶层同级 Sortable 排序。
+ *
+ * @param key 目标顶层项目键。
+ * @param event 原生拖动经过事件。
+ * @returns 无返回值。
+ */
+function handleTopRowDragOver(key: string, event: DragEvent): void {
+  // 仅在拖拽文件夹子项移出到顶层时接管 drop 反馈，避免阻断顶层同级 Sortable 排序。
+  if (!isDraggingFolderChild.value || draggingKey.value === key) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   dragOverKey.value = key
 }
 
 /**
- * 计算放置锚点：从上往下拖动时放到目标之后，其余情况放到目标之前。
- * @param sourceKey 拖动源项目键。
- * @param targetKey 放置目标项目键。
- * @param containerKey 文件夹内排序时的容器键。
- * @returns 插入锚点项目键，放到末尾时返回 undefined。
- */
-function resolveDropBeforeKey(
-  sourceKey: string,
-  targetKey: string,
-  containerKey?: string
-): string | undefined {
-  const list: PinnedItem[] = containerKey
-    ? pinnedItems.value.find(
-        (item): item is PinnedFolder => isFolder(item) && getPanelItemKey(item) === containerKey
-      )?.items || []
-    : pinnedItems.value
-  const sourceIndex = list.findIndex((item) => getPanelItemKey(item) === sourceKey)
-  const targetIndex = list.findIndex((item) => getPanelItemKey(item) === targetKey)
-  // 同列表内向下拖动时，锚点取目标后一项，避免相邻下移落回原位。
-  if (sourceIndex >= 0 && targetIndex >= 0 && sourceIndex < targetIndex) {
-    const next = list[targetIndex + 1]
-    return next ? getPanelItemKey(next) : undefined
-  }
-  return targetKey
-}
-
-/**
- * 处理拖放指令：同文件夹内排序、跨容器移入目标文件夹，或从文件夹内拖出到顶层指定位置。
- * @param targetKey 目标项目键。
- * @param containerKey 若目标位于文件夹内部，则为文件夹键；顶层目标不传。
- * @param event 拖放事件，用于按行内上下半区决定顶层插入位置。
+ * 将拖拽中的文件夹子项放置到目标顶层项的上半区或下半区。
+ *
+ * @param targetKey 目标顶层项目键。
+ * @param event 原生拖放事件，用于依据 clientY 计算插在目标之前或之后。
  * @returns 无返回值。
  */
-function handleDrop(targetKey: string, containerKey?: string, event?: DragEvent): void {
+function handleTopRowDrop(targetKey: string, event: DragEvent): void {
+  // 顶层同级拖拽交由 SortableJS 处理，此处只处理文件夹子项跨容器拖出到顶层。
+  if (!draggingKey.value || !isDraggingFolderChild.value) return
   const sourceKey = draggingKey.value
-  dragOverKey.value = null
-  draggingKey.value = null
-  if (!sourceKey || sourceKey === targetKey) return
-  const sourceFolderKey = findCommandFolderKey(sourceKey)
+  event.preventDefault()
+  event.stopPropagation()
+  clearDragState()
+  if (sourceKey === targetKey) return
 
-  // 目标是文件夹内子项：同文件夹按原锚点排序；跨容器直接移入目标文件夹末尾，避免触发后端嵌套排序拒绝。
-  if (containerKey) {
-    if (sourceFolderKey !== containerKey) {
-      void submitMutation({ action: 'move', sourceKey, targetKey: containerKey }).then((ok) => {
-        if (ok) success('已移入目标文件夹')
-      })
-      return
-    }
-    void submitMutation({
-      action: 'move',
-      sourceKey,
-      beforeKey: resolveDropBeforeKey(sourceKey, targetKey, containerKey),
-      containerKey
-    }).then((ok) => {
-      if (ok) success('已调整顺序')
-    })
-    return
+  let placeAfter = false
+  if (event.currentTarget instanceof HTMLElement) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    placeAfter = event.clientY - rect.top > rect.height / 2
   }
-
-  // 顶层普通指令互拖沿用原锚点规则；文件夹内子项拖到顶层按行内上下半区决定插入位置。
-  let beforeKey: string | undefined
-  if (!sourceFolderKey) {
-    beforeKey = resolveDropBeforeKey(sourceKey, targetKey)
-  } else {
-    let placeAfter = false
-    if (event?.currentTarget instanceof HTMLElement) {
-      const rect = event.currentTarget.getBoundingClientRect()
-      placeAfter = event.clientY - rect.top > rect.height / 2
-    }
-    const topKeysWithoutSource = pinnedItems.value
-      .map((entry) => getPanelItemKey(entry))
-      .filter((key) => key !== sourceKey)
-    const targetIndex = topKeysWithoutSource.indexOf(targetKey)
-    if (targetIndex < 0) return
-    beforeKey = placeAfter ? topKeysWithoutSource[targetIndex + 1] : targetKey
-  }
+  const topKeysWithoutSource = pinnedItems.value
+    .map((entry) => getPanelItemKey(entry))
+    .filter((key) => key !== sourceKey)
+  const targetIndex = topKeysWithoutSource.indexOf(targetKey)
+  if (targetIndex < 0) return
+  const beforeKey = placeAfter ? topKeysWithoutSource[targetIndex + 1] : targetKey
   void submitMutation({ action: 'move', sourceKey, beforeKey }).then((ok) => {
-    if (ok) success(sourceFolderKey ? '已移出文件夹' : '已调整顺序')
+    if (ok) success('已移出文件夹')
   })
 }
 
 /**
+ * 在拖拽非本文件夹项目经过文件夹头部时高亮合并目标。
+ *
+ * @param folder 目标文件夹。
+ * @param event 原生拖动经过事件。
+ * @returns 无返回值。
+ */
+function handleFolderHeaderDragOver(folder: PinnedFolder, event: DragEvent): void {
+  const sourceKey = draggingKey.value
+  const folderKey = getPanelItemKey(folder)
+  if (!sourceKey || sourceKey === folderKey || findCommandFolderKey(sourceKey) === folderKey) {
+    return
+  }
+  const isFolderSource = pinnedItems.value.some(
+    (item) => isFolder(item) && getPanelItemKey(item) === sourceKey
+  )
+  if (isFolderSource) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverKey.value = folderKey
+}
+
+/**
+ * 将拖拽的普通指令放置到文件夹头部以合并进入该文件夹。
+ *
+ * @param folder 目标文件夹。
+ * @param event 原生拖放事件。
+ * @returns 操作完成后结束的 Promise。
+ */
+async function handleFolderHeaderDrop(folder: PinnedFolder, event: DragEvent): Promise<void> {
+  const sourceKey = draggingKey.value
+  const folderKey = getPanelItemKey(folder)
+  if (!sourceKey || sourceKey === folderKey || findCommandFolderKey(sourceKey) === folderKey) {
+    return
+  }
+  // 文件夹之间不允许嵌套合并，直接交还给顶层 SortableJS 进行顺序重排。
+  const isFolderSource = pinnedItems.value.some(
+    (item) => isFolder(item) && getPanelItemKey(item) === sourceKey
+  )
+  if (isFolderSource) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  clearDragState()
+  const ok = await submitMutation({
+    action: 'move',
+    sourceKey,
+    targetKey: folderKey
+  })
+  if (ok) success(`已合并到「${folder.name}」`)
+}
+
+/**
  * 把拖拽的文件夹内子项移出并追加到顶层列表末尾（底部放置区使用）。
+ *
  * @returns 无返回值。
  */
 function handleDropMoveOutToTop(): void {
   const sourceKey = draggingKey.value
-  dragOverKey.value = null
-  draggingKey.value = null
+  clearDragState()
   if (!sourceKey || !findCommandFolderKey(sourceKey)) return
   void submitMutation({ action: 'move', sourceKey, beforeKey: undefined }).then((ok) => {
     if (ok) success('已移出文件夹')
@@ -386,38 +566,8 @@ function handleDropMoveOutToTop(): void {
 }
 
 /**
- * 把拖动的指令合并到文件夹，或放入文件夹末尾。
- * @param folder 目标文件夹。
- * @param mode 合并时使用 targetKey；追加时使用 containerKey。
- * @returns 操作完成后结束的 Promise。
- */
-async function handleDropOnFolder(folder: PinnedFolder, mode: 'merge' | 'append'): Promise<void> {
-  const sourceKey = draggingKey.value
-  dragOverKey.value = null
-  draggingKey.value = null
-  if (!sourceKey) return
-  const folderKey = getPanelItemKey(folder)
-  if (sourceKey === folderKey) return
-  // 子项放回自身所在文件夹不视为跨容器移动，忽略即可。
-  if (findCommandFolderKey(sourceKey) === folderKey) return
-  // 文件夹不允许嵌套合并，避免提交后被后端降级为移动到列表末尾。
-  const isFolderSource = pinnedItems.value.some(
-    (item) => isFolder(item) && getPanelItemKey(item) === sourceKey
-  )
-  if (isFolderSource) {
-    warning('文件夹之间不能嵌套合并，可先解散后再移动内部指令')
-    return
-  }
-  const ok = await submitMutation({
-    action: 'move',
-    sourceKey,
-    ...(mode === 'merge' ? { targetKey: folderKey } : { containerKey: folderKey })
-  })
-  if (ok) success(mode === 'merge' ? `已合并到「${folder.name}」` : `已移入「${folder.name}」`)
-}
-
-/**
  * 截断菜单中的长名称，避免下拉列表过宽。
+ *
  * @param name 原始指令或文件夹名称。
  * @returns 不超过 20 字的展示名称。
  */
@@ -427,6 +577,7 @@ function formatMergeMenuLabel(name: string): string {
 
 /**
  * 构造顶层指令的合并菜单：单独成组、与其他顶层指令合并，或移入已有文件夹。
+ *
  * @param command 顶层待合并的普通指令。
  * @returns 可执行的合并菜单项列表。
  */
@@ -458,6 +609,7 @@ function getMergeMenuItems(command: PinnedCommand): ZDropdownItem[] {
 
 /**
  * 执行合并菜单选择，并提交统一的面板变更给主进程。
+ *
  * @param menuKey 菜单项键，编码合并方式与目标身份。
  * @param command 待合并的普通指令。
  * @returns 无返回值。
@@ -519,33 +671,58 @@ defineExpose({ loadPanelItems })
       class="panel-empty-state min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
     />
 
-    <section v-else-if="pinnedItems.length > 0" class="flex flex-col gap-2">
+    <section
+      v-else-if="pinnedItems.length > 0"
+      class="flex flex-col gap-2"
+      @pointerdown.capture="settlePendingSortableAnimation"
+      @mousedown.capture="settlePendingSortableAnimation"
+    >
       <div class="flex items-end justify-between gap-3 px-1">
         <h3 class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]">
           面板内容
         </h3>
       </div>
 
-      <div class="pinned-list flex flex-col gap-2">
-        <template v-for="item in pinnedItems" :key="getPanelItemKey(item)">
-          <ZCard
-            v-if="isFolder(item)"
-            padding="none"
-            :hoverable="false"
-            class="folder-card overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]"
-            :class="
-              dragOverKey === getPanelItemKey(item) &&
+      <VueDraggable
+        v-model="pinnedItems"
+        :animation="200"
+        :disabled="mutating"
+        :filter="DRAG_INTERACTIVE_FILTER"
+        :prevent-on-filter="false"
+        :group="topLevelGroup"
+        ghost-class="sortable-ghost"
+        chosen-class="sortable-chosen"
+        class="pinned-list flex flex-col gap-2"
+        @end="clearDragState"
+        @update="handleTopSortUpdate"
+      >
+        <ZCard
+          v-for="item in pinnedItems"
+          :key="getPanelItemKey(item)"
+          padding="none"
+          :hoverable="false"
+          :class="[
+            isFolder(item)
+              ? 'folder-card overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]'
+              : 'pinned-row flex items-center gap-2.5 px-3.5 py-2.5 transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]',
+            dragOverKey === getPanelItemKey(item) &&
               'drag-over !border-[var(--z-accent)] !bg-[var(--z-accent-soft)]'
-            "
-            draggable="true"
-            @dragstart="handleDragStart(getPanelItemKey(item), $event)"
-            @dragend="handleDragEnd"
-            @dragover="handleDragOver(getPanelItemKey(item), $event)"
-            @drop.stop.prevent="handleDropOnFolder(item, 'merge')"
-          >
+          ]"
+          @dragover="
+            isFolder(item)
+              ? handleFolderHeaderDragOver(item, $event)
+              : handleTopRowDragOver(getPanelItemKey(item), $event)
+          "
+          @drop="
+            isFolder(item)
+              ? handleFolderHeaderDrop(item, $event)
+              : handleTopRowDrop(getPanelItemKey(item), $event)
+          "
+        >
+          <template v-if="isFolder(item)">
             <div class="flex items-center gap-2.5 px-3.5 py-2.5">
               <div
-                class="inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)]"
+                class="drag-handle inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)] active:cursor-grabbing"
                 title="拖动排序"
               >
                 <ZIcon name="grip-vertical" :size="14" />
@@ -622,27 +799,31 @@ defineExpose({ loadPanelItems })
               </div>
             </div>
 
-            <div
-              class="flex flex-col gap-1 border-t border-solid border-[var(--z-divider)] py-2 pr-2.5 pl-8"
+            <VueDraggable
+              :model-value="item.items"
+              :animation="200"
+              :disabled="mutating"
+              :filter="DRAG_INTERACTIVE_FILTER"
+              :prevent-on-filter="false"
+              :group="folderChildrenGroup"
+              ghost-class="sortable-ghost"
+              chosen-class="sortable-chosen"
+              class="folder-items-list flex flex-col gap-1 border-t border-solid border-[var(--z-divider)] py-2 pr-2.5 pl-8"
+              @update:model-value="updateFolderItems(item, $event)"
+              @start="handleFolderSortableStart(item, $event)"
+              @end="clearDragState"
+              @update="handleFolderSortUpdate(item, $event)"
+              @add="handleFolderSortableAdd(item, $event)"
             >
               <div
                 v-for="child in item.items"
                 :key="getPanelItemKey(child)"
                 class="folder-item flex items-center gap-2.5 rounded-[8px] border border-solid border-transparent px-2.5 py-2 transition-[background-color,border-color] duration-150 hover:bg-[var(--z-control-hover)]"
-                :class="
-                  dragOverKey === getPanelItemKey(child) &&
-                  'drag-over !border-[var(--z-accent)] !bg-[var(--z-accent-soft)]'
-                "
-                draggable="true"
-                @dragstart.stop="handleDragStart(getPanelItemKey(child), $event)"
-                @dragend="handleDragEnd"
-                @dragover.stop="handleDragOver(getPanelItemKey(child), $event)"
-                @drop.stop.prevent="
-                  handleDrop(getPanelItemKey(child), getPanelItemKey(item), $event)
-                "
+                @dragstart.stop="handleNativeDragStart(getPanelItemKey(child), $event)"
+                @dragend="clearDragState"
               >
                 <div
-                  class="inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)]"
+                  class="drag-handle inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)] active:cursor-grabbing"
                   title="拖动排序"
                 >
                   <ZIcon name="grip-vertical" :size="14" />
@@ -694,26 +875,12 @@ defineExpose({ loadPanelItems })
                   </ZTooltip>
                 </div>
               </div>
-            </div>
-          </ZCard>
+            </VueDraggable>
+          </template>
 
-          <ZCard
-            v-else
-            padding="none"
-            :hoverable="false"
-            class="pinned-row flex items-center gap-2.5 px-3.5 py-2.5 transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]"
-            :class="
-              dragOverKey === getPanelItemKey(item) &&
-              'drag-over !border-[var(--z-accent)] !bg-[var(--z-accent-soft)]'
-            "
-            draggable="true"
-            @dragstart="handleDragStart(getPanelItemKey(item), $event)"
-            @dragend="handleDragEnd"
-            @dragover="handleDragOver(getPanelItemKey(item), $event)"
-            @drop.stop.prevent="handleDrop(getPanelItemKey(item), undefined, $event)"
-          >
+          <template v-else>
             <div
-              class="inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)]"
+              class="drag-handle inline-flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--z-fg-muted)] active:cursor-grabbing"
               title="拖动排序"
             >
               <ZIcon name="grip-vertical" :size="14" />
@@ -769,9 +936,9 @@ defineExpose({ loadPanelItems })
                 </ZButton>
               </ZTooltip>
             </div>
-          </ZCard>
-        </template>
-      </div>
+          </template>
+        </ZCard>
+      </VueDraggable>
 
       <!-- 仅拖动文件夹内子项时出现的移出放置区，拖到此处松手可放回顶层末尾。 -->
       <div
@@ -786,3 +953,13 @@ defineExpose({ loadPanelItems })
     </section>
   </div>
 </template>
+
+<style scoped>
+.sortable-ghost {
+  opacity: 0.45;
+}
+
+.sortable-chosen {
+  opacity: 0.92;
+}
+</style>

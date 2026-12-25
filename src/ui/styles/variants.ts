@@ -1,0 +1,429 @@
+import { cva, type VariantProps } from 'class-variance-authority'
+
+/**
+ * 控件表面通用变体定义，统一 ZInput、ZSelect、ZMultiSelect、ZDateTimePicker、
+ * ZTimePicker、ZColorPicker 与 ZNumberInput 等表单控件的边框、阴影、尺寸、Hover 与 Focus-Ring。
+ */
+export const zControlSurfaceVariants = cva(
+  'group rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out',
+  {
+    variants: {
+      size: {
+        sm: 'h-[30px] min-h-[30px] px-2.5 text-[12.5px]',
+        md: 'h-[32px] min-h-[32px] px-3 text-[13px]',
+        lg: 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]',
+        'multi-sm': 'min-h-[30px] px-2 py-[3px] text-[12.5px]',
+        'multi-md': 'min-h-[32px] px-2.5 py-[4px] text-[13px]',
+        'multi-lg': 'min-h-[36px] px-3 py-[5px] text-[13.5px]',
+        none: ''
+      },
+      focusMode: {
+        within:
+          'hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] focus-within:bg-[var(--z-control)] focus-within:border-[var(--z-accent)] focus-within:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
+        visible:
+          'cursor-pointer select-none outline-none hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+        interactive:
+          'select-none outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
+      },
+      open: {
+        true: 'border-[var(--z-accent)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
+        false: ''
+      },
+      disabled: {
+        true: 'opacity-45 pointer-events-none',
+        false: ''
+      }
+    },
+    compoundVariants: [
+      {
+        focusMode: 'within',
+        open: true,
+        class: 'bg-[var(--z-control)]'
+      },
+      {
+        focusMode: 'interactive',
+        disabled: false,
+        class:
+          'cursor-pointer hover:border-[var(--z-border-strong)] hover:bg-[var(--z-control-hover)]'
+      },
+      {
+        focusMode: 'interactive',
+        disabled: true,
+        class: 'cursor-not-allowed pointer-events-auto'
+      }
+    ],
+    defaultVariants: {
+      size: 'md',
+      focusMode: 'within',
+      open: false,
+      disabled: false
+    }
+  }
+)
+
+export type ZControlSurfaceProps = VariantProps<typeof zControlSurfaceVariants>
+export type ZControlSize = 'sm' | 'md' | 'lg'
+
+const BUTTON_OUTLINE_CLASSES =
+  'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985]'
+
+/**
+ * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon 变体自动匹配 28x28 规格，
+ * 其余变体未指定 size 时自动回落至 md 规格。
+ */
+export const zButtonVariants = cva(
+  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] font-medium whitespace-nowrap cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 ease-out focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed [&_svg]:block [&_svg]:shrink-0',
+  {
+    variants: {
+      variant: {
+        default: BUTTON_OUTLINE_CLASSES,
+        primary: BUTTON_OUTLINE_CLASSES,
+        solid:
+          'border border-solid border-transparent bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-accent-solid-hover)] hover:enabled:border-transparent hover:enabled:text-[var(--z-accent-solid-fg)] active:enabled:bg-[var(--z-accent-solid-active)] active:enabled:scale-[0.985]',
+        ghost:
+          'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985]',
+        icon: 'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.96]',
+        danger:
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:border-[var(--z-danger-border)] hover:enabled:text-[var(--z-danger)] active:enabled:scale-[0.985]',
+        'danger-solid':
+          'border border-solid border-transparent bg-[var(--z-danger-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-danger-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-danger-solid-active)] active:enabled:scale-[0.985]',
+        warning:
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-warning-soft)] hover:enabled:border-[var(--z-warning-border)] hover:enabled:text-[var(--z-warning)] active:enabled:scale-[0.985]',
+        'warning-solid':
+          'border border-solid border-transparent bg-[var(--z-warning-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-warning-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-warning-solid-active)] active:enabled:scale-[0.985]',
+        success:
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-success-soft)] hover:enabled:border-[var(--z-success-border)] hover:enabled:text-[var(--z-success)] active:enabled:scale-[0.985]',
+        purple:
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-purple-soft)] hover:enabled:border-[var(--z-purple-border)] hover:enabled:text-[var(--z-purple)] active:enabled:scale-[0.985]'
+      },
+      size: {
+        xs: 'h-[24px] px-2 text-[11.5px] gap-1',
+        sm: 'h-[28px] px-2.5 text-[12px] gap-1.5',
+        md: 'h-[32px] px-3.5 text-[13px] gap-1.5',
+        lg: 'h-[36px] px-4 text-[13.5px] gap-2',
+        icon: 'size-8 p-0',
+        'icon-sm': 'size-7 p-0'
+      }
+    },
+    compoundVariants: [
+      {
+        variant: 'icon',
+        size: undefined,
+        class: 'size-7 p-0'
+      },
+      {
+        variant: [
+          'default',
+          'primary',
+          'solid',
+          'ghost',
+          'danger',
+          'danger-solid',
+          'warning',
+          'warning-solid',
+          'success',
+          'purple'
+        ],
+        size: undefined,
+        class: 'h-[32px] px-3.5 text-[13px] gap-1.5'
+      }
+    ],
+    defaultVariants: {
+      variant: 'default'
+    }
+  }
+)
+
+export type ZButtonVariant = NonNullable<VariantProps<typeof zButtonVariants>['variant']>
+export type ZButtonSize = NonNullable<VariantProps<typeof zButtonVariants>['size']>
+
+/**
+ * ZAlert 容器变体定义，按 tone × compact 二维组合输出边框、背景与排版密度。
+ */
+export const zAlertVariants = cva(
+  'flex items-start border border-solid transition-colors duration-150',
+  {
+    variants: {
+      tone: {
+        info: 'border-[var(--z-divider)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]',
+        warning: 'border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] text-[var(--z-fg)]',
+        danger: 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]',
+        success: 'border-[var(--z-success-border)] bg-[var(--z-success-soft)] text-[var(--z-fg)]'
+      },
+      compact: {
+        true: 'gap-2 rounded-[8px] px-3 py-2.5 text-[12px] leading-[1.5]',
+        false: 'gap-3 rounded-[10px] px-4 py-3 text-[12.5px] leading-[1.55]'
+      }
+    },
+    defaultVariants: {
+      tone: 'info',
+      compact: false
+    }
+  }
+)
+
+/**
+ * ZAlert 左侧语义图标色彩变体定义。
+ */
+export const zAlertIconVariants = cva('mt-[2px] inline-flex shrink-0 items-center justify-center', {
+  variants: {
+    tone: {
+      info: 'text-[var(--z-fg-secondary)]',
+      warning: 'text-[var(--z-warning)]',
+      danger: 'text-[var(--z-danger)]',
+      success: 'text-[var(--z-success)]'
+    }
+  },
+  defaultVariants: {
+    tone: 'info'
+  }
+})
+
+/**
+ * ZAlert 标题色彩与字号变体定义。
+ */
+export const zAlertTitleVariants = cva('font-semibold leading-snug', {
+  variants: {
+    tone: {
+      info: 'text-[var(--z-fg)]',
+      warning: 'text-[var(--z-warning)]',
+      danger: 'text-[var(--z-danger)]',
+      success: 'text-[var(--z-success)]'
+    },
+    compact: {
+      true: 'text-[12.5px]',
+      false: 'text-[13.5px]'
+    }
+  },
+  defaultVariants: {
+    tone: 'info',
+    compact: false
+  }
+})
+
+export type ZAlertTone = NonNullable<VariantProps<typeof zAlertVariants>['tone']>
+
+/**
+ * ZBadge 语义标签变体定义。
+ */
+export const zBadgeVariants = cva(
+  'inline-flex items-center gap-1 rounded-[5px] border border-solid px-1.5 py-0.5 text-[11px] font-medium leading-tight select-none whitespace-nowrap',
+  {
+    variants: {
+      tone: {
+        neutral:
+          'bg-[var(--z-control)] text-[var(--z-fg-secondary)] border-[var(--z-control-border)]',
+        accent:
+          'bg-[var(--z-accent-soft)] text-[var(--z-accent)] border-[color-mix(in_srgb,var(--z-accent),transparent_65%)]',
+        success:
+          'bg-[var(--z-success-soft)] text-[var(--z-success)] border-[var(--z-success-border)]',
+        warning:
+          'bg-[var(--z-warning-soft)] text-[var(--z-warning)] border-[var(--z-warning-border)]',
+        danger: 'bg-[var(--z-danger-soft)] text-[var(--z-danger)] border-[var(--z-danger-border)]',
+        purple: 'bg-[var(--z-purple-soft)] text-[var(--z-purple)] border-[var(--z-purple-border)]'
+      }
+    },
+    defaultVariants: {
+      tone: 'neutral'
+    }
+  }
+)
+
+export type ZBadgeTone = NonNullable<VariantProps<typeof zBadgeVariants>['tone']>
+
+/**
+ * ZIconBox 图标容器变体定义（尺寸 × 色调 × 贴边裁切）。
+ */
+export const zIconBoxVariants = cva(
+  'inline-flex shrink-0 items-center justify-center border border-solid select-none',
+  {
+    variants: {
+      size: {
+        xs: 'size-7 rounded-[6px]',
+        sm: 'size-8 rounded-[8px]',
+        md: 'size-9 rounded-[8px]',
+        lg: 'size-10 rounded-[9px]'
+      },
+      tone: {
+        default:
+          'border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)]',
+        subtle: 'border-[var(--z-card-border)] bg-[var(--z-surface)] text-[var(--z-fg-secondary)]',
+        accent: 'border-[var(--z-card-border)] bg-[var(--z-selection-bg)] text-[var(--z-accent)]',
+        warning:
+          'border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] text-[var(--z-warning)]',
+        danger: 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]'
+      },
+      flush: {
+        true: 'overflow-hidden',
+        false: ''
+      }
+    },
+    defaultVariants: {
+      size: 'md',
+      tone: 'default',
+      flush: false
+    }
+  }
+)
+
+export type ZIconBoxSize = NonNullable<VariantProps<typeof zIconBoxVariants>['size']>
+export type ZIconBoxTone = NonNullable<VariantProps<typeof zIconBoxVariants>['tone']>
+
+/**
+ * ZCard 玻璃卡片变体定义（内边距 × 悬浮反馈 × 可点击指针）。
+ */
+export const zCardVariants = cva(
+  'rounded-[10px] bg-[var(--z-surface)] border border-solid border-[var(--z-card-border)] shadow-[var(--z-card-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out select-none',
+  {
+    variants: {
+      padding: {
+        none: 'p-0',
+        sm: 'p-2.5',
+        md: 'p-3.5',
+        lg: 'p-4'
+      },
+      hoverable: {
+        true: 'hover:bg-[var(--z-surface-hover)] hover:border-[var(--z-control-border)]',
+        false: ''
+      },
+      clickable: {
+        true: 'cursor-pointer',
+        false: ''
+      }
+    },
+    defaultVariants: {
+      padding: 'md',
+      hoverable: true,
+      clickable: false
+    }
+  }
+)
+
+export type ZCardPadding = NonNullable<VariantProps<typeof zCardVariants>['padding']>
+
+/**
+ * ZToggleGroup 单项按钮变体定义（支持 sm / md 两种高度规格与中性玻璃选中态）。
+ */
+export const zToggleGroupItemVariants = cva(
+  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] font-medium text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] hover:enabled:text-[var(--z-fg)] active:enabled:scale-[0.985] data-[state=on]:border-[var(--z-selection-border)] data-[state=on]:bg-[var(--z-selection-bg)] data-[state=on]:font-semibold data-[state=on]:text-[var(--z-fg)] data-[state=on]:shadow-none hover:enabled:data-[state=on]:border-[var(--z-selection-border)] hover:enabled:data-[state=on]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
+  {
+    variants: {
+      size: {
+        sm: 'h-[28px] min-w-[36px] px-2 text-[12.5px]',
+        md: 'h-[32px] min-w-[40px] px-3 text-[13px]'
+      }
+    },
+    defaultVariants: {
+      size: 'md'
+    }
+  }
+)
+
+export type ZToggleGroupSize = NonNullable<VariantProps<typeof zToggleGroupItemVariants>['size']>
+
+/**
+ * ZRadioGroup 单选项交互表面变体定义（覆盖 default / card / cards / pills / swatches）。
+ */
+export const zRadioGroupItemVariants = cva('cursor-pointer select-none outline-none', {
+  variants: {
+    variant: {
+      default:
+        'mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed',
+      card: 'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+      cards:
+        'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
+      pills:
+        'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+      swatches:
+        'relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border-0 p-0 outline-2 outline-offset-2 outline-transparent transition-[transform,outline-color,box-shadow] duration-150 ease-out hover:enabled:scale-[1.08] data-[state=checked]:scale-[1.04] data-[state=checked]:outline-[var(--z-accent)] focus-visible:outline-[var(--z-accent)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none'
+    }
+  },
+  defaultVariants: {
+    variant: 'default'
+  }
+})
+
+export type ZRadioVariant = NonNullable<VariantProps<typeof zRadioGroupItemVariants>['variant']>
+
+/**
+ * ZSkeleton 骨架占位块圆角变体定义。
+ */
+export const zSkeletonVariants = cva('z-skeleton block', {
+  variants: {
+    rounded: {
+      sm: 'rounded-[4px]',
+      md: 'rounded-[8px]',
+      lg: 'rounded-[12px]',
+      full: 'rounded-full'
+    }
+  },
+  defaultVariants: {
+    rounded: 'sm'
+  }
+})
+
+export type ZSkeletonRounded = NonNullable<VariantProps<typeof zSkeletonVariants>['rounded']>
+
+/**
+ * ZSpinner 加载图标尺寸变体定义。
+ */
+export const zSpinnerVariants = cva(
+  'shrink-0 animate-spin text-[var(--z-accent)] motion-reduce:animate-none',
+  {
+    variants: {
+      size: {
+        xs: 'size-3.5',
+        sm: 'size-4',
+        md: 'size-5',
+        lg: 'size-6'
+      }
+    },
+    defaultVariants: {
+      size: 'md'
+    }
+  }
+)
+
+export type ZSpinnerSize = NonNullable<VariantProps<typeof zSpinnerVariants>['size']>
+
+/**
+ * ZToaster 单条通知根容器变体定义（按语义类型附加对应类名以兼容既有样式与选择器）。
+ */
+export const zToasterVariants = cva(
+  'toast pointer-events-auto relative inline-flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center gap-2 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-popover)] py-[9px] pr-2.5 pl-3.5 font-sans text-[13px] font-medium leading-[1.4] text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none outline-none will-change-[opacity,transform] data-[state=open]:animate-[z-toast-in_160ms_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-toast-out_140ms_ease-in_forwards] data-[swipe=move]:translate-y-[var(--reka-toast-swipe-move-y)] data-[swipe=cancel]:translate-y-0 data-[swipe=cancel]:transition-transform data-[swipe=cancel]:duration-200 data-[swipe=end]:animate-[z-toast-swipe-out_120ms_ease-out_forwards] motion-reduce:animate-none motion-reduce:transition-none',
+  {
+    variants: {
+      type: {
+        success: 'toast-success',
+        error: 'toast-error',
+        warning: 'toast-warning',
+        info: 'toast-info'
+      }
+    },
+    defaultVariants: {
+      type: 'info'
+    }
+  }
+)
+
+/**
+ * ZToaster 通知语义图标基座变体定义。
+ */
+export const zToasterIconVariants = cva(
+  'toast-icon inline-flex size-5 shrink-0 items-center justify-center rounded-full',
+  {
+    variants: {
+      type: {
+        success: 'toast-icon-success bg-[var(--z-success-soft)] text-[var(--z-success)]',
+        error: 'toast-icon-error bg-[var(--z-danger-soft)] text-[var(--z-danger)]',
+        warning: 'toast-icon-warning bg-[var(--z-warning-soft)] text-[var(--z-warning)]',
+        info: 'toast-icon-info bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+      }
+    },
+    defaultVariants: {
+      type: 'info'
+    }
+  }
+)
+
+export type ZToastType = NonNullable<VariantProps<typeof zToasterVariants>['type']>

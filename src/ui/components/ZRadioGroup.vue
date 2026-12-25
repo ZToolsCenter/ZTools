@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, type HTMLAttributes } from 'vue'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
+import { zRadioGroupItemVariants, type ZRadioVariant } from '../styles/variants'
 import { cn } from '../utils/cn'
 import ZIcon from './ZIcon.vue'
 import ZTooltip from './ZTooltip.vue'
 
 export type ZRadioValue = string | number
-export type ZRadioVariant = 'default' | 'card' | 'cards' | 'pills' | 'swatches'
+export type { ZRadioVariant }
 
 export interface ZRadioOption {
   value: ZRadioValue
@@ -155,12 +156,7 @@ function handleItemClick(option: ZRadioOption): void {
         :key="`${typeof option.value}-${String(option.value)}`"
         :value="String(index)"
         :disabled="disabled || option.disabled"
-        :class="
-          cn(
-            'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
-            itemClass
-          )
-        "
+        :class="cn(zRadioGroupItemVariants({ variant: 'card' }), itemClass)"
       >
         <span
           class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
@@ -208,12 +204,7 @@ function handleItemClick(option: ZRadioOption): void {
         :key="`${typeof option.value}-${String(option.value)}`"
         :value="String(index)"
         :disabled="disabled || option.disabled"
-        :class="
-          cn(
-            'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] cursor-pointer select-none outline-none transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
-            itemClass
-          )
-        "
+        :class="cn(zRadioGroupItemVariants({ variant: 'cards' }), itemClass)"
       >
         <span
           class="mt-[2px] inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
@@ -255,12 +246,7 @@ function handleItemClick(option: ZRadioOption): void {
         :key="`${typeof option.value}-${String(option.value)}`"
         :value="String(index)"
         :disabled="disabled || option.disabled"
-        :class="
-          cn(
-            'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
-            itemClass
-          )
-        "
+        :class="cn(zRadioGroupItemVariants({ variant: 'pills' }), itemClass)"
       >
         <slot name="option" :option="option" :checked="option.value === modelValue">
           <slot name="item" :option="option" :checked="option.value === modelValue">
@@ -296,7 +282,7 @@ function handleItemClick(option: ZRadioOption): void {
           :style="option.swatch ? { backgroundColor: option.swatch } : undefined"
           :class="
             cn(
-              'relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border-0 p-0 cursor-pointer select-none outline-2 outline-offset-2 outline-transparent transition-[transform,outline-color,box-shadow] duration-150 ease-out hover:enabled:scale-[1.08] data-[state=checked]:scale-[1.04] data-[state=checked]:outline-[var(--z-accent)] focus-visible:outline-[var(--z-accent)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
+              zRadioGroupItemVariants({ variant: 'swatches' }),
               option.value === modelValue && 'active',
               itemClass,
               option.class
@@ -335,7 +321,7 @@ function handleItemClick(option: ZRadioOption): void {
         <RadioGroupItem
           :value="String(index)"
           :disabled="disabled || option.disabled"
-          class="mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] outline-none cursor-pointer transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed"
+          :class="zRadioGroupItemVariants({ variant: 'default' })"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
             <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />

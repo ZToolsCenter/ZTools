@@ -23,17 +23,8 @@ import {
 } from 'reka-ui'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-vue-next'
 import ZButton from '../ZButton.vue'
-import { cn } from '../../utils/cn'
-import {
-  HOURS,
-  MINUTES,
-  formatLocalDateTime,
-  getNowDateTime,
-  padTwoDigits,
-  parseLocalDateTime,
-  scrollTimeColumn,
-  type TimeScrollBehavior
-} from '../../utils/dateTime'
+import ZTimeWheelColumns from './ZTimeWheelColumns.vue'
+import { formatLocalDateTime, getNowDateTime, parseLocalDateTime } from '../../utils/dateTime'
 
 const props = withDefaults(
   defineProps<{
@@ -59,8 +50,7 @@ const emit = defineEmits<{
   confirm: []
 }>()
 
-const hourListEl = ref<HTMLElement | null>(null)
-const minuteListEl = ref<HTMLElement | null>(null)
+const timeColumnsRef = ref<InstanceType<typeof ZTimeWheelColumns> | null>(null)
 // 本地镜像当前值，避免同一帧内连续点选日期、小时与分钟时读到尚未刷新的旧 prop。
 const currentValue = ref(props.modelValue)
 
@@ -117,19 +107,6 @@ function emitDateTime(nextDateTime: CalendarDateTime): void {
 }
 
 /**
- * 同步时、分两列滚轮位置，使当前选中时间保持在可视区域居中。
- *
- * @param behavior 滚动行为（首次打开使用 instant，交互跳转使用 smooth）。
- * @returns 无返回值。
- */
-function syncTimeScroll(behavior: TimeScrollBehavior): void {
-  // 未选值时按当前本机时分定位，方便用户就近微调。
-  const fallback = getNowDateTime()
-  scrollTimeColumn(hourListEl.value, selectedHour.value ?? fallback.hour, behavior)
-  scrollTimeColumn(minuteListEl.value, selectedMinute.value ?? fallback.minute, behavior)
-}
-
-/**
  * 在面板首次挂载或重新展开时对齐日历月份与时间列表滚动位置。
  *
  * @returns 无返回值。
@@ -137,12 +114,8 @@ function syncTimeScroll(behavior: TimeScrollBehavior): void {
 function alignViewOnVisible(): void {
   // 展开时将日历视图对齐到已选日期或今天，并居中时间滚轮。
   calendarPlaceholder.value = selectedCalendarDate.value ?? today(getLocalTimeZone())
-  void nextTick(() => {
-    syncTimeScroll('instant')
-    window.requestAnimationFrame(() => {
-      syncTimeScroll('instant')
-    })
-  })
+  const fallback = getNowDateTime()
+  timeColumnsRef.value?.alignOnVisible(fallback.hour, fallback.minute)
 }
 
 /**
@@ -216,7 +189,7 @@ function selectHour(hour: number): void {
     const todayDate = today(getLocalTimeZone())
     emitDateTime(new CalendarDateTime(todayDate.year, todayDate.month, todayDate.day, hour, 0))
   }
-  void nextTick(() => scrollTimeColumn(hourListEl.value, hour, 'smooth'))
+  timeColumnsRef.value?.scrollHour(hour, 'smooth')
 }
 
 /**
@@ -229,7 +202,7 @@ function selectMinute(minute: number): void {
   // 空值先选分钟时结合今天日期与本机当前小时，已有值则仅替换分钟。
   const current = parsedDateTime.value ?? getNowDateTime()
   emitDateTime(new CalendarDateTime(current.year, current.month, current.day, current.hour, minute))
-  void nextTick(() => scrollTimeColumn(minuteListEl.value, minute, 'smooth'))
+  timeColumnsRef.value?.scrollMinute(minute, 'smooth')
 }
 
 /**
@@ -239,8 +212,9 @@ function selectMinute(minute: number): void {
  */
 function selectNow(): void {
   // 写入此刻本机日期时间并让时间列平滑聚焦到当前时分。
-  emitDateTime(getNowDateTime())
-  void nextTick(() => syncTimeScroll('smooth'))
+  const now = getNowDateTime()
+  emitDateTime(now)
+  void nextTick(() => timeColumnsRef.value?.syncScroll('smooth', now.hour, now.minute))
 }
 
 /**
@@ -289,7 +263,10 @@ watch(
     if (selectedCalendarDate.value) {
       calendarPlaceholder.value = selectedCalendarDate.value
     }
-    void nextTick(() => syncTimeScroll('smooth'))
+    void nextTick(() => {
+      const fallback = getNowDateTime()
+      timeColumnsRef.value?.syncScroll('smooth', fallback.hour, fallback.minute)
+    })
   }
 )
 </script>
@@ -389,74 +366,14 @@ watch(
         </CalendarGrid>
       </CalendarRoot>
 
-      <div class="flex flex-col border-l border-solid border-[var(--z-divider)] py-3 pr-2 pl-2.5">
-        <div class="grid h-[34px] grid-cols-2 items-center gap-1 pb-2.5">
-          <span
-            class="w-[42px] text-center text-[11px] font-medium text-[var(--z-fg-muted)] select-none"
-          >
-            时
-          </span>
-          <span
-            class="w-[42px] text-center text-[11px] font-medium text-[var(--z-fg-muted)] select-none"
-          >
-            分
-          </span>
-        </div>
-
-        <div class="grid h-[218px] grid-cols-2 gap-1">
-          <div
-            ref="hourListEl"
-            role="listbox"
-            aria-label="选择小时"
-            class="relative flex h-full w-[54px] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain"
-          >
-            <button
-              v-for="hour in HOURS"
-              :key="hour"
-              type="button"
-              role="option"
-              :aria-selected="selectedHour === hour"
-              :data-time-value="hour"
-              :class="
-                cn(
-                  'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
-                  selectedHour === hour &&
-                    'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
-                )
-              "
-              @click="selectHour(hour)"
-            >
-              {{ padTwoDigits(hour) }}
-            </button>
-          </div>
-
-          <div
-            ref="minuteListEl"
-            role="listbox"
-            aria-label="选择分钟"
-            class="relative flex h-full w-[54px] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-contain"
-          >
-            <button
-              v-for="minute in MINUTES"
-              :key="minute"
-              type="button"
-              role="option"
-              :aria-selected="selectedMinute === minute"
-              :data-time-value="minute"
-              :class="
-                cn(
-                  'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]',
-                  selectedMinute === minute &&
-                    'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
-                )
-              "
-              @click="selectMinute(minute)"
-            >
-              {{ padTwoDigits(minute) }}
-            </button>
-          </div>
-        </div>
-      </div>
+      <ZTimeWheelColumns
+        ref="timeColumnsRef"
+        variant="embedded"
+        :selected-hour="selectedHour"
+        :selected-minute="selectedMinute"
+        @select-hour="selectHour"
+        @select-minute="selectMinute"
+      />
     </div>
 
     <div

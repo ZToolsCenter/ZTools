@@ -32,6 +32,27 @@ export { useColorScheme } from './composables/useColorScheme'
 export { useWindowBootstrap, type WindowBootstrapOptions } from './composables/useWindowBootstrap'
 export { vImgFade } from './directives/imgFade'
 
+export {
+  zAlertIconVariants,
+  zAlertTitleVariants,
+  zAlertVariants,
+  zBadgeVariants,
+  zButtonVariants,
+  zCardVariants,
+  zControlSurfaceVariants,
+  zIconBoxVariants,
+  zRadioGroupItemVariants,
+  zSkeletonVariants,
+  zSpinnerVariants,
+  zToasterIconVariants,
+  zToasterVariants,
+  zToggleGroupItemVariants,
+  type ZCardPadding,
+  type ZControlSize,
+  type ZControlSurfaceProps
+} from './styles/variants'
+
+export { default as ZAccordion, type ZAccordionItem } from './components/ZAccordion.vue'
 export { default as ZAdaptiveIcon } from './components/ZAdaptiveIcon.vue'
 export { default as ZAlert, type ZAlertTone } from './components/ZAlert.vue'
 export { default as ZBackButton, type ZBackButtonSize } from './components/ZBackButton.vue'
@@ -61,6 +82,7 @@ export {
   type ZMultiSelectSize,
   type ZMultiSelectValue
 } from './components/ZMultiSelect.vue'
+export { default as ZNumberInput, type ZNumberInputSize } from './components/ZNumberInput.vue'
 export { default as ZPageShell, type ZPageMaxWidth } from './components/ZPageShell.vue'
 export { default as ZProgress } from './components/ZProgress.vue'
 export { default as ZProgressCircleButton } from './components/ZProgressCircleButton.vue'

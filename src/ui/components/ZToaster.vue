@@ -9,10 +9,11 @@ import {
   ToastViewport
 } from 'reka-ui'
 import { X } from 'lucide-vue-next'
+import { zToasterIconVariants, zToasterVariants, type ZToastType } from '../styles/variants'
 import ZIcon from './ZIcon.vue'
 import { cn } from '../utils/cn'
 
-export type ZToastType = 'success' | 'error' | 'warning' | 'info'
+export type { ZToastType }
 
 export interface ZToastItem {
   id: string | number
@@ -54,13 +55,6 @@ const ICON_NAME_MAP: Record<ZToastType, string> = {
   info: 'info'
 }
 
-const ICON_TONE_CLASSES: Record<ZToastType, string> = {
-  success: 'bg-[var(--z-success-soft)] text-[var(--z-success)]',
-  error: 'bg-[var(--z-danger-soft)] text-[var(--z-danger)]',
-  warning: 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]',
-  info: 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
-}
-
 /**
  * 解析单条通知对应的语义图标名称。
  *
@@ -70,17 +64,6 @@ const ICON_TONE_CLASSES: Record<ZToastType, string> = {
 function resolveIconName(type?: ZToastType): string {
   // 缺省语义回退至 info 图标。
   return ICON_NAME_MAP[type ?? 'info']
-}
-
-/**
- * 解析单条通知图标基座的语义配色样式。
- *
- * @param type 通知语义类型。
- * @returns 对应的背景与前景色样式类。
- */
-function resolveIconToneClass(type?: ZToastType): string {
-  // 缺省语义回退至主色柔和提示样式。
-  return ICON_TONE_CLASSES[type ?? 'info']
 }
 
 /**
@@ -123,29 +106,10 @@ function handleOpenChange(id: string | number, next: boolean): void {
       :key="item.id"
       :open="item.open"
       :duration="resolveDuration(item.duration)"
-      :class="
-        cn(
-          'toast pointer-events-auto relative inline-flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center gap-2 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-popover)] py-[9px] pr-2.5 pl-3.5 font-sans text-[13px] font-medium leading-[1.4] text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none outline-none will-change-[opacity,transform]',
-          `toast-${item.type ?? 'info'}`,
-          'data-[state=open]:animate-[z-toast-in_160ms_cubic-bezier(0.22,1,0.36,1)_forwards]',
-          'data-[state=closed]:animate-[z-toast-out_140ms_ease-in_forwards]',
-          'data-[swipe=move]:translate-y-[var(--reka-toast-swipe-move-y)]',
-          'data-[swipe=cancel]:translate-y-0 data-[swipe=cancel]:transition-transform data-[swipe=cancel]:duration-200',
-          'data-[swipe=end]:animate-[z-toast-swipe-out_120ms_ease-out_forwards]',
-          'motion-reduce:animate-none motion-reduce:transition-none'
-        )
-      "
+      :class="zToasterVariants({ type: item.type ?? 'info' })"
       @update:open="handleOpenChange(item.id, $event)"
     >
-      <span
-        :class="
-          cn(
-            'toast-icon inline-flex size-5 shrink-0 items-center justify-center rounded-full',
-            `toast-icon-${item.type ?? 'info'}`,
-            resolveIconToneClass(item.type)
-          )
-        "
-      >
+      <span :class="zToasterIconVariants({ type: item.type ?? 'info' })">
         <ZIcon :name="resolveIconName(item.type)" :size="13" :stroke-width="2.2" />
       </span>
 

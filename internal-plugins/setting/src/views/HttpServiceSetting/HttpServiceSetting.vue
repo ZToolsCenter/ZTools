@@ -5,6 +5,7 @@ import {
   ZButton,
   ZInput,
   ZJsonViewer,
+  ZNumberInput,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -161,15 +162,33 @@ async function handleToggle(): Promise<void> {
   }
 }
 
-async function handlePortChange(): Promise<void> {
-  if (port.value < 1024 || port.value > 65535) {
+/**
+ * 校验并持久化用户提交的 HTTP 服务端口。
+ *
+ * @param nextPort 提交的新端口号。
+ * @returns 端口校验及保存完成后结束的 Promise。
+ */
+async function handlePortChange(nextPort: number): Promise<void> {
+  // 兜底校验范围，避免外部或异常状态写入非法端口。
+  if (!Number.isInteger(nextPort) || nextPort < 1024 || nextPort > 65535) {
     warning('端口号需在 1024 ~ 65535 之间')
     port.value = 36578
     return
   }
+  port.value = nextPort
   if (enabled.value) {
     await saveConfig()
   }
+}
+
+/**
+ * 端口输入框被清空或输入无效内容并自动回滚时向用户给出范围提示。
+ *
+ * @returns 无返回值。
+ */
+function handleInvalidPort(): void {
+  // 保持既有无效输入反馈，提示合法端口区间。
+  warning('端口号需在 1024 ~ 65535 之间')
 }
 
 /**
@@ -249,13 +268,15 @@ onMounted(() => {
         </ZSettingRow>
 
         <ZSettingRow label="端口号" description="监听本地回环地址端口（1024 ~ 65535）">
-          <ZInput
-            v-model.number="port"
-            type="number"
-            min="1024"
-            max="65535"
-            class="w-[116px] tabular-nums"
-            @blur="handlePortChange"
+          <ZNumberInput
+            v-model="port"
+            :min="1024"
+            :max="65535"
+            :step="1"
+            aria-label="端口号"
+            class="w-[120px]"
+            @change="handlePortChange"
+            @invalid="handleInvalidPort"
           />
         </ZSettingRow>
 

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { type HTMLAttributes } from 'vue'
+import { zSkeletonVariants, type ZSkeletonRounded } from '../styles/variants'
 import { cn } from '../utils/cn'
 
-export type ZSkeletonRounded = 'sm' | 'md' | 'lg' | 'full'
+export type { ZSkeletonRounded }
 
 const props = withDefaults(
   defineProps<{
@@ -15,15 +16,8 @@ const props = withDefaults(
     rounded: 'sm'
   }
 )
-
-const ROUNDED_CLASSES: Record<ZSkeletonRounded, string> = {
-  sm: 'rounded-[4px]',
-  md: 'rounded-[8px]',
-  lg: 'rounded-[12px]',
-  full: 'rounded-full'
-}
 </script>
 
 <template>
-  <span aria-hidden="true" :class="cn('z-skeleton block', ROUNDED_CLASSES[rounded], props.class)" />
+  <span aria-hidden="true" :class="cn(zSkeletonVariants({ rounded }), props.class)" />
 </template>

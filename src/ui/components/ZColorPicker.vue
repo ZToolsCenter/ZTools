@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
 import type { FloatingPopoverAlign, FloatingPopoverPayload } from '@shared/floatingPopover'
 import { useFloatingPopover } from '../composables/useFloatingPopover'
+import { zControlSurfaceVariants } from '../styles/variants'
 import { cn } from '../utils/cn'
 
 const HEX6_RE = /^#[0-9a-f]{6}$/i
@@ -237,8 +238,8 @@ defineExpose({
     :data-color-value="normalizedHex"
     :class="
       cn(
-        'group inline-flex h-8 cursor-pointer items-center gap-2 rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2.5 font-sans text-[var(--z-fg)] shadow-[var(--z-control-shadow)] select-none outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:border-[var(--z-border-strong)] hover:enabled:bg-[var(--z-control-hover)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed disabled:opacity-45',
-        popover.open.value && 'border-[var(--z-accent)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
+        zControlSurfaceVariants({ size: 'none', focusMode: 'visible', open: popover.open.value }),
+        'inline-flex h-8 items-center gap-2 rounded-[7px] px-2.5 font-sans',
         props.class
       )
     "

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { type HTMLAttributes } from 'vue'
 import { Loader2 } from 'lucide-vue-next'
+import { zSpinnerVariants, type ZSpinnerSize } from '../styles/variants'
 import { cn } from '../utils/cn'
 
-export type ZSpinnerSize = 'xs' | 'sm' | 'md' | 'lg'
+export type { ZSpinnerSize }
 
 const props = withDefaults(
   defineProps<{
@@ -20,13 +21,6 @@ const props = withDefaults(
     size: 'md'
   }
 )
-
-const SIZE_CLASSES: Record<ZSpinnerSize, string> = {
-  xs: 'size-3.5',
-  sm: 'size-4',
-  md: 'size-5',
-  lg: 'size-6'
-}
 </script>
 
 <template>
@@ -39,16 +33,7 @@ const SIZE_CLASSES: Record<ZSpinnerSize, string> = {
       )
     "
   >
-    <Loader2
-      :class="
-        cn(
-          'shrink-0 animate-spin text-[var(--z-accent)] motion-reduce:animate-none',
-          SIZE_CLASSES[size],
-          iconClass
-        )
-      "
-      aria-hidden="true"
-    />
+    <Loader2 :class="cn(zSpinnerVariants({ size }), iconClass)" aria-hidden="true" />
     <span v-if="label" class="text-[13px] leading-snug">{{ label }}</span>
     <span v-else class="sr-only">加载中</span>
   </span>

@@ -6,6 +6,7 @@ import {
   ZCard,
   ZDateTimePicker,
   ZInput,
+  ZNumberInput,
   ZSwitch,
   ZTabs,
   ZTimePicker,
@@ -327,12 +328,12 @@ function handleSave(): void {
       </div>
       <label v-else class="mt-2.5 flex items-center gap-2 text-[13px] text-[var(--z-fg)]">
         每
-        <ZInput
-          v-model.number="minutes"
-          min="1"
-          step="1"
-          class="box-border w-[90px] tabular-nums"
-          type="number"
+        <ZNumberInput
+          v-model="minutes"
+          :min="1"
+          :step="1"
+          aria-label="间隔分钟数"
+          class="box-border w-[104px]"
         />
         分钟运行一次
       </label>

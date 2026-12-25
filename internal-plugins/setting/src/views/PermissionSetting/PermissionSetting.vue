@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
+  ZAccordion,
   ZAdaptiveIcon,
   ZBadge,
   ZButton,
   ZCard,
   ZCheckbox,
-  ZCollapsible,
   ZEmpty,
   ZIcon,
   ZIconBox,
@@ -15,6 +15,7 @@ import {
   ZSwitch,
   ZTabs,
   ZTooltip,
+  type ZAccordionItem,
   type ZMultiSelectOption,
   type ZMultiSelectValue,
   type ZTabItem
@@ -63,8 +64,6 @@ const availableChannels = ref<string[]>([])
 const pluginMetaMap = ref<Record<string, { title?: string; logo?: string }>>({})
 /** 各授权卡片独立的「追加通道」选择值 */
 const addApiSelections = ref<Record<string, ZMultiSelectValue[]>>({})
-/** 当前展开细节的已授权插件名（同 MCP 列表，一次只展开一个） */
-const expandedPluginName = ref('')
 /** 正在切换授权启停状态的插件名 */
 const togglingPluginName = ref('')
 /** 数据加载中标记 */
@@ -152,6 +151,16 @@ const authorizedPlugins = computed<AuthorizedPluginView[]>(() => {
     return a.pluginName.localeCompare(b.pluginName)
   })
 })
+
+const grantAccordionItems = computed<ZAccordionItem<AuthorizedPluginView>[]>(() =>
+  authorizedPlugins.value.map((grant) => ({
+    value: grant.pluginName,
+    role: 'article',
+    testId: 'permission-grant-card',
+    class: grant.disabled ? 'is-disabled opacity-70' : undefined,
+    data: grant
+  }))
+)
 
 /**
  * 判断插件是否属于硬编码可信名单（含 __dev 运行名变体）。
@@ -358,18 +367,6 @@ async function handleToggleGrantAuthorization(
     togglingPluginName.value = ''
     await loadPermissions()
   }
-}
-
-/**
- * 响应折叠组件状态变更，保持同一时刻仅展开一个已授权插件细节。
- *
- * @param pluginName 插件名。
- * @param open 目标展开状态。
- * @returns 无返回值。
- */
-function handleExpandChange(pluginName: string, open: boolean): void {
-  // 展开新插件时收起其它已展开卡片，避免长列表撑高页面。
-  expandedPluginName.value = open ? pluginName : ''
 }
 
 /**
@@ -723,142 +720,128 @@ onUnmounted(() => {
         class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
       />
 
-      <div v-else class="relative flex flex-col gap-2">
-        <ZCard
-          v-for="grant in authorizedPlugins"
-          :key="grant.pluginName"
-          role="article"
-          padding="none"
-          :hoverable="false"
-          class="overflow-hidden transition-opacity duration-150"
-          :class="{ 'is-disabled opacity-70': grant.disabled }"
-          data-testid="permission-grant-card"
-        >
-          <ZCollapsible
-            :open="expandedPluginName === grant.pluginName"
-            @update:open="handleExpandChange(grant.pluginName, $event)"
+      <ZAccordion v-else :items="grantAccordionItems" class="relative">
+        <template #trigger="{ data: grant, open }">
+          <ZButton
+            variant="ghost"
+            class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-3.5 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+            type="button"
           >
-            <template #trigger="{ open }">
-              <ZButton
-                variant="ghost"
-                class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-3.5 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
-                type="button"
-              >
-                <div class="flex min-w-0 items-center gap-2.5">
-                  <ZIcon
-                    name="chevron-down"
-                    :size="12"
-                    :stroke-width="3"
-                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                    :class="open ? 'rotate-0' : '-rotate-90'"
-                  />
-                  <ZAdaptiveIcon
-                    v-if="grant.logo"
-                    :src="grant.logo"
-                    class="size-7 shrink-0 rounded-[6px] object-cover"
-                    :alt="grant.pluginName"
-                  />
-                  <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
-                    {{ avatarChar(grant.pluginName) }}
-                  </ZIconBox>
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <span
-                      class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
-                    >
-                      {{ grant.pluginName }}
-                      <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
-                    </span>
-                    <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
-                      {{ grantMetaText(grant) }}
-                    </span>
-                  </div>
-                </div>
-              </ZButton>
-            </template>
-
-            <template #trigger-aside>
-              <ZSwitch
-                data-testid="grant-toggle"
-                size="sm"
-                :model-value="!grant.disabled"
-                :disabled="togglingPluginName === grant.pluginName"
-                :aria-label="
-                  grant.disabled ? '开启整个插件的高级 API 授权' : '停用整个插件的高级 API 授权'
-                "
-                class="disabled:opacity-[0.45]"
-                @change="handleToggleGrantAuthorization(grant, $event)"
+            <div class="flex min-w-0 items-center gap-2.5">
+              <ZIcon
+                name="chevron-down"
+                :size="12"
+                :stroke-width="3"
+                class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                :class="open ? 'rotate-0' : '-rotate-90'"
               />
-            </template>
-
-            <!-- 展开区：高度受限 + 内部滚动，避免 API 过多撑高页面 -->
-            <div
-              class="flex flex-col gap-3 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
-            >
-              <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
-              <p
-                v-if="grant.fullAccess"
-                class="m-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
-              >
-                已授予全部高级 API；移除任一权限后将转为按通道授权。
-              </p>
-
-              <div class="relative">
-                <div
-                  class="api-tag-list -m-1 flex max-h-[240px] flex-wrap content-start gap-1.5 overflow-y-auto p-1"
-                  :class="grant.apis.length > 20 && 'pb-5'"
+              <ZAdaptiveIcon
+                v-if="grant.logo"
+                :src="grant.logo"
+                class="size-7 shrink-0 rounded-[6px] object-cover"
+                :alt="grant.pluginName"
+              />
+              <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
+                {{ avatarChar(grant.pluginName) }}
+              </ZIconBox>
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <span
+                  class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
                 >
-                  <span
-                    v-for="api in grant.apis"
-                    :key="api"
-                    class="api-tag inline-flex items-center gap-1.5 rounded-[6px] border border-solid border-[var(--z-success-border)] bg-[var(--z-success-soft)] px-2 py-0.5 font-mono text-[12px] text-[var(--z-fg)]"
-                  >
-                    <span class="size-1.5 shrink-0 rounded-full bg-[var(--z-success)]" />
-                    {{ api }}
-                    <ZTooltip content="移除该 API 授权">
-                      <ZButton
-                        variant="ghost"
-                        class="api-tag-remove ml-0.5 !size-[15px] !rounded-full !border-0 !bg-transparent !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger)] hover:!text-white"
-                        aria-label="移除该 API 授权"
-                        @click="handleRemoveGrantedApi(grant.pluginName, api)"
-                      >
-                        <ZIcon name="close" :size="9" :stroke-width="3" />
-                      </ZButton>
-                    </ZTooltip>
-                  </span>
-                </div>
-                <div
-                  v-if="grant.apis.length > 20"
-                  class="api-tag-scroll-fade pointer-events-none absolute inset-x-0 bottom-0 h-5"
-                  aria-hidden="true"
-                />
-              </div>
-
-              <div class="grant-add-row flex items-center gap-2">
-                <!-- 完全授权插件已持有全部通道，无可补录项，仅保留移除入口 -->
-                <template v-if="availableOptionsFor(grant.pluginName).length > 0">
-                  <ZMultiSelect
-                    v-model="addApiSelections[grant.pluginName]"
-                    :options="availableOptionsFor(grant.pluginName)"
-                    size="md"
-                    mono
-                    placeholder="选择要追加的 API"
-                    class="min-w-0 flex-1"
-                  />
-                  <ZButton @click="handleAddGrantedApi(grant.pluginName)">追加</ZButton>
-                </template>
-                <ZButton
-                  variant="danger"
-                  :class="{ 'ml-auto': availableOptionsFor(grant.pluginName).length === 0 }"
-                  data-testid="grant-remove-all"
-                  @click="handleRemoveAllGrants(grant.pluginName)"
-                >
-                  移除全部
-                </ZButton>
+                  {{ grant.pluginName }}
+                  <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
+                </span>
+                <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                  {{ grantMetaText(grant) }}
+                </span>
               </div>
             </div>
-          </ZCollapsible>
-        </ZCard>
-      </div>
+          </ZButton>
+        </template>
+
+        <template #trigger-aside="{ data: grant }">
+          <ZSwitch
+            data-testid="grant-toggle"
+            size="sm"
+            :model-value="!grant.disabled"
+            :disabled="togglingPluginName === grant.pluginName"
+            :aria-label="
+              grant.disabled ? '开启整个插件的高级 API 授权' : '停用整个插件的高级 API 授权'
+            "
+            class="disabled:opacity-[0.45]"
+            @change="handleToggleGrantAuthorization(grant, $event)"
+          />
+        </template>
+
+        <template #content="{ data: grant }">
+          <!-- 展开区：高度受限 + 内部滚动，避免 API 过多撑高页面 -->
+          <div
+            class="flex flex-col gap-3 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
+          >
+            <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
+            <p
+              v-if="grant.fullAccess"
+              class="m-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+            >
+              已授予全部高级 API；移除任一权限后将转为按通道授权。
+            </p>
+
+            <div class="relative">
+              <div
+                class="api-tag-list -m-1 flex max-h-[240px] flex-wrap content-start gap-1.5 overflow-y-auto p-1"
+                :class="grant.apis.length > 20 && 'pb-5'"
+              >
+                <span
+                  v-for="api in grant.apis"
+                  :key="api"
+                  class="api-tag inline-flex items-center gap-1.5 rounded-[6px] border border-solid border-[var(--z-success-border)] bg-[var(--z-success-soft)] px-2 py-0.5 font-mono text-[12px] text-[var(--z-fg)]"
+                >
+                  <span class="size-1.5 shrink-0 rounded-full bg-[var(--z-success)]" />
+                  {{ api }}
+                  <ZTooltip content="移除该 API 授权">
+                    <ZButton
+                      variant="ghost"
+                      class="api-tag-remove ml-0.5 !size-[15px] !rounded-full !border-0 !bg-transparent !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger)] hover:!text-white"
+                      aria-label="移除该 API 授权"
+                      @click="handleRemoveGrantedApi(grant.pluginName, api)"
+                    >
+                      <ZIcon name="close" :size="9" :stroke-width="3" />
+                    </ZButton>
+                  </ZTooltip>
+                </span>
+              </div>
+              <div
+                v-if="grant.apis.length > 20"
+                class="api-tag-scroll-fade pointer-events-none absolute inset-x-0 bottom-0 h-5"
+                aria-hidden="true"
+              />
+            </div>
+
+            <div class="grant-add-row flex items-center gap-2">
+              <!-- 完全授权插件已持有全部通道，无可补录项，仅保留移除入口 -->
+              <template v-if="availableOptionsFor(grant.pluginName).length > 0">
+                <ZMultiSelect
+                  v-model="addApiSelections[grant.pluginName]"
+                  :options="availableOptionsFor(grant.pluginName)"
+                  size="md"
+                  mono
+                  placeholder="选择要追加的 API"
+                  class="min-w-0 flex-1"
+                />
+                <ZButton @click="handleAddGrantedApi(grant.pluginName)">追加</ZButton>
+              </template>
+              <ZButton
+                variant="danger"
+                :class="{ 'ml-auto': availableOptionsFor(grant.pluginName).length === 0 }"
+                data-testid="grant-remove-all"
+                @click="handleRemoveAllGrants(grant.pluginName)"
+              >
+                移除全部
+              </ZButton>
+            </div>
+          </div>
+        </template>
+      </ZAccordion>
     </section>
 
     <!-- ==================== 手动授权弹窗 ==================== -->

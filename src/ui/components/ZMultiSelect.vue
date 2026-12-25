@@ -8,10 +8,11 @@ import type {
 } from '@shared/floatingPopover'
 import { ChevronDown, X } from 'lucide-vue-next'
 import { useFloatingPopover } from '../composables/useFloatingPopover'
+import { zControlSurfaceVariants, type ZControlSize } from '../styles/variants'
 import { cn } from '../utils/cn'
 
 export type ZMultiSelectValue = FloatingPopoverPrimitiveValue
-export type ZMultiSelectSize = 'sm' | 'md' | 'lg'
+export type ZMultiSelectSize = ZControlSize
 
 export interface ZMultiSelectOption {
   label: string
@@ -57,12 +58,6 @@ const emit = defineEmits<{
   'update:modelValue': [value: ZMultiSelectValue[]]
   change: [value: ZMultiSelectValue[]]
 }>()
-
-const TRIGGER_SIZE_CLASSES: Record<ZMultiSelectSize, string> = {
-  sm: 'min-h-[30px] px-2 py-[3px] text-[12.5px]',
-  md: 'min-h-[32px] px-2.5 py-[4px] text-[13px]',
-  lg: 'min-h-[36px] px-3 py-[5px] text-[13.5px]'
-}
 
 const anchorEl = ref<HTMLElement | null>(null)
 let lastAnchor: FloatingPopoverAnchor | undefined
@@ -325,13 +320,13 @@ watch(
     :tabindex="disabled ? -1 : 0"
     :class="
       cn(
-        'group font-[inherit] inline-flex w-full items-center justify-between gap-2 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] select-none outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out',
-        disabled
-          ? 'cursor-not-allowed opacity-45'
-          : 'cursor-pointer hover:border-[var(--z-border-strong)] hover:bg-[var(--z-control-hover)]',
-        popover.open.value && 'border-[var(--z-accent)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
-        'focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
-        TRIGGER_SIZE_CLASSES[size],
+        zControlSurfaceVariants({
+          size: `multi-${size}`,
+          focusMode: 'interactive',
+          open: popover.open.value,
+          disabled
+        }),
+        'font-[inherit] inline-flex w-full items-center justify-between gap-2',
         props.class
       )
     "

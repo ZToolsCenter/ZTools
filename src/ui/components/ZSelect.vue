@@ -4,12 +4,13 @@ import { ChevronDown } from 'lucide-vue-next'
 import type { GlassContextMenuItem } from '@shared/contextMenu'
 import { useGlassContextMenu } from '../composables/useGlassContextMenu'
 import { useOverlayTriggerGuard } from '../composables/useOverlayTriggerGuard'
+import { zControlSurfaceVariants, type ZControlSize } from '../styles/variants'
 import { cn } from '../utils/cn'
 
 defineOptions({ inheritAttrs: false })
 
 export type ZSelectValue = string | number
-export type ZSelectSize = 'sm' | 'md' | 'lg'
+export type ZSelectSize = ZControlSize
 
 export interface ZSelectOption {
   label: string
@@ -34,14 +35,8 @@ const props = withDefaults(
   }
 )
 
-const TRIGGER_SIZE_CLASSES: Record<ZSelectSize, string> = {
-  sm: 'h-[30px] min-h-[30px] px-2.5 text-[12.5px]',
-  md: 'h-[32px] min-h-[32px] px-3 text-[13px]',
-  lg: 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]'
-}
-
 const TRIGGER_BASE_CLASSES =
-  'group appearance-none font-[inherit] leading-none inline-flex w-full items-center justify-between gap-2 rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed data-[placeholder]:text-[var(--z-fg-placeholder)]'
+  'appearance-none font-[inherit] leading-none inline-flex w-full items-center justify-between gap-2 data-[placeholder]:text-[var(--z-fg-placeholder)]'
 
 const emit = defineEmits<{
   'update:modelValue': [value: ZSelectValue]
@@ -167,7 +162,13 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
     :data-state="nativeOpen ? 'open' : 'closed'"
     :data-placeholder="selectedOption ? undefined : ''"
     :disabled="disabled"
-    :class="cn(TRIGGER_BASE_CLASSES, TRIGGER_SIZE_CLASSES[size], props.class)"
+    :class="
+      cn(
+        zControlSurfaceVariants({ size, focusMode: 'visible', open: nativeOpen }),
+        TRIGGER_BASE_CLASSES,
+        props.class
+      )
+    "
     @pointerdown.capture="triggerGuard.handleTriggerPointerDown"
     @pointercancel.capture="triggerGuard.handleTriggerPointerCancel"
     @click="handleNativeTriggerClick"

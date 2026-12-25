@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
 import {
+  ZAccordion,
   ZBadge,
   ZButton,
-  ZCard,
-  ZCollapsible,
   ZEmpty,
   ZIcon,
   ZJsonViewer,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
-  ZSwitch
+  ZSwitch,
+  type ZAccordionItem
 } from '@ui'
 import { computed, onMounted, ref } from 'vue'
 import { useToast, DetailPanel } from '@/components'
@@ -46,7 +46,6 @@ const enabled = ref(false)
 const apiKey = ref('')
 const running = ref(false)
 const mcpTools = ref<McpToolEntry[]>([])
-const expandedPluginPath = ref('')
 const savingPluginPath = ref('')
 const selectedTool = ref<McpToolEntry | null>(null)
 
@@ -86,6 +85,13 @@ const pluginGroups = computed<McpPluginGroup[]>(() => {
 
   return [...groups.values()].sort((a, b) => a.pluginName.localeCompare(b.pluginName))
 })
+
+const pluginAccordionItems = computed<ZAccordionItem<McpPluginGroup>[]>(() =>
+  pluginGroups.value.map((plugin) => ({
+    value: plugin.pluginPath,
+    data: plugin
+  }))
+)
 
 /**
  * 复制 MCP 服务地址或密钥内容（支持 Electron 非焦点下的 legacy 降级）并提示用户。
@@ -184,18 +190,6 @@ async function togglePlugin(plugin: McpPluginGroup, value: boolean): Promise<voi
   }
 }
 
-/**
- * 根据折叠组件派发状态更新当前展开的 MCP 插件卡片。
- *
- * @param pluginPath 插件安装路径。
- * @param open 目标展开状态。
- * @returns 无返回值。
- */
-function handlePluginExpandChange(pluginPath: string, open: boolean): void {
-  // 同一时刻仅展开一个插件的工具明细列表。
-  expandedPluginPath.value = open ? pluginPath : ''
-}
-
 function openToolDetail(tool: McpToolEntry): void {
   selectedTool.value = tool
 }
@@ -268,97 +262,85 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-if="pluginGroups.length" class="flex flex-col gap-2">
-            <ZCard
-              v-for="plugin in pluginGroups"
-              :key="plugin.pluginPath"
-              padding="none"
-              :hoverable="false"
-              class="overflow-hidden"
-            >
-              <ZCollapsible
-                :open="expandedPluginPath === plugin.pluginPath"
-                @update:open="handlePluginExpandChange(plugin.pluginPath, $event)"
+          <ZAccordion v-if="pluginAccordionItems.length" :items="pluginAccordionItems">
+            <template #trigger="{ data: plugin, open }">
+              <ZButton
+                variant="ghost"
+                class="!h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[64px] !pl-3.5 text-left hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
               >
-                <template #trigger="{ open }">
-                  <ZButton
-                    variant="ghost"
-                    class="!h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[64px] !pl-3.5 text-left hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
-                  >
-                    <div class="flex min-w-0 items-center gap-2.5">
-                      <ZIcon
-                        name="chevron-down"
-                        :size="12"
-                        class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                        :class="open ? 'rotate-0' : '-rotate-90'"
-                      />
-                      <img
-                        v-if="plugin.pluginLogo"
-                        :src="plugin.pluginLogo"
-                        :alt="plugin.pluginName"
-                        class="size-7 shrink-0 rounded-[6px] object-cover"
-                      />
-                      <div
-                        v-else
-                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--z-control)] text-[12.5px] font-semibold text-[var(--z-fg-secondary)]"
-                      >
-                        {{ plugin.pluginName.slice(0, 1) }}
-                      </div>
-                      <div class="flex min-w-0 flex-col gap-0.5">
-                        <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
-                          {{ plugin.pluginName }}
-                        </span>
-                        <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
-                          {{ plugin.tools.length }} 个工具 ·
-                          {{ plugin.enabled ? '已暴露' : '已禁用' }}
-                        </span>
-                      </div>
-                    </div>
-                  </ZButton>
-                </template>
-                <template #trigger-aside>
-                  <ZSwitch
-                    size="sm"
-                    :model-value="plugin.enabled"
-                    :disabled="savingPluginPath === plugin.pluginPath"
-                    :aria-label="plugin.pluginName"
-                    @change="togglePlugin(plugin, $event)"
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <ZIcon
+                    name="chevron-down"
+                    :size="12"
+                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                    :class="open ? 'rotate-0' : '-rotate-90'"
                   />
-                </template>
-
-                <div
-                  class="flex flex-col gap-2 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
-                >
+                  <img
+                    v-if="plugin.pluginLogo"
+                    :src="plugin.pluginLogo"
+                    :alt="plugin.pluginName"
+                    class="size-7 shrink-0 rounded-[6px] object-cover"
+                  />
                   <div
-                    v-for="tool in plugin.tools"
-                    :key="tool.mcpName"
-                    class="rounded-[7px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2.5"
+                    v-else
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--z-control)] text-[12.5px] font-semibold text-[var(--z-fg-secondary)]"
                   >
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="flex min-w-0 flex-wrap items-center gap-2">
-                        <code
-                          class="font-mono text-[12px] font-medium text-[var(--z-fg)] select-text"
-                        >
-                          {{ tool.mcpName }}
-                        </code>
-                        <code
-                          class="font-mono text-[11.5px] text-[var(--z-fg-secondary)] select-text"
-                        >
-                          {{ tool.toolName }}
-                        </code>
-                      </div>
-                      <ZButton size="sm" @click="openToolDetail(tool)">详情</ZButton>
-                    </div>
-                    <p
-                      class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
-                    >
-                      {{ tool.description }}
-                    </p>
+                    {{ plugin.pluginName.slice(0, 1) }}
+                  </div>
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                      {{ plugin.pluginName }}
+                    </span>
+                    <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                      {{ plugin.tools.length }} 个工具 ·
+                      {{ plugin.enabled ? '已暴露' : '已禁用' }}
+                    </span>
                   </div>
                 </div>
-              </ZCollapsible>
-            </ZCard>
-          </div>
+              </ZButton>
+            </template>
+
+            <template #trigger-aside="{ data: plugin }">
+              <ZSwitch
+                size="sm"
+                :model-value="plugin.enabled"
+                :disabled="savingPluginPath === plugin.pluginPath"
+                :aria-label="plugin.pluginName"
+                @change="togglePlugin(plugin, $event)"
+              />
+            </template>
+
+            <template #content="{ data: plugin }">
+              <div
+                class="flex flex-col gap-2 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
+              >
+                <div
+                  v-for="tool in plugin.tools"
+                  :key="tool.mcpName"
+                  class="rounded-[7px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2.5"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <code
+                        class="font-mono text-[12px] font-medium text-[var(--z-fg)] select-text"
+                      >
+                        {{ tool.mcpName }}
+                      </code>
+                      <code
+                        class="font-mono text-[11.5px] text-[var(--z-fg-secondary)] select-text"
+                      >
+                        {{ tool.toolName }}
+                      </code>
+                    </div>
+                    <ZButton size="sm" @click="openToolDetail(tool)">详情</ZButton>
+                  </div>
+                  <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+                    {{ tool.description }}
+                  </p>
+                </div>
+              </div>
+            </template>
+          </ZAccordion>
 
           <ZEmpty
             v-else
