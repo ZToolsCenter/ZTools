@@ -20,6 +20,8 @@ export interface ZRadioOption {
   tooltip?: string
   /** 色块背景色值（用于 swatches 变体）。 */
   swatch?: string
+  /** 是否在未选中时渲染光谱色环（用于 swatches 变体中的自定义取色项）。 */
+  swatchSpectrum?: boolean
   /** 显式无障碍标签，未设置时由变体回退到 label。 */
   ariaLabel?: string
   /** 单项附加样式类。 */
@@ -283,6 +285,8 @@ function handleItemClick(option: ZRadioOption): void {
           :class="
             cn(
               zRadioGroupItemVariants({ variant: 'swatches' }),
+              'z-radio-swatch',
+              option.swatchSpectrum && 'z-radio-swatch-spectrum',
               option.value === modelValue && 'active',
               itemClass,
               option.class
@@ -346,3 +350,92 @@ function handleItemClick(option: ZRadioOption): void {
     </template>
   </RadioGroupRoot>
 </template>
+
+<style scoped>
+/* swatches 变体：色块内描边、微阴影、平滑缩放曲线与自定义光谱色环 */
+.z-radio-swatch {
+  outline-style: solid;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.08);
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    outline-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.z-radio-swatch-spectrum {
+  overflow: hidden;
+}
+
+.z-radio-swatch-spectrum:not([data-state='checked']) {
+  background: conic-gradient(
+    from 180deg,
+    var(--z-danger),
+    var(--z-warning),
+    var(--z-success),
+    var(--z-accent),
+    var(--z-purple),
+    var(--z-danger)
+  );
+  box-shadow:
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.z-radio-swatch-spectrum[data-state='checked'] {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.z-radio-swatch:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
+    0 0 0 4.5px var(--z-accent-ring);
+}
+
+.z-radio-swatch-spectrum:focus-visible {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(0, 0, 0, 0.22),
+    0 0 0 4.5px var(--z-accent-ring);
+}
+
+@media (prefers-color-scheme: dark) {
+  .z-radio-swatch {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+
+  .z-radio-swatch-spectrum:not([data-state='checked']) {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.26),
+      0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+
+  .z-radio-swatch-spectrum[data-state='checked'] {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
+      0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  .z-radio-swatch:focus-visible {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 0 0 4.5px var(--z-accent-ring);
+  }
+
+  .z-radio-swatch-spectrum:focus-visible {
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
+      0 0 0 4.5px var(--z-accent-ring);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .z-radio-swatch {
+    transition: none;
+  }
+}
+</style>
