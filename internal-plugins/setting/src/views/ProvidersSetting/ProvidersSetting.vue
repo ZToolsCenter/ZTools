@@ -69,7 +69,7 @@ function handleAiEditorVisibleChange(visible: boolean): void {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
     <Transition name="list-slide">
       <ZPageShell
         v-show="!aiEditorVisible"
@@ -125,25 +125,3 @@ function handleAiEditorVisibleChange(visible: boolean): void {
     />
   </div>
 </template>
-
-<style scoped>
-.list-slide-enter-active,
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .list-slide-enter-active,
-  .list-slide-leave-active {
-    transition: none;
-  }
-}
-</style>

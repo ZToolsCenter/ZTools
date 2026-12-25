@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTimeoutFn } from '@vueuse/core'
 import {
   ZAlert,
   ZButton,
@@ -92,25 +93,36 @@ const canSave = computed(
     (kind.value !== 'cron' || (!!preview.value && !preview.value.error))
 )
 
+let previewRequestSeq = 0
+let pendingCronDraft: ScheduledTaskSchedule | undefined
+
+const { start: scheduleCronPreview, stop: stopCronPreview } = useTimeoutFn(
+  async () => {
+    const draft = pendingCronDraft
+    const seq = previewRequestSeq
+    if (!draft) return
+    // 主进程使用相同的规则计算，仅在序号仍匹配最新输入时回写预览。
+    try {
+      const result = await window.ztools.internal.previewScheduledTask(draft)
+      if (seq === previewRequestSeq) preview.value = result
+    } catch {
+      if (seq === previewRequestSeq) preview.value = { times: [], error: '无法预览 Cron 运行时间' }
+    }
+  },
+  200,
+  { immediate: false }
+)
+
 watch(
   cronDraft,
-  (draft, _previous, onCleanup) => {
+  (draft) => {
+    // 输入变化时立刻清空旧预览并使在途请求失效，避免允许保存过期 Cron。
+    previewRequestSeq += 1
+    stopCronPreview()
     preview.value = undefined
+    pendingCronDraft = draft
     if (!draft || !expression.value.trim()) return
-    let active = true
-    // 主进程使用相同的规则计算，快速修改时忽略旧预览。
-    const timer = setTimeout(async () => {
-      try {
-        const result = await window.ztools.internal.previewScheduledTask(draft)
-        if (active) preview.value = result
-      } catch {
-        if (active) preview.value = { times: [], error: '无法预览 Cron 运行时间' }
-      }
-    }, 200)
-    onCleanup(() => {
-      active = false
-      clearTimeout(timer)
-    })
+    scheduleCronPreview()
   },
   { immediate: true }
 )

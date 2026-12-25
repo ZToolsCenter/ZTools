@@ -3,7 +3,7 @@
     <div
       class="section-header group m-0 flex min-h-[30px] items-center justify-between rounded-[6px] px-3 py-0.5 outline-none"
       :class="{
-        'clickable cursor-pointer [&:hover]:bg-(--hover-bg) focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]':
+        'clickable cursor-pointer [&:hover]:bg-(--z-hover) focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]':
           canExpand
       }"
       :role="canExpand ? 'button' : undefined"

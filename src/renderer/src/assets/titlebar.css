@@ -23,29 +23,26 @@
   --titlebar-text: #333333;
   --titlebar-icon: #616161;
   --titlebar-icon-hover: #333333;
-  --input-bg: rgba(0, 0, 0, 0.05);
-  --input-border: rgba(0, 0, 0, 0.1);
-  --input-focus: #059669;
-  --input-focus-bg: rgba(0, 0, 0, 0.08);
-  --hover-bg: rgba(0, 0, 0, 0.05);
-  --primary-color: #059669;
+  --titlebar-input-bg: rgba(0, 0, 0, 0.05);
+  --titlebar-input-focus-bg: rgba(0, 0, 0, 0.08);
+  --titlebar-hover-bg: rgba(0, 0, 0, 0.05);
 }
 
 /* Windows 下根据 data-material 属性应用不同材质样式 */
 .os-windows[data-material='mica'] {
   --titlebar-bg: transparent;
-  --input-bg: rgba(255, 255, 255, 0.6);
-  --input-focus-bg: rgba(255, 255, 255, 0.9);
-  --hover-bg: rgba(0, 0, 0, 0.04);
+  --titlebar-input-bg: rgba(255, 255, 255, 0.6);
+  --titlebar-input-focus-bg: rgba(255, 255, 255, 0.9);
+  --titlebar-hover-bg: rgba(0, 0, 0, 0.04);
   --win-button-hover: rgba(0, 0, 0, 0.05);
 }
 
 /* 分离宿主使用与主搜索窗口一致的叠色，让标题栏及透明插件正文透出材质。 */
 .os-windows[data-material='acrylic'] {
   --titlebar-bg: var(--window-background-light, rgba(245, 245, 247, 0.72));
-  --input-bg: rgba(255, 255, 255, 0.5);
-  --input-focus-bg: rgba(255, 255, 255, 0.9);
-  --hover-bg: rgba(0, 0, 0, 0.04);
+  --titlebar-input-bg: rgba(255, 255, 255, 0.5);
+  --titlebar-input-focus-bg: rgba(255, 255, 255, 0.9);
+  --titlebar-hover-bg: rgba(0, 0, 0, 0.04);
   --win-button-hover: rgba(0, 0, 0, 0.05);
 }
 
@@ -67,28 +64,25 @@
     --titlebar-text: #f3f4f6;
     --titlebar-icon: #bfc0c3;
     --titlebar-icon-hover: #f3f4f6;
-    --input-bg: rgba(0, 0, 0, 0.2);
-    --input-border: rgba(0, 0, 0, 0.3);
-    --input-focus: #34d399;
-    --input-focus-bg: rgba(0, 0, 0, 0.3);
-    --hover-bg: rgba(255, 255, 255, 0.06);
-    --primary-color: #34d399;
+    --titlebar-input-bg: rgba(0, 0, 0, 0.2);
+    --titlebar-input-focus-bg: rgba(0, 0, 0, 0.3);
+    --titlebar-hover-bg: rgba(255, 255, 255, 0.06);
   }
 
   /* Windows 暗色模式下根据 data-material 属性应用不同材质样式 */
   .os-windows[data-material='mica'] {
     --titlebar-bg: transparent;
-    --input-bg: rgba(255, 255, 255, 0.06);
-    --input-focus-bg: rgba(255, 255, 255, 0.1);
-    --hover-bg: rgba(255, 255, 255, 0.05);
+    --titlebar-input-bg: rgba(255, 255, 255, 0.06);
+    --titlebar-input-focus-bg: rgba(255, 255, 255, 0.1);
+    --titlebar-hover-bg: rgba(255, 255, 255, 0.05);
     --win-button-hover: rgba(255, 255, 255, 0.08);
   }
 
   .os-windows[data-material='acrylic'] {
     --titlebar-bg: var(--window-background-dark, rgba(22, 22, 22, 0.72));
-    --input-bg: rgba(255, 255, 255, 0.04);
-    --input-focus-bg: rgba(255, 255, 255, 0.1);
-    --hover-bg: rgba(255, 255, 255, 0.05);
+    --titlebar-input-bg: rgba(255, 255, 255, 0.04);
+    --titlebar-input-focus-bg: rgba(255, 255, 255, 0.1);
+    --titlebar-hover-bg: rgba(255, 255, 255, 0.05);
     --win-button-hover: rgba(255, 255, 255, 0.06);
   }
 

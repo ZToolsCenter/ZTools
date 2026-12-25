@@ -476,7 +476,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 主内容：插件列表 -->
     <Transition name="list-slide">
       <ZPageShell
@@ -688,24 +688,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
 .detail-animate-slide {
   animation: slideInFromRight 0.2s ease-out;
 }
@@ -737,8 +719,6 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .list-slide-enter-active,
-  .list-slide-leave-active,
   .detail-animate-slide,
   .detail-animate-slide-reverse {
     transition: none;

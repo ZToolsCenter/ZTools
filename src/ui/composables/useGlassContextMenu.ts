@@ -1,5 +1,6 @@
 import { onBeforeUnmount, type Ref } from 'vue'
 import type { GlassContextMenuBridge } from '@shared/contextMenu'
+import { resolveZToolsBridgeMethod } from '../utils/bridge'
 
 export type GlassContextMenuCallerBridge = Partial<
   Pick<GlassContextMenuBridge, 'showGlassContextMenu' | 'closeGlassContextMenu'>
@@ -12,22 +13,20 @@ export interface UseGlassContextMenuOptions {
   logTag?: string
 }
 
+type ShowGlassContextMenuFn = NonNullable<GlassContextMenuBridge['showGlassContextMenu']>
+type CloseGlassContextMenuFn = NonNullable<GlassContextMenuBridge['closeGlassContextMenu']>
+
 /**
  * 解析内置插件或主渲染进程暴露的原生玻璃菜单桥接方法。
  *
  * @returns 可用的打开与关闭原生玻璃菜单函数集合。
  */
 export function resolveGlassContextMenuBridge(): GlassContextMenuCallerBridge {
-  // 兼容非浏览器环境，优先使用内置插件 internal 桥接，其次回退主渲染进程桥接。
-  if (typeof window === 'undefined') return {}
-  const ztools = (
-    window as Window & {
-      ztools?: GlassContextMenuCallerBridge & { internal?: GlassContextMenuCallerBridge }
-    }
-  ).ztools
+  // 通过共享桥接探测器解析内置插件 internal 或主渲染进程的菜单桥接方法。
   return {
-    showGlassContextMenu: ztools?.internal?.showGlassContextMenu ?? ztools?.showGlassContextMenu,
-    closeGlassContextMenu: ztools?.internal?.closeGlassContextMenu ?? ztools?.closeGlassContextMenu
+    showGlassContextMenu: resolveZToolsBridgeMethod<ShowGlassContextMenuFn>('showGlassContextMenu'),
+    closeGlassContextMenu:
+      resolveZToolsBridgeMethod<CloseGlassContextMenuFn>('closeGlassContextMenu')
   }
 }
 

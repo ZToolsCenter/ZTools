@@ -1,3 +1,8 @@
+export {
+  getZToolsBridgeCandidates,
+  resolveZToolsBridge,
+  resolveZToolsBridgeMethod
+} from './utils/bridge'
 export { cn } from './utils/cn'
 export { renderSafeMarkdown } from './utils/markdown'
 export {

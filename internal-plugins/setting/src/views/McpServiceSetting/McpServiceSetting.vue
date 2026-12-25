@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import {
   ZBadge,
   ZButton,
@@ -15,6 +16,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useToast, DetailPanel } from '@/components'
 
 const { success, error } = useToast()
+const { copy, copied } = useClipboard({ legacy: true })
 
 const MCP_PORT = 36579
 const MCP_DISABLED_PLUGINS_KEY = 'settings-mcp-disabled-plugins'
@@ -86,10 +88,22 @@ const pluginGroups = computed<McpPluginGroup[]>(() => {
   return [...groups.values()].sort((a, b) => a.pluginName.localeCompare(b.pluginName))
 })
 
+/**
+ * 复制 MCP 服务地址或密钥内容（支持 Electron 非焦点下的 legacy 降级）并提示用户。
+ *
+ * @param text 待复制的文本。
+ * @param message 复制成功提示语。
+ * @returns 复制流程完成后结束的 Promise。
+ */
 async function copyText(text: string, message: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(text)
-    success(message)
+    await copy(text)
+    // 校验剪贴板写入状态后再提示成功，避免异常场景误报。
+    if (copied.value) {
+      success(message)
+    } else {
+      error('复制失败')
+    }
   } catch {
     error('复制失败')
   }
@@ -197,7 +211,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
     <Transition name="list-slide">
       <ZPageShell
         v-show="!selectedTool"
@@ -376,18 +390,3 @@ onMounted(() => {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.list-slide-enter-active,
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-</style>

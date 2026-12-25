@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ZAdaptiveIcon, ZTooltip } from '@ui'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
+import { ZAdaptiveIcon, ZCard, ZTooltip } from '@ui'
+import { ref, type ComponentPublicInstance } from 'vue'
 
 interface Command {
   name: string
@@ -20,41 +21,40 @@ defineProps<{
 
 const hasError = ref(false)
 const isVisible = ref(false)
-const cardRef = ref<HTMLElement | null>(null)
-let observer: IntersectionObserver | null = null
+const cardRef = ref<ComponentPublicInstance | HTMLElement | null>(null)
 
+/**
+ * 标记图标加载失败以展示首字母占位符。
+ *
+ * @returns 无返回值。
+ */
 function handleIconError(): void {
   hasError.value = true
 }
 
-onMounted(() => {
-  if (!cardRef.value) return
+// 提前 200px 进入视口即触发图标渲染并停止观察，减少长列表首次渲染与滚动延迟。
+const { stop, isSupported } = useIntersectionObserver(
+  cardRef,
+  ([entry]) => {
+    if (entry?.isIntersecting) {
+      isVisible.value = true
+      stop()
+    }
+  },
+  { rootMargin: '200px' }
+)
 
-  observer = new IntersectionObserver(
-    (entries) => {
-      if (entries[0]?.isIntersecting) {
-        isVisible.value = true
-        // 一旦可见就停止观察，图标不需要再隐藏回去
-        observer?.disconnect()
-        observer = null
-      }
-    },
-    { rootMargin: '200px' } // 提前 200px 开始加载，减少用户感知延迟
-  )
-
-  observer.observe(cardRef.value)
-})
-
-onUnmounted(() => {
-  observer?.disconnect()
-  observer = null
-})
+// 缺少 IntersectionObserver 的环境下直接展示图标。
+if (!isSupported.value) {
+  isVisible.value = true
+}
 </script>
 <template>
   <ZTooltip :content="command.path || ''">
-    <div
+    <ZCard
       ref="cardRef"
-      class="card command-card"
+      padding="none"
+      class="command-card flex cursor-default items-center px-3.5 py-3"
       :data-command-path="command.path || undefined"
       v-bind="$attrs"
     >
@@ -106,23 +106,11 @@ onUnmounted(() => {
       <div v-if="$slots.action" class="command-actions">
         <slot name="action"></slot>
       </div>
-    </div>
+    </ZCard>
   </ZTooltip>
 </template>
 
 <style scoped>
-.command-card {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: default;
-  transition: all 0.2s;
-}
-
-.command-card:hover {
-  background: var(--hover-bg);
-}
-
 .command-icon {
   width: 36px;
   height: 36px;
@@ -152,8 +140,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--control-bg);
-  color: var(--text-secondary);
+  background: var(--z-control);
+  color: var(--z-fg-secondary);
   font-size: 16px;
   font-weight: 600;
   border-radius: 6px;
@@ -170,7 +158,7 @@ onUnmounted(() => {
 .command-title {
   font-size: 14px;
   font-weight: 500;
-  color: var(--text-color);
+  color: var(--z-fg);
   line-height: 1.4;
 }
 
@@ -179,14 +167,14 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
   line-height: 1.4;
 }
 
 .meta-tag {
   flex-shrink: 0;
   padding: 2px 8px;
-  background: var(--control-bg);
+  background: var(--z-control);
   border-radius: 4px;
   font-weight: 500;
   white-space: nowrap;

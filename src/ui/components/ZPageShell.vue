@@ -35,7 +35,7 @@ const MAX_WIDTH_CLASSES: Record<ZPageMaxWidth, string> = {
   <div
     :class="
       cn(
-        'content-panel h-full overflow-x-hidden overflow-y-auto bg-[var(--bg-color)] px-5 py-4',
+        'content-panel h-full overflow-x-hidden overflow-y-auto bg-[var(--z-canvas)] px-5 py-4',
         props.class
       )
     "

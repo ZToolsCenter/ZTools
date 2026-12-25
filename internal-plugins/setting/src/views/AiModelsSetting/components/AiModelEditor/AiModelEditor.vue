@@ -704,7 +704,7 @@ function handleSave(): void {
 
             <div
               v-if="fetchError"
-              class="rounded-[8px] border border-solid border-[var(--danger-border)] bg-[var(--danger-light-bg)] px-3 py-2 text-[12px] text-[var(--z-danger)]"
+              class="rounded-[8px] border border-solid border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] px-3 py-2 text-[12px] text-[var(--z-danger)]"
             >
               {{ fetchError }}
             </div>
@@ -749,7 +749,7 @@ function handleSave(): void {
                     <ZButton
                       variant="icon"
                       type="button"
-                      class="icon-btn shrink-0 hover:enabled:bg-[var(--danger-light-bg)] hover:enabled:text-[var(--z-danger)]"
+                      class="icon-btn shrink-0 hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
                       :aria-label="`移除 ${modelId}`"
                       @click="removeSelectedModel(modelId)"
                     >

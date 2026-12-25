@@ -416,7 +416,7 @@ function formatBytes(value?: number): string {
 <template>
   <div
     v-if="showMyPlugins && accountProfile.loggedIn"
-    class="content-panel relative h-full overflow-hidden bg-[var(--bg-color)]"
+    class="content-panel relative h-full overflow-hidden bg-[var(--z-canvas)]"
   >
     <MyPlugins :key="username" @back="showMyPlugins = false" />
   </div>

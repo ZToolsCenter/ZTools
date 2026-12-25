@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { Check, ChevronRight } from 'lucide-vue-next'
 import ZIcon from '@ui/components/ZIcon.vue'
@@ -356,19 +357,20 @@ function handleKeydown(event: KeyboardEvent): void {
 
 watch(() => props.data, openMenu, { immediate: true })
 
+// 统一托管键盘导航监听，卸载时自动释放。
+useEventListener(window, 'keydown', handleKeydown)
+
 onMounted(() => {
   // 窗口级打开、重置与外观同步由 FloatingOverlayWindow 负责；此处仅订阅层级交互通知。
   unsubscribe = [
     bridge.onContextMenuPositioned(positionMenu),
     bridge.onContextMenuSubmenuState(updateSubmenuState)
   ]
-  window.addEventListener('keydown', handleKeydown)
 })
 onBeforeUnmount(() => {
   // 切换模式时取消未完成的测量和绘制等待，并清理层级监听。
   resetMenuState()
   for (const removeListener of unsubscribe) removeListener()
-  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
@@ -472,61 +474,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
-/* 明暗主题变量与滚动条显式限定在 .glass-context-menu，避免 scoped :global 编译成裸 html.dark/html.light 规则。 */
+/* 基础明暗语义变量与滚动条已由 tokens.css（html.light / html.dark）统一提供；此处仅保留玻璃菜单独有的边框、勾选底色与危险悬停微调。 */
 html.light .glass-context-menu {
-  color-scheme: light;
-  --z-fg: #333333;
-  --z-fg-secondary: #666666;
-  --z-fg-muted: #858585;
-  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-card-border: rgba(0, 0, 0, 0.09);
-  --z-divider: rgba(0, 0, 0, 0.075);
-  --z-danger: #ef4444;
   --z-danger-soft: rgba(239, 68, 68, 0.12);
-  --z-selection-bg: rgba(0, 0, 0, 0.075);
-  --z-selection-border: rgba(0, 0, 0, 0.11);
   --z-checked-bg: rgba(0, 0, 0, 0.035);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 html.dark .glass-context-menu {
-  color-scheme: dark;
-  --z-fg: #f2f2f2;
-  --z-fg-secondary: #adadad;
-  --z-fg-muted: #8c8c8c;
-  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-card-border: rgba(255, 255, 255, 0.11);
-  --z-divider: rgba(255, 255, 255, 0.08);
-  --z-danger: #f87171;
   --z-danger-soft: rgba(248, 113, 113, 0.18);
-  --z-selection-bg: rgba(255, 255, 255, 0.11);
-  --z-selection-border: rgba(255, 255, 255, 0.15);
   --z-checked-bg: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-html.light .glass-context-menu::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.16) !important;
-}
-
-html.light .glass-context-menu::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.28) !important;
-}
-
-html.light .glass-context-menu::-webkit-scrollbar-thumb:active {
-  background-color: rgba(0, 0, 0, 0.4) !important;
-}
-
-html.dark .glass-context-menu::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.18) !important;
-}
-
-html.dark .glass-context-menu::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.32) !important;
-}
-
-html.dark .glass-context-menu::-webkit-scrollbar-thumb:active {
-  background-color: rgba(255, 255, 255, 0.46) !important;
 }
 </style>
 

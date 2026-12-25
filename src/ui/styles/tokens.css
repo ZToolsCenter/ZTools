@@ -163,40 +163,6 @@
     0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.88);
   --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-
-  /* Backward-compatible legacy variable aliases (for gradual view migration) */
-  --bg-color: var(--z-canvas);
-  --text-color: var(--z-fg);
-  --text-secondary: var(--z-fg-secondary);
-  --border-color: var(--z-border);
-  --divider-color: var(--z-divider);
-  --card-bg: var(--z-surface);
-  --control-bg: var(--z-control);
-  --control-border: var(--z-control-border);
-  --hover-bg: var(--z-hover);
-  --active-bg: var(--z-active);
-  --input-bg: var(--z-input);
-  --input-border: var(--z-border);
-  --input-focus-bg: var(--z-input-focus);
-  --dialog-bg: var(--z-dialog-bg);
-  --shadow-color: var(--z-shadow-color);
-  --primary-color: var(--z-accent);
-  --primary-hover: var(--z-accent-hover);
-  --primary-light-bg: var(--z-accent-soft);
-  --text-on-primary: var(--z-accent-fg);
-  --highlight-color: var(--z-highlight);
-  --danger-color: var(--z-danger);
-  --danger-light-bg: var(--z-danger-soft);
-  --danger-border: var(--z-danger-border);
-  --warning-color: var(--z-warning);
-  --warning-light-bg: var(--z-warning-soft);
-  --warning-border: var(--z-warning-border);
-  --success-color: var(--z-success);
-  --success-light-bg: var(--z-success-soft);
-  --success-border: var(--z-success-border);
-  --purple-color: var(--z-purple);
-  --purple-light-bg: var(--z-purple-soft);
-  --purple-border: var(--z-purple-border);
 }
 
 /* Tier 2: macOS Vibrancy (原生毛玻璃) */
@@ -346,13 +312,11 @@ body {
   --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
-  --primary-color: var(--z-accent);
-  --primary-hover: var(--z-accent-hover);
-  --primary-light-bg: var(--z-accent-soft);
 }
 
+/* 跟随系统暗色模式：使用 :where(:not(.light)) 维持与亮色规则相同的选择器优先级，同时避免覆盖显式 html.light。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not(.light)) {
     color-scheme: dark;
     --z-canvas: #303133;
     --z-fg: #f2f2f2;
@@ -408,6 +372,7 @@ body {
     );
     --z-dialog-overlay: rgba(0, 0, 0, 0.34);
     --z-dialog-border: rgba(255, 255, 255, 0.12);
+    --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
     --z-shadow-popover:
       0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24),
       inset 0 1px 0 rgba(255, 255, 255, 0.09);
@@ -426,7 +391,7 @@ body {
   }
 
   /* Dark Tier 2: macOS Vibrancy */
-  .os-mac:root {
+  .os-mac:root:where(:not(.light)) {
     --z-canvas: var(--window-background-dark, #3031335c);
     --z-surface: rgba(255, 255, 255, 0.055);
     --z-surface-hover: rgba(255, 255, 255, 0.09);
@@ -446,7 +411,7 @@ body {
   }
 
   /* Dark Tier 1: Linux 透明模糊 */
-  .os-linux:root {
+  .os-linux:root:where(:not(.light)) {
     --z-canvas: var(--window-background-dark, #303133ff);
     --z-surface: rgba(255, 255, 255, 0.045);
     --z-surface-hover: rgba(255, 255, 255, 0.08);
@@ -466,7 +431,7 @@ body {
   }
 
   /* Dark Tier 3: Windows 11 Mica */
-  .os-windows[data-material='mica']:root {
+  .os-windows[data-material='mica']:root:where(:not(.light)) {
     --z-canvas: transparent;
     --z-surface: rgba(255, 255, 255, 0.05);
     --z-surface-hover: rgba(255, 255, 255, 0.085);
@@ -487,7 +452,7 @@ body {
   }
 
   /* Dark Tier 1: Windows 11 Acrylic */
-  .os-windows[data-material='acrylic']:root {
+  .os-windows[data-material='acrylic']:root:where(:not(.light)) {
     --z-canvas: transparent;
     --z-surface: rgba(255, 255, 255, 0.045);
     --z-surface-hover: rgba(255, 255, 255, 0.08);
@@ -514,7 +479,7 @@ body {
   }
 
   /* Dark Tier 4: Windows 关闭特效 / 实色模式 */
-  .os-windows[data-material='none']:root {
+  .os-windows[data-material='none']:root:where(:not(.light)) {
     --z-canvas: #303133;
     --z-surface: rgba(255, 255, 255, 0.045);
     --z-surface-hover: rgba(255, 255, 255, 0.075);
@@ -540,37 +505,43 @@ body {
     --z-selection-border: rgba(255, 255, 255, 0.15);
   }
 
-  .theme-blue {
+  :where(:root:not(.light)).theme-blue,
+  :where(:root:not(.light)) .theme-blue {
     --z-accent: #38bdf8;
     --z-accent-solid: #0284c7;
   }
 
-  .theme-purple {
+  :where(:root:not(.light)).theme-purple,
+  :where(:root:not(.light)) .theme-purple {
     --z-accent: #a78bfa;
     --z-accent-solid: #7c3aed;
   }
 
-  .theme-green {
+  :where(:root:not(.light)).theme-green,
+  :where(:root:not(.light)) .theme-green {
     --z-accent: #34d399;
     --z-accent-solid: #059669;
   }
 
-  .theme-orange {
+  :where(:root:not(.light)).theme-orange,
+  :where(:root:not(.light)) .theme-orange {
     --z-accent: #fb923c;
     --z-accent-solid: #d95308;
   }
 
-  .theme-red {
+  :where(:root:not(.light)).theme-red,
+  :where(:root:not(.light)) .theme-red {
     --z-accent: #f87171;
     --z-accent-solid: #dc2626;
   }
 
-  .theme-pink {
+  :where(:root:not(.light)).theme-pink,
+  :where(:root:not(.light)) .theme-pink {
     --z-accent: #f472b6;
     --z-accent-solid: #db2777;
   }
 
-  body {
+  :where(:root:not(.light)) body {
     --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
     --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
     --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
@@ -578,6 +549,236 @@ body {
     --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
     --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
   }
+}
+
+/* 显式暗色模式（独立浮层窗与材质切换写入 html.dark 时立即生效，不受媒体查询滞后影响）。 */
+:root:where(.dark) {
+  color-scheme: dark;
+  --z-canvas: #303133;
+  --z-fg: #f2f2f2;
+  --z-fg-secondary: #adadad;
+  --z-border: rgba(255, 255, 255, 0.1);
+  --z-divider: rgba(255, 255, 255, 0.08);
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.075);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.07);
+  --z-control-hover: rgba(255, 255, 255, 0.115);
+  --z-control-active: rgba(255, 255, 255, 0.155);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-accent: #34d399;
+  --z-accent-solid: #059669;
+  --z-accent-solid-fg: #ffffff;
+  --z-input: #374151;
+  --z-input-focus: #4b5563;
+  --z-fg-muted: #8c8c8c;
+  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
+  --z-shadow-color: rgba(0, 0, 0, 0.35);
+  --z-accent-fg: #0b1116;
+  --z-highlight: #fb923c;
+  --z-danger: #f87171;
+  --z-danger-solid: #c93338;
+  --z-danger-solid-hover: #d94146;
+  --z-danger-solid-active: #b1292e;
+  --z-warning: #fbbf24;
+  --z-warning-solid: #c87619;
+  --z-warning-solid-hover: #da8524;
+  --z-warning-solid-active: #b06512;
+  --z-success: #34d399;
+  --z-success-solid: #059669;
+  --z-purple: #a78bfa;
+  --z-purple-soft: rgba(139, 92, 246, 0.18);
+  --z-purple-border: rgba(167, 139, 250, 0.36);
+  --z-success-soft: rgba(52, 211, 153, 0.16);
+  --z-success-border: rgba(52, 211, 153, 0.34);
+  --z-warning-soft: rgba(251, 191, 36, 0.16);
+  --z-warning-border: rgba(251, 191, 36, 0.34);
+  --z-danger-soft: rgba(248, 113, 113, 0.16);
+  --z-danger-border: rgba(248, 113, 113, 0.36);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 50%, #333437) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 48%, #333437) r g b / 1
+  );
+  --z-dialog-overlay: rgba(0, 0, 0, 0.34);
+  --z-dialog-border: rgba(255, 255, 255, 0.12);
+  --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --z-shadow-popover:
+    0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --z-shadow-dialog:
+    0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+  --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+.os-mac:root:where(.dark) {
+  --z-canvas: var(--window-background-dark, #3031335c);
+  --z-surface: rgba(255, 255, 255, 0.055);
+  --z-surface-hover: rgba(255, 255, 255, 0.09);
+  --z-card-border: rgba(255, 255, 255, 0.09);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --z-control: rgba(255, 255, 255, 0.075);
+  --z-control-hover: rgba(255, 255, 255, 0.12);
+  --z-control-active: rgba(255, 255, 255, 0.16);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --z-divider: rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.06);
+  --z-active: rgba(255, 255, 255, 0.12);
+  --z-selection-bg: rgba(255, 255, 255, 0.12);
+  --z-selection-border: rgba(255, 255, 255, 0.16);
+}
+
+.os-linux:root:where(.dark) {
+  --z-canvas: var(--window-background-dark, #303133ff);
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.08);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.065);
+  --z-control-hover: rgba(255, 255, 255, 0.11);
+  --z-control-active: rgba(255, 255, 255, 0.15);
+  --z-control-border: rgba(255, 255, 255, 0.115);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-divider: rgba(255, 255, 255, 0.07);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+.os-windows[data-material='mica']:root:where(.dark) {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.05);
+  --z-surface-hover: rgba(255, 255, 255, 0.085);
+  --z-card-border: rgba(255, 255, 255, 0.08);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --z-control: rgba(255, 255, 255, 0.06);
+  --z-control-hover: rgba(255, 255, 255, 0.105);
+  --z-control-active: rgba(255, 255, 255, 0.14);
+  --z-control-border: rgba(255, 255, 255, 0.11);
+  --z-border-strong: rgba(255, 255, 255, 0.2);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --z-hover: rgba(255, 255, 255, 0.05);
+  --z-active: rgba(255, 255, 255, 0.105);
+  --z-divider: rgba(255, 255, 255, 0.075);
+  --z-highlight: rgba(251, 146, 60, 0.85);
+  --z-selection-bg: rgba(255, 255, 255, 0.105);
+  --z-selection-border: rgba(255, 255, 255, 0.145);
+}
+
+.os-windows[data-material='acrylic']:root:where(.dark) {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.08);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.065);
+  --z-control-hover: rgba(255, 255, 255, 0.11);
+  --z-control-active: rgba(255, 255, 255, 0.15);
+  --z-control-border: rgba(255, 255, 255, 0.115);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-divider: rgba(255, 255, 255, 0.07);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 50%, #272729) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
+  );
+  --z-highlight: rgba(251, 146, 60, 0.85);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+.os-windows[data-material='none']:root:where(.dark) {
+  --z-canvas: #303133;
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.075);
+  --z-card-border: rgba(255, 255, 255, 0.09);
+  --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.07);
+  --z-control-hover: rgba(255, 255, 255, 0.115);
+  --z-control-active: rgba(255, 255, 255, 0.155);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-divider: rgba(255, 255, 255, 0.08);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #303133) 56%, #363739) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
+  );
+  --z-dialog-border: rgba(255, 255, 255, 0.12);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+:where(:root.dark).theme-blue,
+:where(:root.dark) .theme-blue {
+  --z-accent: #38bdf8;
+  --z-accent-solid: #0284c7;
+}
+
+:where(:root.dark).theme-purple,
+:where(:root.dark) .theme-purple {
+  --z-accent: #a78bfa;
+  --z-accent-solid: #7c3aed;
+}
+
+:where(:root.dark).theme-green,
+:where(:root.dark) .theme-green {
+  --z-accent: #34d399;
+  --z-accent-solid: #059669;
+}
+
+:where(:root.dark).theme-orange,
+:where(:root.dark) .theme-orange {
+  --z-accent: #fb923c;
+  --z-accent-solid: #d95308;
+}
+
+:where(:root.dark).theme-red,
+:where(:root.dark) .theme-red {
+  --z-accent: #f87171;
+  --z-accent-solid: #dc2626;
+}
+
+:where(:root.dark).theme-pink,
+:where(:root.dark) .theme-pink {
+  --z-accent: #f472b6;
+  --z-accent-solid: #db2777;
+}
+
+:where(:root.dark) body {
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
 }
 
 /* ==================== Shared Base Rules ==================== */
@@ -687,32 +888,49 @@ body {
     background: transparent !important;
   }
 
-  @media (prefers-color-scheme: light) {
-    ::-webkit-scrollbar-thumb {
-      background-color: rgba(0, 0, 0, 0.16) !important;
-    }
+  /* 默认（浅色）滚动条配色，显式 html.light 时同样命中该基准。 */
+  ::-webkit-scrollbar-thumb {
+    background-color: rgba(0, 0, 0, 0.16) !important;
+  }
 
-    ::-webkit-scrollbar-thumb:hover {
-      background-color: rgba(0, 0, 0, 0.28) !important;
-    }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(0, 0, 0, 0.28) !important;
+  }
 
-    ::-webkit-scrollbar-thumb:active {
-      background-color: rgba(0, 0, 0, 0.4) !important;
-    }
+  ::-webkit-scrollbar-thumb:active {
+    background-color: rgba(0, 0, 0, 0.4) !important;
   }
 
   @media (prefers-color-scheme: dark) {
-    ::-webkit-scrollbar-thumb {
+    :root:not(.light) ::-webkit-scrollbar-thumb,
+    :root:not(.light)::-webkit-scrollbar-thumb {
       background-color: rgba(255, 255, 255, 0.18) !important;
     }
 
-    ::-webkit-scrollbar-thumb:hover {
+    :root:not(.light) ::-webkit-scrollbar-thumb:hover,
+    :root:not(.light)::-webkit-scrollbar-thumb:hover {
       background-color: rgba(255, 255, 255, 0.32) !important;
     }
 
-    ::-webkit-scrollbar-thumb:active {
+    :root:not(.light) ::-webkit-scrollbar-thumb:active,
+    :root:not(.light)::-webkit-scrollbar-thumb:active {
       background-color: rgba(255, 255, 255, 0.46) !important;
     }
+  }
+
+  html.dark ::-webkit-scrollbar-thumb,
+  html.dark::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.18) !important;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb:hover,
+  html.dark::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.32) !important;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb:active,
+  html.dark::-webkit-scrollbar-thumb:active {
+    background-color: rgba(255, 255, 255, 0.46) !important;
   }
 
   /* 文本选择样式 - 半透明主题色叠层，兼容亮暗与原生毛玻璃表面 */

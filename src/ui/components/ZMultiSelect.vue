@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, ref, watch, type HTMLAttributes } from 'vue'
 import type {
   FloatingPopoverAnchor,
   FloatingPopoverPayload,
@@ -64,7 +65,7 @@ const TRIGGER_SIZE_CLASSES: Record<ZMultiSelectSize, string> = {
 }
 
 const anchorEl = ref<HTMLElement | null>(null)
-let anchorResizeObserver: ResizeObserver | null = null
+let lastAnchor: FloatingPopoverAnchor | undefined
 
 /**
  * 为选项值生成稳定且区分 string 与 number 类型的内部键。
@@ -173,16 +174,6 @@ const popover = useFloatingPopover<FloatingPopoverPrimitiveValue[]>({
 })
 
 /**
- * 停止监听触发器容器尺寸变化，避免收起或卸载后残留观察器。
- *
- * @returns 无返回值。
- */
-function stopAnchorObserver(): void {
-  anchorResizeObserver?.disconnect()
-  anchorResizeObserver = null
-}
-
-/**
  * 在跨窗浮层展开期间同步最新载荷与可选的新锚点位置。
  *
  * @param includeAnchor 是否同时重新读取并上报触发器定位边界。
@@ -273,32 +264,31 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
   }
 }
 
+// 仅在浮层展开期间监测触发器换行或宽度变化，实时重定位跨窗浮层并随关闭/卸载自动停止观察。
+const observedAnchor = computed(() => (popover.open.value ? anchorEl.value : null))
+
 watch(
   () => popover.open.value,
   (isOpen) => {
-    stopAnchorObserver()
-    if (!isOpen || !anchorEl.value || typeof ResizeObserver === 'undefined') return
-
-    // 展开期间监测触发器换行或宽度变化，实时重定位跨窗浮层防止遮挡标签。
-    let lastAnchor = readAnchorRect()
-    anchorResizeObserver = new ResizeObserver(() => {
-      const nextAnchor = readAnchorRect()
-      if (!nextAnchor) return
-      if (
-        lastAnchor &&
-        Math.round(lastAnchor.left) === Math.round(nextAnchor.left) &&
-        Math.round(lastAnchor.top) === Math.round(nextAnchor.top) &&
-        Math.round(lastAnchor.right) === Math.round(nextAnchor.right) &&
-        Math.round(lastAnchor.bottom) === Math.round(nextAnchor.bottom)
-      ) {
-        return
-      }
-      lastAnchor = nextAnchor
-      syncFloatingSelect(true)
-    })
-    anchorResizeObserver.observe(anchorEl.value)
+    lastAnchor = isOpen ? readAnchorRect() : undefined
   }
 )
+
+useResizeObserver(observedAnchor, () => {
+  const nextAnchor = readAnchorRect()
+  if (!nextAnchor) return
+  if (
+    lastAnchor &&
+    Math.round(lastAnchor.left) === Math.round(nextAnchor.left) &&
+    Math.round(lastAnchor.top) === Math.round(nextAnchor.top) &&
+    Math.round(lastAnchor.right) === Math.round(nextAnchor.right) &&
+    Math.round(lastAnchor.bottom) === Math.round(nextAnchor.bottom)
+  ) {
+    return
+  }
+  lastAnchor = nextAnchor
+  syncFloatingSelect(true)
+})
 
 watch(
   () => [props.modelValue, props.options, props.emptyText] as const,
@@ -321,11 +311,6 @@ watch(
     }
   }
 )
-
-onBeforeUnmount(() => {
-  // 组件卸载时释放尺寸观察器，避免内存泄漏。
-  stopAnchorObserver()
-})
 </script>
 
 <template>

@@ -37,7 +37,7 @@ watch(
       padding="none"
       clickable
       tabindex="0"
-      class="card plugin-card flex min-w-0 items-center gap-3 px-3.5 py-3 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+      class="plugin-card flex min-w-0 items-center gap-3 px-3.5 py-3 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
       v-bind="$attrs"
       @click="$emit('click')"
       @keydown.enter.self="$emit('click')"

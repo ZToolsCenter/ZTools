@@ -1,4 +1,5 @@
-import { computed, ref, type ComputedRef, type Ref } from 'vue'
+import { useEventListener, useTimeoutFn } from '@vueuse/core'
+import { computed, effectScope, ref, type ComputedRef, type EffectScope, type Ref } from 'vue'
 import { ACCOUNT_CHANGED_EVENT } from './useZToolsAccount'
 
 export interface NotificationItem {
@@ -47,7 +48,9 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref('')
 const activeFilter = ref<'all' | 'unread'>('all')
-let pollTimer: number | null = null
+let pollingScope: EffectScope | null = null
+let schedulePollTimer: (() => void) | null = null
+let pollDelayMs = POLL_INTERVAL_MS
 let pollingStarted = false
 
 const unreadLabel = computed(() => {
@@ -80,28 +83,44 @@ export function useNotificationCenter(): NotificationCenterState {
 
 /**
  * 启动仅在设置插件可见时运行的消息检查。
+ *
  * @returns 无返回值。
  */
 export function startNotificationPolling(): void {
   if (pollingStarted) return
   pollingStarted = true
-  document.addEventListener('visibilitychange', handleVisibilityChange)
-  window.addEventListener(ACCOUNT_CHANGED_EVENT, handleAccountChanged)
+  // 使用独立 effectScope 统一托管事件监听与轮询定时器，停止时一次性释放。
+  const scope = effectScope(true)
+  pollingScope = scope
+  scope.run(() => {
+    useEventListener(document, 'visibilitychange', handleVisibilityChange)
+    useEventListener(window, ACCOUNT_CHANGED_EVENT, handleAccountChanged)
+    const { start } = useTimeoutFn(
+      async () => {
+        if (document.visibilityState === 'visible') await refreshSummary()
+        scheduleNextPoll()
+      },
+      () => pollDelayMs,
+      { immediate: false }
+    )
+    schedulePollTimer = start
+  })
   void refreshSummary()
   scheduleNextPoll()
 }
 
 /**
  * 停止设置插件消息检查并释放监听器。
+ *
  * @returns 无返回值。
  */
 export function stopNotificationPolling(): void {
   if (!pollingStarted) return
   pollingStarted = false
-  if (pollTimer !== null) window.clearTimeout(pollTimer)
-  pollTimer = null
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
-  window.removeEventListener(ACCOUNT_CHANGED_EVENT, handleAccountChanged)
+  // 停止独立作用域，自动清理定时器、visibilitychange 与账号变更监听。
+  pollingScope?.stop()
+  pollingScope = null
+  schedulePollTimer = null
 }
 
 /**
@@ -349,15 +368,13 @@ function uniqueRecentIDs(ids: number[]): number[] {
 
 /**
  * 安排下一次带随机抖动的消息摘要检查。
+ *
  * @returns 无返回值。
  */
 function scheduleNextPoll(): void {
-  if (!pollingStarted) return
-  const delay = POLL_INTERVAL_MS + Math.floor(Math.random() * POLL_JITTER_MS)
-  pollTimer = window.setTimeout(async () => {
-    if (document.visibilityState === 'visible') await refreshSummary()
-    scheduleNextPoll()
-  }, delay)
+  if (!pollingStarted || !schedulePollTimer) return
+  pollDelayMs = POLL_INTERVAL_MS + Math.floor(Math.random() * POLL_JITTER_MS)
+  schedulePollTimer()
 }
 
 /**

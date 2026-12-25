@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { ZBadge, ZButton, ZInput, ZPageShell, ZSettingGroup, ZSettingRow, ZSwitch } from '@ui'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
 const { success, error, warning, confirm } = useToast()
+const { copy, copied } = useClipboard({ legacy: true })
 
 const enabled = ref(false)
 const port = ref(36578)
@@ -65,13 +67,35 @@ function buildCurl(item: ApiEndpoint): string {
   return cmd
 }
 
-async function copyCurl(item: ApiEndpoint): Promise<void> {
+/**
+ * 将文本写入系统剪贴板（支持 Electron 非焦点下的 legacy 降级）并展示结果提示。
+ *
+ * @param text 待复制的文本内容。
+ * @param successMessage 复制成功后的提示文案。
+ * @returns 复制流程完成后结束的 Promise。
+ */
+async function copyWithToast(text: string, successMessage: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(buildCurl(item))
-    success('curl 命令已复制')
+    await copy(text)
+    // 确认复制结果生效后再给出成功反馈，避免静默失败。
+    if (copied.value) {
+      success(successMessage)
+    } else {
+      error('复制失败')
+    }
   } catch {
     error('复制失败')
   }
+}
+
+/**
+ * 复制指定 API 端点对应的 curl 调用命令。
+ *
+ * @param item API 端点定义。
+ * @returns 复制流程完成后结束的 Promise。
+ */
+async function copyCurl(item: ApiEndpoint): Promise<void> {
+  await copyWithToast(buildCurl(item), 'curl 命令已复制')
 }
 
 async function loadConfig(): Promise<void> {
@@ -139,22 +163,22 @@ async function handlePortChange(): Promise<void> {
   }
 }
 
+/**
+ * 复制当前本地 HTTP 服务地址。
+ *
+ * @returns 复制流程完成后结束的 Promise。
+ */
 async function copyAddress(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(serviceAddress.value)
-    success('地址已复制')
-  } catch {
-    error('复制失败')
-  }
+  await copyWithToast(serviceAddress.value, '地址已复制')
 }
 
+/**
+ * 复制当前 HTTP API 访问密钥。
+ *
+ * @returns 复制流程完成后结束的 Promise。
+ */
 async function copyKey(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(apiKey.value)
-    success('密钥已复制')
-  } catch {
-    error('复制失败')
-  }
+  await copyWithToast(apiKey.value, '密钥已复制')
 }
 
 async function regenerateKey(): Promise<void> {

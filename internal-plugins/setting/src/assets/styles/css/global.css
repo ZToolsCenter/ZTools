@@ -20,7 +20,7 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
   }
 
   .os-windows:not([data-material='mica']) body {
-    background-color: var(--bg-color);
+    background-color: var(--z-canvas);
   }
 
   #app {
@@ -31,55 +31,6 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
 }
 
 @layer components {
-  /* ==================== 通用控件样式规范（供保留的图标按钮与卡片复用） ==================== */
-
-  /* 小图标按钮（无边框，透明背景）- 用于已安装插件页面和插件市场 */
-  .icon-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--z-fg-secondary);
-    cursor: pointer;
-    transition:
-      background-color 0.15s ease-out,
-      color 0.15s ease-out;
-    flex-shrink: 0;
-  }
-
-  .icon-btn:hover:not(:disabled) {
-    background: var(--z-control-hover);
-    color: var(--z-fg);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  /* 卡片基础类 */
-  .card {
-    border-radius: 10px;
-    padding: 12px;
-    background: var(--z-surface);
-    border: 1px solid var(--z-card-border);
-    box-shadow: var(--z-card-shadow);
-    transition:
-      background-color 0.15s ease-out,
-      border-color 0.15s ease-out;
-    user-select: none;
-  }
-
-  .card:hover {
-    background: var(--z-surface-hover);
-    border-color: var(--z-control-border);
-  }
-
   /* 全局自适应图标样式 - 主题色渐变 */
   /* 使用 mask + linear-gradient 实现真正的颜色渐变 */
 
@@ -100,8 +51,8 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
     .adaptive-icon {
       background: linear-gradient(
         135deg,
-        var(--primary-color) 0%,
-        color-mix(in srgb, var(--primary-color) 10%, white) 100%
+        var(--z-accent) 0%,
+        color-mix(in srgb, var(--z-accent) 10%, white) 100%
       );
       opacity: 0.88;
     }
@@ -112,11 +63,37 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
     .adaptive-icon {
       background: linear-gradient(
         135deg,
-        var(--primary-color) 0%,
-        color-mix(in srgb, var(--primary-color) 15%, white) 100%
+        var(--z-accent) 0%,
+        color-mix(in srgb, var(--z-accent) 15%, white) 100%
       );
       opacity: 0.92;
     }
+  }
+}
+
+/* 设置页一级列表与二级详情面板切换时的共享水平滑动过渡。 */
+.list-slide-enter-active {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.15s ease;
+}
+
+.list-slide-leave-active {
+  transition:
+    transform 0.2s ease-in,
+    opacity 0.15s ease;
+}
+
+.list-slide-enter-from,
+.list-slide-leave-to {
+  transform: translateX(-100%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list-slide-enter-active,
+  .list-slide-leave-active {
+    transition: none;
   }
 }
 

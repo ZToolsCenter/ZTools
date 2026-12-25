@@ -677,7 +677,7 @@ defineExpose({
           <ZTooltip content="删除供应商" :wrap-trigger="isWorking">
             <ZButton
               variant="icon"
-              class="icon-btn hover:enabled:bg-[var(--danger-light-bg)] hover:enabled:text-[var(--z-danger)]"
+              class="icon-btn hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
               aria-label="删除供应商"
               :disabled="isWorking"
               @click="handleDelete(provider)"

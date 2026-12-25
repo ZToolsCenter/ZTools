@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
-import { ZAdaptiveIcon } from '@ui'
+import { useIntersectionObserver } from '@vueuse/core'
+import { ref, type ComponentPublicInstance } from 'vue'
+import { ZAdaptiveIcon, ZCard } from '@ui'
 
 interface Feature {
   name?: string
@@ -15,38 +16,40 @@ defineProps<{
 
 const hasError = ref(false)
 const isVisible = ref(false)
-const cardRef = ref<HTMLElement | null>(null)
-let observer: IntersectionObserver | null = null
+const cardRef = ref<ComponentPublicInstance | HTMLElement | null>(null)
 
+/**
+ * 标记功能图标加载失败以展示首字母占位符。
+ *
+ * @returns 无返回值。
+ */
 function handleIconError(): void {
   hasError.value = true
 }
 
-onMounted(() => {
-  if (!cardRef.value) return
+// 提前 200px 进入视口即触发图标渲染并停止观察，减少长列表渲染开销。
+const { stop, isSupported } = useIntersectionObserver(
+  cardRef,
+  ([entry]) => {
+    if (entry?.isIntersecting) {
+      isVisible.value = true
+      stop()
+    }
+  },
+  { rootMargin: '200px' }
+)
 
-  observer = new IntersectionObserver(
-    (entries) => {
-      if (entries[0]?.isIntersecting) {
-        isVisible.value = true
-        // 一旦可见就停止观察，图标不需要再隐藏回去
-        observer?.disconnect()
-        observer = null
-      }
-    },
-    { rootMargin: '200px' } // 提前 200px 开始加载，减少用户感知延迟
-  )
-
-  observer.observe(cardRef.value)
-})
-
-onUnmounted(() => {
-  observer?.disconnect()
-  observer = null
-})
+// 缺少 IntersectionObserver 的环境下直接展示图标。
+if (!isSupported.value) {
+  isVisible.value = true
+}
 </script>
 <template>
-  <div ref="cardRef" class="card feature-card">
+  <ZCard
+    ref="cardRef"
+    padding="none"
+    class="feature-card flex cursor-default flex-col gap-2 px-3.5 py-3"
+  >
     <div class="feature-header">
       <div v-if="feature.icon" class="feature-icon">
         <!-- 未进入可视区域时显示轻量占位符 -->
@@ -73,23 +76,10 @@ onUnmounted(() => {
     <div class="feature-commands">
       <slot></slot>
     </div>
-  </div>
+  </ZCard>
 </template>
 
 <style scoped>
-.feature-card {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
-  cursor: default;
-  transition: all 0.2s;
-  gap: 8px;
-}
-
-.feature-card:hover {
-  background: var(--hover-bg);
-}
-
 .feature-header {
   display: flex;
   align-items: center;
@@ -124,8 +114,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--control-bg);
-  color: var(--text-secondary);
+  background: var(--z-control);
+  color: var(--z-fg-secondary);
   font-size: 12px;
   font-weight: 600;
   border-radius: 6px;
@@ -135,7 +125,7 @@ onUnmounted(() => {
   flex: 1;
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-color);
+  color: var(--z-fg);
   line-height: 1.4;
 }
 

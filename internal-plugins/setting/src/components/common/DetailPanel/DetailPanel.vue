@@ -135,7 +135,7 @@ useEscapeHandler(handleEscape, { priority: 50 })
   z-index: 10;
   display: flex;
   flex-direction: column;
-  background: var(--bg-color);
+  background: var(--z-canvas);
 }
 
 .detail-topbar {

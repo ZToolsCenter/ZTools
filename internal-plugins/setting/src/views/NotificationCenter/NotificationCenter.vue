@@ -256,7 +256,7 @@ function formatDetailTime(value: number): string {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--bg-color)] text-[var(--z-fg)]">
+  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)] text-[var(--z-fg)]">
     <Transition name="list-slide">
       <ZPageShell
         v-show="!selectedAnnouncement"
@@ -322,7 +322,7 @@ function formatDetailTime(value: number): string {
               :class="
                 item.level === 'warning' || item.level === 'important'
                   ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
-                  : 'bg-[var(--primary-light-bg)] text-[var(--z-accent)]'
+                  : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
               "
             >
               <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
@@ -398,7 +398,7 @@ function formatDetailTime(value: number): string {
                   selectedAnnouncement.level === 'warning' ||
                   selectedAnnouncement.level === 'important'
                     ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
-                    : 'bg-[var(--primary-light-bg)] text-[var(--z-accent)]'
+                    : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
                 "
               >
                 <ZIcon name="info" :size="20" />
@@ -449,30 +449,3 @@ function formatDetailTime(value: number): string {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .list-slide-enter-active,
-  .list-slide-leave-active {
-    transition: none;
-  }
-}
-</style>

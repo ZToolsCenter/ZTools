@@ -9,6 +9,7 @@ import type {
   FloatingPopoverValue
 } from '@shared/floatingPopover'
 import { useOverlayTriggerGuard } from './useOverlayTriggerGuard'
+import { resolveZToolsBridge } from '../utils/bridge'
 
 type PayloadForValue<Value extends FloatingPopoverValue> = Value extends string
   ? FloatingPopoverPayload
@@ -111,22 +112,8 @@ function isSameList<T>(
  * @returns 可用的浮层调用桥接对象，未注入时返回 undefined。
  */
 function resolveFloatingPopoverBridge(): FloatingPopoverCallerBridge | undefined {
-  // 优先读取设置等内置插件的 internal 桥接，其次回退主渲染进程桥接。
-  if (typeof window === 'undefined') return undefined
-  const ztools = (
-    window as Window & {
-      ztools?: {
-        internal?: unknown
-      }
-    }
-  ).ztools
-  if (isFloatingPopoverCallerBridge(ztools?.internal)) {
-    return ztools.internal
-  }
-  if (isFloatingPopoverCallerBridge(ztools)) {
-    return ztools
-  }
-  return undefined
+  // 通过共享桥接探测器优先读取内置插件 internal 桥接，其次回退主渲染进程桥接。
+  return resolveZToolsBridge(isFloatingPopoverCallerBridge)
 }
 
 /**

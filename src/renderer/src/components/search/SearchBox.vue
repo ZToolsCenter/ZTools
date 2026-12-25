@@ -79,7 +79,7 @@
       <!-- 粘贴的图片缩略图 -->
       <div
         v-if="pastedImage"
-        class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-(--control-bg) select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]"
+        class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-(--z-control) select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]"
       >
         <img
           :src="pastedImage"
@@ -90,20 +90,20 @@
       <!-- 粘贴的文件显示 -->
       <div
         v-if="pastedFiles && pastedFiles.length > 0"
-        class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+        class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--z-control) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
       >
         <div
-          class="file-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80"
+          class="file-icon flex shrink-0 items-center justify-center text-(--z-accent) opacity-80"
         >
           <ZIcon name="file" :size="16" :stroke-width="2" />
         </div>
         <div class="file-info flex min-w-0 flex-1 items-center gap-1">
-          <span class="file-name truncate text-[13px] font-medium text-(--text-color)">{{
+          <span class="file-name truncate text-[13px] font-medium text-(--z-fg)">{{
             getFirstFileName(pastedFiles)
           }}</span>
           <span
             v-if="pastedFiles.length > 1"
-            class="file-count shrink-0 rounded-[10px] px-1.5 py-0.5 text-[12px] font-semibold text-(--primary-color) [background:color-mix(in_srgb,var(--primary-color)_10%,transparent)]"
+            class="file-count shrink-0 rounded-[10px] px-1.5 py-0.5 text-[12px] font-semibold text-(--z-accent) [background:color-mix(in_srgb,var(--z-accent)_10%,transparent)]"
             >{{ pastedFiles.length }}</span
           >
         </div>
@@ -111,16 +111,16 @@
       <!-- 粘贴的文本显示 -->
       <div
         v-if="pastedText"
-        class="pasted-text relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--control-bg) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+        class="pasted-text relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--z-control) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
         @click="handlePastedTextClick"
       >
         <div
-          class="text-icon flex shrink-0 items-center justify-center text-(--primary-color) opacity-80"
+          class="text-icon flex shrink-0 items-center justify-center text-(--z-accent) opacity-80"
         >
           <ZIcon name="text" :size="16" :stroke-width="2" />
         </div>
         <div class="text-info flex min-w-0 flex-1 items-center gap-1">
-          <span class="text-content truncate text-[13px] font-medium text-(--text-color)">{{
+          <span class="text-content truncate text-[13px] font-medium text-(--z-fg)">{{
             truncatedPastedText
           }}</span>
         </div>
@@ -282,6 +282,7 @@
 </template>
 
 <script setup lang="ts">
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ZButton from '@ui/components/ZButton.vue'
@@ -1142,29 +1143,20 @@ watch(
   }
 )
 
-// 用于清理的 ResizeObserver
-let resizeObserver: ResizeObserver | null = null
 let cleanupContextMenuListener: (() => void) | null = null
 let cleanupPluginUpdateProgressListener: (() => void) | null = null
 
+// 监听搜索框尺寸变化以重算输入框最大宽度，并统一托管拖放事件，卸载时自动释放。
+useResizeObserver(searchBoxRef, () => {
+  updateInputWidth()
+})
+useEventListener(searchBoxRef, 'dragenter', handleDragEnter)
+useEventListener(searchBoxRef, 'dragover', handleDragOver)
+useEventListener(searchBoxRef, 'dragleave', handleDragLeave)
+useEventListener(searchBoxRef, 'drop', handleDrop)
+
 onMounted(() => {
   inputRef.value?.focus()
-
-  // 监听窗口大小变化，重新计算输入框最大宽度
-  resizeObserver = new ResizeObserver(() => {
-    updateInputWidth()
-  })
-  if (searchBoxRef.value) {
-    resizeObserver.observe(searchBoxRef.value)
-  }
-
-  // 添加拖放事件监听
-  if (searchBoxRef.value) {
-    searchBoxRef.value.addEventListener('dragenter', handleDragEnter)
-    searchBoxRef.value.addEventListener('dragover', handleDragOver)
-    searchBoxRef.value.addEventListener('dragleave', handleDragLeave)
-    searchBoxRef.value.addEventListener('drop', handleDrop)
-  }
 
   // 监听 AI 状态变化
   window.ztools.onAiStatusChanged?.((change) => {
@@ -1389,7 +1381,6 @@ function handleDismissUpdateNotification(): void {
 onUnmounted(() => {
   // 使仍在途中的版本查询结果失效。
   pluginUpdateRequestSequence++
-  resizeObserver?.disconnect()
   cleanupDrag()
 
   // 清理右键菜单命令监听
@@ -1397,14 +1388,6 @@ onUnmounted(() => {
   cleanupContextMenuListener = null
   cleanupPluginUpdateProgressListener?.()
   cleanupPluginUpdateProgressListener = null
-
-  // 清理拖放事件监听
-  if (searchBoxRef.value) {
-    searchBoxRef.value.removeEventListener('dragenter', handleDragEnter)
-    searchBoxRef.value.removeEventListener('dragover', handleDragOver)
-    searchBoxRef.value.removeEventListener('dragleave', handleDragLeave)
-    searchBoxRef.value.removeEventListener('drop', handleDrop)
-  }
 })
 
 defineExpose({
@@ -1747,7 +1730,7 @@ defineExpose({
 }
 
 .pasted-text:hover {
-  background: var(--hover-bg);
+  background: var(--z-hover);
   border-color: rgba(0, 0, 0, 0.3);
 }
 
@@ -1800,8 +1783,8 @@ defineExpose({
 .plugin-upgrade-control.upgrading,
 .plugin-upgrade-control.error {
   width: 214px;
-  border-color: color-mix(in srgb, var(--text-color) 10%, transparent);
-  background: var(--control-bg);
+  border-color: color-mix(in srgb, var(--z-fg) 10%, transparent);
+  background: var(--z-control);
 }
 
 .plugin-upgrade-actions {
@@ -1823,7 +1806,7 @@ defineExpose({
 }
 
 .plugin-upgrade-action + .plugin-upgrade-action {
-  border-left: 1px solid color-mix(in srgb, var(--text-color) 9%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--z-fg) 9%, transparent);
 }
 
 .plugin-upgrade-trigger {
@@ -1834,7 +1817,7 @@ defineExpose({
 .plugin-upgrade-control:focus-within .plugin-upgrade-trigger,
 .plugin-upgrade-control.upgrading .plugin-upgrade-trigger,
 .plugin-upgrade-control.error .plugin-upgrade-trigger {
-  border-left-color: color-mix(in srgb, var(--text-color) 9%, transparent);
+  border-left-color: color-mix(in srgb, var(--z-fg) 9%, transparent);
 }
 
 .upgrade-now-action {
@@ -1862,7 +1845,7 @@ defineExpose({
 
 .tab-target-text {
   font-size: 12px;
-  color: var(--text-color);
+  color: var(--z-fg);
   font-weight: 400;
 }
 
@@ -1903,7 +1886,7 @@ defineExpose({
 
 .search-btn:not(.plugin-logo):hover {
   transform: scale(0.96);
-  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--primary-color), transparent 60%);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--z-accent), transparent 60%);
 }
 
 .search-btn:active {
@@ -1918,7 +1901,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
   opacity: 0.6;
   transition: opacity 0.2s;
 }
@@ -1970,7 +1953,7 @@ defineExpose({
   transform: translate(-50%, -50%);
   font-size: 12px;
   font-weight: 600;
-  color: var(--primary-color);
+  color: var(--z-accent);
   z-index: 3;
   letter-spacing: 0.5px;
 }
@@ -1993,7 +1976,7 @@ defineExpose({
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 2px solid var(--primary-color);
+  border: 2px solid var(--z-accent);
   position: absolute;
   left: 0;
   top: 0;
@@ -2034,7 +2017,7 @@ defineExpose({
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 2px solid var(--primary-color);
+  border: 2px solid var(--z-accent);
   position: absolute;
   left: 0;
   top: 0;

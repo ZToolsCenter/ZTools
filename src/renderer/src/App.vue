@@ -1041,7 +1041,7 @@ onUnmounted(() => {
   z-index: 1;
   inset: 0;
   display: none;
-  background-color: var(--bg-color);
+  background-color: var(--z-canvas);
 }
 
 .os-linux .window-tint-layer {

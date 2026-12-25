@@ -117,13 +117,11 @@ export function adjustColorForTheme(color: string, dark: boolean = isDarkColorSc
  */
 export function applyCustomColor(color: string, dark: boolean = isDarkColorScheme()): void {
   if (!color) return
-  // 同步写入强调色、沉稳实心色与兼容变量，确保未迁移与已迁移组件保持一致。
+  // 同步写入标准强调色与沉稳实心强调色变量，确保所有设计系统组件表现一致。
   const adjusted = adjustColorForTheme(color, dark)
   const foreground = resolveContrastForeground(adjusted)
   document.documentElement.style.setProperty('--z-accent', adjusted)
-  document.documentElement.style.setProperty('--primary-color', adjusted)
   document.documentElement.style.setProperty('--z-accent-fg', foreground)
-  document.documentElement.style.setProperty('--text-on-primary', foreground)
   document.documentElement.style.setProperty('--z-accent-solid', adjusted)
   document.documentElement.style.setProperty('--z-accent-solid-fg', foreground)
 }
@@ -136,9 +134,7 @@ export function applyCustomColor(color: string, dark: boolean = isDarkColorSchem
 export function clearCustomColorOverride(): void {
   // 切回预设主题色时必须清除内联属性，否则内联样式会永久盖住 .theme-* 类。
   document.documentElement.style.removeProperty('--z-accent')
-  document.documentElement.style.removeProperty('--primary-color')
   document.documentElement.style.removeProperty('--z-accent-fg')
-  document.documentElement.style.removeProperty('--text-on-primary')
   document.documentElement.style.removeProperty('--z-accent-solid')
   document.documentElement.style.removeProperty('--z-accent-solid-fg')
 }

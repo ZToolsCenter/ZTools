@@ -342,7 +342,7 @@ onMounted(() => {
     <!-- 拖拽蒙层 -->
     <div
       v-if="isDragging"
-      class="pointer-events-none absolute inset-3 z-[1000] flex flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed border-[var(--z-accent)] bg-[var(--primary-light-bg)] backdrop-blur-md"
+      class="pointer-events-none absolute inset-3 z-[1000] flex flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed border-[var(--z-accent)] bg-[var(--z-accent-soft)] backdrop-blur-md"
     >
       <ZIcon
         name="upload"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useIntervalFn, useTimeoutFn } from '@vueuse/core'
 import {
   ZAlert,
   ZBadge,
@@ -911,25 +912,37 @@ async function resetLocalSyncState(): Promise<void> {
   }
 }
 
-// 轮询
-let statePoller: ReturnType<typeof setInterval> | null = null
-let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+// 轮询与延迟刷新（通过 VueUse 托管，卸载时自动清理定时器）
 let stopSyncStatusListener: (() => void) | null = null
+let pendingRefreshDelay = 120
 
-function scheduleStatusRefresh(delay = 120): void {
-  if (statusRefreshTimer) {
-    clearTimeout(statusRefreshTimer)
-  }
-  statusRefreshTimer = setTimeout(() => {
-    statusRefreshTimer = null
+const { start: startStatusRefreshTimer, stop: stopStatusRefreshTimer } = useTimeoutFn(
+  () => {
     void refreshSyncStatus()
-  }, delay)
-}
+  },
+  () => pendingRefreshDelay,
+  { immediate: false }
+)
 
-function startStatePolling(): void {
-  statePoller = setInterval(() => {
+const { resume: startStatePolling } = useIntervalFn(
+  () => {
     scheduleStatusRefresh(0)
-  }, 5000)
+  },
+  5000,
+  { immediate: false }
+)
+
+/**
+ * 按指定延迟合并并触发一次同步状态刷新。
+ *
+ * @param delay 延迟毫秒数，默认 120ms 用于防抖连续事件。
+ * @returns 无返回值。
+ */
+function scheduleStatusRefresh(delay = 120): void {
+  // 重置已有倒计时并按最新延迟重新安排刷新。
+  stopStatusRefreshTimer()
+  pendingRefreshDelay = delay
+  startStatusRefreshTimer()
 }
 
 function bindSyncStatusListener(): void {
@@ -962,14 +975,12 @@ onActivated(() => {
 })
 
 onUnmounted(() => {
-  if (statePoller) clearInterval(statePoller)
-  if (statusRefreshTimer) clearTimeout(statusRefreshTimer)
   stopSyncStatusListener?.()
 })
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
     <ZPageShell
       v-show="currentLevel === 'main'"
       title="数据同步"

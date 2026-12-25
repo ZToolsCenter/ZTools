@@ -880,7 +880,7 @@ async function handleInstallFromNpm(data: {
 }
 </script>
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 可滚动内容区 -->
     <Transition name="list-slide">
       <ZPageShell
@@ -1199,25 +1199,6 @@ async function handleInstallFromNpm(data: {
 </template>
 
 <style scoped>
-/* 列表滑动动画 */
-.list-slide-enter-active {
-  transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
 .status-dot {
   animation: pulse-dot 2s infinite;
 }
@@ -1234,11 +1215,6 @@ async function handleInstallFromNpm(data: {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .list-slide-enter-active,
-  .list-slide-leave-active {
-    transition: none;
-  }
-
   .status-dot {
     animation: none;
   }

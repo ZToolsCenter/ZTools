@@ -55,7 +55,7 @@
           ref="searchInputRef"
           v-model="searchQuery"
           type="text"
-          class="search-input h-[35px] w-full rounded-[6px] border-none bg-(--input-bg) px-2.5! text-[14px] text-(--titlebar-text) outline-none [transition:background_0.2s]"
+          class="search-input h-[35px] w-full rounded-[6px] border-none bg-(--titlebar-input-bg) px-2.5! text-[14px] text-(--titlebar-text) outline-none [transition:background_0.2s]"
           placeholder="搜索..."
           @input="handleSearchInput"
           @keydown="handleKeydown"
@@ -121,7 +121,7 @@
           <ZButton
             variant="icon"
             size="icon-sm"
-            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
             aria-label="插件设置"
             @click="showPluginSettings"
           >
@@ -138,7 +138,7 @@
               'toolbar-btn !rounded-[6px] [-webkit-app-region:no-drag]',
               isPinned
                 ? 'active !bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:enabled:!bg-[var(--z-selection-bg)] hover:enabled:!text-[var(--z-accent)]'
-                : '!text-(--titlebar-icon) hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)'
+                : '!text-(--titlebar-icon) hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)'
             ]"
             aria-label="置顶窗口"
             @click="togglePin"
@@ -157,7 +157,7 @@
           <ZButton
             variant="icon"
             size="icon-sm"
-            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
             aria-label="开发者工具"
             @click="openDevTools"
           >
@@ -174,7 +174,7 @@
         <ZButton
           variant="icon"
           size="icon-sm"
-          class="window-btn minimize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          class="window-btn minimize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
           aria-label="最小化"
           @click="minimize"
         >
@@ -185,7 +185,7 @@
         <ZButton
           variant="icon"
           size="icon-sm"
-          class="window-btn maximize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          class="window-btn maximize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
           aria-label="最大化"
           @click="maximize"
         >
@@ -218,9 +218,10 @@
 </template>
 
 <script setup lang="ts">
+import { usePreferredDark } from '@vueuse/core'
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   applyPrimaryColor as applySharedPrimaryColor,
   normalizePrimaryColor
@@ -259,6 +260,12 @@ const aiRequestStatus = ref<AiRequestStatus>('idle') // AI 请求状态
 const primaryColor = ref('green')
 const customColor = ref('#db2777')
 const compactWindowHeader = ref(false)
+const prefersDark = usePreferredDark()
+
+// 监听系统明暗切换并在标题栏卸载时自动清理，避免匿名 matchMedia 监听泄漏。
+watch(prefersDark, () => {
+  applyPrimaryColor()
+})
 
 type PluginUpdateStatus = 'idle' | 'available' | 'upgrading' | 'error'
 
@@ -478,11 +485,6 @@ onMounted(async () => {
       applyPrimaryColor()
     })
   }
-
-  // 监听系统主题变化
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    applyPrimaryColor()
-  })
 
   // 监听初始化事件（注意：preload 已经过滤掉了 event，第一个参数直接就是 data）
   window.electron.ipcRenderer.on('init-titlebar', (data: any) => {
@@ -1005,7 +1007,7 @@ body {
 }
 
 .search-input:focus {
-  background: var(--input-focus-bg);
+  background: var(--titlebar-input-focus-bg);
 }
 
 /* 工具按钮 */
@@ -1053,7 +1055,7 @@ body {
 .plugin-upgrade-control.error {
   width: 214px;
   border-color: color-mix(in srgb, var(--titlebar-text) 10%, transparent);
-  background: var(--input-bg);
+  background: var(--titlebar-input-bg);
 }
 
 .plugin-upgrade-actions {

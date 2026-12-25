@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
+import { useEventListener, usePreferredDark, useResizeObserver } from '@vueuse/core'
+import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type {
   FloatingPopoverValue,
   FloatingPopoverWindowOpen,
@@ -35,11 +36,12 @@ const bridge = window.ztools as Window['ztools'] & GlassContextMenuBridge
 const platform = bridge.getPlatform()
 const menuData = shallowRef<ContextMenuOpen>()
 const surface = useTemplateRef<HTMLElement>('surface')
+const measuredSurface = shallowRef<HTMLElement | null>(null)
 const session = shallowRef<FloatingPopoverWindowOpen>()
-const colorScheme = window.matchMedia('(prefers-color-scheme: dark)')
+const prefersDark = usePreferredDark()
 let appearance: OverlayAppearance | null = null
 let subscriptions: Array<() => void> = []
-let surfaceObserver: ResizeObserver | undefined
+let activeMeasurement: { sessionId: string; lastWidth: number; lastHeight: number } | null = null
 const paintWaiter = createPaintWaiter()
 
 /**
@@ -54,12 +56,37 @@ function resetPopoverState(): void {
 
 /**
  * 停止上报即将被卸载的面板尺寸。
+ *
  * @returns 无返回值。
  */
 function stopSurfaceMeasurement(): void {
-  surfaceObserver?.disconnect()
-  surfaceObserver = undefined
+  // 清空观测目标使 useResizeObserver 自动断开，并复位上次上报的尺寸快照。
+  measuredSurface.value = null
+  activeMeasurement = null
 }
+
+/**
+ * 向主进程报告活动面板的最新边框尺寸。
+ *
+ * @returns 无返回值。
+ */
+function reportSurfaceSize(): void {
+  const measurement = activeMeasurement
+  const element = measuredSurface.value
+  // 忽略旧会话和来自相同像素尺寸的重复通知。
+  if (!measurement || !element || session.value?.sessionId !== measurement.sessionId) return
+  if (surface.value !== element) return
+  const rect = element.getBoundingClientRect()
+  const width = Math.max(1, Math.ceil(rect.width))
+  const height = Math.max(1, Math.ceil(rect.height))
+  if (width === measurement.lastWidth && height === measurement.lastHeight) return
+  measurement.lastWidth = width
+  measurement.lastHeight = height
+  bridge.sendFloatingPopoverReady({ sessionId: measurement.sessionId, width, height })
+}
+
+// 面板内容变化时继续测量，由主进程重新定位已打开的窗口，组件卸载时自动释放。
+useResizeObserver(measuredSurface, reportSurfaceSize, { box: 'border-box' })
 
 /**
  * 同步浮层窗口的明暗模式、强调色与统一对比度前景色，避免主题切换瞬间滞后于媒体查询。
@@ -86,9 +113,7 @@ function applyWindowTheme(isDark: boolean, primaryColor?: string, customColor?: 
   const resolvedAccentSolidFg = resolvePrimarySolidForeground(normalized, customColor, isDark)
   const { style } = root
   style.setProperty('--z-accent', resolvedAccent)
-  style.setProperty('--primary-color', resolvedAccent)
   style.setProperty('--z-accent-fg', resolvedAccentFg)
-  style.setProperty('--text-on-primary', resolvedAccentFg)
   style.setProperty('--z-accent-solid', resolvedAccentSolid)
   style.setProperty('--z-accent-solid-fg', resolvedAccentSolidFg)
 }
@@ -181,28 +206,9 @@ async function openPopover(data: FloatingPopoverWindowOpen): Promise<void> {
   await paintWaiter.wait()
   const element = surface.value
   if (session.value?.sessionId !== data.sessionId || !element) return
-  let lastWidth = 0
-  let lastHeight = 0
-
-  /**
-   * 向主进程报告活动面板的最新边框尺寸。
-   * @returns 无返回值。
-   */
-  function reportSurfaceSize(): void {
-    // 忽略旧会话和来自相同像素尺寸的重复通知。
-    if (session.value?.sessionId !== data.sessionId || surface.value !== element || !element) return
-    const rect = element.getBoundingClientRect()
-    const width = Math.max(1, Math.ceil(rect.width))
-    const height = Math.max(1, Math.ceil(rect.height))
-    if (width === lastWidth && height === lastHeight) return
-    lastWidth = width
-    lastHeight = height
-    bridge.sendFloatingPopoverReady({ sessionId: data.sessionId, width, height })
-  }
-
-  // 面板内容变化时继续测量，由主进程重新定位已打开的窗口。
-  surfaceObserver = new ResizeObserver(reportSurfaceSize)
-  surfaceObserver.observe(element, { box: 'border-box' })
+  // 记录当前会话测量上下文，触发 ResizeObserver 持续观测并立刻上报首帧尺寸。
+  activeMeasurement = { sessionId: data.sessionId, lastWidth: 0, lastHeight: 0 }
+  measuredSurface.value = element
   reportSurfaceSize()
 }
 
@@ -311,12 +317,12 @@ function handleConfirm(): void {
 /**
  * 在系统主题切换后统一刷新当前活动浮层（菜单或组件面板）的颜色。
  *
- * @param event 媒体查询变化事件。
+ * @param isDark 最新的系统暗色模式状态。
  * @returns 无返回值。
  */
-function onColorSchemeChange(event: MediaQueryListEvent): void {
+function onColorSchemeChange(isDark: boolean): void {
   if (!appearance || (!menuData.value && !session.value)) return
-  appearance.isDark = event.matches
+  appearance.isDark = isDark
   applyWindowTheme(appearance.isDark, appearance.primaryColor, appearance.customColor)
 }
 
@@ -347,13 +353,17 @@ function onKeyDown(event: KeyboardEvent): void {
   bridge.sendFloatingPopoverClose({ sessionId: session.value.sessionId, reason: 'escape' })
 }
 
+// 使用 VueUse 托管明暗变化与 Escape 键监听，卸载时自动清理。
+watch(prefersDark, onColorSchemeChange)
+useEventListener(window, 'keydown', onKeyDown)
+
 /**
- * 在挂载时连接两种浮层模式的 IPC 和环境事件，并在空闲预热期触发字体加载。
+ * 在挂载时连接两种浮层模式的 IPC，并在空闲预热期触发字体加载。
  *
  * @returns 无返回值。
  */
 function subscribe(): void {
-  // 隐藏窗口会被复用，所有 IPC 与全局事件在组件卸载时统一清理。
+  // 隐藏窗口会被复用，所有 IPC 在组件卸载时统一清理。
   subscriptions = [
     bridge.onContextMenuOpen(openMenu),
     bridge.onContextMenuReset(resetMenu),
@@ -362,8 +372,6 @@ function subscribe(): void {
     bridge.onFloatingPopoverReset(resetPopover),
     bridge.onUpdatePrimaryColor(onPrimaryColorChange)
   ]
-  colorScheme.addEventListener('change', onColorSchemeChange)
-  window.addEventListener('keydown', onKeyDown)
   // 后台预热阶段提前触发字体就绪检测，避免首次打开菜单或组件浮层时额外等待。
   void document.fonts.ready
 }
@@ -374,13 +382,11 @@ function subscribe(): void {
  * @returns 无返回值。
  */
 function unsubscribe(): void {
-  // 卸载页面后停止跨窗上报与绘制等待，再释放通信和全局监听。
+  // 卸载页面后停止跨窗上报与绘制等待，再释放通信监听。
   paintWaiter.cancel()
   stopSurfaceMeasurement()
   for (const dispose of subscriptions) dispose()
   subscriptions = []
-  colorScheme.removeEventListener('change', onColorSchemeChange)
-  window.removeEventListener('keydown', onKeyDown)
 }
 
 onMounted(subscribe)
@@ -438,92 +444,17 @@ onBeforeUnmount(unsubscribe)
 </template>
 
 <style>
-/* 显式限定明暗语义变量到 .floating-popover-surface，确保与宿主 isDark 首帧一致。 */
+/* 基础明暗语义变量、--z-popover 与滚动条已由 tokens.css（html.light / html.dark）统一提供；此处仅保留独立组件浮层的边界高光与浅色实底面板控件微调。 */
 html.light .floating-popover-surface {
-  color-scheme: light;
-  --z-fg: #333333;
-  --z-fg-secondary: #666666;
-  --z-fg-muted: #858585;
-  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-card-border: rgba(0, 0, 0, 0.09);
-  --z-divider: rgba(0, 0, 0, 0.075);
   --z-control: #ffffff;
-  --z-control-border: rgba(0, 0, 0, 0.12);
-  --z-border-strong: rgba(0, 0, 0, 0.22);
-  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --z-control-hover: rgba(0, 0, 0, 0.05);
   --z-control-active: rgba(0, 0, 0, 0.085);
-  --z-danger: #ef4444;
-  --z-selection-bg: rgba(0, 0, 0, 0.075);
-  --z-selection-border: rgba(0, 0, 0, 0.11);
-  --z-popover: rgb(
-    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 34%, #ffffff) r g b / 1
-  );
-  --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
-  --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
-  --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
-  --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
 }
 
 html.dark .floating-popover-surface {
-  color-scheme: dark;
-  --z-fg: #f2f2f2;
-  --z-fg-secondary: #adadad;
-  --z-fg-muted: #8c8c8c;
-  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-card-border: rgba(255, 255, 255, 0.11);
-  --z-divider: rgba(255, 255, 255, 0.08);
-  --z-control: rgba(255, 255, 255, 0.07);
-  --z-control-border: rgba(255, 255, 255, 0.12);
-  --z-border-strong: rgba(255, 255, 255, 0.22);
-  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
-  --z-control-hover: rgba(255, 255, 255, 0.11);
-  --z-control-active: rgba(255, 255, 255, 0.155);
-  --z-danger: #f87171;
-  --z-selection-bg: rgba(255, 255, 255, 0.11);
-  --z-selection-border: rgba(255, 255, 255, 0.15);
-  --z-popover: rgb(
-    from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 50%, #333437) r g b / 1
-  );
-  --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
-  --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
-  --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
-  --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-html.dark.os-windows[data-material='acrylic'] .floating-popover-surface {
-  --z-popover: rgb(
-    from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 50%, #272729) r g b / 1
-  );
-}
-
-html.light .floating-popover-surface ::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.16) !important;
-}
-
-html.light .floating-popover-surface ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.28) !important;
-}
-
-html.light .floating-popover-surface ::-webkit-scrollbar-thumb:active {
-  background-color: rgba(0, 0, 0, 0.4) !important;
-}
-
-html.dark .floating-popover-surface ::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.18) !important;
-}
-
-html.dark .floating-popover-surface ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(255, 255, 255, 0.32) !important;
-}
-
-html.dark .floating-popover-surface ::-webkit-scrollbar-thumb:active {
-  background-color: rgba(255, 255, 255, 0.46) !important;
 }
 </style>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useColorScheme } from '../composables/useColorScheme'
+import { resolveZToolsBridgeMethod } from '../utils/bridge'
 
 defineOptions({
   name: 'ZAdaptiveIcon',
@@ -39,16 +41,8 @@ const emit = defineEmits<{
  * @returns 可用的图片分析方法，未注入时返回 undefined。
  */
 function resolveAnalyzeImageBridge(): AnalyzeImageFn | undefined {
-  // 优先读取内置插件 internal 桥接，否则回退主渲染进程桥接。
-  const ztools = (
-    window as Window & {
-      ztools?: {
-        internal?: { analyzeImage?: AnalyzeImageFn }
-        analyzeImage?: AnalyzeImageFn
-      }
-    }
-  ).ztools
-  return ztools?.internal?.analyzeImage ?? ztools?.analyzeImage
+  // 通过共享桥接探测器优先读取内置插件 internal 桥接，否则回退主渲染进程桥接。
+  return resolveZToolsBridgeMethod<AnalyzeImageFn>('analyzeImage')
 }
 
 const { isDark } = useColorScheme()
@@ -59,7 +53,6 @@ const isVisible = ref(false)
 const shouldLoad = ref(props.loading !== 'lazy')
 const isLoaded = ref(false)
 const isFading = ref(false)
-let observer: IntersectionObserver | null = null
 
 const isLazy = computed(() => props.loading === 'lazy')
 const renderedSrc = computed(() => (shouldLoad.value ? props.src : undefined))
@@ -160,57 +153,22 @@ function onRenderedSrcChange(): void {
   syncLoadedState()
 }
 
-/**
- * 清理视口交叉观察器以释放 DOM 引用。
- *
- * @returns 无返回值。
- */
-function cleanupObserver(): void {
-  // 卸载或重复初始化前断开既有观察器。
-  if (observer) {
-    observer.disconnect()
-    observer = null
-  }
-}
-
-/**
- * 初始化视口交叉观察器，用于延迟触发懒加载及离屏图标颜色分析。
- *
- * @returns 无返回值。
- */
-function setupObserver(): void {
-  cleanupObserver()
-  if (!imgRef.value) return
-
-  // 非浏览器测试环境缺少 IntersectionObserver 时直接回退为立即加载与分析。
-  if (typeof IntersectionObserver === 'undefined') {
-    isVisible.value = true
-    shouldLoad.value = true
-    void analyzeImage()
-    return
-  }
-
-  observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0]
-      if (entry?.isIntersecting) {
-        isVisible.value = true
-        shouldLoad.value = true
-        if (!analysisResult.value && props.src) {
-          void analyzeImage()
-        }
-      } else {
-        isVisible.value = false
+// 提前 200px 进入加载与分析窗口，兼顾长列表性能与滚动顺滑度，并在卸载时自动释放。
+const { isSupported: isIntersectionSupported } = useIntersectionObserver(
+  imgRef,
+  ([entry]) => {
+    if (entry?.isIntersecting) {
+      isVisible.value = true
+      shouldLoad.value = true
+      if (!analysisResult.value && props.src) {
+        void analyzeImage()
       }
-    },
-    {
-      // 提前 200px 进入加载与分析窗口，兼顾长列表性能与滚动顺滑度。
-      rootMargin: '200px'
+    } else {
+      isVisible.value = false
     }
-  )
-
-  observer.observe(imgRef.value)
-}
+  },
+  { rootMargin: '200px' }
+)
 
 watch(renderedSrc, onRenderedSrcChange, { flush: 'post' })
 
@@ -233,11 +191,12 @@ watch(
 
 onMounted(() => {
   syncLoadedState()
-  setupObserver()
-})
-
-onBeforeUnmount(() => {
-  cleanupObserver()
+  // 非浏览器测试环境缺少 IntersectionObserver 时直接回退为立即加载与分析。
+  if (!isIntersectionSupported.value) {
+    isVisible.value = true
+    shouldLoad.value = true
+    void analyzeImage()
+  }
 })
 </script>
 

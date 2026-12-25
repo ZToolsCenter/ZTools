@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { usePreferredDark } from '@vueuse/core'
 import { LeftMenu } from '@/components'
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { startNotificationPolling, stopNotificationPolling } from '@/composables'
 import { applyWindowMaterial } from '@ui/utils/theme'
 import {
@@ -10,21 +11,20 @@ import {
 } from './applyInitialAppearance'
 
 let unsubscribeWindowBackground: (() => void) | null = null
-let colorSchemeMediaQuery: MediaQueryList | null = null
 let colorSchemeSyncSeq = 0
 let unmounted = false
 let windowBackgroundUpdated = false
+const prefersDark = usePreferredDark()
 
 /**
  * 系统或应用明暗模式变化时，重读设置并按最新明暗态同步主题色与自定义强调色变量。
  *
- * @param event 浏览器明暗媒体查询变更事件。
+ * @param isDark 最新的明暗模式状态。
  * @returns 无返回值。
  */
-function handleColorSchemeChange(event: MediaQueryListEvent): void {
+function handleColorSchemeChange(isDark: boolean): void {
   // 递增同步序号以丢弃过期异步结果，避免连续切换明暗时旧读取覆盖最新状态。
   const seq = ++colorSchemeSyncSeq
-  const isDark = event.matches
   void window.ztools.internal
     .dbGet('settings-general')
     .then((data) => {
@@ -36,14 +36,12 @@ function handleColorSchemeChange(event: MediaQueryListEvent): void {
     })
 }
 
+// 订阅明暗媒体查询变更，确保自定义主题色在亮暗切换时及时重算强调色与前景色，卸载时自动释放。
+watch(prefersDark, handleColorSchemeChange)
+
 onMounted(() => {
   unmounted = false
   startNotificationPolling()
-  // 订阅明暗媒体查询变更，确保自定义主题色在亮暗切换时及时重算强调色与前景色。
-  if (typeof window.matchMedia === 'function') {
-    colorSchemeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    colorSchemeMediaQuery.addEventListener('change', handleColorSchemeChange)
-  }
   // 分离会复用现有页面，根据新宿主发布的材质更新样式，无需重新加载。
   if (window.ztools.isWindows()) {
     window.ztools.onThemeChange(({ windowMaterial }) => {
@@ -76,8 +74,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true
   colorSchemeSyncSeq++
-  colorSchemeMediaQuery?.removeEventListener('change', handleColorSchemeChange)
-  colorSchemeMediaQuery = null
   unsubscribeWindowBackground?.()
   unsubscribeWindowBackground = null
   stopNotificationPolling()

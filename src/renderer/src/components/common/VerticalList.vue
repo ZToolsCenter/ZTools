@@ -10,7 +10,7 @@
     <div
       v-for="(app, index) in visibleApps"
       :key="app.name + '|' + app.path + (app.featureCode || '')"
-      class="list-item box-border flex! h-[52px] shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
+      class="list-item box-border flex! h-[52px] shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
       :class="{ selected: index + startIndex === selectedIndex }"
       @click="$emit('select', app)"
       @contextmenu.prevent="$emit('contextmenu', app, $event)"
@@ -34,20 +34,20 @@
       <div class="item-content flex min-w-0 flex-1 flex-col gap-0.5">
         <!-- eslint-disable vue/no-v-html -->
         <div
-          class="item-title truncate text-[14px] font-medium text-(--text-color)"
+          class="item-title truncate text-[14px] font-medium text-(--z-fg)"
           v-html="getHighlightedName(app)"
         ></div>
         <!-- eslint-enable vue/no-v-html -->
         <div
           v-if="getSubtitle(app)"
-          class="item-subtitle truncate text-[12px] text-(--text-secondary)"
+          class="item-subtitle truncate text-[12px] text-(--z-fg-secondary)"
         >
           {{ getSubtitle(app) }}
         </div>
       </div>
       <div
         v-if="app.type === 'plugin' && (app.pluginTitle || app.pluginName)"
-        class="item-badge shrink-0 rounded-[4px] bg-(--control-bg) px-2 py-0.5 text-[11px] text-(--text-secondary)"
+        class="item-badge shrink-0 rounded-[4px] bg-(--z-control) px-2 py-0.5 text-[11px] text-(--z-fg-secondary)"
       >
         {{ app.pluginTitle || app.pluginName }}
       </div>
@@ -113,7 +113,7 @@ function getSubtitle(app: Command): string {
 /* 高亮样式 */
 .item-title :deep(mark.highlight) {
   background-color: transparent;
-  color: var(--highlight-color);
+  color: var(--z-highlight);
   font-weight: 600;
 }
 </style>

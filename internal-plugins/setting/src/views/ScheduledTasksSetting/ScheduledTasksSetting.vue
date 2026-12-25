@@ -210,7 +210,7 @@ onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <Transition name="command-editor-slide">
       <!-- 保持 .scrollable-content 直接承接过渡位移，满足编辑面板切换动画与 E2E 监听 -->
       <ZPageShell
@@ -288,7 +288,7 @@ onUnmounted(() => unsubscribe?.())
               <ZTooltip content="删除">
                 <ZButton
                   variant="icon"
-                  class="icon-btn hover:enabled:bg-[var(--danger-light-bg)] hover:enabled:text-[var(--z-danger)]"
+                  class="icon-btn hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
                   aria-label="删除"
                   @click="handleDelete(task)"
                 >

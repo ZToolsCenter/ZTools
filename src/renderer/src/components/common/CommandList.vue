@@ -14,7 +14,7 @@
       <template #item="{ element: app, index }">
         <div
           :ref="(el) => setItemRef(el, index)"
-          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
+          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] select-none [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
           :class="{ selected: index === selectedIndex }"
           @click="$emit('select', app)"
           @contextmenu.prevent="$emit('contextmenu', app, $event)"
@@ -50,7 +50,7 @@
                 >
                 <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
                   <span
-                    class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                    class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--z-canvas) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
                     @pointermove.stop
                   >
                     <ZIcon name="pin" :size="12" />
@@ -79,7 +79,7 @@
       >
         <div
           :ref="(el) => setItemRef(el, index)"
-          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1.5 pt-2 pb-1.5 select-none [&:not(.selected):hover]:bg-(--hover-bg) [&.selected]:bg-[var(--z-selection-bg)]"
+          class="app-item flex w-full cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1.5 pt-2 pb-1.5 select-none [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
           :class="{ selected: index === selectedIndex }"
           draggable="false"
           @click="$emit('select', app)"
@@ -109,7 +109,7 @@
             >
             <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
               <span
-                class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--bg-color) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--z-canvas) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
                 @pointermove.stop
               >
                 <ZIcon name="pin" :size="12" />
@@ -127,7 +127,7 @@
     </div>
     <div
       v-if="apps.length === 0"
-      class="empty-state p-10 text-center text-[14px] text-(--text-secondary)"
+      class="empty-state p-10 text-center text-[14px] text-(--z-fg-secondary)"
     >
       {{ emptyText || '未找到应用' }}
     </div>
@@ -282,7 +282,7 @@ defineExpose({
 }
 
 .ghost:not(.selected):not(:hover) {
-  background: var(--border-color);
+  background: var(--z-border);
 }
 
 .chosen {
@@ -324,7 +324,7 @@ defineExpose({
 /* 高亮样式 */
 .app-name :deep(mark.highlight) {
   background-color: transparent; /* 不使用背景色 */
-  color: var(--highlight-color); /* 橙色文字 */
+  color: var(--z-highlight); /* 橙色文字 */
   font-weight: 600;
 }
 </style>

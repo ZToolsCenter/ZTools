@@ -187,7 +187,7 @@ onMounted(() => {
       </ZSettingRow>
       <div
         v-if="engineStatus === 'error' && engineError"
-        class="bg-[var(--danger-light-bg)] px-4 py-2.5 text-[12px] leading-relaxed text-[var(--z-danger)]"
+        class="bg-[var(--z-danger-soft)] px-4 py-2.5 text-[12px] leading-relaxed text-[var(--z-danger)]"
       >
         {{ engineError }}
       </div>

@@ -810,7 +810,7 @@ onUnmounted(() => {
                   <span
                     v-for="api in grant.apis"
                     :key="api"
-                    class="api-tag inline-flex items-center gap-1.5 rounded-[6px] border border-solid border-[var(--success-border)] bg-[var(--success-light-bg)] px-2 py-0.5 font-mono text-[12px] text-[var(--z-fg)]"
+                    class="api-tag inline-flex items-center gap-1.5 rounded-[6px] border border-solid border-[var(--z-success-border)] bg-[var(--z-success-soft)] px-2 py-0.5 font-mono text-[12px] text-[var(--z-fg)]"
                   >
                     <span class="size-1.5 shrink-0 rounded-full bg-[var(--z-success)]" />
                     {{ api }}

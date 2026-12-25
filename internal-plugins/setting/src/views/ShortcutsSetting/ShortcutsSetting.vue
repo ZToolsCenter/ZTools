@@ -1059,7 +1059,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 })
 </script>
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
+  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <Transition name="command-editor-slide">
       <ZPageShell
         v-show="!showDetailPanel"

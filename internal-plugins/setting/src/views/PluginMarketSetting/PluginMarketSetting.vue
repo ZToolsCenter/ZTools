@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useIntervalFn } from '@vueuse/core'
 import { vImgFade, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSkeleton } from '@ui'
 import { Search, Store } from 'lucide-vue-next'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 import type { PluginUninstallOptions, TabId } from '@/components'
 import { compareVersions, weightedSearch } from '@/utils'
@@ -83,7 +84,6 @@ const {
   openPlugin: handleOpenPlugin
 } = useMarketPluginActions()
 const bannerActiveIndexes = ref<Record<string, number>>({})
-let bannerTimer: ReturnType<typeof window.setInterval> | undefined
 
 const { value: searchQuery, setSubInput } = useZtoolsSubInput('', '搜索插件市场...')
 
@@ -535,19 +535,16 @@ useJumpFunction<PluginMarketSettingJumpFunction>((state) => {
   }
 })
 
+// 轮播横幅每 5 秒切换一次，组件卸载时由 VueUse 自动停止。
+const { resume: startBannerRotation } = useIntervalFn(rotateBanners, 5000, { immediate: false })
+
 onMounted(() => {
   fetchPlugins()
-  bannerTimer = window.setInterval(rotateBanners, 5000)
-})
-
-onUnmounted(() => {
-  if (bannerTimer) {
-    window.clearInterval(bannerTimer)
-  }
+  startBannerRotation()
 })
 </script>
 <template>
-  <div class="plugin-market relative flex h-full flex-col overflow-hidden bg-[var(--bg-color)]">
+  <div class="plugin-market relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 可滚动内容区 -->
     <Transition name="market-list">
       <ZPageShell

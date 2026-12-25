@@ -87,7 +87,7 @@ const statusText = computed(() => {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  color: var(--primary-color);
+  color: var(--z-accent);
 }
 
 .upgrade-icon-btn :deep(.center-icon:not(.cancel-icon) svg) {

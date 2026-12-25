@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import { ZBadge, ZButton, ZCollapsible, ZIcon } from '@ui'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { BaseDialog } from '../BaseDialog'
 
 type MatchCommandType = 'regex' | 'over' | 'img' | 'files' | 'window' | string
@@ -38,9 +39,8 @@ const emit = defineEmits<{
   (e: 'toggle-disabled'): void
 }>()
 
-const copied = ref(false)
 const rawExpanded = ref(false)
-let copiedTimer: ReturnType<typeof setTimeout> | null = null
+const { copy, copied } = useClipboard({ legacy: true, copiedDuring: 1200 })
 
 const typeMeta = computed(() => {
   // 使用已知类型的显示信息，未知类型回退到通用图标。
@@ -152,27 +152,14 @@ function close(): void {
  * @returns 复制流程结束的 Promise。
  */
 async function copyRule(): Promise<void> {
-  // 无可复制文本时直接跳过。
+  // 无可复制文本时直接跳过，复制状态与 1200ms 复位由 useClipboard 自动维护。
   if (!copyText.value) return
   try {
-    await navigator.clipboard.writeText(copyText.value)
-    copied.value = true
-    if (copiedTimer) clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => {
-      copied.value = false
-      copiedTimer = null
-    }, 1200)
+    await copy(copyText.value)
   } catch (error) {
     console.error('复制匹配规则失败:', error)
   }
 }
-
-onBeforeUnmount(() => {
-  if (copiedTimer) {
-    clearTimeout(copiedTimer)
-    copiedTimer = null
-  }
-})
 </script>
 
 <template>

@@ -14,7 +14,7 @@
       <template v-if="mode === 'pinned'">
         <!-- 头部：头像 + 超级面板标题 -->
         <div
-          class="search-header pinned-header flex shrink-0 items-center gap-2 border-b border-solid border-(--divider-color) px-3! py-2!"
+          class="search-header pinned-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3! py-2!"
         >
           <ZTooltip content="显示主搜索窗口" side="bottom">
             <img
@@ -25,7 +25,7 @@
               @click="showMainWindow"
             />
           </ZTooltip>
-          <span class="header-text truncate text-[13px] font-medium text-(--text-secondary)"
+          <span class="header-text truncate text-[13px] font-medium text-(--z-fg-secondary)"
             >超级面板</span
           >
           <div class="header-spacer flex-1" />
@@ -142,7 +142,7 @@
       <template v-else-if="mode === 'search'">
         <!-- 头部：剪贴板内容描述 -->
         <div
-          class="search-header flex shrink-0 items-center gap-2 border-b border-solid border-(--divider-color) px-3! py-2!"
+          class="search-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3! py-2!"
         >
           <ZBackButton
             size="xs"
@@ -151,7 +151,7 @@
             class="header-menu-btn"
             @click="showPinned"
           />
-          <span class="header-text truncate text-[13px] font-medium text-(--text-secondary)">{{
+          <span class="header-text truncate text-[13px] font-medium text-(--z-fg-secondary)">{{
             clipboardDescription
           }}</span>
           <div class="header-spacer flex-1" />
@@ -223,12 +223,12 @@
               >
             </div>
             <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="list-name truncate text-[13px] font-medium text-(--text-color)">{{
+              <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
                 result.name
               }}</span>
               <span
                 v-if="result.pluginExplain"
-                class="list-desc truncate text-[11px] text-(--text-secondary)"
+                class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
                 >{{ result.pluginExplain }}</span
               >
             </div>
@@ -279,7 +279,7 @@
           @click.capture="guardDragClick"
         >
           <div
-            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--divider-color) px-3.5! py-2.5!"
+            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--z-divider) px-3.5! py-2.5!"
           >
             <span
               v-if="!isRenamingFolder"
@@ -363,7 +363,7 @@
       >
         <div class="flex min-h-0 flex-1 flex-col outline-none" @keydown="handleKeydown">
           <div
-            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--divider-color) px-3.5! py-2.5!"
+            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--z-divider) px-3.5! py-2.5!"
           >
             <span class="window-match-title">窗口匹配</span>
             <ZTooltip content="关闭" side="bottom">
@@ -395,12 +395,12 @@
                   <ZIcon name="folder" :size="18" :stroke-width="1.75" />
                 </div>
                 <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span class="list-name truncate text-[13px] font-medium text-(--text-color)">{{
+                  <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
                     formatFileLocationJumpPath(item)
                   }}</span>
                   <span
                     v-if="item.title"
-                    class="list-desc truncate text-[11px] text-(--text-secondary)"
+                    class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
                     >{{ item.title }}</span
                   >
                 </div>
@@ -442,12 +442,12 @@
                   >
                 </div>
                 <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span class="list-name truncate text-[13px] font-medium text-(--text-color)">{{
+                  <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
                     item.name
                   }}</span>
                   <span
                     v-if="item.pluginExplain"
-                    class="list-desc truncate text-[11px] text-(--text-secondary)"
+                    class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
                     >{{ item.pluginExplain }}</span
                   >
                 </div>
@@ -472,9 +472,10 @@
 </template>
 
 <script setup lang="ts">
+import { useEventListener, usePreferredDark } from '@vueuse/core'
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { vImgFade } from '@ui/directives/imgFade'
 import { cn } from '@ui/utils/cn'
 import {
@@ -576,6 +577,12 @@ const pendingTranslation = ref<{ text: string; sourceText?: string } | null>(nul
 const avatar = ref(defaultAvatar)
 const primaryColor = ref('green')
 const customColor = ref('#db2777')
+const prefersDark = usePreferredDark()
+
+// 监听系统明暗切换并刷新自定义主题色，组件卸载时自动释放。
+watch(prefersDark, () => {
+  applyPrimaryColor()
+})
 // 窗口匹配相关状态
 const showWindowMatch = ref(false)
 const windowMatchResults = ref<CommandItem[]>([])
@@ -1483,7 +1490,6 @@ function scrollToTop(): void {
 }
 
 let cleanupContextMenuListener: (() => void) | null = null
-let cleanupColorSchemeListener: (() => void) | null = null
 
 /**
  * 替换已展示的查询身份，通知主进程回收不再可选的快照。
@@ -1602,12 +1608,6 @@ onMounted(() => {
     })
   }
 
-  // 监听系统主题变化并刷新自定义主题色
-  const colorSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)')
-  colorSchemeMedia.addEventListener('change', applyPrimaryColor)
-  cleanupColorSchemeListener = () =>
-    colorSchemeMedia.removeEventListener('change', applyPrimaryColor)
-
   // 监听头像更新事件
   window.ztools.onUpdateAvatar((newAvatar: string) => {
     console.log('[SuperPanel] 收到头像更新:', newAvatar)
@@ -1725,16 +1725,12 @@ function handleFocusOut(): void {
   }
 }
 
-onMounted(() => {
-  document.addEventListener('focusout', handleFocusOut)
-})
+// 统一托管文档失焦监听，卸载时自动释放。
+useEventListener(document, 'focusout', handleFocusOut)
 
 onUnmounted(() => {
   replaceSearchSnapshot('content')
   replaceSearchSnapshot('window')
-  document.removeEventListener('focusout', handleFocusOut)
-  cleanupColorSchemeListener?.()
-  cleanupColorSchemeListener = null
   cleanupContextMenuListener?.()
   cleanupContextMenuListener = null
 })
@@ -1781,7 +1777,7 @@ onUnmounted(() => {
   display: none;
   pointer-events: none;
   user-select: none;
-  background-color: var(--bg-color);
+  background-color: var(--z-canvas);
 }
 
 .os-linux .window-tint-layer {
@@ -1797,14 +1793,14 @@ onUnmounted(() => {
   justify-content: center;
   border-radius: 6px;
   cursor: pointer;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
   transition: all 0.15s;
   flex-shrink: 0;
 }
 
 .header-menu-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
+  background: var(--z-hover);
+  color: var(--z-fg);
 }
 
 .compact-btn {
@@ -1824,7 +1820,7 @@ onUnmounted(() => {
 
 /* ========== 宫格模式 ========== */
 .grid-item:hover {
-  background: var(--hover-bg);
+  background: var(--z-hover);
 }
 
 .grid-item.selected {
@@ -1894,7 +1890,7 @@ onUnmounted(() => {
   font-weight: 500;
   pointer-events: none; /* 防止拖动时文字阻碍拖动 */
   line-height: 14px;
-  color: var(--text-color);
+  color: var(--z-fg);
   text-align: center;
   width: 100%;
   padding: 0 2px;
@@ -1948,7 +1944,7 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 14px;
-  border-bottom: 1px solid var(--divider-color);
+  border-bottom: 1px solid var(--z-divider);
   flex-shrink: 0;
   min-height: 0;
 }
@@ -1966,7 +1962,7 @@ onUnmounted(() => {
 
 .translation-text {
   font-size: 12px;
-  color: var(--text-color);
+  color: var(--z-fg);
   line-height: 16px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1978,7 +1974,7 @@ onUnmounted(() => {
 
 /* ========== 列表模式 ========== */
 .list-item:hover {
-  background: var(--hover-bg);
+  background: var(--z-hover);
 }
 
 .list-item.selected {
@@ -2023,7 +2019,7 @@ onUnmounted(() => {
 .window-match-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-color);
+  color: var(--z-fg);
 }
 
 .window-match-section + .window-match-section {
@@ -2033,7 +2029,7 @@ onUnmounted(() => {
 .window-match-section-title {
   padding: 6px 8px 4px;
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
 }
 
 .file-location-jump-icon {
@@ -2115,7 +2111,7 @@ onUnmounted(() => {
 .folder-popup-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-color);
+  color: var(--z-fg);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
@@ -2123,7 +2119,7 @@ onUnmounted(() => {
 }
 
 .folder-popup-title:hover {
-  background: var(--hover-bg);
+  background: var(--z-hover);
 }
 
 /* ========== 窗口匹配图标闪动 ========== */

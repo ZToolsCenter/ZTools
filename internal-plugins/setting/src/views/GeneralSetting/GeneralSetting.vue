@@ -2699,7 +2699,7 @@ onUnmounted(() => {
       </div>
     </ZSettingGroup>
   </ZPageShell>
-  <div v-else class="content-panel h-full bg-[var(--bg-color)]" aria-busy="true"></div>
+  <div v-else class="content-panel h-full bg-[var(--z-canvas)]" aria-busy="true"></div>
 </template>
 
 <style scoped>

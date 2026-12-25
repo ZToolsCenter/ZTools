@@ -1,5 +1,6 @@
+import { useIntervalFn } from '@vueuse/core'
 import { renderSafeMarkdown } from '@ui'
-import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { useToast } from '@/components'
 import type { DocItem, PluginItem, PluginUninstallOptions, TabId, TabItem } from './types'
 import {
@@ -194,7 +195,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   // 内存信息状态
   const memoryInfo = ref<{ private: number; shared: number; total: number } | null>(null)
   const memoryLoading = ref(false)
-  let memoryUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
   // 渲染 Markdown：README 来自插件作者，统一交由共享安全渲染器解析并消毒。
   const renderedMarkdown = computed(() => renderSafeMarkdown(readmeContent.value))
@@ -448,21 +448,32 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
+  const { resume: resumeMemoryPolling, pause: pauseMemoryPolling } = useIntervalFn(
+    () => {
+      void loadMemoryInfo()
+    },
+    3000,
+    { immediate: false, immediateCallback: true }
+  )
+
+  /**
+   * 启动运行中插件的内存信息周期刷新。
+   *
+   * @returns 无返回值。
+   */
   function startMemoryUpdate(): void {
-    loadMemoryInfo()
-    if (memoryUpdateTimer) {
-      clearInterval(memoryUpdateTimer)
-    }
-    memoryUpdateTimer = setInterval(() => {
-      loadMemoryInfo()
-    }, 3000)
+    // 重启定时刷新前先暂停旧轮询，避免重复触发并立即请求最新内存快照。
+    pauseMemoryPolling()
+    resumeMemoryPolling()
   }
 
+  /**
+   * 停止插件内存信息周期刷新并清空展示数据。
+   *
+   * @returns 无返回值。
+   */
   function stopMemoryUpdate(): void {
-    if (memoryUpdateTimer) {
-      clearInterval(memoryUpdateTimer)
-      memoryUpdateTimer = null
-    }
+    pauseMemoryPolling()
     memoryInfo.value = null
   }
 
@@ -477,10 +488,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     if (isRunning?.value) {
       startMemoryUpdate()
     }
-  })
-
-  onUnmounted(() => {
-    stopMemoryUpdate()
   })
 
   watch(
