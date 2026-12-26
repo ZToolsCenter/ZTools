@@ -203,10 +203,11 @@ function getFileType(command?: Command): string | undefined {
   transform: scale(0.985);
 }
 
-.command-tag[data-state='open'] {
-  background: var(--z-control-hover);
-  border-color: var(--z-border-strong);
-  box-shadow: none;
+.command-tag[data-state='open'],
+.command-tag.interactive[data-state='open']:hover {
+  background: var(--z-control);
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
 }
 
 .command-tag.interactive:focus-visible {
@@ -279,11 +280,19 @@ function getFileType(command?: Command): string | undefined {
   background: color-mix(in srgb, var(--z-fg) 7%, transparent);
 }
 
-.command-tag.disabled.interactive:hover,
-.command-tag.disabled.interactive[data-state='open'] {
+.command-tag.disabled.interactive:hover {
   opacity: 0.9;
   background: var(--z-control-hover);
   border-color: var(--z-border-strong);
+  color: var(--z-fg-secondary);
+}
+
+.command-tag.disabled.interactive[data-state='open'],
+.command-tag.disabled.interactive[data-state='open']:hover {
+  opacity: 0.9;
+  background: var(--z-control);
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
   color: var(--z-fg-secondary);
 }
 

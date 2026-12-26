@@ -26,7 +26,7 @@ export const zControlSurfaceVariants = cva(
           'select-none outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
       },
       open: {
-        true: 'border-[var(--z-accent)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
+        true: 'border-[var(--z-accent)] bg-[var(--z-control)] shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:enabled:border-[var(--z-accent)] hover:enabled:bg-[var(--z-control)]',
         false: ''
       },
       disabled: {
@@ -65,7 +65,7 @@ export type ZControlSurfaceProps = VariantProps<typeof zControlSurfaceVariants>
 export type ZControlSize = 'sm' | 'md' | 'lg'
 
 const BUTTON_OUTLINE_CLASSES =
-  'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985]'
+  'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-control)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:enabled:data-[state=open]:bg-[var(--z-control)] hover:enabled:data-[state=open]:border-[var(--z-accent)]'
 
 /**
  * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon 变体自动匹配 28x28 规格，
