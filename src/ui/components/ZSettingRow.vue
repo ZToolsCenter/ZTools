@@ -79,7 +79,7 @@ function handleKeydown(event: KeyboardEvent): void {
     :tabindex="resolvedTabindex"
     :class="
       cn(
-        'setting-item px-4 py-3 min-h-[46px] transition-[background-color,box-shadow] duration-150',
+        'setting-item min-w-0 px-4 py-3 min-h-[46px] transition-[background-color,box-shadow] duration-150',
         vertical
           ? 'flex flex-col justify-center gap-2'
           : 'flex items-center justify-between gap-3.5',
@@ -95,7 +95,7 @@ function handleKeydown(event: KeyboardEvent): void {
         <slot name="leading" />
       </div>
       <div class="min-w-0 flex-1">
-        <div v-if="$slots.title || label || $slots.badge" class="flex items-center gap-2">
+        <div v-if="$slots.title || label || $slots.badge" class="flex min-w-0 items-center gap-2">
           <slot name="title">
             <span
               v-if="label"
@@ -108,7 +108,7 @@ function handleKeydown(event: KeyboardEvent): void {
         </div>
         <div
           v-if="$slots.description"
-          class="mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
+          class="mt-0.5 min-w-0 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
         >
           <slot name="description" />
         </div>
@@ -127,7 +127,7 @@ function handleKeydown(event: KeyboardEvent): void {
       <slot />
       <ChevronRight
         v-if="chevron"
-        class="size-4 shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
+        class="size-4 shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
         aria-hidden="true"
       />
     </div>

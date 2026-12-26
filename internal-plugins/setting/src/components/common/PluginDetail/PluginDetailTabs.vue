@@ -176,7 +176,10 @@ function openReadmeLink(event: MouseEvent): void {
     <div class="min-h-[200px]">
       <!-- 详情 Tab -->
       <div v-if="activeTab === 'detail'" class="tab-panel">
-        <div v-if="readmeLoading" class="flex flex-col items-center justify-center px-5 py-10">
+        <div
+          v-if="readmeLoading"
+          class="loading-container flex flex-col items-center justify-center px-5 py-10"
+        >
           <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
         <ZAlert v-else-if="readmeError" tone="danger" :description="readmeError" />
@@ -261,7 +264,10 @@ function openReadmeLink(event: MouseEvent): void {
 
       <!-- 数据 Tab -->
       <div v-if="activeTab === 'data'" class="tab-panel">
-        <div v-if="dataLoading" class="flex flex-col items-center justify-center px-5 py-10">
+        <div
+          v-if="dataLoading"
+          class="loading-container flex flex-col items-center justify-center px-5 py-10"
+        >
           <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
         <ZAlert v-else-if="dataError" tone="danger" :description="dataError" />
