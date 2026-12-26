@@ -33,7 +33,7 @@
             <ZButton
               variant="icon"
               size="icon-sm"
-              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!text-fg"
+              class="[-webkit-app-region:no-drag]"
               aria-label="最小化更新窗口"
               @click="minimizeWindow"
             >
@@ -44,7 +44,7 @@
             <ZButton
               variant="icon"
               size="icon-sm"
-              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!bg-[var(--z-danger-solid)] hover:enabled:!text-white active:enabled:!bg-[var(--z-danger-solid-active)] active:enabled:!text-white"
+              class="[-webkit-app-region:no-drag] hover:enabled:bg-[var(--z-danger-solid)] hover:enabled:text-white active:enabled:bg-[var(--z-danger-solid-active)] active:enabled:text-white"
               aria-label="关闭更新窗口"
               :disabled="isBusy"
               @click="closeWindow"
@@ -142,11 +142,12 @@
             >
               <ZButton
                 variant="icon"
-                class="!size-6 !rounded-full cursor-help"
+                size="icon-xs"
+                class="rounded-full cursor-help"
                 aria-label="查看夸克网盘下载说明"
                 @keydown.stop
               >
-                <CircleHelp :size="14" :stroke-width="1.9" aria-hidden="true" />
+                <ZIcon name="help-circle" :size="14" :stroke-width="1.9" />
               </ZButton>
             </ZTooltip>
           </div>
@@ -183,7 +184,7 @@
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import '@ui/styles/markdown.css'
 import { renderSafeMarkdown } from '@ui/utils/markdown'
-import { CircleCheck, CircleHelp, Minus } from 'lucide-vue-next'
+import { CircleCheck, Minus } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ZAlert from '@ui/components/ZAlert.vue'
 import ZBadge from '@ui/components/ZBadge.vue'

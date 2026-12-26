@@ -11,12 +11,11 @@ import {
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
-  ZSwitch,
   ZTabs,
   type ZTabItem
 } from '@ui'
 import { onActivated, onMounted, onUnmounted, ref, computed } from 'vue'
-import { useToast, DetailPanel } from '@/components'
+import { HeaderServiceToggle, useToast, DetailPanel } from '@/components'
 import { ONLINE_SYNC_SERVER_URL } from '@/composables/useZToolsAccount'
 import { normalizeSyncServerUrl } from '@shared/syncServerUrl'
 import OfficialSyncSubscription from './OfficialSyncSubscription.vue'
@@ -786,28 +785,15 @@ onUnmounted(() => {
         :inert="currentLevel !== 'main'"
       >
         <template #actions>
-          <div
-            class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
-          >
-            <label
-              for="sync-master-toggle"
-              class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
-            >
-              <span
-                class="size-1.5 rounded-full transition-colors duration-150"
-                :style="{ background: syncEnabled ? stateColor : 'var(--z-fg-muted)' }"
-              />
-              数据同步
-            </label>
-            <ZSwitch
-              id="sync-master-toggle"
-              v-model="syncEnabled"
-              size="sm"
-              :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
-              aria-label="开启同步"
-              @change="handleSyncToggle"
-            />
-          </div>
+          <HeaderServiceToggle
+            id="sync-master-toggle"
+            v-model="syncEnabled"
+            label="数据同步"
+            aria-label="开启同步"
+            :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
+            :status-color="syncEnabled ? stateColor : 'var(--z-fg-muted)'"
+            @change="handleSyncToggle"
+          />
         </template>
 
         <!-- 服务模式分段控制（受控 ZTabs，保留确认弹窗拦截与 data-testid） -->

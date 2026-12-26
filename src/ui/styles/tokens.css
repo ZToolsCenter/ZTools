@@ -1158,6 +1158,25 @@ body {
   }
 }
 
+@keyframes z-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes z-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .z-back-btn-enter {
   animation: z-back-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--z-back-delay, 0ms) both;
 }
@@ -1191,6 +1210,10 @@ body {
 }
 
 @layer components {
+  .z-status-pulse {
+    animation: z-status-pulse 1.8s ease-in-out infinite;
+  }
+
   .z-skeleton {
     --z-skeleton-base: color-mix(in srgb, var(--z-fg) 10%, transparent);
     --z-skeleton-highlight: color-mix(in srgb, var(--z-fg) 4%, transparent);
@@ -1223,6 +1246,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .z-status-pulse {
+    animation: none;
+  }
+
   .z-skeleton {
     animation: none;
     background-image: none;

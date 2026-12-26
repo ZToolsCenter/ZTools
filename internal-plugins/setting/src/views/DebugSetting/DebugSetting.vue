@@ -9,7 +9,6 @@ import {
   ZIcon,
   ZInput,
   ZPageShell,
-  ZSwitch,
   ZTabs,
   type ZBadgeTone,
   type ZTabItem
@@ -24,7 +23,7 @@ import {
   watch,
   type ComponentPublicInstance
 } from 'vue'
-import { useToast } from '@/components'
+import { HeaderServiceToggle, useToast } from '@/components'
 
 interface LogEntry {
   id: number
@@ -517,27 +516,12 @@ onUnmounted(() => {
     content-class="min-h-0 flex-1 gap-3"
   >
     <template #actions>
-      <div
-        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
-      >
-        <label
-          for="debug-live-log"
-          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
-        >
-          <span
-            class="size-1.5 rounded-full transition-colors duration-150"
-            :class="enabled ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
-          />
-          实时日志
-        </label>
-        <ZSwitch
-          id="debug-live-log"
-          v-model="enabled"
-          size="sm"
-          aria-label="实时日志"
-          @change="handleToggle"
-        />
-      </div>
+      <HeaderServiceToggle
+        id="debug-live-log"
+        v-model="enabled"
+        label="实时日志"
+        @change="handleToggle"
+      />
     </template>
 
     <!-- 已启用：磨砂控制台容器 -->
@@ -561,7 +545,7 @@ onUnmounted(() => {
         <div class="flex items-center gap-1.5">
           <ZInput
             v-model="searchText"
-            size="md"
+            size="sm"
             icon="search"
             clearable
             class="w-[180px]"
@@ -571,7 +555,7 @@ onUnmounted(() => {
           <ZTooltip :content="copied ? '已复制' : '复制当前日志'">
             <ZButton
               variant="icon"
-              size="icon"
+              size="icon-sm"
               :disabled="filteredLogs.length === 0"
               aria-label="复制当前日志"
               @click="copyFilteredLogs"
@@ -582,7 +566,7 @@ onUnmounted(() => {
           <ZTooltip :content="paused ? '恢复实时' : '暂停'">
             <ZButton
               variant="icon"
-              size="icon"
+              size="icon-sm"
               :aria-label="paused ? '恢复实时' : '暂停'"
               @click="togglePause"
             >
@@ -591,7 +575,7 @@ onUnmounted(() => {
             </ZButton>
           </ZTooltip>
           <ZTooltip content="清空日志">
-            <ZButton variant="icon" size="icon" aria-label="清空日志" @click="clearLogs">
+            <ZButton variant="icon" size="icon-sm" aria-label="清空日志" @click="clearLogs">
               <ZIcon name="trash" :size="15" />
             </ZButton>
           </ZTooltip>
@@ -685,11 +669,7 @@ onUnmounted(() => {
           <span class="inline-flex items-center gap-1.5 font-medium">
             <span
               class="size-1.5 rounded-full transition-colors duration-200"
-              :class="
-                !paused
-                  ? 'bg-[var(--z-success)] animate-pulse motion-reduce:animate-none'
-                  : 'bg-[var(--z-fg-muted)]'
-              "
+              :class="!paused ? 'z-status-pulse bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
             />
             {{ paused ? '已暂停' : '实时' }}
           </span>

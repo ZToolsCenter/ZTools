@@ -6,6 +6,7 @@ import {
   ZButton,
   ZEmpty,
   ZIcon,
+  ZIconBox,
   ZJsonViewer,
   ZPageShell,
   ZSettingGroup,
@@ -15,7 +16,7 @@ import {
 } from '@ui'
 import { Server } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
-import { useToast, DetailPanel } from '@/components'
+import { HeaderServiceToggle, useToast, DetailPanel } from '@/components'
 
 const { success, error } = useToast()
 const { copy } = useClipboardCopy()
@@ -210,33 +211,13 @@ onMounted(() => {
         class="absolute inset-0"
       >
         <template #actions>
-          <div
-            class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
-          >
-            <label
-              for="mcp-service-toggle"
-              class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
-            >
-              <span
-                class="size-1.5 rounded-full transition-colors duration-150"
-                :class="
-                  enabled && running
-                    ? 'bg-[var(--z-success)]'
-                    : enabled
-                      ? 'bg-[var(--z-warning)]'
-                      : 'bg-[var(--z-fg-muted)]'
-                "
-              />
-              MCP 服务
-            </label>
-            <ZSwitch
-              id="mcp-service-toggle"
-              v-model="enabled"
-              size="sm"
-              aria-label="MCP 服务"
-              @change="handleServiceToggle"
-            />
-          </div>
+          <HeaderServiceToggle
+            id="mcp-service-toggle"
+            v-model="enabled"
+            label="MCP 服务"
+            :status-tone="enabled && running ? 'success' : enabled ? 'warning' : 'idle'"
+            @change="handleServiceToggle"
+          />
         </template>
 
         <template v-if="enabled">
@@ -296,12 +277,9 @@ onMounted(() => {
                     :alt="plugin.pluginName"
                     class="size-7 shrink-0 rounded-[6px] object-contain"
                   />
-                  <div
-                    v-else
-                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--z-control)] text-[12.5px] font-semibold text-[var(--z-fg-secondary)]"
-                  >
+                  <ZIconBox v-else size="xs" class="text-[12.5px] font-semibold">
                     {{ plugin.pluginName.slice(0, 1) }}
-                  </div>
+                  </ZIconBox>
                   <div class="flex min-w-0 flex-col gap-0.5">
                     <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
                       {{ plugin.pluginName }}

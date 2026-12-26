@@ -1059,7 +1059,7 @@ defineExpose({ loadPanelItems })
               : 'pinned-row flex items-center gap-2.5 px-4 py-3 transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]',
             !isFolder(item) &&
               dragOverKey === getPanelItemKey(item) &&
-              'drag-over !border-[var(--z-accent)] !bg-[var(--z-accent-soft)]'
+              'drag-over border-[var(--z-accent)] bg-[var(--z-accent-soft)]'
           ]"
           @dragstart="
             !isFolder(item) || $event.target === $event.currentTarget
@@ -1111,7 +1111,7 @@ defineExpose({ loadPanelItems })
                     size="sm"
                     maxlength="20"
                     placeholder="输入文件夹名称"
-                    class="!h-[28px] !min-h-[28px] max-w-[240px]"
+                    class="max-w-[240px]"
                     input-class="folder-rename-input text-[13px] font-medium"
                     @keydown="handleRenameKeydown($event, item)"
                     @blur="confirmRenameFolder(item)"

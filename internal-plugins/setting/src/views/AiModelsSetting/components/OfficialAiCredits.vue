@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZButton } from '@ui'
+import { ZButton, ZSkeleton } from '@ui'
 import { useToast } from '@/components'
 import type { OfficialAiCheckinStatus, OfficialAiCreditAccount } from '@shared/aiProviderShared'
 import { computed, onMounted, ref } from 'vue'
@@ -26,11 +26,9 @@ function formatCreditAmount(value?: string): string {
 
 /**
  * 生成头部积分入口展示的余额文本。
- * @returns 加载状态或固定两位小数的积分余额
+ * @returns 固定保留两位小数的积分余额
  */
-const displayCreditBalance = computed(() =>
-  loadingCredits.value ? '加载中' : formatCreditAmount(credits.value?.balance)
-)
+const displayCreditBalance = computed(() => formatCreditAmount(credits.value?.balance))
 
 /**
  * 生成签到入口的紧凑展示文本。
@@ -146,9 +144,10 @@ async function performCheckin(): Promise<void> {
       aria-label="AI 积分余额"
     >
       <span>余额</span>
-      <span v-if="loadingCredits" class="text-[13px] font-semibold text-[var(--z-accent)]">
-        加载中
-      </span>
+      <template v-if="loadingCredits">
+        <span class="sr-only" role="status">正在加载积分余额</span>
+        <ZSkeleton rounded="sm" class="h-4 w-11" />
+      </template>
       <ZTooltip v-else content="使用 Z 币兑换">
         <ZButton
           variant="link"

@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-vue-next'
 import '@ui/styles/markdown.css'
 import {
   ZAccordion,
+  ZAlert,
   ZBadge,
   ZButton,
   ZCard,
@@ -178,12 +179,7 @@ function openReadmeLink(event: MouseEvent): void {
         <div v-if="readmeLoading" class="flex flex-col items-center justify-center px-5 py-10">
           <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
-        <div
-          v-else-if="readmeError"
-          class="flex flex-col items-center justify-center px-5 py-10 text-[13px] text-[var(--z-danger)]"
-        >
-          <span>{{ readmeError }}</span>
-        </div>
+        <ZAlert v-else-if="readmeError" tone="danger" :description="readmeError" />
         <ZCard v-else-if="readmeContent" padding="lg" :hoverable="false">
           <!-- eslint-disable vue/no-v-html -->
           <div
@@ -268,12 +264,7 @@ function openReadmeLink(event: MouseEvent): void {
         <div v-if="dataLoading" class="flex flex-col items-center justify-center px-5 py-10">
           <ZSpinner size="sm" label="加载中..." class="flex-col gap-2.5" />
         </div>
-        <div
-          v-else-if="dataError"
-          class="flex flex-col items-center justify-center px-5 py-10 text-[13px] text-[var(--z-danger)]"
-        >
-          <span>{{ dataError }}</span>
-        </div>
+        <ZAlert v-else-if="dataError" tone="danger" :description="dataError" />
         <div v-else-if="docKeys && docKeys.length > 0" class="flex flex-col gap-3">
           <div class="flex justify-end gap-2 px-0.5">
             <ZButton
@@ -359,18 +350,7 @@ function openReadmeLink(event: MouseEvent): void {
 
 <style scoped>
 .tab-panel {
-  animation: fadeIn 180ms ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  animation: z-fade-in 160ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

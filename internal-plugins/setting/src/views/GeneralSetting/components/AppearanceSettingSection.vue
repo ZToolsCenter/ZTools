@@ -807,15 +807,6 @@ html[data-material='acrylic'] .window-opacity-setting {
 }
 
 /* 仅在改动后展示紧凑无边框透明重置按钮，兼容窗口背景色 E2E 契约。 */
-@keyframes window-background-reset-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 .window-background-reset {
   width: 26px;
   height: 26px;
@@ -824,18 +815,18 @@ html[data-material='acrylic'] .window-opacity-setting {
   border-radius: 6px;
   background: transparent;
   color: var(--z-fg-secondary);
-  animation: window-background-reset-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: z-fade-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .window-background-reset:hover {
-  background: var(--z-control-hover);
+  background: var(--z-hover);
   color: var(--z-fg);
 }
 
 .window-background-reset:focus-visible {
   outline: none;
   border: 0;
-  background: var(--z-control-hover);
+  background: var(--z-hover);
   color: var(--z-fg);
   box-shadow:
     0 0 0 1px var(--z-accent),

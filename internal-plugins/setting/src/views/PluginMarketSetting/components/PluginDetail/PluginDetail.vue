@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZButton, ZCard, ZEmpty, ZSpinner, ZTextarea } from '@ui'
+import { ZAlert, ZButton, ZCard, ZEmpty, ZSpinner, ZTextarea } from '@ui'
 import commentLikeIcon from '@/assets/icons/comment-like.svg'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useToast } from '@/components'
@@ -429,14 +429,7 @@ function highlightComment(commentId: number): void {
         >
           <ZSpinner size="sm" label="正在加载评论..." class="flex-col gap-2.5" />
         </div>
-        <ZCard
-          v-else-if="commentsError"
-          padding="lg"
-          :hoverable="false"
-          class="text-center text-[13px] text-[var(--z-danger)]"
-        >
-          {{ commentsError }}
-        </ZCard>
+        <ZAlert v-else-if="commentsError" tone="danger" :description="commentsError" />
         <ZEmpty v-else-if="!comments.length" framed title="暂无评论" class="py-10" />
         <ZCard
           v-else
@@ -477,11 +470,10 @@ function highlightComment(commentId: number): void {
                   {{ formatTime(item.createdAt) }}
                 </time>
               </div>
-              <ZButton
+              <button
                 v-if="item.parentId"
-                variant="ghost"
-                class="my-1.5 !grid !h-auto w-full grid-cols-[22px_minmax(0,1fr)] items-start gap-2 !rounded-[8px] !border !border-solid !border-[var(--z-divider)] !bg-[var(--z-control)] !px-2.5 !py-2 text-left whitespace-normal hover:!border-[var(--z-control-border)] hover:!bg-[var(--z-control-hover)] active:enabled:!scale-100 active:enabled:!bg-[var(--z-control-active)]"
                 type="button"
+                class="my-1.5 grid w-full cursor-pointer grid-cols-[22px_minmax(0,1fr)] items-start gap-2 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2 text-left font-[inherit] whitespace-normal text-inherit outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-[var(--z-control-border)] hover:bg-[var(--z-control-hover)] active:bg-[var(--z-control-active)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
                 @click="focusParentComment(item.parentId)"
               >
                 <img
@@ -510,7 +502,7 @@ function highlightComment(commentId: number): void {
                     {{ displayCommentText(parentOf(item)?.content) }}
                   </p>
                 </div>
-              </ZButton>
+              </button>
               <div
                 class="break-words whitespace-pre-wrap text-[13px] leading-[1.6] text-[var(--z-fg)]"
               >
@@ -522,11 +514,10 @@ function highlightComment(commentId: number): void {
                   :wrap-trigger="likingId === item.id"
                 >
                   <ZButton
-                    variant="ghost"
+                    :variant="item.liked ? 'danger-ghost' : 'ghost'"
                     size="xs"
                     type="button"
                     class="min-w-[34px] gap-1"
-                    :class="item.liked && '!text-[var(--z-danger)]'"
                     :disabled="likingId === item.id"
                     :aria-label="item.liked ? '取消点赞' : '点赞'"
                     @click="toggleLike(item)"
@@ -588,18 +579,7 @@ function highlightComment(commentId: number): void {
 
 <style scoped>
 .tab-panel {
-  animation: fadeIn 160ms ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  animation: z-fade-in 160ms ease-out;
 }
 
 .comment-like-icon {

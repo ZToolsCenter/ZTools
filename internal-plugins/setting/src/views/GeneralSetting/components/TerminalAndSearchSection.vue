@@ -499,11 +499,7 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
         <div class="flex gap-1.5">
           <ZButton
             size="xs"
-            :class="
-              tabTargetCommand === 'AI助手/AI对话'
-                ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !text-[var(--z-fg)] !shadow-none'
-                : ''
-            "
+            :active="tabTargetCommand === 'AI助手/AI对话'"
             @click="applyTabTargetPreset('AI助手/AI对话')"
           >
             AI提问

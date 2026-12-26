@@ -227,17 +227,11 @@ const normalizedVirtualHeight = computed(() =>
 <style scoped>
 .z-json-viewer {
   --z-json-key: var(--z-fg);
-  --z-json-string: #047857;
-  --z-json-number: #0369a1;
-  --z-json-boolean: #b45309;
+  --z-json-string: var(--z-success);
+  --z-json-number: var(--z-info);
+  --z-json-boolean: var(--z-warning);
   --z-json-null: var(--z-purple);
   --z-json-punct: var(--z-fg-secondary);
-}
-
-.z-json-viewer.is-dark {
-  --z-json-string: #6ee7b7;
-  --z-json-number: #7dd3fc;
-  --z-json-boolean: #fcd34d;
 }
 
 .z-json-body :deep(.vjs-tree) {

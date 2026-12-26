@@ -8,13 +8,12 @@ import {
   ZIcon,
   ZPageShell,
   ZSettingGroup,
-  ZSwitch,
   type ZDropdownItem
 } from '@ui'
 import { Heart, MessageCircle, User } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useToast } from '@/components'
+import { HeaderServiceToggle, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
 import WeChatPaymentDialog from '@/components/common/WeChatPaymentDialog.vue'
 import { GITHUB_LATEST_RELEASE_URL, GITHUB_REPOSITORY_URL } from '@shared/updateSource'
@@ -188,40 +187,27 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
 <template>
   <ZPageShell title="关于" description="版本信息、自动更新与社区支持">
     <template #actions>
-      <div
-        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pl-3 shadow-[var(--z-card-shadow)]"
-        :class="showBetaUpdateOption ? 'pr-1.5' : 'pr-2.5'"
+      <HeaderServiceToggle
+        id="auto-check-update"
+        v-model="autoCheckUpdate"
+        label="自动检查更新"
+        @change="handleAutoCheckUpdateChange"
       >
-        <label
-          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
-          for="auto-check-update"
-        >
-          <span
-            class="size-1.5 rounded-full transition-colors duration-150"
-            :class="autoCheckUpdate ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
-          />
-          自动检查更新
-        </label>
-        <ZSwitch
-          id="auto-check-update"
-          v-model="autoCheckUpdate"
-          size="sm"
-          aria-label="自动检查更新"
-          @change="handleAutoCheckUpdateChange"
-        />
-        <ZTooltip v-if="showBetaUpdateOption" content="更新选项" wrap-trigger>
-          <ZDropdown
-            :items="updateOptionItems"
-            align="end"
-            :side-offset="8"
-            @select="handleUpdateOptionSelect"
-          >
-            <ZButton variant="icon" type="button" aria-label="更新选项">
-              <ZIcon name="more" :size="16" />
-            </ZButton>
-          </ZDropdown>
-        </ZTooltip>
-      </div>
+        <template v-if="showBetaUpdateOption" #trailing>
+          <ZTooltip content="更新选项" wrap-trigger>
+            <ZDropdown
+              :items="updateOptionItems"
+              align="end"
+              :side-offset="8"
+              @select="handleUpdateOptionSelect"
+            >
+              <ZButton variant="icon" type="button" aria-label="更新选项">
+                <ZIcon name="more" :size="16" />
+              </ZButton>
+            </ZDropdown>
+          </ZTooltip>
+        </template>
+      </HeaderServiceToggle>
     </template>
 
     <!-- 品牌与版本主卡片（L1） -->

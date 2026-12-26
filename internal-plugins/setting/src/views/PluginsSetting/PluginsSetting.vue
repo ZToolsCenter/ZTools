@@ -977,7 +977,11 @@ async function handleInstallFromNpm(data: {
               "
               @click="handleUpgradeAllPlugins"
             >
-              <ZIcon name="refresh" :size="13.5" :class="isUpgradingAll && 'animate-spin'" />
+              <ZIcon
+                name="refresh"
+                :size="13.5"
+                :class="isUpgradingAll && 'animate-spin motion-reduce:animate-none'"
+              />
               <span>
                 {{
                   isUpgradingAll
@@ -1009,7 +1013,7 @@ async function handleInstallFromNpm(data: {
                 <ZIcon
                   name="refresh"
                   :size="14"
-                  :class="isCheckingMarketUpdates && 'animate-spin'"
+                  :class="isCheckingMarketUpdates && 'animate-spin motion-reduce:animate-none'"
                 />
               </ZButton>
             </ZTooltip>
@@ -1046,12 +1050,6 @@ async function handleInstallFromNpm(data: {
               <ZIconBox v-else size="lg">
                 <ZIcon name="plugin" :size="18" />
               </ZIconBox>
-              <span
-                v-if="plugin.isDevelopment"
-                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
-              >
-                DEV
-              </span>
               <ZTooltip
                 v-if="plugin.hasUpdate"
                 :content="`有新版本 v${plugin.latestVersion}`"
@@ -1068,6 +1066,9 @@ async function handleInstallFromNpm(data: {
                 class="flex flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
               >
                 <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
+                <ZBadge v-if="plugin.isDevelopment" tone="warning" size="xs" shape="tag">
+                  DEV
+                </ZBadge>
                 <ZBadge class="plugin-version tabular-nums">v{{ plugin.version }}</ZBadge>
                 <ZBadge
                   v-if="plugin.hasUpdate && plugin.latestVersion"
@@ -1083,7 +1084,9 @@ async function handleInstallFromNpm(data: {
                 </ZTooltip>
                 <ZBadge v-if="isPluginDisabled(plugin.path)" tone="warning">已禁用</ZBadge>
                 <ZBadge v-if="isPluginRunning(plugin.path)" tone="success">
-                  <span class="status-dot size-1.5 rounded-full bg-[var(--z-success)]"></span>
+                  <span
+                    class="status-dot z-status-pulse size-1.5 rounded-full bg-[var(--z-success)]"
+                  ></span>
                   运行中
                 </ZBadge>
               </div>
@@ -1230,26 +1233,3 @@ async function handleInstallFromNpm(data: {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.status-dot {
-  animation: pulse-dot 2s infinite;
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .status-dot {
-    animation: none;
-  }
-}
-</style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ZAdaptiveIcon,
+  ZAlert,
   ZBadge,
   ZButton,
   ZCard,
@@ -327,14 +328,12 @@ onUnmounted(() => {
       </div>
 
       <template v-else>
-        <div
-          v-if="loadError"
-          role="alert"
-          class="flex items-center justify-between gap-3 rounded-[8px] border border-solid border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--z-danger)]"
-        >
-          <span>{{ loadError }}</span>
-          <ZButton size="xs" @click="load">重试</ZButton>
-        </div>
+        <ZAlert v-if="loadError" tone="danger" compact class="items-center">
+          <div class="flex items-center justify-between gap-3">
+            <span>{{ loadError }}</span>
+            <ZButton size="xs" class="shrink-0" @click="load">重试</ZButton>
+          </div>
+        </ZAlert>
 
         <ZCard
           padding="none"
@@ -386,18 +385,13 @@ onUnmounted(() => {
           </div>
         </ZCard>
 
-        <p
+        <ZAlert
           v-if="mergeNotice"
-          :role="mergeNotice.error ? 'alert' : 'status'"
-          class="merge-notice m-0 rounded-[8px] border border-solid px-3.5 py-2 text-[12.5px]"
-          :class="
-            mergeNotice.error
-              ? 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]'
-              : 'border-[var(--z-card-border)] bg-[var(--z-surface)] text-[var(--z-fg-secondary)]'
-          "
-        >
-          {{ mergeNotice.message }}
-        </p>
+          :tone="mergeNotice.error ? 'danger' : 'info'"
+          compact
+          class="merge-notice"
+          :description="mergeNotice.message"
+        />
 
         <ZEmpty
           v-if="!rows.length && !loadError"
@@ -426,10 +420,9 @@ onUnmounted(() => {
               class="shrink-0"
               @change="toggleRowSelection(row.name, $event)"
             />
-            <ZButton
-              variant="ghost"
+            <button
               type="button"
-              class="history-detail group !h-auto min-w-0 flex-1 !justify-start gap-3 self-stretch !rounded-[6px] !border-0 !bg-transparent !px-1 !py-0.5 text-left font-normal !whitespace-normal text-inherit hover:!bg-transparent focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
+              class="history-detail group inline-flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-3 self-stretch rounded-[6px] border-0 bg-transparent px-1 py-0.5 text-left font-[inherit] font-normal whitespace-normal text-inherit outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-not-allowed disabled:opacity-45"
               :disabled="!row.market"
               :aria-label="'查看' + row.title + '的市场详情'"
               @click="openMarketDetail(row)"
@@ -481,7 +474,7 @@ onUnmounted(() => {
                   {{ failures[row.name] }}
                 </span>
               </span>
-            </ZButton>
+            </button>
             <MarketPluginActionButton
               :installed="!!row.path"
               :unavailable="!row.market"

@@ -102,6 +102,7 @@ const emit = defineEmits<{ (e: 'back'): void }>()
     flex-direction: column;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    scroll-padding-block: 16px;
   }
 
   .editor-form {

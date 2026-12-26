@@ -122,7 +122,8 @@
                 <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
-                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                  shape="tag"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                 >
                   DEV
                 </ZBadge>
@@ -223,7 +224,8 @@
               <ZBadge
                 v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
                 size="xs"
-                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                shape="tag"
+                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
               >
                 DEV
               </ZBadge>
@@ -348,7 +350,8 @@
                 <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
-                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                  shape="tag"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                 >
                   DEV
                 </ZBadge>
@@ -450,7 +453,8 @@
                   <ZBadge
                     v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
                     size="xs"
-                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                    shape="tag"
+                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                   >
                     DEV
                   </ZBadge>

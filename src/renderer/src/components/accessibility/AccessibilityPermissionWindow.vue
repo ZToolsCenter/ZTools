@@ -47,7 +47,11 @@
         :description="statusMessage"
       >
         <template #icon>
-          <span class="status-dot size-2 shrink-0 rounded-full" aria-hidden="true"></span>
+          <span
+            class="status-dot size-2 shrink-0 rounded-full"
+            :class="{ 'z-status-pulse': statusExtraClass === 'checking' }"
+            aria-hidden="true"
+          ></span>
         </template>
       </ZAlert>
     </main>
@@ -283,7 +287,6 @@ onBeforeUnmount(() => {
 
 .permission-status.checking .status-dot {
   background: var(--z-accent);
-  animation: status-pulse 1.1s ease-in-out infinite;
 }
 
 .permission-status.success .status-dot {
@@ -292,17 +295,5 @@ onBeforeUnmount(() => {
 
 .permission-status.error .status-dot {
   background: var(--z-danger);
-}
-
-@keyframes status-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .permission-status.checking .status-dot {
-    animation: none;
-  }
 }
 </style>

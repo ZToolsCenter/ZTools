@@ -300,8 +300,9 @@ async function handleIgnoreHotkeysOnFullscreenChange(): Promise<void> {
         >
           {{ app.label || app.app }}
           <ZButton
-            variant="ghost"
-            class="!size-[18px] !min-w-0 !rounded-[4px] !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+            variant="danger-icon"
+            size="icon-xs"
+            class="rounded-[4px]"
             :aria-label="`移除 ${app.label || app.app}`"
             @click="handleRemoveWakeupBlacklistApp(index)"
           >

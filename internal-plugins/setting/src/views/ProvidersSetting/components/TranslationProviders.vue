@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ZAlert,
   ZBadge,
   ZButton,
   ZCard,
@@ -185,11 +186,8 @@ onMounted(() => {
           @change="handleBergamotToggle"
         />
       </ZSettingRow>
-      <div
-        v-if="engineStatus === 'error' && engineError"
-        class="bg-[var(--z-danger-soft)] px-4 py-2.5 text-[12px] leading-relaxed text-[var(--z-danger)]"
-      >
-        {{ engineError }}
+      <div v-if="engineStatus === 'error' && engineError" class="px-4 py-3">
+        <ZAlert tone="danger" compact :description="engineError" />
       </div>
     </ZSettingGroup>
 

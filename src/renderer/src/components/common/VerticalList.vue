@@ -8,7 +8,7 @@
     <template v-for="virtualRow in virtualRows" :key="String(virtualRow.key)">
       <div
         v-if="apps[virtualRow.index]"
-        class="list-item absolute top-0 left-0 box-border flex! h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
+        class="list-item absolute top-0 left-0 box-border flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
         :style="{ transform: `translateY(${virtualRow.start}px)` }"
         :class="{ selected: virtualRow.index === selectedIndex }"
         @click="$emit('select', apps[virtualRow.index])"
@@ -29,7 +29,7 @@
               apps[virtualRow.index].pluginName &&
               isDevelopmentPluginName(apps[virtualRow.index].pluginName!)
             "
-            class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
+            class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
             >DEV</span
           >
         </div>

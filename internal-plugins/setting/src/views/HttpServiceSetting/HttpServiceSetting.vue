@@ -9,12 +9,11 @@ import {
   ZNumberInput,
   ZPageShell,
   ZSettingGroup,
-  ZSettingRow,
-  ZSwitch
+  ZSettingRow
 } from '@ui'
 import { Globe } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
-import { useToast } from '@/components'
+import { HeaderServiceToggle, useToast } from '@/components'
 
 const { success, error, warning, confirm } = useToast()
 const { copy } = useClipboardCopy()
@@ -237,33 +236,13 @@ onMounted(() => {
 <template>
   <ZPageShell title="HTTP 服务" description="提供本地 HTTP API 供外部调用">
     <template #actions>
-      <div
-        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
-      >
-        <label
-          for="http-service-toggle"
-          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
-        >
-          <span
-            class="size-1.5 rounded-full transition-colors duration-150"
-            :class="
-              enabled && running
-                ? 'bg-[var(--z-success)]'
-                : enabled
-                  ? 'bg-[var(--z-warning)]'
-                  : 'bg-[var(--z-fg-muted)]'
-            "
-          />
-          HTTP 服务
-        </label>
-        <ZSwitch
-          id="http-service-toggle"
-          v-model="enabled"
-          size="sm"
-          aria-label="HTTP 服务"
-          @change="handleToggle"
-        />
-      </div>
+      <HeaderServiceToggle
+        id="http-service-toggle"
+        v-model="enabled"
+        label="HTTP 服务"
+        :status-tone="enabled && running ? 'success' : enabled ? 'warning' : 'idle'"
+        @change="handleToggle"
+      />
     </template>
 
     <template v-if="enabled">

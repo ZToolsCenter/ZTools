@@ -6,6 +6,7 @@ import {
   ZCard,
   ZEmpty,
   ZIcon,
+  ZIconBox,
   ZInput,
   ZPageShell,
   ZSpinner,
@@ -344,11 +345,7 @@ onMounted(() => {
       v-if="isDragging"
       class="pointer-events-none absolute inset-3 z-[1000] flex flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed border-[var(--z-accent)] bg-[var(--z-accent-soft)] backdrop-blur-md"
     >
-      <ZIcon
-        name="upload"
-        :size="48"
-        class="text-[var(--z-accent)] animate-bounce motion-reduce:animate-none"
-      />
+      <ZIcon name="upload" :size="48" class="text-[var(--z-accent)]" />
       <div class="text-[16px] font-semibold text-[var(--z-accent)]">释放以添加文件</div>
     </div>
 
@@ -412,14 +409,11 @@ onMounted(() => {
               alt="文件图标"
               draggable="false"
             />
-            <div
-              v-else
-              class="flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-            >
+            <ZIconBox v-else size="md">
               <ZIcon v-if="shortcut.type === 'folder'" name="folder" :size="18" />
               <ZIcon v-else-if="shortcut.type === 'file'" name="file" :size="18" />
               <Zap v-else class="size-[18px]" :stroke-width="1.75" />
-            </div>
+            </ZIconBox>
 
             <div class="min-w-0 flex-1">
               <!-- 编辑别名模式 -->
@@ -453,7 +447,6 @@ onMounted(() => {
               <ZTooltip :content="shortcut.alias ? '修改别名' : '设置别名'">
                 <ZButton
                   variant="icon"
-                  class="hover:enabled:text-[var(--z-accent)]"
                   :aria-label="shortcut.alias ? '修改别名' : '设置别名'"
                   @click.stop="startEdit(shortcut)"
                 >
@@ -461,12 +454,7 @@ onMounted(() => {
                 </ZButton>
               </ZTooltip>
               <ZTooltip content="打开">
-                <ZButton
-                  variant="icon"
-                  class="hover:enabled:text-[var(--z-accent)]"
-                  aria-label="打开"
-                  @click.stop="handleOpen(shortcut)"
-                >
+                <ZButton variant="icon" aria-label="打开" @click.stop="handleOpen(shortcut)">
                   <ZIcon name="external-link" :size="14" />
                 </ZButton>
               </ZTooltip>

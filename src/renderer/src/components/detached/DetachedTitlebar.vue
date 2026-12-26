@@ -54,7 +54,7 @@
           ref="searchInputRef"
           v-model="searchQuery"
           type="text"
-          class="search-input h-[35px] w-full rounded-[6px] border border-solid border-control-border bg-control px-2.5 text-[14px] text-fg shadow-control placeholder:text-fg-placeholder outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-border-strong hover:bg-control-hover focus:border-accent focus:bg-control focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
+          class="search-input h-9 w-full rounded-[6px] border border-solid border-control-border bg-control px-2.5 text-[14px] text-fg shadow-control placeholder:text-fg-placeholder outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-border-strong hover:bg-control-hover focus:border-accent focus:bg-control focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
           placeholder="搜索..."
           @input="handleSearchInput"
           @keydown="handleKeydown"
@@ -221,6 +221,7 @@ import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import { CommonKeyboardModifier, readModifiers } from '@renderer/utils/convertKeyboardEvent'
 import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
 import type { AiRequestStatus, AiRequestStatusChange } from '@shared/aiRequestStatus'
+import '../../assets/aiRequestIndicator.css'
 
 const platform = ref<'darwin' | 'win32' | 'linux'>('darwin')
 const pluginName = ref('Plugin')
@@ -827,127 +828,13 @@ function sendKeyToPlugin(key: string, modifiers: CommonKeyboardModifier[] = []):
   height: 30px;
 }
 
+.logo-container {
+  --ai-indicator-font-size: 11px;
+}
+
 /* AI 调用期间将插件图标裁成圆形，避免圆形状态层外露出矩形四角。 */
 .logo-container.ai-active .plugin-logo {
   border-radius: 50%;
-}
-
-/* AI 动画层 */
-.ai-animation-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* AI 蒙版层 */
-.ai-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  z-index: 1;
-}
-
-/* AI 文字 */
-.ai-text {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--z-accent);
-  z-index: 3;
-  letter-spacing: 0.5px;
-}
-
-/* 发送状态：从小到大扩散 */
-.ai-ripple-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: inline-block;
-  z-index: 2;
-}
-
-.ai-ripple-container::after,
-.ai-ripple-container::before {
-  content: '';
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 2px solid var(--z-accent);
-  position: absolute;
-  left: 0;
-  top: 0;
-  animation: animloader-sending 2s linear infinite;
-  animation-fill-mode: backwards;
-}
-
-.ai-ripple-container::after {
-  animation-delay: 1s;
-}
-
-@keyframes animloader-sending {
-  0% {
-    transform: scale(0);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-/* 接收状态：从大到小收缩 */
-.ai-pulse-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: inline-block;
-  z-index: 2;
-}
-
-.ai-pulse-container::after,
-.ai-pulse-container::before {
-  content: '';
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 2px solid var(--z-accent);
-  position: absolute;
-  left: 0;
-  top: 0;
-  animation: animloader-receiving 2s linear infinite;
-  animation-fill-mode: backwards;
-}
-
-.ai-pulse-container::after {
-  animation-delay: 1s;
-}
-
-@keyframes animloader-receiving {
-  0% {
-    transform: scale(1);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(0);
-    opacity: 1;
-  }
 }
 
 /* 插件升级内联控件 */
@@ -1036,19 +923,6 @@ function sendKeyToPlugin(key: string, modifiers: CommonKeyboardModifier[] = []):
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-ripple-container::before,
-  .ai-pulse-container::before {
-    animation: none;
-    transform: scale(1);
-    opacity: 0.75;
-  }
-
-  .ai-ripple-container::after,
-  .ai-pulse-container::after {
-    animation: none;
-    display: none;
-  }
-
   .plugin-upgrade-slot,
   .plugin-upgrade-control,
   .plugin-upgrade-actions {

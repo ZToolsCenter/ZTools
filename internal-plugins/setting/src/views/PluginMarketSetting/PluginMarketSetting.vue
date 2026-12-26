@@ -590,7 +590,7 @@ onMounted(() => {
                 <ZSkeleton
                   :rounded="group === 'categories' ? 'md' : 'lg'"
                   class="skeleton-icon aspect-square shrink-0"
-                  :class="group === 'categories' ? 'w-9' : 'w-11 !rounded-[10px]'"
+                  :class="group === 'categories' ? 'w-9' : 'w-11 rounded-[10px]'"
                 />
                 <div class="grid flex-1 gap-[7px]">
                   <ZSkeleton rounded="sm" class="h-3 w-[60%]" />
@@ -599,7 +599,7 @@ onMounted(() => {
                 <ZSkeleton
                   v-if="group === 'plugins'"
                   rounded="md"
-                  class="h-[22px] w-8 !rounded-[6px]"
+                  class="h-[22px] w-8 rounded-[6px]"
                 />
               </ZCard>
             </div>
@@ -642,16 +642,15 @@ onMounted(() => {
                   v-if="(section.items?.length || 0) > 0"
                   class="banner-stage bg-[var(--z-surface)]"
                 >
-                  <ZButton
+                  <button
                     v-for="(item, idx) in section.items"
                     :key="`${section.key}-${idx}-${item.image}`"
-                    variant="ghost"
-                    class="banner-item !rounded-none !border-0 !p-0 leading-[normal] font-[inherit] whitespace-normal hover:enabled:!bg-transparent active:enabled:!scale-100 active:enabled:!bg-transparent focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
+                    type="button"
+                    class="banner-item appearance-none rounded-none border-0 p-0 outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
                     :class="{
                       active: idx === getBannerActiveIndex(section),
                       clickable: !!item.url
                     }"
-                    type="button"
                     :aria-hidden="idx !== getBannerActiveIndex(section)"
                     :tabindex="idx === getBannerActiveIndex(section) ? 0 : -1"
                     @click="handleBannerClick(item)"
@@ -663,16 +662,15 @@ onMounted(() => {
                       class="block size-full rounded-[11px] object-cover"
                       draggable="false"
                     />
-                  </ZButton>
+                  </button>
                 </div>
                 <div v-if="(section.items?.length || 0) > 1" class="banner-dots">
-                  <ZButton
+                  <button
                     v-for="(_, idx) in section.items"
                     :key="idx"
-                    variant="ghost"
-                    class="banner-dot !border-0 leading-[normal] font-[inherit] whitespace-normal"
-                    :class="{ active: idx === getBannerActiveIndex(section) }"
                     type="button"
+                    class="banner-dot appearance-none border-0 outline-none focus-ring:shadow-[0_0_0_2px_var(--z-accent)]"
+                    :class="{ active: idx === getBannerActiveIndex(section) }"
                     :aria-label="`切换到第 ${idx + 1} 张 Banner`"
                     @click.stop="setBannerActiveIndex(section, idx)"
                   />

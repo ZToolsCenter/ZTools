@@ -15,7 +15,7 @@
           />
           <span
             v-if="pluginName && isDevelopmentPluginName(pluginName)"
-            class="section-dev-badge absolute -right-2 -bottom-1.5 inline-flex min-w-[18px] items-center justify-center rounded-[999px] border border-solid border-(--z-canvas) bg-(--z-success-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
+            class="section-dev-badge absolute -right-2 -bottom-1.5 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
             >DEV</span
           >
         </div>
@@ -31,7 +31,7 @@
       <div
         v-for="(item, index) in items"
         :key="index"
-        class="push-item list-item flex! cursor-pointer items-center gap-2.5 rounded-[6px] px-3 py-[5px] select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
+        class="push-item list-item flex cursor-pointer items-center gap-2.5 rounded-[6px] px-3 py-[5px] select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
         :class="{ selected: index === selectedIndex }"
         @click="$emit('select', item, index)"
       >

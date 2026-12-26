@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChartLine, SquareCheckBig, User } from 'lucide-vue-next'
-import { ZBadge, ZButton, ZCard, ZIcon, ZProgressCircleButton, ZSeparator, ZTooltip } from '@ui'
+import {
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZIcon,
+  ZIconBox,
+  ZProgressCircleButton,
+  ZSeparator,
+  ZTooltip
+} from '@ui'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
 import type { PluginDownloadState, PluginItem } from './types'
 
@@ -117,12 +126,9 @@ function openRepository(): void {
             draggable="false"
             @error="iconError = true"
           />
-          <div
-            v-else
-            class="flex size-16 shrink-0 items-center justify-center rounded-[12px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-          >
+          <ZIconBox v-else class="size-16 rounded-[12px]">
             <ZIcon name="plugin" :size="28" />
-          </div>
+          </ZIconBox>
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-2">
               <span
@@ -162,7 +168,7 @@ function openRepository(): void {
           <ZTooltip v-if="repositoryUrl" content="查看插件仓库" side="bottom">
             <ZButton
               variant="icon"
-              class="!size-9 !rounded-full"
+              class="size-9 rounded-full"
               aria-label="查看插件仓库"
               @click="openRepository"
             >

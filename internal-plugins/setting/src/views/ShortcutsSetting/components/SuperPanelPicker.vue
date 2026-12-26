@@ -303,17 +303,13 @@ onMounted(() => {
   <CommandEditorLayout title="添加面板内容" @back="emit('back')">
     <div class="flex flex-col gap-3">
       <!-- 放置位置选择区块 -->
-      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
         <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">放置位置</span>
         <div class="flex flex-wrap gap-1.5">
           <ZButton
             size="sm"
             type="button"
-            :class="
-              !targetContainerKey
-                ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
-                : ''
-            "
+            :active="!targetContainerKey"
             @click="targetContainerKey = null"
           >
             顶层
@@ -323,11 +319,7 @@ onMounted(() => {
             :key="folder.value"
             size="sm"
             type="button"
-            :class="
-              targetContainerKey === folder.value
-                ? '!border-[var(--z-selection-border)] !bg-[var(--z-selection-bg)] !font-semibold !text-[var(--z-fg)] !shadow-none'
-                : ''
-            "
+            :active="targetContainerKey === folder.value"
             @click="targetContainerKey = folder.value"
           >
             {{ folder.label }}
@@ -339,7 +331,7 @@ onMounted(() => {
       </ZCard>
 
       <!-- 待添加指令摘要区块 -->
-      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">待添加指令</span>
           <ZIcon

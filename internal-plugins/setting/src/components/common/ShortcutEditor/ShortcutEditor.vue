@@ -13,7 +13,7 @@
   >
     <div class="flex flex-col gap-3">
       <!-- 快捷键录制区块 -->
-      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
         <div class="flex items-center justify-between gap-2">
           <label class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">触发快捷键</label>
           <ZBadge v-if="recordedShortcut" tone="success">已录制</ZBadge>
@@ -22,7 +22,8 @@
         <HotkeyInput
           v-model="recordedShortcut"
           :platform="platform"
-          class="w-full !h-[38px] !min-h-[38px] !rounded-[8px] !text-[13.5px]"
+          size="lg"
+          class="w-full"
           placeholder="点击录制快捷键"
         />
         <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
@@ -35,7 +36,7 @@
       </ZCard>
 
       <!-- 目标指令摘要区块 -->
-      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">触发目标</span>
           <ZIcon

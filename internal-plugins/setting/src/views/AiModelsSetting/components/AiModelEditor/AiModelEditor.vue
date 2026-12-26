@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import {
+  ZAlert,
   ZBadge,
   ZButton,
   ZCheckbox,
+  ZEmpty,
   ZIcon,
   ZInput,
   ZNumberInput,
@@ -670,9 +672,9 @@ function handleSave(): void {
                   />
                   <ZTooltip :content="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'">
                     <ZButton
-                      variant="ghost"
+                      variant="icon"
                       type="button"
-                      class="!absolute right-1 !size-7 !bg-transparent !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-control-hover)] hover:text-[var(--z-fg)]"
+                      class="absolute right-1"
                       :aria-label="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'"
                       @click="showPassword = !showPassword"
                     >
@@ -705,18 +707,17 @@ function handleSave(): void {
                   :disabled="fetching"
                   @click="fetchModels"
                 >
-                  <ZIcon name="refresh" :size="14" :class="{ spinning: fetching }" />
+                  <ZIcon
+                    name="refresh"
+                    :size="14"
+                    :class="fetching && 'animate-spin motion-reduce:animate-none'"
+                  />
                   <span>{{ fetching ? '获取中...' : '从 API 获取模型' }}</span>
                 </ZButton>
               </ZTooltip>
             </div>
 
-            <div
-              v-if="fetchError"
-              class="rounded-[8px] border border-solid border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] px-3 py-2 text-[12px] text-[var(--z-danger)]"
-            >
-              {{ fetchError }}
-            </div>
+            <ZAlert v-if="fetchError" tone="danger" compact :description="fetchError" />
 
             <div class="model-tools grid gap-2.5">
               <ZInput
@@ -993,18 +994,17 @@ function handleSave(): void {
                   </fieldset>
                 </template>
               </div>
-              <div
+              <ZEmpty
                 v-if="selectedModelIds.size === 0"
-                class="flex min-h-[118px] items-center justify-center text-[13px] text-[var(--z-fg-secondary)]"
-              >
-                暂未添加模型
-              </div>
-              <div
+                compact
+                title="暂未添加模型"
+                description="从 API 获取或手动输入模型 ID 添加"
+              />
+              <ZEmpty
                 v-else-if="filteredSelectedModelIds.length === 0"
-                class="flex min-h-[118px] items-center justify-center text-[13px] text-[var(--z-fg-secondary)]"
-              >
-                没有匹配模型
-              </div>
+                compact
+                title="没有匹配模型"
+              />
             </div>
           </section>
         </div>
@@ -1067,18 +1067,18 @@ function handleSave(): void {
             <span class="break-all font-mono">{{ model.id }}</span>
             <ZBadge v-if="selectedModelIds.has(model.id)" tone="neutral">已添加</ZBadge>
           </div>
-          <div
+          <ZEmpty
             v-if="fetchedModels.length === 0"
-            class="flex min-h-[218px] items-center justify-center text-[13px] text-[var(--z-fg-secondary)]"
-          >
-            供应商未返回模型
-          </div>
-          <div
+            compact
+            title="供应商未返回模型"
+            class="min-h-[218px]"
+          />
+          <ZEmpty
             v-else-if="filteredRemoteModels.length === 0"
-            class="flex min-h-[218px] items-center justify-center text-[13px] text-[var(--z-fg-secondary)]"
-          >
-            没有匹配模型
-          </div>
+            compact
+            title="没有匹配模型"
+            class="min-h-[218px]"
+          />
         </div>
       </div>
 
@@ -1124,16 +1124,6 @@ function handleSave(): void {
 
 .reasoning-efforts-field {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.spinning {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @media (max-width: 700px) {

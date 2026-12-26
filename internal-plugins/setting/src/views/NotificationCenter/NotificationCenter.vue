@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import {
+  ZAlert,
   ZBadge,
   ZButton,
   ZCard,
@@ -292,7 +293,8 @@ function formatDetailTime(value: number): string {
           framed
           :icon="AlertCircle"
           :title="error"
-          class="min-h-[300px] flex-1 text-[var(--z-danger)]"
+          title-class="text-[var(--z-danger)]"
+          class="min-h-[300px] flex-1"
         >
           <ZButton size="sm" @click="loadNotifications(activeFilter)">重试</ZButton>
         </ZEmpty>
@@ -311,6 +313,7 @@ function formatDetailTime(value: number): string {
         />
 
         <div v-else class="flex flex-col gap-2">
+          <ZAlert v-if="error" tone="danger" compact :description="error" />
           <ZCard
             v-for="item in items"
             :key="item.id"
@@ -390,7 +393,7 @@ function formatDetailTime(value: number): string {
         @back="closeAnnouncement"
       >
         <article class="mx-auto w-full max-w-[760px] px-5 py-4">
-          <ZCard :hoverable="false" padding="lg" class="flex flex-col gap-4 p-5">
+          <ZCard :hoverable="false" padding="lg" class="flex flex-col gap-4">
             <header
               class="flex items-start gap-4 border-b border-solid border-[var(--z-divider)] pb-5"
             >

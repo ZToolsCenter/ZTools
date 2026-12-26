@@ -7,6 +7,7 @@ import {
   ZConfirmDialog,
   ZEmpty,
   ZIcon,
+  ZIconBox,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -230,12 +231,9 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
           draggable="false"
           @error="logoError = true"
         />
-        <div
-          v-else
-          class="flex size-16 shrink-0 items-center justify-center rounded-[12px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-        >
+        <ZIconBox v-else class="size-16 rounded-[12px]">
           <ZIcon name="plugin" :size="28" />
-        </div>
+        </ZIconBox>
         <div class="min-w-0 flex-1">
           <h2 class="m-0 truncate text-[18px] font-semibold tracking-[-0.015em] text-[var(--z-fg)]">
             {{ pluginInfo.title || pluginInfo.name }}

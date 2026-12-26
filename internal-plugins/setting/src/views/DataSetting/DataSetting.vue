@@ -6,6 +6,7 @@ import {
   ZCard,
   ZEmpty,
   ZIcon,
+  ZIconBox,
   ZJsonViewer,
   ZPageShell,
   ZProgressCircleButton,
@@ -496,15 +497,16 @@ onUnmounted(() => {
             class="flex items-center gap-3.5 px-4 py-3"
             @click="viewPluginDocs(pluginData)"
           >
-            <!-- 图标区域（含 DEV 角标） -->
+            <!-- 图标区域 -->
             <div class="relative size-10 shrink-0">
               <!-- 主程序特殊图标 -->
-              <div
+              <ZIconBox
                 v-if="pluginData.pluginName === 'ZTOOLS'"
-                class="flex size-10 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-selection-bg)] text-[var(--z-accent)]"
+                size="lg"
+                class="bg-[var(--z-selection-bg)] text-[var(--z-accent)]"
               >
                 <ZIcon name="database" :size="20" />
-              </div>
+              </ZIconBox>
               <!-- 插件图标 -->
               <ZAdaptiveIcon
                 v-else-if="getPluginLogo(pluginData)"
@@ -513,18 +515,9 @@ onUnmounted(() => {
                 alt="插件图标"
                 draggable="false"
               />
-              <div
-                v-else
-                class="flex size-10 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-              >
+              <ZIconBox v-else size="lg">
                 <ZIcon name="plugin" :size="20" />
-              </div>
-              <span
-                v-if="pluginData.isDevelopment"
-                class="absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-full border border-solid border-[var(--z-surface)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
-              >
-                DEV
-              </span>
+              </ZIconBox>
             </div>
 
             <div class="min-w-0 flex-1">
@@ -535,6 +528,9 @@ onUnmounted(() => {
                 <span class="truncate">{{ getDisplayName(pluginData) }}</span>
                 <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
                 <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
+                <ZBadge v-if="pluginData.isDevelopment" tone="warning" size="xs" shape="tag">
+                  DEV
+                </ZBadge>
               </h3>
               <span class="mt-0.5 block text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                 {{ pluginData.docCount }} 个文档 / {{ pluginData.attachmentCount }} 个附件
@@ -624,7 +620,6 @@ onUnmounted(() => {
                   <ZTooltip content="导出文档" side="top">
                     <ZButton
                       variant="icon"
-                      class="hover:enabled:text-[var(--z-accent)]"
                       aria-label="导出文档"
                       @click.stop="exportDocContent(docItem)"
                     >

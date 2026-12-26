@@ -4,6 +4,7 @@ import {
   ZBadge,
   ZButton,
   ZCard,
+  ZIcon,
   ZInput,
   ZPageShell,
   ZSettingGroup,
@@ -466,8 +467,8 @@ function formatBytes(value?: number): string {
         </ZSettingGroup>
 
         <div class="flex items-center justify-between gap-3">
-          <ZSkeleton rounded="md" class="h-8 w-24 !rounded-[6px]" />
-          <ZSkeleton rounded="md" class="h-8 w-24 !rounded-[6px]" />
+          <ZSkeleton rounded="md" class="h-8 w-24 rounded-[6px]" />
+          <ZSkeleton rounded="md" class="h-8 w-24 rounded-[6px]" />
         </div>
       </div>
     </div>
@@ -484,7 +485,7 @@ function formatBytes(value?: number): string {
       <ZButton
         variant="ghost"
         type="button"
-        class="group !h-auto shrink-0 flex-col gap-1.5 !rounded-[8px] !p-1 text-[12px] text-[var(--z-accent)] hover:!bg-[var(--z-surface-hover)] hover:!text-[var(--z-accent)]"
+        class="group h-auto shrink-0 flex-col gap-1.5 rounded-[8px] p-1 text-[12px] text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
         @click="changeAvatar"
       >
         <img
@@ -545,12 +546,13 @@ function formatBytes(value?: number): string {
             content="用途：兑换官方 AI 积分，开通或续费官方数据同步。获取：完成「免费领币」的每日任务，或使用微信支付充值。"
           >
             <ZButton
-              variant="ghost"
+              variant="icon"
+              size="icon-xs"
               type="button"
-              class="!size-4 !min-w-0 cursor-help !rounded-full !border !border-solid !border-[var(--z-fg-muted)] !p-0 text-[10px] leading-none font-semibold text-[var(--z-fg-secondary)] hover:!border-[var(--z-border-strong)] hover:!bg-transparent hover:!text-[var(--z-fg)]"
+              class="rounded-full cursor-help"
               aria-label="了解 Z 币"
             >
-              ?
+              <ZIcon name="help-circle" :size="14" :stroke-width="1.9" />
             </ZButton>
           </ZTooltip>
         </template>

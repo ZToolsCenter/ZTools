@@ -244,17 +244,7 @@
       >
         <!-- 插件模式下显示操作提示图标 -->
         <div v-if="windowStore.currentPlugin" class="action-indicator">
-          <svg
-            width="4"
-            height="18"
-            viewBox="0 0 4 18"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <circle cx="2" cy="2" r="2" fill="currentColor" opacity="0.7" />
-            <circle cx="2" cy="9" r="2" fill="currentColor" opacity="0.7" />
-            <circle cx="2" cy="16" r="2" fill="currentColor" opacity="0.7" />
-          </svg>
+          <ZIcon name="more-vertical" :size="16" class="-mx-1" />
         </div>
         <!-- 头像容器（包含头像、动画层、加载动画）-->
         <div class="avatar-container relative flex size-[38px] items-center justify-center">
@@ -305,6 +295,7 @@ import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import { resolveMainWindowHeaderHeight } from '@shared/mainWindowLayout'
 import type { NavDirectionKey } from '@renderer/utils/convertKeyboardEvent'
 import { DEFAULT_AVATAR, useWindowStore } from '../../stores/windowStore'
+import '../../assets/aiRequestIndicator.css'
 import UpdateIcon from './UpdateIcon.vue'
 import { useSearchBoxKeyboardIme } from './composables/useSearchBoxKeyboardIme'
 import { useSearchBoxMenusAndWindow } from './composables/useSearchBoxMenusAndWindow'
@@ -571,16 +562,7 @@ defineExpose({
   background: var(--z-dialog-overlay);
   z-index: 1000;
   pointer-events: none;
-  animation: fadeIn 0.15s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  animation: z-fade-in 150ms ease-out;
 }
 
 .measure-text {
@@ -841,140 +823,9 @@ defineExpose({
   opacity: 1;
 }
 
-/* AI 动画层 */
-.ai-animation-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* AI 蒙版层 */
-.ai-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  z-index: 1;
-}
-
-/* AI 文字 */
-.ai-text {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--z-accent);
-  z-index: 3;
-  letter-spacing: 0.5px;
-}
-
-/* 发送状态：从小到大扩散 */
-.ai-ripple-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: inline-block;
-  z-index: 2;
-}
-
-.ai-ripple-container::after,
-.ai-ripple-container::before {
-  content: '';
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 2px solid var(--z-accent);
-  position: absolute;
-  left: 0;
-  top: 0;
-  animation: animloader-sending 2s linear infinite;
-  animation-fill-mode: backwards;
-}
-
-.ai-ripple-container::after {
-  animation-delay: 1s;
-}
-
-@keyframes animloader-sending {
-  0% {
-    transform: scale(0);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-/* 接收状态：从大到小收缩 */
-.ai-pulse-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: inline-block;
-  z-index: 2;
-}
-
-.ai-pulse-container::after,
-.ai-pulse-container::before {
-  content: '';
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 2px solid var(--z-accent);
-  position: absolute;
-  left: 0;
-  top: 0;
-  animation: animloader-receiving 2s linear infinite;
-  animation-fill-mode: backwards;
-}
-
-.ai-pulse-container::after {
-  animation-delay: 1s;
-}
-
-@keyframes animloader-receiving {
-  0% {
-    transform: scale(1);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(0);
-    opacity: 1;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .drag-overlay {
     animation: none;
-  }
-
-  .ai-ripple-container::before,
-  .ai-pulse-container::before {
-    animation: none;
-    transform: scale(1);
-    opacity: 0.75;
-  }
-
-  .ai-ripple-container::after,
-  .ai-pulse-container::after {
-    animation: none;
-    display: none;
   }
 
   .search-btn,

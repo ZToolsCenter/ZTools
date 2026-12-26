@@ -44,13 +44,13 @@ defineEmits<{ open: []; download: [] }>()
 </template>
 
 <style scoped>
-/* 图标按钮颜色样式 */
+/* 图标按钮颜色样式（无边框控件统一采用 --z-hover 极性） */
 .open-btn {
   color: var(--z-accent);
 }
 
 .open-btn:hover:not(:disabled) {
-  background: var(--z-control-hover);
+  background: var(--z-hover);
 }
 
 .download-btn {
@@ -58,6 +58,6 @@ defineEmits<{ open: []; download: [] }>()
 }
 
 .download-btn:hover:not(:disabled) {
-  background: var(--z-control-hover);
+  background: var(--z-hover);
 }
 </style>

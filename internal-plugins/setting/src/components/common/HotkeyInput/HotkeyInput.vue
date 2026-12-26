@@ -8,7 +8,9 @@
     :class="[
       size === 'sm'
         ? 'h-[28px] min-h-[28px] px-2.5 text-[12px]'
-        : 'h-[32px] min-h-[32px] px-3 text-[12.5px]',
+        : size === 'lg'
+          ? 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]'
+          : 'h-[32px] min-h-[32px] px-3 text-[12.5px]',
       disabled
         ? 'cursor-not-allowed opacity-45 border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)]'
         : isRecording
@@ -21,7 +23,7 @@
     <span
       v-if="isRecording"
       aria-hidden="true"
-      class="size-1.5 shrink-0 rounded-full bg-[var(--z-accent)] animate-pulse motion-reduce:animate-none"
+      class="z-status-pulse size-1.5 shrink-0 rounded-full bg-[var(--z-accent)]"
     />
     <span
       :class="[
@@ -48,7 +50,7 @@ interface Props {
   modelValue: string
   placeholder?: string
   platform?: 'darwin' | 'win32' | 'linux'
-  size?: 'sm' | 'md'
+  size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
 }
 
