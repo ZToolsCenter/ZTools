@@ -4,26 +4,27 @@
     tabindex="0"
     @keydown="handleKeydown"
   >
-    <!-- 顶栏：可拖拽窗口区域，左侧为圆角品牌 Logo 基座与标题 -->
+    <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无白圈品牌圆形图标与标题，右侧为阶段徽标 -->
     <header
-      class="header window-drag-region flex shrink-0 items-center gap-3.5 px-5 pt-4 pb-3.5 [-webkit-app-region:drag]"
+      class="header window-drag-region flex h-[44px] shrink-0 items-center justify-between gap-2 px-4 [-webkit-app-region:drag]"
     >
-      <div
-        class="flex size-11 shrink-0 items-center justify-center rounded-[11px] border border-solid border-divider bg-surface p-1 shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]"
-      >
-        <img :src="logo" alt="ZTools" class="size-full object-contain" draggable="false" />
-      </div>
-
-      <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[16px] leading-snug font-semibold tracking-[-0.015em] text-fg">
+      <div class="flex min-w-0 items-center gap-2">
+        <img
+          :src="logo"
+          alt="ZTools"
+          class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
+          draggable="false"
+        />
+        <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
           检测到旧版本数据
         </h1>
-        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">3.0 数据初始化</p>
       </div>
+
+      <ZBadge tone="neutral" size="sm" class="shrink-0">3.0 数据初始化</ZBadge>
     </header>
 
     <!-- 正文：迁移模式选择与 L1 毛玻璃详情卡片 -->
-    <main class="content flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pb-3.5">
+    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-0.5 pb-3">
       <p class="text-[13px] leading-[1.6] text-fg-secondary">选择要从 2.x 迁移的数据范围。</p>
 
       <ZRadioGroup
@@ -40,7 +41,7 @@
       />
 
       <section
-        class="migration-details flex flex-1 flex-col rounded-[10px] border border-solid border-divider bg-surface px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+        class="migration-details flex flex-1 flex-col rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
       >
         <div class="text-[12.5px] font-semibold text-fg">
           {{ mode === 'full' ? '完整迁移内容' : mode === 'compact' ? '精简迁移内容' : '全新开始' }}
@@ -81,12 +82,12 @@
 
     <!-- 底栏：左辅状态提示，右主确认操作按钮 -->
     <footer
-      class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-5 py-3.5"
+      class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-4 py-3"
     >
       <span class="text-[12px] text-fg-muted">
         {{ isImporting ? '正在迁移数据，请稍候...' : '旧版本数据目录将保持原样' }}
       </span>
-      <div class="flex shrink-0 items-center justify-end gap-2.5 [-webkit-app-region:no-drag]">
+      <div class="flex shrink-0 items-center justify-end gap-2 [-webkit-app-region:no-drag]">
         <ZButton
           variant="solid"
           size="md"
@@ -104,10 +105,11 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import ZRadioGroup, { type ZRadioOption, type ZRadioValue } from '@ui/components/ZRadioGroup.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '../../assets/logo.png'
+import logo from '../../assets/image/default.png'
 
 type LegacyMigrationMode = 'full' | 'compact' | 'fresh'
 

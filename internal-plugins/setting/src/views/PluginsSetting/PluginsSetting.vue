@@ -928,7 +928,7 @@ async function handleInstallFromNpm(data: {
               v-if="filterStatus === 'all' && upgradablePluginsCount > 0"
               variant="danger"
               size="xs"
-              class="!h-[28px] !rounded-full !border-[var(--z-danger-border)] !bg-[var(--z-danger-soft)] !px-2.5 !text-[12px] !text-[var(--z-danger)] !shadow-none hover:enabled:!brightness-95"
+              class="!h-[28px] !rounded-full !border-[var(--z-danger-border)] !bg-[var(--z-danger-soft)] !px-2.5 !text-[12px] !text-[var(--z-danger)] !shadow-none hover:enabled:!border-[var(--z-danger)] hover:enabled:!bg-[color-mix(in_srgb,var(--z-danger)_18%,transparent)] hover:enabled:!text-[var(--z-danger)] active:enabled:!bg-[color-mix(in_srgb,var(--z-danger)_24%,transparent)]"
               @click="filterStatus = 'upgradable'"
             >
               <span class="size-1.5 rounded-full bg-[var(--z-danger)]"></span>

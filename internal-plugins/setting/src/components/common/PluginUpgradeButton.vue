@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ZProgressCircleButton } from '@ui'
+import { ZIcon, ZProgressCircleButton } from '@ui'
 import type { PluginDownloadState } from './PluginDetail/types'
 
 const props = defineProps<{
@@ -48,36 +48,7 @@ const statusText = computed(() => {
       :disabled="disabled || downloadState?.status === 'installing' || (loading && !downloadState)"
       @click="emit('click', $event)"
     >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-      >
-        <path
-          d="M12 19V5"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <path
-          d="M5 12L12 5L19 12"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <path
-          d="M5 21H19"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <ZIcon name="plugin-upgrade" :size="18" />
     </ZProgressCircleButton>
   </div>
 </template>

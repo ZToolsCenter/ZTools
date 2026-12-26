@@ -415,7 +415,7 @@ defineExpose({
                     />
                     <span
                       v-else
-                      class="grid size-[20px] shrink-0 place-items-center rounded-[5px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+                      class="grid size-[20px] shrink-0 place-items-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
                       aria-hidden="true"
                     >
                       <ZIcon name="brain" :size="12" />
@@ -517,7 +517,7 @@ defineExpose({
                       />
                       <span
                         v-else
-                        class="grid size-[20px] shrink-0 place-items-center rounded-[5px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+                        class="grid size-[20px] shrink-0 place-items-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
                         aria-hidden="true"
                       >
                         <ZIcon name="brain" :size="12" />
@@ -700,7 +700,7 @@ defineExpose({
         <code
           v-for="model in provider.selectedModels"
           :key="model.ref"
-          class="max-w-full break-all rounded-[5px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-0.5 font-mono text-[11.5px] leading-snug text-[var(--z-fg)]"
+          class="max-w-full break-all rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-0.5 font-mono text-[11.5px] leading-snug text-[var(--z-fg)]"
         >
           {{ model.modelId }}
         </code>

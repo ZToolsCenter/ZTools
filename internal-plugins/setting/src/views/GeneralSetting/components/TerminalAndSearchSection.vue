@@ -77,6 +77,17 @@ const terminalOptions = computed(() => {
   ]
 })
 
+const terminalDescription = computed(() => {
+  // 按运行平台展示对应文件管理器名称，避免在 Windows / Linux 上出现 macOS 专有文案。
+  if (platform.value === 'win32') {
+    return '从文件资源管理器唤出「在终端打开」时使用的终端'
+  }
+  if (platform.value === 'darwin') {
+    return '从 Finder 唤出「在终端打开」时使用的终端'
+  }
+  return '从文件管理器唤出「在终端打开」时使用的终端'
+})
+
 /**
  * 校验并保存搜索框占位提示文字，留空时自动回退默认值。
  *
@@ -321,7 +332,7 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
 <template>
   <!-- ==================== 终端打开 ==================== -->
   <ZSettingGroup title="终端打开">
-    <ZSettingRow label="打开终端应用" description="从 Finder 唤出「在终端打开」时使用的终端">
+    <ZSettingRow label="打开终端应用" :description="terminalDescription">
       <ZSelect
         v-model="terminal"
         class="w-[180px]"

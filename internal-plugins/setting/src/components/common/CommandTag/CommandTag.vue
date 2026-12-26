@@ -26,7 +26,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const tagClass = computed(() => {
-  // 优先按指令对象的匹配类型染色，否则回退到显式 type 属性。
+  // 优先按指令对象的匹配类型设置图标语义类，否则回退到显式 type 属性。
   if (props.command?.type && props.command.type !== 'text') {
     return `tag-${props.command.type}`
   }
@@ -203,14 +203,15 @@ function getFileType(command?: Command): string | undefined {
   transform: scale(0.985);
 }
 
-.command-tag.interactive:focus-visible,
 .command-tag[data-state='open'] {
-  border-color: var(--z-accent);
-  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
+  background: var(--z-control-hover);
+  border-color: var(--z-border-strong);
+  box-shadow: none;
 }
 
-.command-tag[data-state='open'] {
-  background: color-mix(in srgb, var(--z-accent-soft) 55%, var(--z-control));
+.command-tag.interactive:focus-visible {
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
 }
 
 .tag-label {
@@ -228,56 +229,30 @@ function getFileType(command?: Command): string | undefined {
 :deep(.tag-badge) {
   display: inline-flex;
   align-items: center;
-  height: 17px;
+  height: 18px;
   padding: 0 6px;
-  background: color-mix(in srgb, var(--tag-accent, var(--z-fg)) 12%, transparent);
+  background: color-mix(in srgb, var(--z-fg) 7%, transparent);
   border-radius: 9999px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
-  color: var(--tag-accent, var(--z-fg-secondary));
+  color: var(--z-fg-secondary);
   white-space: nowrap;
 }
 
-/* 匹配指令语义色 - regex（紫色） */
+/* 匹配指令语义色 - 仅作用于前置类型图标，保持控件表面中性统一 */
 .tag-regex {
   --tag-accent: var(--z-purple);
-  --tag-tint: var(--z-purple-soft);
-  --tag-border: var(--z-purple-border);
 }
 
-/* 匹配指令语义色 - over（绿色） */
 .tag-over {
   --tag-accent: var(--z-success);
-  --tag-tint: var(--z-success-soft);
-  --tag-border: var(--z-success-border);
 }
 
-/* 匹配指令语义色 - img / files / window（主题色） */
 .tag-img,
 .tag-files,
 .tag-window {
   --tag-accent: var(--z-accent);
-  --tag-tint: var(--z-accent-soft);
-  --tag-border: var(--z-accent-border);
-}
-
-.tag-regex,
-.tag-over,
-.tag-img,
-.tag-files,
-.tag-window {
-  background: color-mix(in srgb, var(--tag-tint) 72%, var(--z-control));
-  border-color: var(--tag-border);
-}
-
-.command-tag.interactive.tag-regex:hover,
-.command-tag.interactive.tag-over:hover,
-.command-tag.interactive.tag-img:hover,
-.command-tag.interactive.tag-files:hover,
-.command-tag.interactive.tag-window:hover {
-  background: color-mix(in srgb, var(--tag-tint) 92%, var(--z-control-hover));
-  border-color: var(--tag-accent);
 }
 
 /* 禁用态 */
@@ -304,7 +279,8 @@ function getFileType(command?: Command): string | undefined {
   background: color-mix(in srgb, var(--z-fg) 7%, transparent);
 }
 
-.command-tag.disabled.interactive:hover {
+.command-tag.disabled.interactive:hover,
+.command-tag.disabled.interactive[data-state='open'] {
   opacity: 0.9;
   background: var(--z-control-hover);
   border-color: var(--z-border-strong);
@@ -324,7 +300,7 @@ function getFileType(command?: Command): string | undefined {
 }
 
 .command-tag[data-state='open'] .dropdown-arrow {
-  color: var(--z-accent);
+  color: var(--z-fg);
   transform: rotate(180deg);
 }
 

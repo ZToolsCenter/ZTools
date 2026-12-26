@@ -5,6 +5,9 @@ import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
+import { WindowManager as NativeWindowManager } from './native/index.js'
+import appIcon from '../../../resources/icons/icon-ztools.png?asset'
 import { legacyImportService, type LegacyImportMode } from './storage/legacyImportService'
 import { storageManager } from './storage/storageManager'
 
@@ -68,6 +71,7 @@ function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
   const y = Math.round(workArea.y + (workArea.height - height) / 2)
 
   const windowConfig: Electron.BrowserWindowConstructorOptions = {
+    title: '3.0 数据初始化 - ZTools',
     width,
     height,
     x,
@@ -91,12 +95,20 @@ function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
   if (process.platform === 'darwin') {
     windowConfig.transparent = true
     windowConfig.vibrancy = 'fullscreen-ui'
-  } else if (process.platform === 'win32') {
-    Object.assign(windowConfig, getWindowsHostWindowOptions())
+  } else {
+    // 显式指定应用图标，避免开发态与 Linux 下窗口图标回退为 Electron 默认图标。
+    windowConfig.icon = appIcon
+    if (process.platform === 'win32') {
+      Object.assign(windowConfig, getWindowsHostWindowOptions())
+    }
   }
 
   const importWindow = new BrowserWindow(windowConfig)
   initializeWindowsHostWindowMaterial(importWindow)
+  if (process.platform === 'win32' && isWindows11()) {
+    // 首次显示前指定 Win11 原生圆角，与主窗口和更新窗口保持一致。
+    NativeWindowManager.setNativeWindowRoundedCorners(importWindow.getNativeWindowHandle())
+  }
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     importWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/legacy-import.html`)

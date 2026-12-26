@@ -4,28 +4,29 @@
     tabindex="0"
     @keydown.esc="quitApp"
   >
-    <!-- 顶栏：可拖拽窗口区域，左侧为圆角品牌 Logo 基座与标题 -->
+    <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无白圈品牌圆形图标与标题，右侧为阶段徽标 -->
     <header
-      class="header window-drag-region flex shrink-0 items-center gap-3.5 px-5 pt-4 pb-3.5 [-webkit-app-region:drag]"
+      class="header window-drag-region flex h-[44px] shrink-0 items-center justify-between gap-2 px-4 [-webkit-app-region:drag]"
     >
-      <div
-        class="flex size-11 shrink-0 items-center justify-center rounded-[11px] border border-solid border-divider bg-surface p-1 shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]"
-      >
-        <img :src="logo" alt="ZTools" class="size-full object-contain" draggable="false" />
-      </div>
-
-      <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[16px] leading-snug font-semibold tracking-[-0.015em] text-fg">
+      <div class="flex min-w-0 items-center gap-2">
+        <img
+          :src="logo"
+          alt="ZTools"
+          class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
+          draggable="false"
+        />
+        <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
           需要开启辅助功能权限
         </h1>
-        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">启动权限检查</p>
       </div>
+
+      <ZBadge tone="neutral" size="sm" class="shrink-0">启动权限检查</ZBadge>
     </header>
 
     <!-- 正文：L1 毛玻璃权限说明卡片与实时状态条 -->
-    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-5 pb-3.5">
+    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-0.5 pb-3">
       <section
-        class="rounded-[10px] border border-solid border-divider bg-surface px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+        class="rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
       >
         <div class="flex flex-col gap-1.5 text-[13.5px] leading-[1.62] text-fg">
           <p>需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
@@ -53,7 +54,7 @@
 
     <!-- 底栏：左辅重置权限，右主退出与打开系统设置按钮 -->
     <footer
-      class="footer flex shrink-0 items-center justify-between gap-2.5 border-t border-solid border-divider px-5 py-3.5"
+      class="footer flex shrink-0 items-center justify-between gap-2 border-t border-solid border-divider px-4 py-3"
     >
       <div class="flex shrink-0 items-center [-webkit-app-region:no-drag]">
         <ZButton
@@ -68,7 +69,7 @@
         </ZButton>
       </div>
 
-      <div class="flex shrink-0 items-center justify-end gap-2.5 [-webkit-app-region:no-drag]">
+      <div class="flex shrink-0 items-center justify-end gap-2 [-webkit-app-region:no-drag]">
         <ZButton
           variant="default"
           size="md"
@@ -95,9 +96,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ZAlert, { type ZAlertTone } from '@ui/components/ZAlert.vue'
+import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '../../assets/logo.png'
+import logo from '../../assets/image/default.png'
 
 interface GeneralAppearanceSettings {
   primaryColor?: unknown

@@ -5,48 +5,32 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <ZButton variant="ghost" size="xs" class="refresh-btn" @click="$emit('click')">
+  <ZButton
+    variant="ghost"
+    size="xs"
+    class="refresh-btn h-[26px] gap-1.5 px-2 text-[12px]"
+    @click="$emit('click')"
+  >
     <ZIcon name="refresh" :size="13" />
     <span>换一批</span>
   </ZButton>
 </template>
 
 <style scoped>
-.refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 6px;
-  color: var(--z-fg-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  transition:
-    color 150ms ease,
-    background-color 150ms ease;
-}
-
-.refresh-btn:hover {
-  color: var(--z-fg);
-  background: var(--z-control-hover);
-}
-
-.refresh-btn svg {
+.refresh-btn :deep(svg) {
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.refresh-btn:active svg {
+.refresh-btn:active :deep(svg) {
   transform: rotate(-180deg);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .refresh-btn,
-  .refresh-btn svg {
+  .refresh-btn :deep(svg) {
     transition: none;
   }
 
-  .refresh-btn:active svg {
+  .refresh-btn:active :deep(svg) {
     transform: none;
   }
 }
