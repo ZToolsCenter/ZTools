@@ -9,6 +9,7 @@ import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
 import appWatcher from './appWatcher'
 import activityHeartbeatService from './core/activity/heartbeatService'
+import { OFFICIAL_ACCOUNT_DOCUMENT_ID } from './core/account/officialAccountService'
 import {
   ensureMacAccessibilityPermission,
   focusAccessibilityPermissionWindow,
@@ -259,8 +260,15 @@ app.whenReady().then(async () => {
   // 初始化 API 和插件管理器
   if (mainWindow) {
     api.init(mainWindow, pluginManager)
-    // 通用设置是设备文档，隐藏期间修改或关闭模式也要立即调整定时器。
+    // 通用设置与账号资料均存储在设备文档中，变更时立即同步悬浮球头像及主窗口运行时状态。
     storageManager.getDeviceDb().on('local-change', ({ docId }) => {
+      if (
+        docId === OFFICIAL_ACCOUNT_DOCUMENT_ID ||
+        docId.startsWith('ZTOOLS/account-profile-cache:')
+      ) {
+        floatingBallManager.updateAccountAvatar()
+        return
+      }
       if (docId !== 'ZTOOLS/settings-general') return
       pluginManager.refreshPluginCloseTimers()
       windowManager.scheduleMainWindowSleep()

@@ -25,7 +25,6 @@ const {
   superPanelLongPressMs,
   superPanelBlockedApps,
   floatingBallEnabled,
-  floatingBallLetter,
   floatingBallDoubleClickCommand,
   updateFloatingBallEnabled,
   saveSettings
@@ -243,22 +242,6 @@ async function handleRemoveBlockedApp(index: number): Promise<void> {
 }
 
 /**
- * 校验并保存悬浮球显示文字，留空时回退默认字母 Z。
- *
- * @returns 文字同步完成后结束的 Promise。
- */
-async function handleFloatingBallLetterChange(): Promise<void> {
-  try {
-    const letter = floatingBallLetter.value.trim() || 'Z'
-    floatingBallLetter.value = letter
-    await window.ztools.internal.setFloatingBallLetter(letter)
-    console.log('悬浮球文字已更新:', letter)
-  } catch (err) {
-    console.error('更新悬浮球文字失败:', err)
-  }
-}
-
-/**
  * 保存悬浮球双击目标指令并同步到主渲染进程。
  *
  * @returns 设置保存与同步完成后结束的 Promise。
@@ -387,22 +370,6 @@ async function handleClearFloatingBallDoubleClick(): Promise<void> {
         v-model="floatingBallEnabled"
         aria-label="悬浮球"
         @change="updateFloatingBallEnabled"
-      />
-    </ZSettingRow>
-
-    <ZSettingRow
-      v-if="floatingBallEnabled"
-      label="悬浮球文字"
-      description="自定义悬浮球上显示的文字，默认为 Z"
-    >
-      <ZInput
-        v-model="floatingBallLetter"
-        :maxlength="2"
-        class="w-[88px]"
-        input-class="text-center"
-        placeholder="Z"
-        @blur="handleFloatingBallLetterChange"
-        @keyup.enter="handleFloatingBallLetterChange"
       />
     </ZSettingRow>
 

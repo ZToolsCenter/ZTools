@@ -18,6 +18,7 @@ import {
   broadcastToTrustedHostWindows,
   getHostWindowMaterial
 } from '../../src/main/utils/windowMaterial'
+import { isWindows11 } from '../../src/main/utils/windowUtils'
 
 const platform = vi.hoisted(() => ({ isLinux: true, isWindows: false }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false }, platform }))
@@ -144,6 +145,7 @@ vi.mock('../../src/main/utils/windowMaterial', async (importOriginal) => ({
   syncHostWindowAppearanceBeforeShow: vi.fn(),
   syncWindowsHostWindowMaterial: vi.fn()
 }))
+vi.mock('../../src/main/utils/windowUtils', () => ({ isWindows11: vi.fn(() => false) }))
 const windowManager = {
   acquireBlurHideSuppression: vi.fn(() => vi.fn()),
   getMainWindow: vi.fn<() => BrowserWindow | null>(() => null),
@@ -870,6 +872,98 @@ describe('浮层原生开合', () => {
       manager.cleanup()
       await expect(tray.result).resolves.toBeNull()
     } finally {
+      vi.mocked(windowManager.getMainWindow).mockReturnValue(null)
+      main.destroy()
+    }
+  })
+
+  it.each([
+    { scenario: '复用预热的亚克力根窗口', warmup: 'acrylic', sleeping: false },
+    { scenario: '直接创建亚克力根窗口', warmup: null, sleeping: false },
+    { scenario: '主窗口休眠时保留亚克力根窗口', warmup: 'acrylic', sleeping: true },
+    { scenario: '主窗口休眠时替换实色根窗口', warmup: 'none', sleeping: true }
+  ])('悬浮球菜单$scenario', async ({ warmup, sleeping }) => {
+    const main = new BrowserWindow({ show: false })
+    const referenceWindow = sleeping ? null : main
+    const materials = new Map<BrowserWindow, 'acrylic' | 'none'>([[main, 'acrylic']])
+    const attach = vi.mocked(attachHostWindowAppearance)
+    vi.mocked(isWindows11).mockReturnValue(true)
+    vi.mocked(windowManager.getMainWindow).mockReturnValue(referenceWindow)
+    vi.mocked(host.isFocusable).mockReturnValue(false)
+    vi.mocked(getHostWindowMaterial).mockImplementation((window) =>
+      window ? (materials.get(window) ?? 'none') : 'none'
+    )
+    attach.mockImplementation((window, options) => {
+      const reference = options?.referenceWindow
+      materials.set(window, reference ? getHostWindowMaterial(reference) : 'acrylic')
+    })
+
+    try {
+      // 实色预热模拟先前为普通窗口准备的根浮层。
+      if (warmup) manager.warmup(warmup === 'acrylic' ? main : host)
+      const prewarmed = warmup ? BrowserWindow.getAllWindows()[0] : undefined
+      const submenu = [{ id: 'child', label: '子项' }]
+      const result = manager.showMenu(
+        host.webContents,
+        [{ id: 'parent', label: '父项', submenu }],
+        undefined,
+        referenceWindow
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      const root = BrowserWindow.getAllWindows()[0]
+      const request: ContextMenuOpen = vi.mocked(root.webContents.send).mock.calls.at(-1)?.[1]
+      expect(request.material).toBe('acrylic')
+      if (warmup === 'acrylic') {
+        expect(root).toBe(prewarmed)
+        expect(root.loadFile).toHaveBeenCalledTimes(1)
+      } else {
+        expect(root).not.toBe(prewarmed)
+        if (prewarmed) expect(prewarmed.isDestroyed()).toBe(true)
+        expect(attach).toHaveBeenCalledWith(root, expect.objectContaining({ referenceWindow }))
+      }
+
+      // 子菜单从同一材质来源创建，根菜单仍由悬浮球宿主管理。
+      ipcMain.emit('context-menu:ready', { sender: root.webContents }, { ...request, ...size })
+      ipcMain.emit(
+        'context-menu:open-submenu',
+        { sender: root.webContents },
+        {
+          ...request,
+          depth: 1,
+          items: submenu,
+          parentIndex: 0,
+          parentRowRect: { top: 8, bottom: 30, height: 22 }
+        }
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      const child = BrowserWindow.getAllWindows()[0]
+      const childRequest: ContextMenuOpen = vi.mocked(child.webContents.send).mock.calls.at(-1)?.[1]
+      expect(child).not.toBe(root)
+      expect(childRequest.material).toBe('acrylic')
+      expect(attach).toHaveBeenCalledWith(child, expect.objectContaining({ referenceWindow }))
+      ipcMain.emit(
+        'context-menu:ready',
+        { sender: child.webContents },
+        { ...childRequest, ...size }
+      )
+      expect(root.isVisible()).toBe(true)
+      expect(child.isVisible()).toBe(true)
+
+      // 只有悬浮球宿主的隐藏事件会结束这次菜单会话。
+      main.emit('hide')
+      expect(manager.isOpen()).toBe(true)
+      host.hide()
+      await expect(result).resolves.toBeNull()
+      expect(manager.isOpen()).toBe(false)
+      expect(root.isVisible()).toBe(false)
+      expect(child.isVisible()).toBe(false)
+      expect(root.isDestroyed()).toBe(false)
+      expect(host.webContents.listenerCount('input-event')).toBe(0)
+      expect(host.listenerCount('hide')).toBe(0)
+    } finally {
+      manager.cleanup()
+      attach.mockReset()
+      vi.mocked(isWindows11).mockReturnValue(false)
       vi.mocked(windowManager.getMainWindow).mockReturnValue(null)
       main.destroy()
     }

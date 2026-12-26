@@ -489,8 +489,6 @@ declare global {
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
         setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
         onFloatingBallEnabledChanged: (callback: (enabled: boolean) => void) => () => void
-        setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
-        getFloatingBallLetter: () => Promise<string>
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{

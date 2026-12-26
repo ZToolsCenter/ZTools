@@ -1,16 +1,19 @@
+import fs from 'node:fs'
 import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
+import ztoolsLogoAsset from '@shared/assets/icons/ztools-logo.png?asset'
 import floatingBallHtml from '../../../resources/floatingBall.html?asset'
 import { normalizePrimaryColor, resolvePrimaryColorHex } from '../../ui/utils/theme'
 import databaseAPI from '../api/shared/database'
 import pluginManager from '../managers/pluginManager'
 import windowManager from '../managers/windowManager'
+import { getCurrentUserInfo } from './account/userProfileStore'
 import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 
-// 透明窗口画布尺寸：居中容纳 46px 可见球体，四周各留 17px 安全边距防止阴影被窗口矩形裁切
+// 透明窗口画布尺寸：居中容纳 48px 可见球体，四周各留 16px 安全边距防止阴影被窗口矩形裁切
 const BALL_WINDOW_SIZE = 80
 // 历史版本悬浮球窗口尺寸，用于无 windowSize 字段的旧位置记录保持球心不变
 const LEGACY_BALL_WINDOW_SIZE = 56
-// 初始停靠在主屏右侧时，透明窗口右边距（叠加 17px 内边距后可见球体距屏边约 35px）
+// 初始停靠在主屏右侧时，透明窗口右边距（叠加 16px 内边距后可见球体距屏边约 34px）
 const BALL_DEFAULT_RIGHT_GAP = 18
 
 /**
@@ -20,9 +23,10 @@ const BALL_DEFAULT_RIGHT_GAP = 18
 class FloatingBallManager {
   private ballWindow: BrowserWindow | null = null
   private enabled = false
-  private letter = 'Z' // 悬浮球显示的文字，默认 Z
   private doubleClickCommand = '' // 悬浮球双击目标指令
   private appearance: { primaryColor?: string; customColor?: string } = {}
+  // 默认品牌图标 Data URI 缓存，避免重复磁盘读取并兼容开发态与 asar 打包路径
+  private defaultLogoDataUrl: string | null = null
   // 拖拽状态：记录拖拽开始时鼠标相对窗口左上角的偏移
   private dragOffsetX = 0
   private dragOffsetY = 0
@@ -46,7 +50,6 @@ class FloatingBallManager {
     try {
       const data = databaseAPI.dbGet('settings-general')
       this.enabled = data?.floatingBallEnabled ?? false
-      this.letter = data?.floatingBallLetter || 'Z'
       this.doubleClickCommand = data?.floatingBallDoubleClickCommand || ''
 
       // 启用状态下直接传入历史位置，由窗口创建流程统一做工作区边界约束
@@ -129,16 +132,6 @@ class FloatingBallManager {
       return this.enabled
     })
 
-    // 外部控制：设置悬浮球文字
-    ipcMain.handle('floating-ball:set-letter', (_event, letter: string) => {
-      return this.setLetter(letter)
-    })
-
-    // 外部控制：获取悬浮球文字
-    ipcMain.handle('floating-ball:get-letter', () => {
-      return this.letter
-    })
-
     // 外部控制：设置双击目标指令
     ipcMain.handle('floating-ball:set-double-click-command', (_event, command: string) => {
       return this.setDoubleClickCommand(command)
@@ -147,6 +140,45 @@ class FloatingBallManager {
     // 外部控制：获取双击目标指令
     ipcMain.handle('floating-ball:get-double-click-command', () => {
       return this.doubleClickCommand
+    })
+  }
+
+  /**
+   * 懒加载并缓存默认 ZTools 图标的 Base64 Data URI，读取异常时安全回退为空字符串。
+   * @returns 可直接赋给渲染层 img.src 的 PNG Data URI；读取失败时返回空字符串。
+   */
+  private getDefaultLogoDataUrl(): string {
+    if (this.defaultLogoDataUrl !== null) {
+      return this.defaultLogoDataUrl
+    }
+
+    // 通过同步读取构建期资产路径转为内联 Data URI，避免不同运行环境下的 file 协议路径差异。
+    try {
+      const base64 = fs.readFileSync(ztoolsLogoAsset).toString('base64')
+      this.defaultLogoDataUrl = `data:image/png;base64,${base64}`
+      return this.defaultLogoDataUrl
+    } catch (error) {
+      console.warn('[FloatingBall] 加载默认悬浮球图标失败:', error)
+      return ''
+    }
+  }
+
+  /**
+   * 读取当前登录账号头像并同步到悬浮球窗口，未登录或无头像时发送空地址由前端回退默认图标。
+   * @returns 无返回值。
+   */
+  public updateAccountAvatar(): void {
+    const win = this.ballWindow
+    if (!win || win.isDestroyed()) return
+
+    // 从同步账号资料存储读取最新头像，确保登录、登出与资料变更可即时反映到悬浮球。
+    const user = getCurrentUserInfo()
+    const avatarUrl = typeof user?.avatar === 'string' ? user.avatar.trim() : ''
+    const defaultLogoUrl = this.getDefaultLogoDataUrl()
+
+    win.webContents.send('floating-ball-set-avatar', {
+      avatarUrl,
+      defaultLogoUrl
     })
   }
 
@@ -307,7 +339,7 @@ class FloatingBallManager {
     nativeTheme.on('updated', this.onNativeThemeUpdated)
     win.webContents.on('did-finish-load', () => {
       if (win !== this.ballWindow || win.isDestroyed()) return
-      win.webContents.send('floating-ball-set-letter', this.letter)
+      this.updateAccountAvatar()
       this.updateThemeAppearance()
     })
     win.on('closed', () => {
@@ -419,18 +451,32 @@ class FloatingBallManager {
   /**
    * 打开悬浮球菜单并执行选中的操作。
    * @returns 选中操作执行或菜单关闭后结束的 Promise。
+   * @throws 菜单打开或选中操作失败时抛出的错误。
    */
   private async showContextMenu(): Promise<void> {
     const win = this.ballWindow
     if (!win || win.isDestroyed()) return
 
-    // 由独立弹窗接收输入，悬浮球窗口仍可维持不可聚焦状态。
-    const selectedId = await floatingOverlayWindowManager.showMenu(win.webContents, [
-      { id: 'toggle-main', label: '显示 / 隐藏', icon: 'search' },
-      { id: 'open-settings', label: '打开设置', icon: 'settings' },
-      { type: 'separator' },
-      { id: 'hide-ball', label: '隐藏悬浮球', icon: 'eye-off', danger: true }
-    ])
+    // Windows 菜单借用主窗口材质，主窗口休眠或销毁时采用系统默认材质。
+    const mainWindow =
+      process.platform === 'win32' && !windowManager.isMainWindowSleeping()
+        ? windowManager.getMainWindow()
+        : null
+    const materialReferenceWindow =
+      process.platform === 'win32' ? (mainWindow?.isDestroyed() ? null : mainWindow) : undefined
+
+    // 由独立弹窗接收输入，悬浮球宿主仍保持不可聚焦。
+    const selectedId = await floatingOverlayWindowManager.showMenu(
+      win.webContents,
+      [
+        { id: 'toggle-main', label: '显示 / 隐藏', icon: 'search' },
+        { id: 'open-settings', label: '打开设置', icon: 'settings' },
+        { type: 'separator' },
+        { id: 'hide-ball', label: '隐藏悬浮球', icon: 'eye-off', danger: true }
+      ],
+      undefined,
+      materialReferenceWindow
+    )
 
     if (selectedId === 'toggle-main') this.handleBallClick()
     if (selectedId === 'open-settings') await windowManager.showSettings()
@@ -469,31 +515,9 @@ class FloatingBallManager {
   }
 
   /**
-   * 设置悬浮球显示文字
-   */
-  public setLetter(letter: string): { success: boolean } {
-    this.letter = letter || 'Z'
-
-    // 通知悬浮球窗口更新文字
-    if (this.ballWindow && !this.ballWindow.isDestroyed()) {
-      this.ballWindow.webContents.send('floating-ball-set-letter', this.letter)
-    }
-
-    // 保存到数据库
-    try {
-      const data = databaseAPI.dbGet('settings-general') || {}
-      data.floatingBallLetter = this.letter
-      databaseAPI.dbPut('settings-general', data)
-      console.log('悬浮球文字已更新:', this.letter)
-    } catch (error) {
-      console.error('保存悬浮球文字失败:', error)
-    }
-
-    return { success: true }
-  }
-
-  /**
-   * 设置悬浮球双击目标指令
+   * 设置悬浮球双击目标指令并持久化到通用设置。
+   * @param command 双击悬浮球时触发的目标指令，留空表示恢复默认行为。
+   * @returns 设置更新结果对象。
    */
   public setDoubleClickCommand(command: string): { success: boolean } {
     this.doubleClickCommand = command || ''

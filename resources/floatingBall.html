@@ -6,105 +6,47 @@
       :root {
         color-scheme: light;
         --orb-accent: #059669;
-        --orb-font-sans:
-          -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC',
-          'Microsoft YaHei UI', 'Noto Sans CJK SC', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        /* 外环采用通透白边并搭配极细深色轮廓，兼顾浅色与深色壁纸下的边界辨识度 */
+        --orb-ring-bg: rgba(255, 255, 255, 0.84);
+        --orb-ring-hover-bg: rgba(255, 255, 255, 0.96);
+        --orb-disc-bg: #18181b;
+        --orb-disc-rim: rgba(15, 23, 42, 0.14);
 
-        /* 默认流光环与渐变字母变量（默认对应亮色翡翠绿，主进程下发主题后动态同步） */
-        --orb-ring-0: hsl(161 92% 44%);
-        --orb-ring-1: hsl(187 96% 52%);
-        --orb-ring-2: hsl(215 98% 62%);
-        --orb-ring-3: hsl(171 94% 39%);
-        --orb-ring-4: hsl(129 92% 50%);
-        --orb-ring-5: hsl(147 96% 58%);
-
-        --orb-letter-start: hsl(139 92% 40%);
-        --orb-letter-mid: hsl(161 96% 35%);
-        --orb-letter-end: hsl(191 96% 46%);
-        --orb-letter-shadow: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.55));
-
-        /* 轻盈半透明浅玻璃内圆：还原原版通透感，并融入极轻微主题内晕 */
-        --orb-inner-bg:
-          radial-gradient(
-            115% 115% at 30% 22%,
-            rgba(255, 255, 255, 0.48) 0%,
-            color-mix(in srgb, var(--orb-accent) 9%, transparent) 62%,
-            color-mix(in srgb, var(--orb-accent) 16%, rgba(15, 23, 42, 0.04)) 100%
-          ),
-          rgba(255, 255, 255, 0.54);
-        --orb-inner-bg-hover:
-          radial-gradient(
-            115% 115% at 30% 22%,
-            rgba(255, 255, 255, 0.56) 0%,
-            color-mix(in srgb, var(--orb-accent) 14%, transparent) 62%,
-            color-mix(in srgb, var(--orb-accent) 22%, rgba(15, 23, 42, 0.04)) 100%
-          ),
-          rgba(255, 255, 255, 0.6);
-        --orb-inner-bg-drop: color-mix(in srgb, var(--orb-accent) 48%, rgba(255, 255, 255, 0.24));
-        --orb-inner-rim: rgba(255, 255, 255, 0.62);
-        --orb-inner-edge: color-mix(in srgb, var(--orb-accent) 18%, rgba(15, 23, 42, 0.06));
-
-        /* 阴影数学约束：80px 画布包裹 48px 球体，四周余量 16px；所有阴影扩散严格 ≤ 14px，确保四边 alpha 为 0 */
+        /* 阴影数学约束：80px 画布包裹 48px 球体，四周余量 16px；所有阴影扩散严格 ≤ 12px，确保四边 alpha 为 0 */
         --orb-shadow:
-          0 3px 7px -2px rgba(15, 23, 42, 0.2),
-          0 0 6px -2px color-mix(in srgb, var(--orb-accent) 28%, transparent);
+          0 0 0 0.5px rgba(15, 23, 42, 0.15), 0 3px 8px -2px rgba(15, 23, 42, 0.24),
+          0 1px 3px 0 rgba(15, 23, 42, 0.12);
         --orb-shadow-hover:
-          0 3px 7px -2px rgba(15, 23, 42, 0.24),
-          0 0 8px -2px color-mix(in srgb, var(--orb-accent) 42%, transparent);
-        --orb-shadow-press: 0 2px 5px -1px rgba(15, 23, 42, 0.22);
+          0 0 0 0.5px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.3),
+          0 1px 4px 0 rgba(15, 23, 42, 0.14);
+        --orb-shadow-press:
+          0 0 0 0.5px rgba(15, 23, 42, 0.18), 0 2px 5px -1px rgba(15, 23, 42, 0.22);
         --orb-shadow-drop:
-          0 3px 7px -2px rgba(15, 23, 42, 0.24),
-          0 0 8px -1px color-mix(in srgb, var(--orb-accent) 48%, transparent);
+          0 0 0 1px color-mix(in srgb, var(--orb-accent) 45%, transparent),
+          0 4px 10px -2px rgba(15, 23, 42, 0.26),
+          0 0 10px -1px color-mix(in srgb, var(--orb-accent) 55%, transparent);
       }
 
       html.dark {
         color-scheme: dark;
         --orb-accent: #34d399;
-
-        /* 默认暗色翡翠绿极光环与亮色渐变字母 */
-        --orb-ring-0: hsl(158 78% 58%);
-        --orb-ring-1: hsl(184 83% 67%);
-        --orb-ring-2: hsl(212 85% 76%);
-        --orb-ring-3: hsl(168 80% 50%);
-        --orb-ring-4: hsl(126 78% 64%);
-        --orb-ring-5: hsl(144 83% 72%);
-
-        --orb-letter-start: hsl(136 80% 78%);
-        --orb-letter-mid: hsl(158 84% 70%);
-        --orb-letter-end: hsl(204 86% 84%);
-        --orb-letter-shadow: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
-
-        /* 轻盈半透明深玻璃内圆：深色桌面下通透不发闷，叠印克制主题微光 */
-        --orb-inner-bg:
-          radial-gradient(
-            115% 115% at 30% 22%,
-            rgba(255, 255, 255, 0.14) 0%,
-            color-mix(in srgb, var(--orb-accent) 11%, transparent) 62%,
-            color-mix(in srgb, var(--orb-accent) 18%, rgba(0, 0, 0, 0.16)) 100%
-          ),
-          rgba(20, 24, 32, 0.44);
-        --orb-inner-bg-hover:
-          radial-gradient(
-            115% 115% at 30% 22%,
-            rgba(255, 255, 255, 0.18) 0%,
-            color-mix(in srgb, var(--orb-accent) 16%, transparent) 62%,
-            color-mix(in srgb, var(--orb-accent) 24%, rgba(0, 0, 0, 0.16)) 100%
-          ),
-          rgba(20, 24, 32, 0.5);
-        --orb-inner-bg-drop: color-mix(in srgb, var(--orb-accent) 48%, rgba(20, 24, 32, 0.28));
-        --orb-inner-rim: rgba(255, 255, 255, 0.22);
-        --orb-inner-edge: rgba(255, 255, 255, 0.08);
+        --orb-ring-bg: rgba(255, 255, 255, 0.56);
+        --orb-ring-hover-bg: rgba(255, 255, 255, 0.76);
+        --orb-disc-bg: #18181b;
+        --orb-disc-rim: rgba(0, 0, 0, 0.28);
 
         --orb-shadow:
-          0 3px 7px -2px rgba(0, 0, 0, 0.42),
-          0 0 6px -2px color-mix(in srgb, var(--orb-accent) 34%, transparent);
+          0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 3px 9px -2px rgba(0, 0, 0, 0.5),
+          0 1px 3px 0 rgba(0, 0, 0, 0.32);
         --orb-shadow-hover:
-          0 3px 7px -2px rgba(0, 0, 0, 0.48),
-          0 0 8px -2px color-mix(in srgb, var(--orb-accent) 48%, transparent);
-        --orb-shadow-press: 0 2px 5px -1px rgba(0, 0, 0, 0.46);
+          0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 4px 10px -2px rgba(0, 0, 0, 0.56),
+          0 1px 4px 0 rgba(0, 0, 0, 0.36);
+        --orb-shadow-press:
+          0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 2px 5px -1px rgba(0, 0, 0, 0.46);
         --orb-shadow-drop:
-          0 3px 7px -2px rgba(0, 0, 0, 0.48),
-          0 0 8px -1px color-mix(in srgb, var(--orb-accent) 52%, transparent);
+          0 0 0 1px color-mix(in srgb, var(--orb-accent) 55%, transparent),
+          0 4px 10px -2px rgba(0, 0, 0, 0.5),
+          0 0 10px -1px color-mix(in srgb, var(--orb-accent) 60%, transparent);
       }
 
       * {
@@ -126,7 +68,7 @@
         justify-content: center;
       }
 
-      /* 悬浮球外层容器：48px 球体居中于 80×80 透明画布，四周各留 16px 安全边距防裁切 */
+      /* 悬浮球外层容器：48px 球体居中于 80×80 透明画布，3px 半透明白环与 42px 内圆无缝贴合 */
       .floating-ball {
         width: 48px;
         height: 48px;
@@ -134,191 +76,123 @@
         position: relative;
         cursor: pointer;
         touch-action: none;
+        background: var(--orb-ring-bg);
         box-shadow: var(--orb-shadow);
         transition:
-          transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
           opacity 0.15s ease,
+          background-color 0.16s ease-out,
           box-shadow 0.18s ease-out;
         will-change: transform;
       }
 
-      /* 3px 主题流光外环：忠实原版 mask-composite 镂空环形，以主题色为视觉主轴 */
-      .floating-ball::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        padding: 3px;
-        background: conic-gradient(
-          from 0deg,
-          var(--orb-ring-0) 0deg,
-          var(--orb-ring-1) 60deg,
-          var(--orb-ring-2) 125deg,
-          var(--orb-ring-3) 190deg,
-          var(--orb-ring-4) 255deg,
-          var(--orb-ring-5) 310deg,
-          var(--orb-ring-0) 360deg
-        );
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        mask-composite: exclude;
-        pointer-events: none;
-        animation: none;
-      }
-
-      @keyframes border-spin {
-        from {
-          transform: rotate(0deg);
-        }
-        to {
-          transform: rotate(360deg);
-        }
-      }
-
-      /* 悬停态：外环丝滑旋转并轻度提亮环境光 */
+      /* 悬停态：外环轻度提亮并增强克制的悬浮阴影 */
       .floating-ball:hover {
+        background: var(--orb-ring-hover-bg);
         box-shadow: var(--orb-shadow-hover);
       }
 
-      .floating-ball:hover::before {
-        animation: border-spin 2s linear infinite;
-        will-change: transform;
-      }
-
-      .floating-ball:hover .floating-ball-inner {
-        background: var(--orb-inner-bg-hover);
-      }
-
-      /* 轻盈半透明玻璃内圆：inset 与 3px 流光环无缝贴合 */
+      /* 42px 圆形内容区：展示用户头像或默认 ZTools 图标，自带深色底防止边缘透白 */
       .floating-ball-inner {
         position: absolute;
         inset: 3px;
         border-radius: 50%;
+        overflow: hidden;
+        background: var(--orb-disc-bg);
         display: flex;
         align-items: center;
         justify-content: center;
-        overflow: hidden;
-        background: var(--orb-inner-bg);
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
-        box-shadow:
-          inset 0 0.5px 0 0 var(--orb-inner-rim),
-          inset 0 0 0 0.5px var(--orb-inner-edge);
-        transition: background 0.18s ease-out;
       }
 
-      /* 饱满大号主题流光字母：呼应外环色调，按字符类型自适应光学字号 */
-      .floating-ball-letter {
-        position: relative;
-        z-index: 1;
-        max-width: 36px;
-        overflow: hidden;
-        white-space: nowrap;
-        font-family: var(--orb-font-sans);
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
-        font-size: 26px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        line-height: 1;
-        background: linear-gradient(
-          135deg,
-          var(--orb-letter-start) 0%,
-          var(--orb-letter-mid) 52%,
-          var(--orb-letter-end) 100%
-        );
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
-        filter: var(--orb-letter-shadow);
+      /* 内圆极细压边，避免浅色头像直接融入白色外环 */
+      .floating-ball-inner::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 0.5px var(--orb-disc-rim);
         pointer-events: none;
       }
 
-      .floating-ball-letter[data-glyph='single-cjk'] {
-        font-size: 21px;
-        font-weight: 700;
-        letter-spacing: 0;
+      .floating-ball-image {
+        width: 100%;
+        height: 100%;
+        display: block;
+        border-radius: 50%;
+        object-fit: cover;
+        opacity: 0;
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-drag: none;
+        transition: opacity 0.14s ease-out;
       }
 
-      .floating-ball-letter[data-glyph='multi-latin'] {
-        font-size: 16px;
-        font-weight: 700;
-        letter-spacing: -0.03em;
+      .floating-ball-image.is-loaded {
+        opacity: 1;
       }
 
-      .floating-ball-letter[data-glyph='multi-cjk'] {
-        font-size: 14px;
-        font-weight: 700;
-        letter-spacing: -0.02em;
+      /* 默认图标轻度放大 2% 以完全覆盖非整数缩放下的抗锯齿边缘 */
+      .floating-ball-image[data-mode='logo'] {
+        transform: scale(1.02);
+      }
+
+      /* 文件拖入指示遮罩：在任意头像上都提供清晰可辨的释放提示 */
+      .floating-ball-drop-overlay {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: color-mix(in srgb, var(--orb-accent) 62%, rgba(15, 23, 42, 0.36));
+        color: #ffffff;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease-out;
+      }
+
+      .floating-ball-drop-overlay svg {
+        width: 18px;
+        height: 18px;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
       }
 
       /* 按下态：干脆微缩反馈 */
       .floating-ball.pressing,
       .floating-ball.pressing:hover {
-        transform: scale(0.92);
+        transform: scale(0.93);
         transition-duration: 0.09s;
         box-shadow: var(--orb-shadow-press);
       }
 
-      /* 拖拽态：微透稳定跟随，外环保持旋转 */
+      /* 拖拽态：微透稳定跟随，关闭过渡以消除拖影 */
       .floating-ball.dragging,
       .floating-ball.dragging:hover {
         cursor: grabbing;
         transform: scale(1);
         opacity: 0.88;
         transition: none;
+        background: var(--orb-ring-hover-bg);
         box-shadow: var(--orb-shadow-hover);
       }
 
-      .floating-ball.dragging::before {
-        animation: border-spin 2s linear infinite;
-        will-change: transform;
-      }
-
-      /* 文件拖入态：外环 1s 加速旋转，内圆充盈主题强调色半透明光晕 */
+      /* 文件拖入态：外环切换为主题强调色并轻度放大，内圆叠加清晰释放提示 */
       .floating-ball.file-hover,
       .floating-ball.file-hover:hover {
-        transform: scale(1.03);
+        transform: scale(1.04);
+        background: var(--orb-accent);
         box-shadow: var(--orb-shadow-drop);
       }
 
-      .floating-ball.file-hover::before,
-      .floating-ball.file-hover:hover::before {
-        animation: border-spin 1s linear infinite;
-        will-change: transform;
-      }
-
-      .floating-ball.file-hover .floating-ball-inner {
-        background: var(--orb-inner-bg-drop);
-      }
-
-      .floating-ball.file-hover .floating-ball-letter {
-        background: none;
-        -webkit-background-clip: border-box;
-        background-clip: border-box;
-        -webkit-text-fill-color: #ffffff;
-        color: #ffffff;
-        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+      .floating-ball.file-hover .floating-ball-drop-overlay {
+        opacity: 1;
       }
 
       @media (prefers-reduced-motion: reduce) {
         .floating-ball,
-        .floating-ball::before,
-        .floating-ball:hover::before,
-        .floating-ball.dragging::before,
-        .floating-ball.file-hover,
-        .floating-ball.file-hover:hover,
-        .floating-ball.file-hover::before,
-        .floating-ball.file-hover:hover::before,
-        .floating-ball-inner,
-        .floating-ball-letter {
+        .floating-ball-image,
+        .floating-ball-drop-overlay {
           transition: none;
-          animation: none;
         }
       }
     </style>
@@ -326,7 +200,20 @@
   <body>
     <div class="floating-ball" id="ball">
       <div class="floating-ball-inner">
-        <span class="floating-ball-letter" data-glyph="single-latin">Z</span>
+        <img class="floating-ball-image" id="ball-image" alt="ZTools" draggable="false" />
+        <div class="floating-ball-drop-overlay" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 5v14" />
+            <path d="M5 12h14" />
+          </svg>
+        </div>
       </div>
     </div>
     <script>
@@ -334,7 +221,7 @@
       const path = require('path')
       const fs = require('fs')
       const ball = document.getElementById('ball')
-      const letterEl = document.querySelector('.floating-ball-letter')
+      const ballImage = document.getElementById('ball-image')
 
       // ==================== 悬浮球移动（点击 + 拖拽 + 双击） ====================
       let activePointerId = null
@@ -350,30 +237,88 @@
       // 文件拖入嵌套计数，避免指针经过子元素时触发 dragleave 闪烁
       let fileDragDepth = 0
 
+      // 头像与默认图标加载状态：使用递增序号隔离异步图片预加载，避免旧请求晚到覆盖新状态
+      let defaultLogoUrl = ''
+      let avatarRequestSeq = 0
+
       /**
-       * 根据字符长度与是否含中日韩表意字符计算光学字号档位。
-       * @param {string} text 悬浮球当前展示的字符。
-       * @returns {'single-latin' | 'single-cjk' | 'multi-latin' | 'multi-cjk'} 对应的字形档位标识。
+       * 将悬浮球内圆切换为默认 ZTools 图标，资源不可用时隐藏图像避免裂图图标。
+       * @returns {void} 无返回值。
        */
-      function resolveGlyphPreset(text) {
-        const chars = Array.from(text)
-        const hasCjk = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(text)
-        if (chars.length <= 1) {
-          return hasCjk ? 'single-cjk' : 'single-latin'
+      function showDefaultLogo() {
+        if (!ballImage) return
+        if (!defaultLogoUrl) {
+          ballImage.removeAttribute('src')
+          ballImage.dataset.mode = 'logo'
+          ballImage.classList.remove('is-loaded')
+          return
         }
-        return hasCjk ? 'multi-cjk' : 'multi-latin'
+        ballImage.dataset.mode = 'logo'
+        if (ballImage.getAttribute('src') !== defaultLogoUrl) {
+          ballImage.src = defaultLogoUrl
+        }
+        ballImage.classList.add('is-loaded')
       }
 
       /**
-       * 更新悬浮球居中文字并同步光学字号档位。
-       * @param {string} letter 用户配置的文字，为空时回退为默认 Z。
+       * 根据主进程下发的账号头像与默认图标更新悬浮球显示，远程头像异常时无缝回退为默认图标。
+       * @param {{ avatarUrl?: string, defaultLogoUrl?: string }} payload 头像地址与默认图标资源。
        * @returns {void} 无返回值。
        */
-      function updateBallLetter(letter) {
-        if (!letterEl) return
-        const normalized = typeof letter === 'string' && letter.trim() ? letter.trim() : 'Z'
-        letterEl.textContent = normalized
-        letterEl.dataset.glyph = resolveGlyphPreset(normalized)
+      function updateBallAvatar(payload) {
+        if (!ballImage) return
+        const nextDefaultLogo =
+          typeof payload?.defaultLogoUrl === 'string' ? payload.defaultLogoUrl.trim() : ''
+        if (nextDefaultLogo) {
+          defaultLogoUrl = nextDefaultLogo
+        }
+
+        const nextAvatarUrl = typeof payload?.avatarUrl === 'string' ? payload.avatarUrl.trim() : ''
+        const requestSeq = ++avatarRequestSeq
+
+        // 未登录或账号未配置头像时直接展示默认 ZTools 图标。
+        if (!nextAvatarUrl) {
+          showDefaultLogo()
+          return
+        }
+
+        // 已展示同一有效头像时不重复预加载。
+        if (
+          ballImage.dataset.mode === 'avatar' &&
+          ballImage.getAttribute('src') === nextAvatarUrl &&
+          ballImage.classList.contains('is-loaded')
+        ) {
+          return
+        }
+
+        // 首次加载远端头像期间先以默认图标兜底，避免悬浮球短暂空白。
+        if (!ballImage.classList.contains('is-loaded')) {
+          showDefaultLogo()
+        }
+
+        // 离屏预加载校验通过后再替换显示，彻底避免网络失败时的裂图闪烁。
+        const probe = new Image()
+        probe.onload = () => {
+          if (requestSeq !== avatarRequestSeq) return
+          ballImage.dataset.mode = 'avatar'
+          ballImage.src = nextAvatarUrl
+          ballImage.classList.add('is-loaded')
+        }
+        probe.onerror = () => {
+          if (requestSeq !== avatarRequestSeq) return
+          showDefaultLogo()
+        }
+        probe.src = nextAvatarUrl
+      }
+
+      if (ballImage) {
+        ballImage.addEventListener('error', () => {
+          if (ballImage.dataset.mode === 'avatar' && defaultLogoUrl) {
+            showDefaultLogo()
+            return
+          }
+          ballImage.classList.remove('is-loaded')
+        })
       }
 
       /**
@@ -471,203 +416,42 @@
         ipcRenderer.send('floating-ball-contextmenu')
       })
 
-      // ==================== 接收文字配置 ====================
-      ipcRenderer.on('floating-ball-set-letter', (_event, letter) => {
-        updateBallLetter(letter)
+      // ==================== 接收账号头像与默认图标 ====================
+      ipcRenderer.on('floating-ball-set-avatar', (_event, payload) => {
+        updateBallAvatar(payload)
       })
 
       /**
-       * 将十六进制颜色字符串解析为 0–255 的 RGB 通道值，支持 3 位与 6 位格式。
+       * 将十六进制颜色字符串规范化为 6 位小写十六进制值，支持 3/4/6/8 位格式。
        * @param {string} hex 十六进制颜色字符串。
-       * @returns {{ r: number, g: number, b: number } | null} 解析成功返回 RGB 对象，非法格式返回 null。
+       * @returns {string | null} 解析成功返回标准 6 位十六进制颜色，非法格式返回 null。
        */
-      function parseHexColor(hex) {
+      function normalizeHexColor(hex) {
         if (typeof hex !== 'string') return null
         const trimmed = hex.trim()
-        // 支持 3/4/6/8 位十六进制色，忽略 Alpha 通道后统一为标准 6 位 RGB，确保 CSS 与派生调色板使用同一套颜色来源。
         const shortMatch = /^#([a-f\d])([a-f\d])([a-f\d])([a-f\d])?$/i.exec(trimmed)
-        const normalized = shortMatch
+        const expanded = shortMatch
           ? `#${shortMatch[1]}${shortMatch[1]}${shortMatch[2]}${shortMatch[2]}${shortMatch[3]}${shortMatch[3]}`
           : trimmed
-        const match = /^#([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})(?:[a-f\d]{2})?$/i.exec(normalized)
+        const match = /^#([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})(?:[a-f\d]{2})?$/i.exec(expanded)
         if (!match) return null
-        const canonicalHex = `#${match[1]}${match[2]}${match[3]}`.toLowerCase()
-        return {
-          r: parseInt(match[1], 16),
-          g: parseInt(match[2], 16),
-          b: parseInt(match[3], 16),
-          hex: canonicalHex
-        }
+        return `#${match[1]}${match[2]}${match[3]}`.toLowerCase()
       }
 
       /**
-       * 将 RGB 颜色转换为 HSL 空间，便于围绕主题色相派生邻近流光色带。
-       * @param {number} r 红色通道（0–255）。
-       * @param {number} g 绿色通道（0–255）。
-       * @param {number} b 蓝色通道（0–255）。
-       * @returns {{ h: number, s: number, l: number }} 色相（0–360）与饱和度/亮度（0–1）。
-       */
-      function rgbToHsl(r, g, b) {
-        const rn = r / 255
-        const gn = g / 255
-        const bn = b / 255
-        const max = Math.max(rn, gn, bn)
-        const min = Math.min(rn, gn, bn)
-        const l = (max + min) / 2
-        if (max === min) return { h: 0, s: 0, l }
-
-        const d = max - min
-        const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-        let h = 0
-        if (max === rn) {
-          h = (gn - bn) / d + (gn < bn ? 6 : 0)
-        } else if (max === gn) {
-          h = (bn - rn) / d + 2
-        } else {
-          h = (rn - gn) / d + 4
-        }
-        return { h: h * 60, s, l }
-      }
-
-      /**
-       * 将 HSL 分量约束到合法范围并格式化为现代 CSS hsl() 字符串。
-       * @param {number} h 色相角度，支持任意正负数自动取模。
-       * @param {number} s 饱和度（0–1）。
-       * @param {number} l 亮度（0–1）。
-       * @returns {string} 可直接写入 CSS 变量的 hsl() 颜色值。
-       */
-      function formatHsl(h, s, l) {
-        const wrappedH = ((h % 360) + 360) % 360
-        const clampedS = Math.min(1, Math.max(0, s))
-        const clampedL = Math.min(1, Math.max(0, l))
-        return `hsl(${Math.round(wrappedH)} ${Math.round(clampedS * 100)}% ${Math.round(clampedL * 100)}%)`
-      }
-
-      /**
-       * 基于当前主题色与明暗模式生成 6 段邻近极光环色带及高对比度渐变字母色。
-       * @param {string} accentColor 当前主题强调色（十六进制）。
-       * @param {boolean} isDark 是否为暗色模式。
-       * @returns {{ ring: string[], letter: [string, string, string] }} 外环 6 段色标与字母 3 段渐变色标。
-       */
-      function buildAuroraPalette(accentColor, isDark) {
-        const fallbackHex = isDark ? '#34d399' : '#059669'
-        const rgb = parseHexColor(accentColor) || parseHexColor(fallbackHex)
-        const { h, s } = rgbToHsl(rgb.r, rgb.g, rgb.b)
-
-        // 低饱和度自定义灰/银色走柔和钛银珍珠流光分支，避免强行拉高饱和度产生突兀伪彩色。
-        if (s < 0.12) {
-          const ring = isDark
-            ? [
-                formatHsl(215, 0.14, 0.72),
-                formatHsl(235, 0.18, 0.84),
-                formatHsl(195, 0.2, 0.92),
-                formatHsl(220, 0.12, 0.56),
-                formatHsl(260, 0.14, 0.76),
-                formatHsl(205, 0.16, 0.86)
-              ]
-            : [
-                formatHsl(215, 0.16, 0.46),
-                formatHsl(235, 0.18, 0.58),
-                formatHsl(195, 0.2, 0.68),
-                formatHsl(220, 0.14, 0.36),
-                formatHsl(260, 0.14, 0.52),
-                formatHsl(205, 0.16, 0.62)
-              ]
-          const letter = isDark
-            ? [formatHsl(210, 0.16, 0.9), formatHsl(220, 0.12, 0.82), formatHsl(200, 0.2, 0.94)]
-            : [formatHsl(220, 0.18, 0.28), formatHsl(215, 0.16, 0.22), formatHsl(230, 0.18, 0.36)]
-          return { ring, letter }
-        }
-
-        // 暖橙/琥珀/黄区间严格限制正向偏移不越过 58°（超过 58° 时正向偏移收敛为 0），改为向琥珀金与珊瑚玫红展开。
-        let d1 = 26
-        let d2 = 54
-        let d3 = 10
-        let d4 = -32
-        let d5 = -14
-        if (h >= 12 && h <= 68) {
-          const maxWarmForward = Math.max(0, 58 - h)
-          d1 = Math.min(22, maxWarmForward * 0.65)
-          d2 = Math.min(34, maxWarmForward)
-          d3 = -8
-          d4 = -44
-          d5 = -22
-        }
-
-        // 平滑提纯外环饱和度，保留原色相气质的同时保证 3px 细环在桌面背景上通透明亮。
-        const ringS = Math.min(0.96, s * 0.55 + 0.42)
-        const ring = isDark
-          ? [
-              formatHsl(h, ringS, 0.58),
-              formatHsl(h + d1, Math.min(0.98, ringS + 0.05), 0.67),
-              formatHsl(h + d2, Math.min(0.98, ringS + 0.06), 0.76),
-              formatHsl(h + d3, Math.min(0.96, ringS + 0.02), 0.5),
-              formatHsl(h + d4, ringS, 0.64),
-              formatHsl(h + d5, Math.min(0.98, ringS + 0.05), 0.72)
-            ]
-          : [
-              formatHsl(h, ringS, 0.44),
-              formatHsl(h + d1, Math.min(0.96, ringS + 0.04), 0.52),
-              formatHsl(h + d2, Math.min(0.98, ringS + 0.06), 0.62),
-              formatHsl(h + d3, Math.min(0.96, ringS + 0.02), 0.39),
-              formatHsl(h + d4, ringS, 0.5),
-              formatHsl(h + d5, Math.min(0.98, ringS + 0.05), 0.58)
-            ]
-
-        // 浅色下兼顾高对比度与色相鲜活度（暖橙红防偏褐、黄色轻微暖偏防发橄榄）；暗色下提亮呼应外环流光。
-        const isWarmLight = !isDark && (h <= 40 || h >= 335)
-        const isYellowLight = !isDark && h > 40 && h <= 68
-        const letter = isDark
-          ? [
-              formatHsl(h + d4 * 0.7, Math.min(0.96, ringS), 0.78),
-              formatHsl(h, Math.min(0.98, ringS + 0.04), 0.7),
-              formatHsl(h + d2 * 0.85, Math.min(0.98, ringS + 0.04), 0.84)
-            ]
-          : [
-              formatHsl(
-                h + d4 * 0.7,
-                Math.min(0.94, ringS),
-                isWarmLight || isYellowLight ? 0.44 : 0.4
-              ),
-              formatHsl(
-                isYellowLight ? h - 14 : h,
-                Math.min(0.96, ringS + 0.04),
-                isWarmLight || isYellowLight ? 0.4 : 0.35
-              ),
-              formatHsl(
-                h + d1 * 1.15,
-                Math.min(0.96, ringS + 0.04),
-                isWarmLight ? 0.48 : isYellowLight ? 0.46 : 0.46
-              )
-            ]
-
-        return { ring, letter }
-      }
-
-      /**
-       * 应用与主界面共用调色逻辑计算的悬浮球外观，并围绕主题色同步流光环与渐变字母色标。
+       * 应用当前明暗模式与主题强调色，保证外环对比度与文件拖入高亮跟随应用主题。
        * @param {Electron.IpcRendererEvent} _event IPC 事件。
        * @param {{ isDark: boolean, accentColor: string }} data 当前明暗模式与实际主题色。
        * @returns {void} 无返回值。
        */
       function applyTheme(_event, { isDark, accentColor }) {
-        // 同一帧内同步明暗模式、强调色与全部极光环色标；统一经 parseHexColor 校验兜底，保证 CSS 与流光调色板始终同源。
         const root = document.documentElement
         const dark = Boolean(isDark)
         const fallbackHex = dark ? '#34d399' : '#059669'
-        const parsedAccent = parseHexColor(accentColor)
-        const resolvedAccent = parsedAccent ? parsedAccent.hex : fallbackHex
+        const resolvedAccent = normalizeHexColor(accentColor) || fallbackHex
 
         root.classList.toggle('dark', dark)
         root.style.setProperty('--orb-accent', resolvedAccent)
-
-        const palette = buildAuroraPalette(resolvedAccent, dark)
-        palette.ring.forEach((color, index) => {
-          root.style.setProperty(`--orb-ring-${index}`, color)
-        })
-        root.style.setProperty('--orb-letter-start', palette.letter[0])
-        root.style.setProperty('--orb-letter-mid', palette.letter[1])
-        root.style.setProperty('--orb-letter-end', palette.letter[2])
       }
 
       ipcRenderer.on('floating-ball-set-theme', applyTheme)

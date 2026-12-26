@@ -105,7 +105,6 @@ export interface GeneralSettingsContext {
   superPanelLongPressMs: Ref<number>
   superPanelBlockedApps: Ref<AppBlacklistItem[]>
   floatingBallEnabled: Ref<boolean>
-  floatingBallLetter: Ref<string>
   floatingBallDoubleClickCommand: Ref<string>
   updateFloatingBallEnabled: (enabled: boolean) => Promise<void>
 
@@ -191,7 +190,6 @@ export function useGeneralSettings(): GeneralSettingsContext {
   // 开关已迁移到「提供商 → 翻译」，仅保留字段以兼容历史持久化数据。
   const superPanelTranslateEnabled = ref(false)
   const floatingBallEnabled = ref(false)
-  const floatingBallLetter = ref('Z')
   const floatingBallDoubleClickCommand = ref('')
   let floatingBallEnabledUpdates = 0
   let stopFloatingBallEnabledListener: (() => void) | undefined
@@ -330,7 +328,6 @@ export function useGeneralSettings(): GeneralSettingsContext {
         if (floatingBallEnabledUpdates === 0) {
           floatingBallEnabled.value = data.floatingBallEnabled ?? false
         }
-        floatingBallLetter.value = data.floatingBallLetter || 'Z'
 
         terminal.value = data.terminal ?? 'default'
         terminalCustomCommand.value = data.terminalCustomCommand ?? ''
@@ -389,7 +386,6 @@ export function useGeneralSettings(): GeneralSettingsContext {
         tabTargetCommand: tabTargetCommand.value,
         spaceOpenCommand: spaceOpenCommand.value,
         floatingBallDoubleClickCommand: floatingBallDoubleClickCommand.value,
-        floatingBallLetter: floatingBallLetter.value,
         superPanelEnabled: superPanelEnabled.value,
         superPanelMouseButton: superPanelMouseButton.value,
         superPanelLongPressMs: superPanelLongPressMs.value,
@@ -503,7 +499,6 @@ export function useGeneralSettings(): GeneralSettingsContext {
     superPanelLongPressMs,
     superPanelBlockedApps,
     floatingBallEnabled,
-    floatingBallLetter,
     floatingBallDoubleClickCommand,
     updateFloatingBallEnabled,
     proxyEnabled,

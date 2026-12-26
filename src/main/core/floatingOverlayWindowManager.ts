@@ -54,6 +54,7 @@ import {
   type FloatingOverlayColors
 } from '../utils/floatingOverlay'
 import { getHostWindowMaterial, syncWindowsHostWindowMaterial } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
 
 // 仅监听新的滚轮或手势滚动起点，避免前一次平滑滚动余波的合成 gestureScrollUpdate 误关刚打开的浮层。
 const SCROLL_INPUT_EVENTS = new Set<InputEvent['type']>([
@@ -66,6 +67,7 @@ interface PendingMenu {
   id: number
   sender: WebContents | null
   host: BrowserWindow | null
+  materialReferenceWindow: BrowserWindow | null
   cursor: ScreenPoint
   anchor: GlassContextMenuAnchor | null
   align?: GlassContextMenuShowOptions['align']
@@ -492,12 +494,14 @@ class FloatingOverlayWindowManager {
    * @param senderWebContents 调用菜单的渲染进程，从托盘打开时为 null。
    * @param items 可跨 IPC 序列化的菜单项。
    * @param options 可选的屏幕坐标、触发器位置、对齐方式、宽度限制和根菜单角色。
+   * @param materialReferenceWindow 主进程指定的材质参考窗口。null 使用平台默认材质，省略时使用宿主或主窗口。
    * @returns 选中的条目 ID，取消或失败时为 null。
    */
   public async showMenu(
     senderWebContents: WebContents | null,
     items: GlassContextMenuItem[],
-    options?: GlassContextMenuShowOptions
+    options?: GlassContextMenuShowOptions,
+    materialReferenceWindow?: BrowserWindow | null
   ): Promise<string | null> {
     // 只有托盘菜单可以脱离宿主窗口打开。
     if (!Array.isArray(items) || items.length === 0) return null
@@ -525,8 +529,13 @@ class FloatingOverlayWindowManager {
     // 宽度只接受正有限值，角色默认采用普通菜单。
     const { minWidth, maxWidth } = options ?? {}
     this.beginOverlay()
-    // 在复用根窗口前匹配调用宿主材质，托盘菜单以主窗口为参考。
-    this.refreshWindowMaterial(host ?? this.host.mainWindow.getMainWindow())
+    // 在复用根窗口前解析材质来源，并保留显式传入的平台默认材质。
+    const referenceWindow =
+      materialReferenceWindow === undefined
+        ? (host ?? this.host.mainWindow.getMainWindow())
+        : materialReferenceWindow
+    const liveReferenceWindow = referenceWindow?.isDestroyed() ? null : referenceWindow
+    this.refreshWindowMaterial(liveReferenceWindow)
     const id = ++this.requestId
     const result = new Promise<string | null>((resolve) => {
       /**
@@ -548,6 +557,7 @@ class FloatingOverlayWindowManager {
         id,
         sender: senderWebContents,
         host,
+        materialReferenceWindow: liveReferenceWindow,
         cursor,
         anchor,
         align: options?.align,
@@ -808,21 +818,21 @@ class FloatingOverlayWindowManager {
   }
 
   /**
-   * 释放原生材质已不匹配的窗口池，供下一会话按宿主材质重建。
-   * @param referenceWindow 提供原生材质的参考窗口。
+   * 释放原生材质已不匹配的窗口池，供下一会话按目标材质重建。
+   * @param referenceWindow 提供原生材质的参考窗口，为 null 时采用平台默认材质。
    * @returns 无返回值。
    */
   private refreshWindowMaterial(referenceWindow: BrowserWindow | null): void {
     const root = this.windows[0]
+    if (!platform.isWindows || !root) return
+
     // Windows 的原生合成配置在构造时确定，同材质下始终复用根窗口。
-    if (
-      platform.isWindows &&
-      referenceWindow &&
-      root &&
-      getHostWindowMaterial(referenceWindow) !== getHostWindowMaterial(root)
-    ) {
-      root.destroy()
-    }
+    const material = referenceWindow
+      ? getHostWindowMaterial(referenceWindow)
+      : isWindows11()
+        ? 'acrylic'
+        : 'none'
+    if (material !== getHostWindowMaterial(root)) root.destroy()
   }
 
   /**
@@ -890,15 +900,16 @@ class FloatingOverlayWindowManager {
     pending.levels[depth] = level
     level.readyTimer = setTimeout(cancel, 5000)
     try {
-      // 根菜单和子菜单使用同一个宿主材质来源。
-      const win =
-        this.windows[depth] ??
-        this.createWindow(depth, pending.host ?? this.host.mainWindow.getMainWindow())
+      // 各层共用同一材质来源。参考窗口在菜单打开后退出时，沿用根窗口的实际材质。
+      const referenceWindow = pending.materialReferenceWindow?.isDestroyed()
+        ? (this.windows[0] ?? null)
+        : pending.materialReferenceWindow
+      const win = this.windows[depth] ?? this.createWindow(depth, referenceWindow)
       if (submenu) this.notifySubmenuState(pending.levels[depth - 1], submenu.parentIndex)
       await this.loaded[depth]
       if (this.pending !== pending || pending.levels[depth] !== level || win.isDestroyed()) return
 
-      // 触发器指定的尺寸和角色仅应用于根菜单，外观采用当前宿主样式。
+      // 触发器指定的尺寸和角色仅应用于根菜单，渲染外观与该层的实际材质同步。
       const data: ContextMenuOpen = {
         requestId: pending.id,
         depth,
