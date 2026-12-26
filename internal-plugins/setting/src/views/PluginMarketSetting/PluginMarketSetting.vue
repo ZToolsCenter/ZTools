@@ -646,7 +646,7 @@ onMounted(() => {
                     v-for="(item, idx) in section.items"
                     :key="`${section.key}-${idx}-${item.image}`"
                     variant="ghost"
-                    class="banner-item !rounded-none !border-0 !p-0 leading-[normal] font-[inherit] whitespace-normal focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+                    class="banner-item !rounded-none !border-0 !p-0 leading-[normal] font-[inherit] whitespace-normal hover:enabled:!bg-transparent active:enabled:!scale-100 active:enabled:!bg-transparent focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
                     :class="{
                       active: idx === getBannerActiveIndex(section),
                       clickable: !!item.url

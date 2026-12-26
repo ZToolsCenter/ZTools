@@ -360,7 +360,7 @@ defineExpose({
           <h3 class="m-0 text-[14.5px] font-semibold text-[var(--z-fg)]">
             {{ officialProvider.catalog.provider.name }}
           </h3>
-          <ZBadge tone="accent" class="rounded-full px-2">官方</ZBadge>
+          <ZBadge tone="accent">官方</ZBadge>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <OfficialAiCredits v-if="officialProvider.loggedIn" />

@@ -236,11 +236,10 @@ onUnmounted(() => unsubscribe?.())
                 <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
                   {{ taskTitle(task) }}
                 </div>
-                <ZBadge
-                  :tone="task.plugin ? 'purple' : 'neutral'"
-                  class="whitespace-normal break-all"
-                >
-                  {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
+                <ZBadge :tone="task.plugin ? 'purple' : 'neutral'" class="max-w-[240px]">
+                  <span class="truncate">
+                    {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
+                  </span>
                 </ZBadge>
               </div>
               <div
@@ -298,7 +297,7 @@ onUnmounted(() => unsubscribe?.())
                   <ZIcon name="trash" :size="14" />
                 </ZButton>
               </ZTooltip>
-              <ZTooltip :content="task.enabled ? '停用' : '启用'">
+              <ZTooltip :content="task.enabled ? '停用' : '启用'" wrap-trigger>
                 <ZSwitch
                   size="sm"
                   :model-value="task.enabled"

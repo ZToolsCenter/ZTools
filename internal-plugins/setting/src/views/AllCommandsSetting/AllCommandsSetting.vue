@@ -831,7 +831,7 @@ onMounted(async () => {
             :key="source.subType"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
             :class="
               activeSource?.subType === source.subType
                 ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
@@ -850,10 +850,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
-            >
+            <ZBadge size="xs" tone="neutral">
               {{ source.count }}
             </ZBadge>
           </ZButton>
@@ -864,7 +861,7 @@ onMounted(async () => {
             :key="plugin.path"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
             :class="
               activeSource?.path === plugin.path
                 ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
@@ -890,10 +887,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
-            >
+            <ZBadge size="xs" tone="neutral">
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>
@@ -912,7 +906,7 @@ onMounted(async () => {
             :key="plugin.path"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px]"
+            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
             :class="
               activeSource?.path === plugin.path
                 ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
@@ -938,10 +932,7 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
-            <ZBadge
-              tone="neutral"
-              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
-            >
+            <ZBadge size="xs" tone="neutral">
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>

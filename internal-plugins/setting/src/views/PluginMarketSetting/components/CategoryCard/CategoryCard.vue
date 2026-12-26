@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ZCard } from '@ui'
+import { ZBadge, ZCard } from '@ui'
 import { ChevronRight } from 'lucide-vue-next'
 
 defineProps<{
@@ -46,12 +46,9 @@ defineEmits<{
       </span>
     </span>
     <span class="ml-3 flex shrink-0 items-center gap-1.5">
-      <span
-        v-if="pluginCount !== undefined"
-        class="inline-flex min-w-[22px] items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--z-fg)_6%,transparent)] px-[7px] py-0.5 text-[11px] leading-[1.2] font-medium tabular-nums text-[var(--z-fg-secondary)]"
-      >
+      <ZBadge v-if="pluginCount !== undefined" size="xs" tone="neutral">
         {{ pluginCount }}
-      </span>
+      </ZBadge>
       <ChevronRight
         :size="15"
         :stroke-width="1.75"

@@ -608,7 +608,7 @@ function formatBytes(value?: number): string {
       <ZButton
         variant="ghost"
         type="button"
-        class="plugins-entry !h-auto min-h-[54px] w-full !justify-between gap-4 !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal !whitespace-normal text-[var(--z-fg)] hover:!bg-[var(--z-surface-hover)] focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+        class="plugins-entry !h-auto min-h-[54px] w-full !justify-between gap-4 !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal !whitespace-normal text-[var(--z-fg)] hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 active:enabled:!bg-[var(--z-active)] focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
         @click="showMyPlugins = true"
       >
         <div class="min-w-0 flex-1">

@@ -22,7 +22,7 @@
           <ZBadge
             v-if="displayVersion"
             tone="accent"
-            class="shrink-0 rounded-full px-2 py-[2px] text-[11px] leading-[1.35] font-semibold tracking-[-0.01em] tabular-nums"
+            class="shrink-0 font-semibold tracking-[-0.01em] tabular-nums"
           >
             {{ displayVersion }}
           </ZBadge>

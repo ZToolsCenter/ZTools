@@ -204,17 +204,16 @@ export const zAlertTitleVariants = cva('font-semibold leading-snug', {
 export type ZAlertTone = NonNullable<VariantProps<typeof zAlertVariants>['tone']>
 
 /**
- * ZBadge 语义标签变体定义（色调 × 尺寸规格，统一保留紧致行高防止任意字号覆盖丢失）。
+ * ZBadge 语义标签变体定义（色调 × 尺寸规格 × 轮廓形态），统一全项目非交互徽标的圆润胶囊视觉。
  */
 export const zBadgeVariants = cva(
-  'inline-flex items-center justify-center gap-1 rounded-[5px] border border-solid font-medium select-none whitespace-nowrap',
+  'inline-flex items-center justify-center gap-1 border border-solid font-medium select-none whitespace-nowrap',
   {
     variants: {
       tone: {
         neutral:
-          'bg-[var(--z-control)] text-[var(--z-fg-secondary)] border-[var(--z-control-border)]',
-        accent:
-          'bg-[var(--z-accent-soft)] text-[var(--z-accent)] border-[color-mix(in_srgb,var(--z-accent),transparent_65%)]',
+          'bg-[color-mix(in_srgb,var(--z-fg)_6%,transparent)] text-[var(--z-fg-secondary)] border-[var(--z-divider)]',
+        accent: 'bg-[var(--z-accent-soft)] text-[var(--z-accent)] border-[var(--z-accent-border)]',
         success:
           'bg-[var(--z-success-soft)] text-[var(--z-success)] border-[var(--z-success-border)]',
         warning:
@@ -223,19 +222,26 @@ export const zBadgeVariants = cva(
         purple: 'bg-[var(--z-purple-soft)] text-[var(--z-purple)] border-[var(--z-purple-border)]'
       },
       size: {
-        sm: 'px-1.5 py-0.5 text-[11px]/tight',
-        md: 'px-2.5 py-1 text-[12px]/tight'
+        xs: 'h-[18px] min-w-[20px] px-1.5 text-[10.5px] leading-none tabular-nums',
+        sm: 'h-[20px] px-2 text-[11px] leading-none',
+        md: 'h-[24px] px-2.5 text-[12px] leading-none'
+      },
+      shape: {
+        pill: 'rounded-full',
+        tag: 'rounded-[5px]'
       }
     },
     defaultVariants: {
       tone: 'neutral',
-      size: 'sm'
+      size: 'sm',
+      shape: 'pill'
     }
   }
 )
 
 export type ZBadgeTone = NonNullable<VariantProps<typeof zBadgeVariants>['tone']>
 export type ZBadgeSize = NonNullable<VariantProps<typeof zBadgeVariants>['size']>
+export type ZBadgeShape = NonNullable<VariantProps<typeof zBadgeVariants>['shape']>
 
 /**
  * ZIconBox 图标容器变体定义（尺寸 × 色调 × 贴边裁切）。
@@ -308,10 +314,10 @@ export const zCardVariants = cva(
 export type ZCardPadding = NonNullable<VariantProps<typeof zCardVariants>['padding']>
 
 /**
- * ZToggleGroup 单项按钮变体定义（支持 sm / md 两种高度规格与中性玻璃选中态）。
+ * ZToggleGroup 单项按钮变体定义（支持 sm / md 两种高度规格，选中态统一采用主题色柔光边框与前景强调）。
  */
 export const zToggleGroupItemVariants = cva(
-  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] font-medium text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] hover:enabled:text-[var(--z-fg)] active:enabled:scale-[0.985] data-[state=on]:border-[var(--z-selection-border)] data-[state=on]:bg-[var(--z-selection-bg)] data-[state=on]:font-semibold data-[state=on]:text-[var(--z-fg)] data-[state=on]:shadow-none hover:enabled:data-[state=on]:border-[var(--z-selection-border)] hover:enabled:data-[state=on]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
+  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] font-medium text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] hover:enabled:text-[var(--z-fg)] active:enabled:scale-[0.985] data-[state=on]:border-[var(--z-accent-border)] data-[state=on]:bg-[var(--z-accent-soft)] data-[state=on]:font-semibold data-[state=on]:text-[var(--z-accent)] data-[state=on]:shadow-none hover:enabled:data-[state=on]:border-[var(--z-accent)] hover:enabled:data-[state=on]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:data-[state=on]:text-[var(--z-accent)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
   {
     variants: {
       size: {
@@ -335,11 +341,11 @@ export const zRadioGroupItemVariants = cva('cursor-pointer select-none outline-n
     variant: {
       default:
         'mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed',
-      card: 'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+      card: 'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
       cards:
-        'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
+        'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
       pills:
-        'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-selection-border)] data-[state=checked]:bg-[var(--z-selection-bg)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+        'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[var(--z-accent-soft)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
       swatches:
         'relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border-0 p-0 outline-2 outline-offset-2 outline-transparent transition-[transform,outline-color,box-shadow] duration-150 ease-out hover:enabled:scale-[1.08] data-[state=checked]:scale-[1.04] data-[state=checked]:outline-[var(--z-accent)] focus-visible:outline-[var(--z-accent)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none'
     }

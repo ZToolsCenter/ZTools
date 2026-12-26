@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useIntersectionObserver } from '@vueuse/core'
-import { ZAdaptiveIcon, ZCard, ZTooltip } from '@ui'
+import { ZAdaptiveIcon, ZBadge, ZCard, ZTooltip } from '@ui'
 import { ref, type ComponentPublicInstance } from 'vue'
 
 interface Command {
@@ -93,7 +93,9 @@ if (!isSupported.value) {
               <span class="meta-path">{{ command.path }}</span>
             </template>
             <template v-else-if="command.subType === 'system-setting'">
-              <span v-if="command.category" class="meta-tag">{{ command.category }}</span>
+              <ZBadge v-if="command.category" size="xs" tone="neutral" class="meta-tag shrink-0">
+                {{ command.category }}
+              </ZBadge>
               <span class="meta-path">{{ command.settingUri || command.path }}</span>
             </template>
             <template v-else-if="command.subType === 'local-shortcut'">
@@ -169,15 +171,6 @@ if (!isSupported.value) {
   font-size: 12px;
   color: var(--z-fg-secondary);
   line-height: 1.4;
-}
-
-.meta-tag {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  background: var(--z-control);
-  border-radius: 4px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .meta-path {

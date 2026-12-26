@@ -248,7 +248,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
             >
               ZTools
             </h2>
-            <ZBadge class="px-2 py-0.5 text-[12px]/tight tabular-nums">v{{ appVersion }}</ZBadge>
+            <ZBadge size="md" class="tabular-nums">v{{ appVersion }}</ZBadge>
           </div>
           <p class="m-0 text-[13px] leading-[1.45] text-[var(--z-fg-secondary)]">
             跨平台轻量级效率启动器与插件工具箱

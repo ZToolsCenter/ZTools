@@ -1,3 +1,5 @@
+@layer theme, base, components, utilities;
+
 /* ==========================================================================
    ZTools Shared Markdown Prose Styles (.z-markdown / .z-markdown-compact)
    Uses Native Glass --z-* design tokens across Main Renderer and Setting Plugin.
@@ -117,23 +119,29 @@
 
   .z-markdown ul {
     list-style-type: disc;
-    padding-left: 1.35rem;
+    list-style-position: outside;
+    padding-left: 1.45rem;
     margin: 0.45rem 0;
   }
 
   .z-markdown ol {
     list-style-type: decimal;
-    padding-left: 1.35rem;
+    list-style-position: outside;
+    padding-left: 1.45rem;
     margin: 0.45rem 0;
   }
 
-  .z-markdown ul ul {
+  .z-markdown ul ul,
+  .z-markdown ol ul {
     list-style-type: circle;
+    padding-left: 1.35rem;
     margin: 0.25rem 0;
   }
 
-  .z-markdown ol ol {
+  .z-markdown ol ol,
+  .z-markdown ul ol {
     list-style-type: lower-alpha;
+    padding-left: 1.35rem;
     margin: 0.25rem 0;
   }
 

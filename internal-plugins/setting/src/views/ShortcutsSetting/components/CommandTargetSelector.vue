@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ZAdaptiveIcon, ZBackButton, ZButton, ZCard, ZIcon, ZIconBox, ZInput } from '@ui'
+import { ZAdaptiveIcon, ZBackButton, ZBadge, ZButton, ZCard, ZIcon, ZIconBox, ZInput } from '@ui'
 import { computed, ref, watch } from 'vue'
 import { useEscapeHandler } from '@/composables'
 import { weightedSearch } from '@/utils'
@@ -246,11 +246,9 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
         >
           {{ selectorTitle }}
         </div>
-        <span
-          class="inline-flex h-[20px] min-w-[24px] shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-1.5 text-[11px] font-medium tabular-nums text-[var(--z-fg-secondary)]"
-        >
+        <ZBadge size="xs" tone="neutral" class="shrink-0">
           {{ selectorCount }}
-        </span>
+        </ZBadge>
       </div>
 
       <ZInput

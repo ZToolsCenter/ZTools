@@ -3,6 +3,7 @@ import { computed, type HTMLAttributes } from 'vue'
 import { RadioGroupIndicator, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { zRadioGroupItemVariants, type ZRadioVariant } from '../styles/variants'
 import { cn } from '../utils/cn'
+import ZBadge from './ZBadge.vue'
 import ZIcon from './ZIcon.vue'
 import ZTooltip from './ZTooltip.vue'
 
@@ -223,12 +224,9 @@ function handleItemClick(option: ZRadioOption): void {
                 class="flex flex-wrap items-center gap-1.5 text-[13.5px] font-semibold text-[var(--z-fg)]"
               >
                 <span>{{ option.label }}</span>
-                <span
-                  v-if="option.badge"
-                  class="inline-flex items-center rounded-full border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] px-1.5 py-[1px] text-[10.5px] leading-tight font-medium text-[var(--z-accent)]"
-                >
+                <ZBadge v-if="option.badge" size="xs" tone="accent">
                   {{ option.badge }}
-                </span>
+                </ZBadge>
               </span>
               <span
                 v-if="option.description"
@@ -275,7 +273,7 @@ function handleItemClick(option: ZRadioOption): void {
         :key="`${typeof option.value}-${String(option.value)}`"
         :content="option.tooltip || option.label"
         :disabled="option.tooltip === ''"
-        :wrap-trigger="disabled || option.disabled"
+        wrap-trigger
       >
         <RadioGroupItem
           :value="String(index)"

@@ -486,7 +486,7 @@ function highlightComment(commentId: number): void {
               <ZButton
                 v-if="item.parentId"
                 variant="ghost"
-                class="my-1.5 !grid !h-auto w-full grid-cols-[22px_minmax(0,1fr)] items-start gap-2 !rounded-[8px] !border !border-solid !border-[var(--z-divider)] !bg-[var(--z-control)] !px-2.5 !py-2 text-left whitespace-normal hover:!border-[var(--z-control-border)] hover:!bg-[var(--z-control-hover)]"
+                class="my-1.5 !grid !h-auto w-full grid-cols-[22px_minmax(0,1fr)] items-start gap-2 !rounded-[8px] !border !border-solid !border-[var(--z-divider)] !bg-[var(--z-control)] !px-2.5 !py-2 text-left whitespace-normal hover:!border-[var(--z-control-border)] hover:!bg-[var(--z-control-hover)] active:enabled:!scale-100 active:enabled:!bg-[var(--z-control-active)]"
                 type="button"
                 @click="focusParentComment(item.parentId)"
               >
