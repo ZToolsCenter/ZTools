@@ -222,13 +222,13 @@ export const zBadgeVariants = cva(
         purple: 'bg-[var(--z-purple-soft)] text-[var(--z-purple)] border-[var(--z-purple-border)]'
       },
       size: {
-        xs: 'h-[18px] min-w-[20px] px-1.5 text-[10.5px] leading-none tabular-nums',
+        xs: 'h-[18px] min-w-[20px] px-1.5 text-[11px] leading-none tabular-nums',
         sm: 'h-[20px] px-2 text-[11px] leading-none',
         md: 'h-[24px] px-2.5 text-[12px] leading-none'
       },
       shape: {
         pill: 'rounded-full',
-        tag: 'rounded-[5px]'
+        tag: 'rounded-[4px]'
       }
     },
     defaultVariants: {

@@ -44,7 +44,7 @@
             <ZButton
               variant="icon"
               size="icon-sm"
-              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!bg-[#e81123] hover:enabled:!text-white active:enabled:!bg-[#c50f1f] active:enabled:!text-white"
+              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!bg-[var(--z-danger-solid)] hover:enabled:!text-white active:enabled:!bg-[var(--z-danger-solid-active)] active:enabled:!text-white"
               aria-label="关闭更新窗口"
               :disabled="isBusy"
               @click="closeWindow"
@@ -571,8 +571,8 @@ onBeforeUnmount(() => {
 }
 
 .update-window {
-  border: 1px solid rgba(0, 0, 0, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  border: 1px solid var(--z-card-border);
+  box-shadow: var(--z-specular);
 }
 
 .os-windows .update-window,
@@ -583,36 +583,5 @@ onBeforeUnmount(() => {
 /* Linux 共享 style.css 将 body 设为透明以配合模糊层，非透明更新窗口由外壳直接承载画布底色。 */
 .os-linux .update-window {
   background-color: var(--z-canvas);
-}
-
-:root.dark .update-window {
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) .update-window {
-    border-color: rgba(255, 255, 255, 0.11);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  }
-}
-</style>
-
-<style scoped>
-.content::-webkit-scrollbar {
-  width: 6px;
-}
-
-.content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.content::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
-  background-color: var(--z-border);
-}
-
-.content::-webkit-scrollbar-thumb:hover {
-  background-color: var(--z-border-strong);
 }
 </style>
