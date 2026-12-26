@@ -243,6 +243,8 @@ class APIManager {
       () => commandService.getCatalog(),
       () => commandService.invalidate()
     )
+    // 快捷键预解析依赖已初始化的指令服务和目录来源。
+    void settingsAPI.restoreSavedShortcuts()
 
     // 初始化超级面板管理器
     superPanelManager.init(currentWindow)

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs/promises'
+import { ipcMain } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
@@ -48,10 +49,14 @@ vi.mock('../../src/main/api/plugin/feature', () => ({ pluginFeatureAPI: {} }))
 vi.mock('../../src/main/core/systemSettings/windowsSettings.js', () => ({ WINDOWS_SETTINGS: [] }))
 vi.mock('../../src/main/api/renderer/plugins', () => ({ default: {} }))
 vi.mock('../../src/main/api/renderer/systemCommands', () => ({ executeSystemCommand: vi.fn() }))
-vi.mock('../../src/main/api/renderer/systemSettings', () => ({ systemSettingsAPI: {} }))
+vi.mock('../../src/main/api/renderer/systemSettings', () => ({
+  systemSettingsAPI: { getLaunchTarget: vi.fn() }
+}))
 
 import { AppsAPI } from '../../src/main/api/renderer/commands'
+import { AppsCacheController } from '../../src/main/api/renderer/commands/appsCacheController'
 import { scanApplications as scanMacApplications } from '../../src/main/core/commandScanner/macScanner'
+import { launchApp } from '../../src/main/core/commandLauncher'
 
 describe('AppsAPI 应用缓存刷新', () => {
   const realPlatform = process.platform
@@ -77,11 +82,9 @@ describe('AppsAPI 应用缓存刷新', () => {
       complete: false,
       errors: ['flat:C:\\Desktop: scan timed out']
     })
-    const api = new AppsAPI() as unknown as {
-      scanAndCacheApps: () => Promise<{ apps: unknown[]; cacheUpdated: boolean }>
-    }
+    const cache = new AppsCacheController({ notifyChanged: vi.fn(), invalidate: vi.fn() })
 
-    const result = await api.scanAndCacheApps()
+    const result = await cache['scanAndCacheApps']()
 
     expect(result).toEqual({ apps: oldApps, cacheUpdated: false })
     expect(mocks.dbPut).not.toHaveBeenCalled()
@@ -97,11 +100,9 @@ describe('AppsAPI 应用缓存刷新', () => {
     mocks.getUwpApps.mockReturnValue([
       { name: 'Store App', appId: 'Publisher.StoreApp', icon: 'C:\\StoreApp.png' }
     ])
-    const api = new AppsAPI() as unknown as {
-      scanAndCacheApps: () => Promise<{ apps: Array<{ path: string }>; cacheUpdated: boolean }>
-    }
+    const cache = new AppsCacheController({ notifyChanged: vi.fn(), invalidate: vi.fn() })
 
-    const result = await api.scanAndCacheApps()
+    const result = await cache['scanAndCacheApps']()
 
     expect(result.cacheUpdated).toBe(false)
     expect(result.apps.map((app) => app.path)).toEqual([
@@ -117,9 +118,7 @@ describe('AppsAPI 应用缓存刷新', () => {
     mocks.store.set('cached-commands', oldApps)
     const readError = Object.assign(new Error('应用目录访问受限'), { code: 'EACCES' })
     const readdir = vi.spyOn(fs, 'readdir').mockRejectedValue(readError)
-    const api = new AppsAPI() as unknown as {
-      scanAndCacheApps: () => Promise<{ apps: unknown[]; cacheUpdated: boolean }>
-    }
+    const cache = new AppsCacheController({ notifyChanged: vi.fn(), invalidate: vi.fn() })
 
     try {
       const scanResult = await scanMacApplications()
@@ -129,7 +128,10 @@ describe('AppsAPI 应用缓存刷新', () => {
       )
       mocks.scanApplications.mockResolvedValueOnce(scanResult)
 
-      await expect(api.scanAndCacheApps()).resolves.toEqual({ apps: oldApps, cacheUpdated: false })
+      await expect(cache['scanAndCacheApps']()).resolves.toEqual({
+        apps: oldApps,
+        cacheUpdated: false
+      })
       expect(mocks.dbPut).not.toHaveBeenCalled()
     } finally {
       readdir.mockRestore()
@@ -217,7 +219,8 @@ describe('AppsAPI 应用缓存刷新', () => {
     await expect(api.getApps()).resolves.toEqual([appA2, appB1])
 
     // 部分扫描新发现的 A2 应能正常写入使用历史。
-    await api.addToHistory({ path: appA2.path, type: 'app', name: appA2.name })
+    await api.launch({ path: appA2.path, type: 'direct', name: appA2.name })
+    expect(launchApp).toHaveBeenCalledWith(appA2.path, undefined)
     const history = mocks.store.get('command-history') as Array<{ path: string; name: string }>
     expect(history).toEqual(
       expect.arrayContaining([expect.objectContaining({ path: appA2.path, name: appA2.name })])
@@ -276,7 +279,7 @@ describe('AppsAPI 应用缓存刷新', () => {
     await expect(api.getApps()).resolves.toEqual([newAppA, retainedAppB])
     expect(mocks.scanApplications).toHaveBeenCalledTimes(1)
 
-    await api.addToHistory({ path: newAppA.path, type: 'app', name: newAppA.name })
+    await api.launch({ path: newAppA.path, type: 'direct', name: newAppA.name })
     const history = mocks.store.get('command-history') as Array<{ path: string; name: string }>
     expect(history).toEqual(
       expect.arrayContaining([expect.objectContaining({ path: newAppA.path, name: newAppA.name })])
@@ -329,11 +332,9 @@ describe('AppsAPI 应用缓存刷新', () => {
     mocks.store.set('cached-commands', oldApps)
     mocks.scanApplications.mockResolvedValueOnce({ apps: [], complete: true, errors: [] })
     mocks.dbPut.mockReturnValueOnce({ ok: false, message: '写入失败' })
-    const api = new AppsAPI() as unknown as {
-      scanAndCacheApps: () => Promise<{ cacheUpdated: boolean }>
-    }
+    const cache = new AppsCacheController({ notifyChanged: vi.fn(), invalidate: vi.fn() })
 
-    await expect(api.scanAndCacheApps()).resolves.toMatchObject({ cacheUpdated: false })
+    await expect(cache['scanAndCacheApps']()).resolves.toMatchObject({ cacheUpdated: false })
     expect(mocks.dbPut).toHaveBeenCalledTimes(1)
     expect(mocks.store.get('cached-commands')).toEqual(oldApps)
   })
@@ -470,14 +471,42 @@ describe('AppsAPI 应用缓存刷新', () => {
     const pluginC = { name: 'C', path: '/plugins/c', type: 'plugin', featureCode: 'c' }
     mocks.store.set('pinned-commands', [pluginA, appB, pluginC])
 
-    const api = new AppsAPI() as unknown as { updatePinnedOrder: (items: unknown[]) => void }
+    const api = new AppsAPI()
+    api.init(() => null, {} as Parameters<AppsAPI['init']>[1])
+    const updatePinnedOrder = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === 'update-pinned-order')?.[1]
     // 轻量快照仅展示插件 A 和 C，用户将 C 拖到 A 前面，持久化列表不得丢失 B。
-    api.updatePinnedOrder([pluginC, pluginA])
+    expect(updatePinnedOrder).toBeTypeOf('function')
+    updatePinnedOrder!({} as Electron.IpcMainInvokeEvent, [pluginC, pluginA])
 
     expect(mocks.store.get('pinned-commands')).toEqual([
       expect.objectContaining({ name: 'C', path: '/plugins/c', featureCode: 'c' }),
       expect.objectContaining({ name: 'B', path: '/Applications/B.app', subType: 'app' }),
       expect.objectContaining({ name: 'A', path: '/plugins/a', featureCode: 'a' })
+    ])
+  })
+
+  it('Linux .desktop 启动成功后才写入历史和使用次数', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    const app = { name: 'Desktop App', path: '/usr/share/applications/example.desktop' }
+    mocks.store.set('cached-commands', [app])
+    const api = new AppsAPI()
+    const options = { ...app, type: 'direct' as const }
+    vi.mocked(launchApp).mockRejectedValueOnce(new Error('desktop launch failed'))
+
+    await expect(api.launch(options)).rejects.toThrow('desktop launch failed')
+    expect(mocks.store.get('command-history')).toBeUndefined()
+    expect(mocks.store.get('command-usage-stats')).toBeUndefined()
+
+    await api.launch(options)
+    expect(launchApp).toHaveBeenCalledTimes(2)
+    expect(launchApp).toHaveBeenLastCalledWith(app.path, undefined)
+    expect(mocks.store.get('command-history')).toEqual([
+      expect.objectContaining({ ...app, type: 'direct', subType: 'app', useCount: 1 })
+    ])
+    expect(mocks.store.get('command-usage-stats')).toEqual([
+      expect.objectContaining({ ...app, type: 'app', useCount: 1 })
     ])
   })
 

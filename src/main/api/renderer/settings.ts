@@ -50,6 +50,9 @@ interface ShortcutLaunchContext {
  */
 export class SettingsAPI extends MainWindowClient {
   private pluginManager: PluginManager | null = null
+  private generalSettingsApplied?: Promise<boolean>
+  private savedShortcutsRestored?: Promise<void>
+  private initShortcutRevisions = new Map<string, number>()
 
   /**
    * 绑定主窗口来源，初始化本模块的宿主服务。
@@ -60,8 +63,29 @@ export class SettingsAPI extends MainWindowClient {
   public init(mainWindow: MainWindowSource, pluginManager: PluginManager): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
+    // 在暴露快捷键 IPC 前记录初始代次，拦截启动恢复读库前到达的删除或替换。
+    this.initShortcutRevisions = new Map(this.globalShortcutRevisions)
     this.setupIPC()
-    this.loadAndApplySettings()
+    // 通用设置可以立即生效，已保存的快捷键由入口在指令服务就绪后恢复。
+    this.savedShortcutsRestored = undefined
+    this.generalSettingsApplied = this.loadAndApplySettings()
+  }
+
+  /**
+   * 在指令服务初始化后恢复已保存的全局和应用快捷键。
+   * @returns 本次初始化的快捷键恢复完成后结束的 Promise。
+   */
+  public async restoreSavedShortcuts(): Promise<void> {
+    if (!this.generalSettingsApplied) return
+
+    const baselineRevisions = new Map(this.initShortcutRevisions)
+    // 保留通用设置、全局快捷键和应用快捷键的应用顺序，并合并重复调用。
+    this.savedShortcutsRestored ??= this.generalSettingsApplied.then(async (applied) => {
+      if (!applied) return
+      await this.loadAndRegisterGlobalShortcuts(baselineRevisions)
+      await this.loadAndRegisterAppShortcuts()
+    })
+    await this.savedShortcutsRestored
   }
 
   /**
@@ -83,6 +107,8 @@ export class SettingsAPI extends MainWindowClient {
   > = new Map()
   private globalShortcutTargets = new Map<string, string>()
   private globalShortcutPreparations = new Map<string, GlobalShortcutPreparation>()
+  // 记录每个快捷键的变更代次，防止挂起的异步预解析在注销或替换后回写旧状态。
+  private globalShortcutRevisions = new Map<string, number>()
   private prepareGlobalShortcut!: (target: string) => Promise<GlobalShortcutPreparation>
   private nativeOptimizedShortcutSet = new Set<string>()
   private globalShortcutKeyboardStateReleasers = new Map<string, () => void>()
@@ -218,36 +244,6 @@ export class SettingsAPI extends MainWindowClient {
     globalShortcut.unregister(toElectronAccelerator(shortcut, process.platform))
   }
 
-  // 重新应用某个快捷键配置，必要时切换 Electron/native 后端。
-  private async rebindGlobalShortcut(
-    shortcut: string,
-    force: boolean = false
-  ): Promise<{ success: boolean; error?: string }> {
-    const config = this.globalShortcutConfigs.get(shortcut)
-    const target = this.globalShortcutTargets.get(shortcut)
-    if (!config || !target) {
-      return { success: false, error: '快捷键信息不存在' }
-    }
-
-    const previousWasNative = this.nativeOptimizedShortcutSet.has(shortcut)
-    const nextUseNative = this.shouldUseNativeOptimizedShortcut(
-      shortcut,
-      config.preScreenshotOptimization
-    )
-
-    if (!force && previousWasNative === nextUseNative) {
-      return { success: true }
-    }
-
-    this.unregisterGlobalShortcutBackend(shortcut)
-    return await this.registerGlobalShortcut(
-      shortcut,
-      target,
-      config.autoCopy,
-      config.preScreenshotOptimization
-    )
-  }
-
   private setupIPC(): void {
     // 主题
     ipcMain.handle('set-theme', (_event, theme: string) => this.setTheme(theme))
@@ -303,9 +299,9 @@ export class SettingsAPI extends MainWindowClient {
 
   /**
    * 从数据库加载通用设置，并将需要即时生效的配置应用到运行时。
-   * @returns 设置加载和应用完成后结束的 Promise。
+   * @returns 设置成功应用时解析为 true，失败时解析为 false。
    */
-  private async loadAndApplySettings(): Promise<void> {
+  private async loadAndApplySettings(): Promise<boolean> {
     try {
       const data = databaseAPI.dbGet('settings-general')
       console.log('[Settings] 加载到的设置:', data)
@@ -367,25 +363,57 @@ export class SettingsAPI extends MainWindowClient {
         }
       }
 
-      // 窗口位置现在由 windowManager.moveWindowToCursor() 处理
-      // 每个显示器会自动恢复该显示器上次保存的位置
-
-      // 加载并注册全局快捷键
-      await this.loadAndRegisterGlobalShortcuts()
-      // 加载并注册应用快捷键
-      await this.loadAndRegisterAppShortcuts()
+      return true
     } catch (error) {
       console.error('[Settings] 加载设置失败:', error)
+      return false
     }
   }
 
-  // 加载并注册全局快捷键
-  private async loadAndRegisterGlobalShortcuts(): Promise<void> {
+  /**
+   * 递增指定快捷键的变更代次，使所有早于此次操作的异步注册失效。
+   * @param shortcut 内部格式的快捷键。
+   * @returns 递增后的最新代次。
+   */
+  private bumpGlobalShortcutRevision(shortcut: string): number {
+    const nextRevision = (this.globalShortcutRevisions.get(shortcut) ?? 0) + 1
+    this.globalShortcutRevisions.set(shortcut, nextRevision)
+    return nextRevision
+  }
+
+  /**
+   * 判断指定代次是否仍是该快捷键当前有效的最新变更。
+   * @param shortcut 内部格式的快捷键。
+   * @param revision 本次操作开始时获取的代次。
+   * @returns 代次未过期时返回 true。
+   */
+  private isCurrentGlobalShortcutRevision(shortcut: string, revision: number): boolean {
+    return (this.globalShortcutRevisions.get(shortcut) ?? 0) === revision
+  }
+
+  /**
+   * 从数据库加载并恢复已启用的全局快捷键，跳过启动期间已被外部删除或替换的键位。
+   * @param baselineRevisions 初始化阶段捕获的快捷键代次基线。
+   * @returns 全部快捷键恢复结束后完成的 Promise。
+   */
+  private async loadAndRegisterGlobalShortcuts(
+    baselineRevisions: Map<string, number>
+  ): Promise<void> {
     try {
       const shortcuts = databaseAPI.dbGet('global-shortcuts')
       if (shortcuts && Array.isArray(shortcuts)) {
+        // 以初始化阶段记录的代次为基线，拦截从 init 到读库及循环等待期间的外部删除或替换。
+        const expectedRevisions = new Map<string, number>()
+
         for (const shortcut of shortcuts) {
           if (shortcut.enabled && shortcut.shortcut && shortcut.target) {
+            const expectedRevision =
+              expectedRevisions.get(shortcut.shortcut) ??
+              baselineRevisions.get(shortcut.shortcut) ??
+              0
+            if (!this.isCurrentGlobalShortcutRevision(shortcut.shortcut, expectedRevision)) {
+              continue
+            }
             try {
               await this.registerGlobalShortcut(
                 shortcut.shortcut,
@@ -393,6 +421,7 @@ export class SettingsAPI extends MainWindowClient {
                 shortcut.autoCopy ?? false,
                 shortcut.preScreenshotOptimization ?? false
               )
+              expectedRevisions.set(shortcut.shortcut, expectedRevision + 1)
             } catch (error) {
               console.error(`注册全局快捷键失败: ${shortcut.shortcut}`, error)
             }
@@ -568,6 +597,33 @@ export class SettingsAPI extends MainWindowClient {
     autoCopy: boolean = false,
     preScreenshotOptimization: boolean = false
   ): Promise<any> {
+    // 递增当前快捷键代次，拦截异步预解析期间被注销或替换的过时结果。
+    const revision = this.bumpGlobalShortcutRevision(shortcut)
+    return await this.registerGlobalShortcutWithRevision(
+      shortcut,
+      target,
+      autoCopy,
+      preScreenshotOptimization,
+      revision
+    )
+  }
+
+  /**
+   * 在指定变更代次下执行全局快捷键注册，并在异步阶段结束后校验代次仍有效。
+   * @param shortcut 内部格式的快捷键。
+   * @param target 快捷键关联的指令目标。
+   * @param autoCopy 触发时是否自动复制选中内容。
+   * @param preScreenshotOptimization 是否启用预截图优化。
+   * @param revision 本次注册操作持有的变更代次。
+   * @returns 注册结果，可能附带降级状态或失败原因。
+   */
+  private async registerGlobalShortcutWithRevision(
+    shortcut: string,
+    target: string,
+    autoCopy: boolean,
+    preScreenshotOptimization: boolean,
+    revision: number
+  ): Promise<any> {
     console.log(
       `[Settings] 注册全局快捷键: ${shortcut} -> ${target}, autoCopy: ${autoCopy}, preScreenshotOptimization: ${preScreenshotOptimization}`
     )
@@ -581,6 +637,12 @@ export class SettingsAPI extends MainWindowClient {
       // 注册前解析目标，供触发时决定是否采集输入。
       this.ensureGlobalShortcutKeyboardState(shortcut)
       const preparation = await this.prepareGlobalShortcut(target)
+
+      // 异步预解析期间该快捷键若已被注销或替换为新目标，则立即放弃本次过时注册。
+      if (!this.isCurrentGlobalShortcutRevision(shortcut, revision)) {
+        return { success: false, error: '快捷键已被更新或取消' }
+      }
+
       this.globalShortcutPreparations.set(shortcut, preparation)
 
       const previousWasNative = this.nativeOptimizedShortcutSet.has(shortcut)
@@ -633,29 +695,40 @@ export class SettingsAPI extends MainWindowClient {
       const success = this.registerElectronGlobalShortcut(shortcut, target, preparation)
 
       if (!success) {
-        this.releaseGlobalShortcutKeyboardState(shortcut)
-        this.globalShortcutConfigs.delete(shortcut)
-        this.globalShortcutTargets.delete(shortcut)
-        this.globalShortcutPreparations.delete(shortcut)
+        if (this.isCurrentGlobalShortcutRevision(shortcut, revision)) {
+          this.releaseGlobalShortcutKeyboardState(shortcut)
+          this.globalShortcutConfigs.delete(shortcut)
+          this.globalShortcutTargets.delete(shortcut)
+          this.globalShortcutPreparations.delete(shortcut)
+        }
         return { success: false, error: '快捷键注册失败，可能已被其他应用占用' }
       }
 
       console.log(`成功注册全局快捷键: ${shortcut} -> ${target}`)
       return { success: true }
     } catch (error: unknown) {
-      this.releaseGlobalShortcutKeyboardState(shortcut)
-      this.globalShortcutConfigs.delete(shortcut)
-      this.globalShortcutTargets.delete(shortcut)
-      this.globalShortcutPreparations.delete(shortcut)
-      this.nativeOptimizedShortcutSet.delete(shortcut)
+      // 仅清理仍属于本次代次的状态，避免过时异常误删已被替换的新快捷键配置。
+      if (this.isCurrentGlobalShortcutRevision(shortcut, revision)) {
+        this.releaseGlobalShortcutKeyboardState(shortcut)
+        this.globalShortcutConfigs.delete(shortcut)
+        this.globalShortcutTargets.delete(shortcut)
+        this.globalShortcutPreparations.delete(shortcut)
+        this.nativeOptimizedShortcutSet.delete(shortcut)
+      }
       console.error('[Settings] 注册全局快捷键失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
     }
   }
 
-  // 注销全局快捷键
+  /**
+   * 注销全局快捷键并使所有挂起的同键位注册失效。
+   * @param shortcut 内部格式的快捷键。
+   * @returns 注销结果。
+   */
   public unregisterGlobalShortcut(shortcut: string): any {
     try {
+      // 先推进代次，确保正在等待目标预解析的旧注册恢复后不会重新绑定。
+      this.bumpGlobalShortcutRevision(shortcut)
       this.unregisterGlobalShortcutBackend(shortcut)
       this.releaseGlobalShortcutKeyboardState(shortcut)
       this.globalShortcutConfigs.delete(shortcut)
@@ -671,6 +744,9 @@ export class SettingsAPI extends MainWindowClient {
 
   /**
    * 更新全局快捷键的配置，并在后端需要切换时重新注册。
+   * @param shortcut 内部格式的快捷键。
+   * @param config 新的自动复制与预截图优化配置。
+   * @returns 配置更新结果。
    */
   public async updateGlobalShortcutConfig(
     shortcut: string,
@@ -679,38 +755,84 @@ export class SettingsAPI extends MainWindowClient {
     const previousConfig = this.globalShortcutConfigs.get(shortcut)
     const previousTarget = this.globalShortcutTargets.get(shortcut)
     const previousPreparation = this.globalShortcutPreparations.get(shortcut)
+    if (!previousConfig || !previousTarget) {
+      return { success: false, error: '快捷键信息不存在' }
+    }
 
+    const previousWasNative = this.nativeOptimizedShortcutSet.has(shortcut)
+    const nextUseNative = this.shouldUseNativeOptimizedShortcut(
+      shortcut,
+      config.preScreenshotOptimization
+    )
+
+    // 后端不变时同步更新配置即可，避免不必要的注销与重绑。
+    if (previousWasNative === nextUseNative) {
+      console.log(
+        `[Settings] 更新全局快捷键配置: ${shortcut}, autoCopy: ${config.autoCopy}, preScreenshotOptimization: ${config.preScreenshotOptimization}`
+      )
+      this.globalShortcutConfigs.set(shortcut, config)
+      console.log('[Settings] 配置更新成功')
+      return { success: true }
+    }
+
+    // 需要切换后端时由本次更新统一持有代次，确保任意失败分支都能准确判断是否回滚。
+    const revision = this.bumpGlobalShortcutRevision(shortcut)
+
+    const restorePreviousMetadata = (): boolean => {
+      if (!this.isCurrentGlobalShortcutRevision(shortcut, revision)) return false
+      this.globalShortcutConfigs.set(shortcut, previousConfig)
+      this.globalShortcutTargets.set(shortcut, previousTarget)
+      if (previousPreparation) {
+        this.globalShortcutPreparations.set(shortcut, previousPreparation)
+      }
+      return true
+    }
+
+    const rollbackAfterUnregister = async (): Promise<void> => {
+      if (!restorePreviousMetadata()) return
+      try {
+        await this.registerGlobalShortcutWithRevision(
+          shortcut,
+          previousTarget,
+          previousConfig.autoCopy,
+          previousConfig.preScreenshotOptimization,
+          revision
+        )
+      } catch (rollbackError) {
+        console.error('[Settings] 回滚全局快捷键配置失败:', rollbackError)
+      }
+    }
+
+    let backendUnregistered = false
     try {
       console.log(
         `[Settings] 更新全局快捷键配置: ${shortcut}, autoCopy: ${config.autoCopy}, preScreenshotOptimization: ${config.preScreenshotOptimization}`
       )
       this.globalShortcutConfigs.set(shortcut, config)
-      const rebindResult = await this.rebindGlobalShortcut(shortcut)
+      // 先卸载旧后端；若卸载本身失败，旧监听仍处于活动状态，只需恢复旧配置无需重复重绑。
+      this.unregisterGlobalShortcutBackend(shortcut)
+      backendUnregistered = true
+      const rebindResult = await this.registerGlobalShortcutWithRevision(
+        shortcut,
+        previousTarget,
+        config.autoCopy,
+        config.preScreenshotOptimization,
+        revision
+      )
       if (!rebindResult.success) {
-        if (previousConfig) {
-          this.globalShortcutConfigs.set(shortcut, previousConfig)
-          if (previousTarget) {
-            this.globalShortcutTargets.set(shortcut, previousTarget)
-          }
-          if (previousPreparation) {
-            this.globalShortcutPreparations.set(shortcut, previousPreparation)
-          }
-          await this.rebindGlobalShortcut(shortcut, true)
-        }
+        await rollbackAfterUnregister()
         return rebindResult
       }
       console.log('[Settings] 配置更新成功')
       return { success: true }
     } catch (error: unknown) {
-      if (previousConfig) {
-        this.globalShortcutConfigs.set(shortcut, previousConfig)
-        if (previousTarget) {
-          this.globalShortcutTargets.set(shortcut, previousTarget)
-        }
-        if (previousPreparation) {
-          this.globalShortcutPreparations.set(shortcut, previousPreparation)
-        }
-        await this.rebindGlobalShortcut(shortcut, true)
+      // 原生注销成功但后续 stopListener() 抛错时，快捷键已从 native 集合移除，需要重新绑定旧后端。
+      const oldBackendRemoved =
+        backendUnregistered || (previousWasNative && !this.nativeOptimizedShortcutSet.has(shortcut))
+      if (oldBackendRemoved) {
+        await rollbackAfterUnregister()
+      } else {
+        restorePreviousMetadata()
       }
       console.error('[Settings] 更新全局快捷键配置失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
