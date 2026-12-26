@@ -101,12 +101,7 @@ function handleSettingsMenuSelect(key: string): void {
       </ZButton>
     </ZTooltip>
     <ZTooltip v-if="isRunning" content="终止运行" side="bottom">
-      <ZButton
-        variant="icon"
-        class="ml-0.5 !text-[var(--z-warning)] hover:enabled:!bg-[var(--z-warning-soft)]"
-        aria-label="终止运行"
-        @click="emit('kill')"
-      >
+      <ZButton variant="warning-icon" class="ml-0.5" aria-label="终止运行" @click="emit('kill')">
         <ZIcon name="stop" :size="15" />
       </ZButton>
     </ZTooltip>

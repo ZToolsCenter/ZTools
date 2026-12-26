@@ -1906,12 +1906,13 @@ onUnmounted(() => {
 .translation-label {
   font-size: 10px;
   font-weight: 600;
-  color: var(--z-accent-solid-fg);
-  background: var(--z-accent-solid);
-  border-radius: 3px;
-  padding: 1px 4px;
+  color: var(--z-accent);
+  background: var(--z-accent-soft);
+  border: 1px solid var(--z-accent-border);
+  border-radius: 4px;
+  padding: 0 4px;
   flex-shrink: 0;
-  line-height: 14px;
+  line-height: 15px;
 }
 
 .translation-text {

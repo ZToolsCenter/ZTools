@@ -199,7 +199,7 @@ const filterTabItems = computed<ZTabItem[]>(() => [
     value: 'upgradable',
     label: '更新',
     badge: upgradableTabCount.value,
-    badgeTone: upgradableTabCount.value > 0 ? 'danger' : 'default'
+    badgeTone: upgradableTabCount.value > 0 ? 'accent' : 'default'
   }
 ])
 
@@ -954,12 +954,12 @@ async function handleInstallFromNpm(data: {
             <!-- 全部视图发现可更新插件时提供直达入口，无需反复切换核对。 -->
             <ZButton
               v-if="filterStatus === 'all' && upgradablePluginsCount > 0"
-              variant="danger"
-              size="xs"
-              class="!h-[28px] !rounded-full !border-[var(--z-danger-border)] !bg-[var(--z-danger-soft)] !px-2.5 !text-[12px] !text-[var(--z-danger)] !shadow-none hover:enabled:!border-[var(--z-danger)] hover:enabled:!bg-[color-mix(in_srgb,var(--z-danger)_18%,transparent)] hover:enabled:!text-[var(--z-danger)] active:enabled:!bg-[color-mix(in_srgb,var(--z-danger)_24%,transparent)]"
+              variant="soft"
+              size="sm"
+              class="rounded-full"
               @click="filterStatus = 'upgradable'"
             >
-              <span class="size-1.5 rounded-full bg-[var(--z-danger)]"></span>
+              <span class="size-1.5 rounded-full bg-[var(--z-accent)]"></span>
               <span class="tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
               <ZIcon name="chevron-right" :size="12" />
             </ZButton>
@@ -1058,7 +1058,7 @@ async function handleInstallFromNpm(data: {
                 side="top"
               >
                 <span
-                  class="plugin-update-dot absolute -top-[3px] -left-[3px] z-[1] size-[9px] rounded-full border-[1.5px] border-solid border-[var(--z-surface)] bg-[var(--z-danger)]"
+                  class="plugin-update-dot absolute -top-[3px] -left-[3px] z-[1] size-[9px] rounded-full border-[1.5px] border-solid border-[var(--z-surface)] bg-[var(--z-accent)]"
                 ></span>
               </ZTooltip>
             </div>
@@ -1124,8 +1124,7 @@ async function handleInstallFromNpm(data: {
               </ZTooltip>
               <ZTooltip v-if="isPluginRunning(plugin.path)" content="终止运行" side="top">
                 <ZButton
-                  variant="icon"
-                  class="!text-[var(--z-warning)] hover:enabled:!bg-[var(--z-warning-soft)]"
+                  variant="warning-icon"
                   aria-label="终止运行"
                   :disabled="isKilling"
                   @click.stop="handleKillPlugin(plugin)"

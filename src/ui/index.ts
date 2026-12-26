@@ -59,6 +59,7 @@ export {
   zCardVariants,
   zControlSurfaceVariants,
   zIconBoxVariants,
+  zNavItemVariants,
   zRadioGroupItemVariants,
   zSkeletonVariants,
   zSpinnerVariants,
@@ -105,6 +106,7 @@ export {
   type ZMultiSelectSize,
   type ZMultiSelectValue
 } from './components/ZMultiSelect.vue'
+export { default as ZNavItem } from './components/ZNavItem.vue'
 export { default as ZNumberInput, type ZNumberInputSize } from './components/ZNumberInput.vue'
 export { default as ZPageShell, type ZPageMaxWidth } from './components/ZPageShell.vue'
 export { default as ZProgress } from './components/ZProgress.vue'

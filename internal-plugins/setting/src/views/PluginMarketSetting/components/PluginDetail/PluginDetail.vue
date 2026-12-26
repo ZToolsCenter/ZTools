@@ -544,10 +544,9 @@ function highlightComment(commentId: number): void {
                 </ZButton>
                 <ZButton
                   v-if="isOwnComment(item)"
-                  variant="ghost"
+                  variant="danger-ghost"
                   size="xs"
                   type="button"
-                  class="!text-[var(--z-danger)] hover:enabled:!bg-[var(--z-danger-soft)] hover:enabled:!text-[var(--z-danger)]"
                   :disabled="deletingId === item.id"
                   @click="deleteComment(item)"
                 >

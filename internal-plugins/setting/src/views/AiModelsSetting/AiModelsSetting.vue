@@ -594,10 +594,9 @@ defineExpose({
             </table>
 
             <template #trigger="{ open }">
-              <ZButton
-                variant="ghost"
-                size="xs"
-                class="!h-7 w-full !rounded-none !border-x-0 !border-t !border-b-0 !border-[var(--z-divider)] !bg-transparent text-[11.5px] text-[var(--z-fg-secondary)] hover:enabled:!bg-[var(--z-surface-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+              <button
+                type="button"
+                class="appearance-none font-[inherit] flex h-7 w-full cursor-pointer items-center justify-center gap-1 border-0 border-t border-solid border-[var(--z-divider)] bg-transparent text-[11.5px] font-medium text-[var(--z-fg-secondary)] select-none outline-none transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[var(--z-surface-hover)] hover:text-[var(--z-accent)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] motion-reduce:transition-none"
               >
                 <ZIcon
                   name="chevron-down"
@@ -608,7 +607,7 @@ defineExpose({
                 <span>{{
                   open ? '收起' : `展开全部（其余 ${officialOverflowModels.length} 个）`
                 }}</span>
-              </ZButton>
+              </button>
             </template>
           </ZCollapsible>
         </div>

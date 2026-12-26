@@ -6,6 +6,7 @@ import {
   ZDropdown,
   ZEmpty,
   ZIcon,
+  ZNavItem,
   ZPageShell,
   ZSpinner,
   ZTabs,
@@ -826,73 +827,48 @@ onMounted(async () => {
           </div>
 
           <!-- 系统应用 / 系统设置 / 本地启动 -->
-          <ZButton
+          <ZNavItem
             v-for="source in builtinSources"
             :key="source.subType"
-            variant="ghost"
-            type="button"
-            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-            :class="
-              activeSource?.subType === source.subType
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
-            "
+            :active="activeSource?.subType === source.subType"
+            :aria-current="activeSource?.subType === source.subType ? 'true' : undefined"
             @click="selectSource({ subType: source.subType, name: source.name })"
           >
-            <ZIcon
-              :name="source.icon"
-              :size="16"
-              :stroke-width="1.85"
-              class="shrink-0 transition-colors duration-150"
-              :class="
-                activeSource?.subType === source.subType
-                  ? 'text-[var(--z-accent)]'
-                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
-              "
-            />
-            <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
-            <ZBadge size="xs" tone="neutral">
-              {{ source.count }}
-            </ZBadge>
-          </ZButton>
+            <template #leading>
+              <ZIcon :name="source.icon" :size="16" :stroke-width="1.85" />
+            </template>
+            {{ source.name }}
+            <template #trailing>
+              <ZBadge size="xs" tone="neutral">
+                {{ source.count }}
+              </ZBadge>
+            </template>
+          </ZNavItem>
 
           <!-- 内置插件列表 -->
-          <ZButton
+          <ZNavItem
             v-for="plugin in internalPlugins"
             :key="plugin.path"
-            variant="ghost"
-            type="button"
-            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-            :class="
-              activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
-            "
+            :active="activeSource?.path === plugin.path"
+            :aria-current="activeSource?.path === plugin.path ? 'true' : undefined"
             @click="selectSource(plugin)"
           >
-            <ZAdaptiveIcon
-              v-if="plugin.logo"
-              :src="plugin.logo"
-              class="size-[18px] shrink-0 rounded-[4px] object-contain"
-              draggable="false"
-            />
-            <ZIcon
-              v-else
-              name="plugin"
-              :size="16"
-              :stroke-width="1.85"
-              class="shrink-0 transition-colors duration-150"
-              :class="
-                activeSource?.path === plugin.path
-                  ? 'text-[var(--z-accent)]'
-                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
-              "
-            />
-            <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
-            <ZBadge size="xs" tone="neutral">
-              {{ getPluginCommandCount(plugin) }}
-            </ZBadge>
-          </ZButton>
+            <template #leading>
+              <ZAdaptiveIcon
+                v-if="plugin.logo"
+                :src="plugin.logo"
+                class="size-[18px] shrink-0 rounded-[4px] object-contain"
+                draggable="false"
+              />
+              <ZIcon v-else name="plugin" :size="16" :stroke-width="1.85" />
+            </template>
+            {{ plugin.title }}
+            <template #trailing>
+              <ZBadge size="xs" tone="neutral">
+                {{ getPluginCommandCount(plugin) }}
+              </ZBadge>
+            </template>
+          </ZNavItem>
 
           <!-- 第三方插件分组标题 -->
           <div
@@ -903,42 +879,29 @@ onMounted(async () => {
           </div>
 
           <!-- 第三方插件列表 -->
-          <ZButton
+          <ZNavItem
             v-for="plugin in thirdPartyPlugins"
             :key="plugin.path"
-            variant="ghost"
-            type="button"
-            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-            :class="
-              activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
-                : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
-            "
+            :active="activeSource?.path === plugin.path"
+            :aria-current="activeSource?.path === plugin.path ? 'true' : undefined"
             @click="selectSource(plugin)"
           >
-            <ZAdaptiveIcon
-              v-if="plugin.logo"
-              :src="plugin.logo"
-              class="size-[18px] shrink-0 rounded-[4px] object-contain"
-              draggable="false"
-            />
-            <ZIcon
-              v-else
-              name="plugin"
-              :size="16"
-              :stroke-width="1.85"
-              class="shrink-0 transition-colors duration-150"
-              :class="
-                activeSource?.path === plugin.path
-                  ? 'text-[var(--z-accent)]'
-                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
-              "
-            />
-            <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
-            <ZBadge size="xs" tone="neutral">
-              {{ getPluginCommandCount(plugin) }}
-            </ZBadge>
-          </ZButton>
+            <template #leading>
+              <ZAdaptiveIcon
+                v-if="plugin.logo"
+                :src="plugin.logo"
+                class="size-[18px] shrink-0 rounded-[4px] object-contain"
+                draggable="false"
+              />
+              <ZIcon v-else name="plugin" :size="16" :stroke-width="1.85" />
+            </template>
+            {{ plugin.title || plugin.name }}
+            <template #trailing>
+              <ZBadge size="xs" tone="neutral">
+                {{ getPluginCommandCount(plugin) }}
+              </ZBadge>
+            </template>
+          </ZNavItem>
         </div>
       </aside>
 

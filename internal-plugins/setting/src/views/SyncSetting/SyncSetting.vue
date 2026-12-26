@@ -990,7 +990,7 @@ onUnmounted(() => {
                 </ZBadge>
               </template>
               <ZButton
-                variant="solid"
+                :variant="subscriptionRequired ? 'default' : 'solid'"
                 size="sm"
                 :disabled="!isConnected && !subscriptionRequired"
                 @click="syncNow"

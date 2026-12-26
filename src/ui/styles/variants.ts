@@ -68,8 +68,8 @@ const BUTTON_OUTLINE_CLASSES =
   'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-control)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:enabled:data-[state=open]:bg-[var(--z-control)] hover:enabled:data-[state=open]:border-[var(--z-accent)]'
 
 /**
- * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon / danger-icon 变体自动匹配 28x28 规格，
- * 其余变体未指定 size 时自动回落至 md 规格。
+ * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon / danger-icon / warning-icon 变体自动匹配 28x28 规格，
+ * link 变体默认保持无框行内文字排版，其余变体未指定 size 时自动回落至 md 规格。
  */
 export const zButtonVariants = cva(
   'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] font-medium whitespace-nowrap cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 ease-out focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed [&_svg]:block [&_svg]:shrink-0',
@@ -79,23 +79,25 @@ export const zButtonVariants = cva(
         default: BUTTON_OUTLINE_CLASSES,
         solid:
           'border border-solid border-transparent bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-accent-solid-hover)] hover:enabled:border-transparent hover:enabled:text-[var(--z-accent-solid-fg)] active:enabled:bg-[var(--z-accent-solid-active)] active:enabled:scale-[0.985]',
+        soft: 'border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[var(--z-accent)] shadow-none hover:enabled:border-[var(--z-accent)] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[color-mix(in_srgb,var(--z-accent)_24%,transparent)] active:enabled:scale-[0.985]',
         ghost:
           'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-selection-bg)] data-[state=open]:text-[var(--z-fg)] hover:enabled:data-[state=open]:bg-[var(--z-selection-bg)] hover:enabled:data-[state=open]:text-[var(--z-fg)]',
+        link: 'rounded-[4px] border border-solid border-transparent bg-transparent text-[var(--z-accent)] shadow-none hover:enabled:text-[var(--z-accent-hover)] hover:enabled:underline hover:enabled:underline-offset-[3px] active:enabled:opacity-80 focus-ring:border-transparent focus-ring:underline focus-ring:underline-offset-[3px] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)]',
         icon: 'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] active:enabled:scale-[0.96] data-[state=open]:bg-[var(--z-selection-bg)] data-[state=open]:text-[var(--z-fg)] hover:enabled:data-[state=open]:bg-[var(--z-selection-bg)] hover:enabled:data-[state=open]:text-[var(--z-fg)]',
         'danger-icon':
           'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)] active:enabled:bg-[color-mix(in_srgb,var(--z-danger)_22%,transparent)] active:enabled:text-[var(--z-danger)] active:enabled:scale-[0.96] data-[state=open]:bg-[var(--z-danger-soft)] data-[state=open]:text-[var(--z-danger)] hover:enabled:data-[state=open]:bg-[var(--z-danger-soft)] hover:enabled:data-[state=open]:text-[var(--z-danger)]',
+        'warning-icon':
+          'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-warning-soft)] hover:enabled:text-[var(--z-warning)] active:enabled:bg-[color-mix(in_srgb,var(--z-warning)_22%,transparent)] active:enabled:text-[var(--z-warning)] active:enabled:scale-[0.96] data-[state=open]:bg-[var(--z-warning-soft)] data-[state=open]:text-[var(--z-warning)] hover:enabled:data-[state=open]:bg-[var(--z-warning-soft)] hover:enabled:data-[state=open]:text-[var(--z-warning)]',
         danger:
-          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:border-[var(--z-danger-border)] hover:enabled:text-[var(--z-danger)] active:enabled:scale-[0.985]',
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-danger)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:border-[var(--z-danger-border)] hover:enabled:text-[var(--z-danger)] active:enabled:scale-[0.985]',
         'danger-solid':
           'border border-solid border-transparent bg-[var(--z-danger-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-danger-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-danger-solid-active)] active:enabled:scale-[0.985]',
+        'danger-ghost':
+          'border border-solid border-transparent bg-transparent text-[var(--z-danger)] hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)] active:enabled:bg-[color-mix(in_srgb,var(--z-danger)_22%,transparent)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-danger-soft)] data-[state=open]:text-[var(--z-danger)] hover:enabled:data-[state=open]:bg-[var(--z-danger-soft)] hover:enabled:data-[state=open]:text-[var(--z-danger)]',
         warning:
-          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-warning-soft)] hover:enabled:border-[var(--z-warning-border)] hover:enabled:text-[var(--z-warning)] active:enabled:scale-[0.985]',
+          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-warning)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-warning-soft)] hover:enabled:border-[var(--z-warning-border)] hover:enabled:text-[var(--z-warning)] active:enabled:scale-[0.985]',
         'warning-solid':
-          'border border-solid border-transparent bg-[var(--z-warning-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-warning-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-warning-solid-active)] active:enabled:scale-[0.985]',
-        success:
-          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-success-soft)] hover:enabled:border-[var(--z-success-border)] hover:enabled:text-[var(--z-success)] active:enabled:scale-[0.985]',
-        purple:
-          'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-purple-soft)] hover:enabled:border-[var(--z-purple-border)] hover:enabled:text-[var(--z-purple)] active:enabled:scale-[0.985]'
+          'border border-solid border-transparent bg-[var(--z-warning-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-warning-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-warning-solid-active)] active:enabled:scale-[0.985]'
       },
       size: {
         xs: 'h-[24px] px-2 text-[11.5px] gap-1',
@@ -103,7 +105,8 @@ export const zButtonVariants = cva(
         md: 'h-[32px] px-3.5 text-[13px] gap-1.5',
         lg: 'h-[36px] px-4 text-[13.5px] gap-2',
         icon: 'size-8 p-0',
-        'icon-sm': 'size-7 p-0'
+        'icon-sm': 'size-7 p-0',
+        'icon-xs': 'size-5 p-0'
       },
       active: {
         true: 'border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[var(--z-accent)] shadow-none hover:enabled:border-[var(--z-accent)] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[color-mix(in_srgb,var(--z-accent)_24%,transparent)]',
@@ -112,21 +115,30 @@ export const zButtonVariants = cva(
     },
     compoundVariants: [
       {
-        variant: ['icon', 'danger-icon'],
+        variant: ['icon', 'danger-icon', 'warning-icon'],
         size: undefined,
         class: 'size-7 p-0'
+      },
+      {
+        variant: 'link',
+        size: undefined,
+        class: 'h-auto px-0 py-0 text-[12.5px] gap-1'
+      },
+      {
+        variant: 'link',
+        class: 'h-auto px-0 py-0'
       },
       {
         variant: [
           'default',
           'solid',
+          'soft',
           'ghost',
           'danger',
           'danger-solid',
+          'danger-ghost',
           'warning',
-          'warning-solid',
-          'success',
-          'purple'
+          'warning-solid'
         ],
         size: undefined,
         class: 'h-[32px] px-3.5 text-[13px] gap-1.5'
@@ -143,6 +155,24 @@ export type ZButtonVariant = NonNullable<VariantProps<typeof zButtonVariants>['v
 export type ZButtonSize = NonNullable<VariantProps<typeof zButtonVariants>['size']>
 
 /**
+ * ZNavItem 侧栏导航项变体定义，统一主设置菜单与二级来源侧栏的中性玻璃选中态、3×14px 主题色竖条与无抖动按压反馈。
+ */
+export const zNavItemVariants = cva(
+  'group relative appearance-none font-[inherit] inline-flex h-[31px] w-full shrink-0 items-center justify-start gap-[10px] rounded-[7px] border border-solid border-transparent bg-transparent px-[10px] py-0 text-left text-[13px] leading-none text-[var(--z-fg)] cursor-pointer select-none outline-none transition-[background-color,border-color,box-shadow,color] duration-150 ease-out focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none [&_svg]:block [&_svg]:shrink-0',
+  {
+    variants: {
+      active: {
+        true: "active bg-[var(--z-selection-bg)] font-medium hover:enabled:bg-[var(--z-selection-bg)] active:enabled:bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-['']",
+        false: 'font-normal hover:enabled:bg-[var(--z-hover)] active:enabled:bg-[var(--z-active)]'
+      }
+    },
+    defaultVariants: {
+      active: false
+    }
+  }
+)
+
+/**
  * ZAlert 容器变体定义，按 tone × compact 二维组合输出边框、背景与排版密度。
  */
 export const zAlertVariants = cva(
@@ -150,7 +180,8 @@ export const zAlertVariants = cva(
   {
     variants: {
       tone: {
-        info: 'border-[var(--z-divider)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]',
+        info: 'border-[var(--z-info-border)] bg-[var(--z-info-soft)] text-[var(--z-fg)]',
+        accent: 'border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[var(--z-fg)]',
         warning: 'border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] text-[var(--z-fg)]',
         danger: 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]',
         success: 'border-[var(--z-success-border)] bg-[var(--z-success-soft)] text-[var(--z-fg)]'
@@ -173,7 +204,8 @@ export const zAlertVariants = cva(
 export const zAlertIconVariants = cva('mt-[2px] inline-flex shrink-0 items-center justify-center', {
   variants: {
     tone: {
-      info: 'text-[var(--z-fg-secondary)]',
+      info: 'text-[var(--z-info)]',
+      accent: 'text-[var(--z-accent)]',
       warning: 'text-[var(--z-warning)]',
       danger: 'text-[var(--z-danger)]',
       success: 'text-[var(--z-success)]'
@@ -190,7 +222,8 @@ export const zAlertIconVariants = cva('mt-[2px] inline-flex shrink-0 items-cente
 export const zAlertTitleVariants = cva('font-semibold leading-snug', {
   variants: {
     tone: {
-      info: 'text-[var(--z-fg)]',
+      info: 'text-[var(--z-info)]',
+      accent: 'text-[var(--z-accent)]',
       warning: 'text-[var(--z-warning)]',
       danger: 'text-[var(--z-danger)]',
       success: 'text-[var(--z-success)]'
@@ -219,6 +252,7 @@ export const zBadgeVariants = cva(
         neutral:
           'bg-[color-mix(in_srgb,var(--z-fg)_6%,transparent)] text-[var(--z-fg-secondary)] border-[var(--z-divider)]',
         accent: 'bg-[var(--z-accent-soft)] text-[var(--z-accent)] border-[var(--z-accent-border)]',
+        info: 'bg-[var(--z-info-soft)] text-[var(--z-info)] border-[var(--z-info-border)]',
         success:
           'bg-[var(--z-success-soft)] text-[var(--z-success)] border-[var(--z-success-border)]',
         warning:
@@ -265,7 +299,10 @@ export const zIconBoxVariants = cva(
         default:
           'border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)]',
         subtle: 'border-[var(--z-card-border)] bg-[var(--z-surface)] text-[var(--z-fg-secondary)]',
-        accent: 'border-[var(--z-card-border)] bg-[var(--z-selection-bg)] text-[var(--z-accent)]',
+        accent: 'border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[var(--z-accent)]',
+        info: 'border-[var(--z-info-border)] bg-[var(--z-info-soft)] text-[var(--z-info)]',
+        success:
+          'border-[var(--z-success-border)] bg-[var(--z-success-soft)] text-[var(--z-success)]',
         warning:
           'border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] text-[var(--z-warning)]',
         danger: 'border-[var(--z-danger-border)] bg-[var(--z-danger-soft)] text-[var(--z-danger)]'
@@ -434,7 +471,7 @@ export const zToasterIconVariants = cva(
         success: 'toast-icon-success bg-[var(--z-success-soft)] text-[var(--z-success)]',
         error: 'toast-icon-error bg-[var(--z-danger-soft)] text-[var(--z-danger)]',
         warning: 'toast-icon-warning bg-[var(--z-warning-soft)] text-[var(--z-warning)]',
-        info: 'toast-icon-info bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+        info: 'toast-icon-info bg-[var(--z-info-soft)] text-[var(--z-info)]'
       }
     },
     defaultVariants: {

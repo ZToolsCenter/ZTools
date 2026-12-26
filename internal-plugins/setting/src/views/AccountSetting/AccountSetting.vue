@@ -519,14 +519,7 @@ function formatBytes(value?: number): string {
           <span class="text-[13.5px] text-[var(--z-fg)] break-all">
             {{ nickname || username }}
           </span>
-          <ZButton
-            variant="ghost"
-            size="xs"
-            class="text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
-            @click="startEditNickname"
-          >
-            修改
-          </ZButton>
+          <ZButton variant="link" size="xs" @click="startEditNickname">修改</ZButton>
         </div>
         <div v-else class="flex flex-wrap items-center justify-end gap-2">
           <ZInput
@@ -571,17 +564,11 @@ function formatBytes(value?: number): string {
               {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
             </span>
           </span>
+          <ZButton variant="link" size="sm" @click="rechargeUid = username">充值</ZButton>
           <ZButton
-            variant="ghost"
+            variant="soft"
             size="sm"
-            class="text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
-            @click="rechargeUid = username"
-          >
-            充值
-          </ZButton>
-          <ZButton
-            size="sm"
-            class="zcoin-claim-button border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] font-semibold text-[var(--z-warning-solid)] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] hover:enabled:border-[var(--z-warning)] hover:enabled:bg-[color-mix(in_srgb,var(--z-warning)_22%,transparent)] hover:enabled:text-[var(--z-warning-solid-hover)] active:enabled:bg-[color-mix(in_srgb,var(--z-warning)_28%,transparent)] dark:text-[var(--z-warning)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:enabled:text-[var(--z-warning)] motion-reduce:transition-none"
+            class="zcoin-claim-button font-semibold motion-reduce:transition-none"
             @click="promotionUid = username"
           >
             免费领币

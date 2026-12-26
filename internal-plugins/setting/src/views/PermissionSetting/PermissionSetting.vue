@@ -592,7 +592,7 @@ onUnmounted(() => {
 <template>
   <ZPageShell title="高级 API 权限" description="管理插件的高级 API 授权申请与权限">
     <template #actions>
-      <ZButton variant="solid" size="sm" data-testid="manual-grant-open" @click="openManualDialog">
+      <ZButton size="sm" data-testid="manual-grant-open" @click="openManualDialog">
         手动授权
       </ZButton>
     </template>
@@ -655,7 +655,7 @@ onUnmounted(() => {
                 拒绝
               </ZButton>
               <ZButton
-                variant="solid"
+                :variant="pendingRequests.length > 1 ? 'soft' : 'solid'"
                 size="sm"
                 data-testid="approve-request"
                 :disabled="request.selected.length === 0"
@@ -716,43 +716,37 @@ onUnmounted(() => {
         class="min-h-[300px] flex-1"
       />
 
-      <ZAccordion v-else :items="grantAccordionItems" class="relative">
+      <ZAccordion v-else :items="grantAccordionItems" trigger-class="plugin-head" class="relative">
         <template #trigger="{ data: grant, open }">
-          <ZButton
-            variant="ghost"
-            class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-4 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
-            type="button"
-          >
-            <div class="flex min-w-0 items-center gap-2.5">
-              <ZIcon
-                name="chevron-down"
-                :size="12"
-                :stroke-width="3"
-                class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                :class="open ? 'rotate-0' : '-rotate-90'"
-              />
-              <ZAdaptiveIcon
-                v-if="grant.logo"
-                :src="grant.logo"
-                class="size-7 shrink-0 rounded-[6px] object-contain"
-                :alt="grant.pluginName"
-              />
-              <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
-                {{ avatarChar(grant.pluginName) }}
-              </ZIconBox>
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <span
-                  class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
-                >
-                  {{ grant.pluginName }}
-                  <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
-                </span>
-                <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
-                  {{ grantMetaText(grant) }}
-                </span>
-              </div>
+          <div class="flex min-w-0 items-center gap-2.5">
+            <ZIcon
+              name="chevron-down"
+              :size="12"
+              :stroke-width="3"
+              class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+              :class="open ? 'rotate-0' : '-rotate-90'"
+            />
+            <ZAdaptiveIcon
+              v-if="grant.logo"
+              :src="grant.logo"
+              class="size-7 shrink-0 rounded-[6px] object-contain"
+              :alt="grant.pluginName"
+            />
+            <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
+              {{ avatarChar(grant.pluginName) }}
+            </ZIconBox>
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <span
+                class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
+              >
+                {{ grant.pluginName }}
+                <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
+              </span>
+              <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                {{ grantMetaText(grant) }}
+              </span>
             </div>
-          </ZButton>
+          </div>
         </template>
 
         <template #trigger-aside="{ data: grant }">
@@ -796,12 +790,13 @@ onUnmounted(() => {
                   {{ api }}
                   <ZTooltip content="移除该 API 授权">
                     <ZButton
-                      variant="ghost"
-                      class="api-tag-remove ml-0.5 !size-[15px] !rounded-full !border-0 !bg-transparent !p-0 text-[var(--z-fg-secondary)] hover:!bg-[var(--z-danger)] hover:!text-white"
+                      variant="danger-icon"
+                      size="icon-xs"
+                      class="api-tag-remove ml-0.5 rounded-full"
                       aria-label="移除该 API 授权"
                       @click="handleRemoveGrantedApi(grant.pluginName, api)"
                     >
-                      <ZIcon name="close" :size="9" :stroke-width="3" />
+                      <ZIcon name="close" :size="10" :stroke-width="2.5" />
                     </ZButton>
                   </ZTooltip>
                 </span>

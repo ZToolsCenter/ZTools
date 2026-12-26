@@ -257,9 +257,7 @@ onMounted(() => {
                 >
                   {{ mcpEndpoint }}
                 </code>
-                <ZButton variant="solid" @click="copyText(mcpEndpointWithKey, '带密钥地址已复制')">
-                  复制
-                </ZButton>
+                <ZButton @click="copyText(mcpEndpointWithKey, '带密钥地址已复制')"> 复制 </ZButton>
               </div>
             </ZSettingRow>
           </ZSettingGroup>
@@ -285,40 +283,35 @@ onMounted(() => {
 
             <ZAccordion v-if="pluginAccordionItems.length" :items="pluginAccordionItems">
               <template #trigger="{ data: plugin, open }">
-                <ZButton
-                  variant="ghost"
-                  class="!h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[64px] !pl-4 text-left hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
-                >
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <ZIcon
-                      name="chevron-down"
-                      :size="12"
-                      class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                      :class="open ? 'rotate-0' : '-rotate-90'"
-                    />
-                    <img
-                      v-if="plugin.pluginLogo"
-                      :src="plugin.pluginLogo"
-                      :alt="plugin.pluginName"
-                      class="size-7 shrink-0 rounded-[6px] object-contain"
-                    />
-                    <div
-                      v-else
-                      class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--z-control)] text-[12.5px] font-semibold text-[var(--z-fg-secondary)]"
-                    >
-                      {{ plugin.pluginName.slice(0, 1) }}
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-0.5">
-                      <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
-                        {{ plugin.pluginName }}
-                      </span>
-                      <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
-                        {{ plugin.tools.length }} 个工具 ·
-                        {{ plugin.enabled ? '已暴露' : '已禁用' }}
-                      </span>
-                    </div>
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <ZIcon
+                    name="chevron-down"
+                    :size="12"
+                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                    :class="open ? 'rotate-0' : '-rotate-90'"
+                  />
+                  <img
+                    v-if="plugin.pluginLogo"
+                    :src="plugin.pluginLogo"
+                    :alt="plugin.pluginName"
+                    class="size-7 shrink-0 rounded-[6px] object-contain"
+                  />
+                  <div
+                    v-else
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--z-control)] text-[12.5px] font-semibold text-[var(--z-fg-secondary)]"
+                  >
+                    {{ plugin.pluginName.slice(0, 1) }}
                   </div>
-                </ZButton>
+                  <div class="flex min-w-0 flex-col gap-0.5">
+                    <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                      {{ plugin.pluginName }}
+                    </span>
+                    <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                      {{ plugin.tools.length }} 个工具 ·
+                      {{ plugin.enabled ? '已暴露' : '已禁用' }}
+                    </span>
+                  </div>
+                </div>
               </template>
 
               <template #trigger-aside="{ data: plugin }">

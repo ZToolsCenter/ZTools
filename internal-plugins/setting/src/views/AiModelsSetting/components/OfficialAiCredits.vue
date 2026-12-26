@@ -131,10 +131,10 @@ async function performCheckin(): Promise<void> {
       :wrap-trigger="checkingIn || checkin.checkedIn"
     >
       <ZButton
-        variant="ghost"
-        size="sm"
+        variant="soft"
+        size="xs"
         type="button"
-        class="!h-6 !rounded-full bg-[var(--z-accent-soft)] !px-2.5 text-[11px] font-medium whitespace-nowrap text-[var(--z-accent)] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_16%,transparent)] disabled:opacity-65"
+        class="rounded-full px-2.5 disabled:opacity-65"
         :disabled="checkingIn || checkin.checkedIn"
         @click="performCheckin"
       >
@@ -151,9 +151,9 @@ async function performCheckin(): Promise<void> {
       </span>
       <ZTooltip v-else content="使用 Z 币兑换">
         <ZButton
-          variant="ghost"
+          variant="link"
           type="button"
-          class="!h-auto !border-0 !bg-transparent !p-0 text-[13px] font-bold tabular-nums text-[var(--z-accent)] hover:underline hover:underline-offset-3 focus-visible:underline"
+          class="text-[13px] font-bold tabular-nums"
           :aria-label="`AI 积分余额 ${displayCreditBalance}，使用 Z 币兑换`"
           @click="showExchangeDialog = true"
         >
@@ -162,9 +162,9 @@ async function performCheckin(): Promise<void> {
       </ZTooltip>
       <span v-if="!loadingCredits">积分</span>
       <ZButton
-        variant="ghost"
+        variant="link"
+        size="sm"
         type="button"
-        class="!h-auto !border-0 !bg-transparent !p-0 text-[12px] font-medium whitespace-nowrap text-[var(--z-accent)] hover:underline hover:underline-offset-3 focus-visible:underline"
         aria-label="兑换 AI 积分"
         @click="showExchangeDialog = true"
       >

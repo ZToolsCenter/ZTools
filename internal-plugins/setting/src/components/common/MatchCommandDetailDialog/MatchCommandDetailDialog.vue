@@ -179,7 +179,7 @@ async function copyRule(): Promise<void> {
     <div class="flex flex-col gap-3">
       <div class="flex items-center gap-2">
         <ZBadge tone="neutral">{{ typeMeta.label }}</ZBadge>
-        <ZBadge v-if="disabled" tone="danger">已禁用</ZBadge>
+        <ZBadge v-if="disabled" tone="warning">已禁用</ZBadge>
       </div>
 
       <div

@@ -9,10 +9,16 @@
   --z-canvas: var(--window-background-light, #f4f4f4a6);
 }
 
+/* 跟随系统暗色模式：使用 :where(:not(.light)) 避免覆盖显式 html.light。 */
 @media (prefers-color-scheme: dark) {
-  .os-linux:root {
+  .os-linux:root:where(:not(.light)) {
     --z-canvas: var(--window-background-dark, #303133a6);
   }
+}
+
+/* 显式暗色模式：html.dark 时立即切换画布叠色，与 tokens.css 双轨暗色保持一致。 */
+.os-linux:root:where(.dark) {
+  --z-canvas: var(--window-background-dark, #303133a6);
 }
 
 @layer base {
@@ -61,14 +67,24 @@
     overflow: hidden;
   }
 
+  /* 跟随系统暗色模式：使用 :where(:not(.light)) 避免覆盖显式 html.light。 */
   @media (prefers-color-scheme: dark) {
-    .os-windows[data-material='acrylic'] body {
+    .os-windows[data-material='acrylic']:root:where(:not(.light)) body {
       background-color: var(--window-background-dark, rgba(22, 22, 22, 0.72));
     }
 
-    .os-windows[data-material='none'] body {
+    .os-windows[data-material='none']:root:where(:not(.light)) body {
       background-color: var(--window-background-dark, var(--z-canvas));
     }
+  }
+
+  /* 显式暗色模式：html.dark 时立即切换窗口底色，与 tokens.css 双轨暗色保持一致。 */
+  .os-windows[data-material='acrylic']:root:where(.dark) body {
+    background-color: var(--window-background-dark, rgba(22, 22, 22, 0.72));
+  }
+
+  .os-windows[data-material='none']:root:where(.dark) body {
+    background-color: var(--window-background-dark, var(--z-canvas));
   }
 
   /* 导入与权限引导窗口由各自的内容外壳绘制背景。 */

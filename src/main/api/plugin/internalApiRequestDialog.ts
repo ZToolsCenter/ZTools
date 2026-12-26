@@ -420,7 +420,7 @@ class InternalApiRequestDialogManager {
             box-shadow: var(--control-shadow);
           }
           .btn-reject:hover:not(:disabled) {
-            background: var(--danger-hover);
+            background: var(--danger-soft);
             border-color: var(--danger-border);
             color: var(--danger);
           }

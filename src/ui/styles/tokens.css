@@ -33,6 +33,8 @@
   --color-control-border: var(--z-control-border);
   --color-control-hover: var(--z-control-hover);
   --color-control-active: var(--z-control-active);
+  --color-hover: var(--z-hover);
+  --color-active: var(--z-active);
 
   /* Foreground / Typography */
   --color-fg: var(--z-fg);
@@ -51,6 +53,7 @@
   --color-accent-hover: var(--z-accent-hover);
   --color-accent-soft: var(--z-accent-soft);
   --color-accent-border: var(--z-accent-border);
+  --color-accent-ring: var(--z-accent-ring);
   --color-accent-fg: var(--z-accent-fg);
   --color-accent-solid: var(--z-accent-solid);
   --color-accent-solid-hover: var(--z-accent-solid-hover);
@@ -62,13 +65,19 @@
   --color-selection-border: var(--z-selection-border);
 
   /* Status Colors */
+  --color-info: var(--z-info);
+  --color-info-soft: var(--z-info-soft);
+  --color-info-border: var(--z-info-border);
   --color-danger: var(--z-danger);
+  --color-danger-solid: var(--z-danger-solid);
   --color-danger-soft: var(--z-danger-soft);
   --color-danger-border: var(--z-danger-border);
   --color-warning: var(--z-warning);
+  --color-warning-solid: var(--z-warning-solid);
   --color-warning-soft: var(--z-warning-soft);
   --color-warning-border: var(--z-warning-border);
   --color-success: var(--z-success);
+  --color-success-solid: var(--z-success-solid);
   --color-success-soft: var(--z-success-soft);
   --color-success-border: var(--z-success-border);
   --color-purple: var(--z-purple);
@@ -123,22 +132,23 @@
   --z-accent: #059669;
   --z-accent-solid: #059669;
   --z-accent-solid-fg: #ffffff;
-  --z-input: #f4f4f4;
-  --z-input-focus: #ecfdf5;
   --z-fg-muted: #858585;
   --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-shadow-color: rgba(0, 0, 0, 0.1);
   --z-accent-fg: #ffffff;
-  --z-highlight: #ea580c;
-  --z-danger: #ef4444;
+  --z-highlight: #c2410c;
+  --z-info: #0369a1;
+  --z-info-soft: #e0f2fe;
+  --z-info-border: #7dd3fc;
+  --z-danger: #dc2626;
   --z-danger-solid: #cf2a2a;
   --z-danger-solid-hover: #b62020;
   --z-danger-solid-active: #991b1b;
-  --z-warning: #f59e0b;
+  --z-warning: #b45309;
   --z-warning-solid: #c96a08;
   --z-warning-solid-hover: #ad5906;
   --z-warning-solid-active: #8f4805;
-  --z-success: #10b981;
+  --z-success: #047857;
   --z-success-solid: #059669;
   --z-purple: #8b5cf6;
   --z-purple-soft: #f3e8ff;
@@ -241,7 +251,6 @@
   --z-hover: rgba(0, 0, 0, 0.04);
   --z-active: rgba(0, 0, 0, 0.075);
   --z-divider: rgba(0, 0, 0, 0.06);
-  --z-highlight: rgba(234, 88, 12, 0.9);
   --z-selection-bg: rgba(0, 0, 0, 0.075);
   --z-selection-border: rgba(0, 0, 0, 0.1);
 }
@@ -262,7 +271,6 @@
   --z-hover: rgba(0, 0, 0, 0.045);
   --z-active: rgba(0, 0, 0, 0.08);
   --z-divider: rgba(0, 0, 0, 0.07);
-  --z-highlight: rgba(234, 88, 12, 0.9);
   --z-selection-bg: rgba(0, 0, 0, 0.08);
   --z-selection-border: rgba(0, 0, 0, 0.11);
 }
@@ -358,13 +366,14 @@ body {
     --z-accent: #34d399;
     --z-accent-solid: #059669;
     --z-accent-solid-fg: #ffffff;
-    --z-input: #374151;
-    --z-input-focus: #4b5563;
     --z-fg-muted: #8c8c8c;
     --z-fg-placeholder: rgba(255, 255, 255, 0.35);
     --z-shadow-color: rgba(0, 0, 0, 0.35);
     --z-accent-fg: #0b1116;
     --z-highlight: #fb923c;
+    --z-info: #38bdf8;
+    --z-info-soft: rgba(56, 189, 248, 0.16);
+    --z-info-border: rgba(56, 189, 248, 0.36);
     --z-danger: #f87171;
     --z-danger-solid: #c93338;
     --z-danger-solid-hover: #d94146;
@@ -399,7 +408,7 @@ body {
     --z-shadow-dialog:
       0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
       inset 0 1px 0 rgba(255, 255, 255, 0.11);
-    --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+    --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
     --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
     --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
@@ -469,7 +478,6 @@ body {
     --z-hover: rgba(255, 255, 255, 0.05);
     --z-active: rgba(255, 255, 255, 0.105);
     --z-divider: rgba(255, 255, 255, 0.075);
-    --z-highlight: rgba(251, 146, 60, 0.85);
     --z-selection-bg: rgba(255, 255, 255, 0.105);
     --z-selection-border: rgba(255, 255, 255, 0.145);
   }
@@ -496,7 +504,6 @@ body {
     --z-dialog-bg: rgb(
       from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
     );
-    --z-highlight: rgba(251, 146, 60, 0.85);
     --z-selection-bg: rgba(255, 255, 255, 0.11);
     --z-selection-border: rgba(255, 255, 255, 0.15);
   }
@@ -565,7 +572,7 @@ body {
   }
 
   :where(:root:not(.light)) body {
-    --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+    --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
     --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
     --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
@@ -597,13 +604,14 @@ body {
   --z-accent: #34d399;
   --z-accent-solid: #059669;
   --z-accent-solid-fg: #ffffff;
-  --z-input: #374151;
-  --z-input-focus: #4b5563;
   --z-fg-muted: #8c8c8c;
   --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-shadow-color: rgba(0, 0, 0, 0.35);
   --z-accent-fg: #0b1116;
   --z-highlight: #fb923c;
+  --z-info: #38bdf8;
+  --z-info-soft: rgba(56, 189, 248, 0.16);
+  --z-info-border: rgba(56, 189, 248, 0.36);
   --z-danger: #f87171;
   --z-danger-solid: #c93338;
   --z-danger-solid-hover: #d94146;
@@ -638,7 +646,7 @@ body {
   --z-shadow-dialog:
     0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.11);
-  --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
   --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
   --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
   --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
@@ -705,7 +713,6 @@ body {
   --z-hover: rgba(255, 255, 255, 0.05);
   --z-active: rgba(255, 255, 255, 0.105);
   --z-divider: rgba(255, 255, 255, 0.075);
-  --z-highlight: rgba(251, 146, 60, 0.85);
   --z-selection-bg: rgba(255, 255, 255, 0.105);
   --z-selection-border: rgba(255, 255, 255, 0.145);
 }
@@ -731,7 +738,6 @@ body {
   --z-dialog-bg: rgb(
     from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
   );
-  --z-highlight: rgba(251, 146, 60, 0.85);
   --z-selection-bg: rgba(255, 255, 255, 0.11);
   --z-selection-border: rgba(255, 255, 255, 0.15);
 }
@@ -799,7 +805,7 @@ body {
 }
 
 :where(:root.dark) body {
-  --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
   --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
   --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
   --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);

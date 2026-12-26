@@ -60,7 +60,6 @@
         <ZButton
           :variant="isConfirmingReset ? 'danger-solid' : 'danger'"
           size="md"
-          :class="{ 'text-danger': !isConfirmingReset }"
           :loading="isResetting"
           :disabled="isResetting"
           @click="resetPermission"
@@ -163,15 +162,15 @@ const statusTone = computed<ZAlertTone>(() => {
   if (resetError.value) return 'danger'
   if (resetSucceeded.value) return 'success'
   if (isConfirmingReset.value) return 'warning'
+  if (isChecking.value || isResetting.value) return 'accent'
   return 'info'
 })
 
 const statusExtraClass = computed(() => {
   if (resetError.value) return 'error'
   if (resetSucceeded.value) return 'success'
-  if (isChecking.value || isResetting.value) {
-    return 'checking !border-[var(--z-accent-border)] !bg-[var(--z-accent-soft)] !text-[var(--z-fg)]'
-  }
+  if (isConfirmingReset.value) return 'warning'
+  if (isChecking.value || isResetting.value) return 'checking'
   return ''
 })
 
@@ -275,6 +274,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .permission-status .status-dot {
+  background: var(--z-info);
+}
+
+.permission-status.warning .status-dot {
   background: var(--z-warning);
 }
 

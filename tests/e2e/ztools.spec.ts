@@ -12,48 +12,33 @@ import path from 'node:path'
 const projectRoot = path.resolve(__dirname, '../..')
 
 /**
- * 从设置插件菜单验证波纹的按压、释放和连续点击，并最终打开关于页。
+ * 验证设置插件侧栏导航交互：按住移出松手不激活，点击「关于」后切换激活态与 aria-current，且全程不产生涟漪层。
  * @param settingsPage 设置插件 WebContentsView 对应的页面
- * @returns 菜单交互验证完成后结束的 Promise
+ * @returns 菜单导航验证完成后结束的 Promise
  */
-async function checkMenuRipple(settingsPage: Page): Promise<void> {
-  await settingsPage.emulateMedia({ reducedMotion: 'no-preference' })
+async function checkMenuNavigation(settingsPage: Page): Promise<void> {
   const about = settingsPage.locator('.menu-item').filter({ hasText: '关于' })
   const ripple = about.locator('.menu-ripple')
   await about.scrollIntoViewIfNeeded()
   const bounds = (await about.boundingBox())!
   const y = bounds.y + bounds.height / 2
 
-  // 从左边缘按住，等圆扩满后再移出松手，覆盖独立于导航的反馈路径。
-  await settingsPage.mouse.move(bounds.x + 4, y)
+  // 按住菜单项并移出后松手，不应误激活该页也不应注入旧版涟漪 DOM。
+  await settingsPage.mouse.move(bounds.x + 8, y)
   await settingsPage.mouse.down()
-  await expect(ripple).toHaveCount(1)
-  const circle = await ripple.evaluate(async (layer) => {
-    const style = getComputedStyle(layer, '::before')
-    const hasAnimation = style.animationName !== 'none'
-    await Promise.all(layer.getAnimations({ subtree: true }).map((animation) => animation.finished))
-    const radius = parseFloat(style.width) / 2
-    return { hasAnimation, x: parseFloat(style.left) + radius, radius }
-  })
-  expect(circle.hasAnimation).toBe(true)
-  expect(circle.x).toBeCloseTo(4, 0)
-  expect(circle.radius).toBeGreaterThanOrEqual(bounds.width - 4)
+  await expect(ripple).toHaveCount(0)
   await expect(about).not.toHaveClass(/(?:^|\s)active(?:\s|$)/)
-  await settingsPage.mouse.move(bounds.x + bounds.width + 10, y)
+  await settingsPage.mouse.move(bounds.x + bounds.width + 12, y)
   await settingsPage.mouse.up()
   await expect(ripple).toHaveCount(0)
   await expect(about).not.toHaveClass(/(?:^|\s)active(?:\s|$)/)
+  await expect(about).not.toHaveAttribute('aria-current', 'page')
 
-  // 从右侧快速连点，页面可立即切换，释放后的所有波纹都应退出。
-  await settingsPage.mouse.dblclick(bounds.x + bounds.width - 4, y)
+  // 正常点击「关于」后应立即切换激活态并标记 aria-current="page"，全程无涟漪层。
+  await about.click()
   await expect(about).toHaveClass(/(?:^|\s)active(?:\s|$)/)
+  await expect(about).toHaveAttribute('aria-current', 'page')
   await expect(ripple).toHaveCount(0)
-
-  // 减少动态效果模式下，按住当前菜单也不应创建动画层。
-  await settingsPage.emulateMedia({ reducedMotion: 'reduce' })
-  await settingsPage.mouse.down()
-  await expect(ripple).toHaveCount(0)
-  await settingsPage.mouse.up()
 }
 
 // eslint-disable-next-line no-empty-pattern
@@ -339,7 +324,7 @@ test('可以启动主窗口、打开内置设置插件并截图', async ({}, tes
       })
     }
 
-    await checkMenuRipple(settingsPage)
+    await checkMenuNavigation(settingsPage)
     const runtimeElectronVersion = await electronApp.evaluate(() => process.versions.electron)
     await expect(settingsPage.locator('.about-techs .tech-tag').first()).toHaveText(
       `Electron ${runtimeElectronVersion}`

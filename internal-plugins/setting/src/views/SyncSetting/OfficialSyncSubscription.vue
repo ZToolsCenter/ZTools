@@ -106,17 +106,17 @@ onActivated(loadSubscription)
     </div>
     <ZButton
       v-if="loadError"
-      variant="ghost"
+      variant="link"
       size="sm"
       type="button"
-      class="shrink-0 text-[var(--z-accent)] hover:underline hover:underline-offset-2"
+      class="shrink-0"
       @click="loadSubscription"
     >
       重试
     </ZButton>
     <ZButton
       v-else-if="subscription"
-      variant="solid"
+      :variant="canRenew ? 'soft' : 'solid'"
       size="sm"
       type="button"
       class="shrink-0"

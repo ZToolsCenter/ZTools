@@ -26,7 +26,7 @@ const props = withDefaults(
 )
 
 const classes = computed(() =>
-  // 由 CVA 变体与 compoundVariants 统一解析尺寸（含 icon / danger-icon 默认 28x28）与开关按下激活态。
+  // 由 CVA 变体与 compoundVariants 统一解析尺寸（含 icon / danger-icon / warning-icon 默认 28x28，link 默认无框行内）与开关按下激活态。
   cn(
     zButtonVariants({ variant: props.variant, size: props.size, active: Boolean(props.active) }),
     props.class

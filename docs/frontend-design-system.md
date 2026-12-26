@@ -11,7 +11,7 @@
 - **高权重焦点环变体（`@custom-variant focus-ring`）**：定义为 `(&&:focus-visible)`，以 `(0,3,0)` 特异性稳定覆盖 `(0,2,0)` 的 `data-[state=*]`、`aria-*` 与 `dark:` 组合选择器，无需滥用 `!important`。
 - **交互原语（`@ui`）**：统一使用 **Reka UI** 封装在 [src/ui/index.ts](../src/ui/index.ts) 中的设计系统组件：
   - 表单与触发：`ZButton`、`ZBackButton`、`ZInput`、`ZNumberInput`、`ZTextarea`、`ZSelect`、`ZMultiSelect`、`ZColorPicker`、`ZDateTimePicker`、`ZTimePicker`、`ZSwitch`、`ZCheckbox`、`ZRadioGroup`、`ZToggleGroup`、`ZSlider`
-  - 承载与结构：`ZPageShell`、`ZCard`、`ZSettingGroup`、`ZSettingRow`、`ZAccordion`、`ZCollapsible`、`ZTabs`、`ZSeparator`
+  - 承载与结构：`ZPageShell`、`ZNavItem`、`ZCard`、`ZSettingGroup`、`ZSettingRow`、`ZAccordion`、`ZCollapsible`、`ZTabs`、`ZSeparator`
   - 浮层与反馈：`ZDialog`、`ZConfirmDialog`、`ZDropdown`、`ZTooltip`、`ZTooltipProvider`、`ZToaster`、`ZAlert`、`ZEmpty`、`ZSpinner`、`ZSkeleton`、`ZProgress`、`ZProgressCircleButton`
   - 视觉与标识：`ZIcon`、`ZIconBox`、`ZAdaptiveIcon`、`ZBadge`、`ZKbd`、`ZJsonViewer`
 - **Tooltip 嵌套约束**：使用 `ZTooltip` 包裹自带 `data-state` 状态属性的 Reka UI 交互组件（如 `ZSwitch`、`ZDropdown`、`ZRadioGroup` 色块项）或动态禁用按钮时，必须按需传入 `wrap-trigger`，避免 `TooltipTrigger as-child` 覆盖子元素状态或丢失禁用态悬停。
@@ -20,7 +20,7 @@
   - **严禁在 Vue SFC `<style scoped>` 中编写 `:global(...) <descendant>` 后代选择器**（Vue scoped 编译器会错误剥离或作用域化后代节点，导致样式失效或污染全局）。需要匹配 `.dark` 或 `html[data-material='...']` 等祖先属性时，必须使用：双轨 `dark:` 工具类、语义 `--z-*` CSS 变量，或独立的**非 scoped `<style>`**（配合唯一语义类名前缀，如 `html[data-material='acrylic'] .window-opacity-setting`）。
   - 禁止在任何渲染进程 `.html` 入口或全局 CSS 中编写**未分层（unlayered）**的 `* { margin: 0; padding: 0; }`，否则会直接覆盖 Tailwind v4 `@layer utilities` 的全部 `p-*` / `m-*` 工具类。所有基础重置必须位于 `@layer base`。
   - 禁止引入 UnoCSS、Less 或第三方重样式组件库。
-  - 禁止在常规业务组件中硬编码脱离设计令牌的色值与字体（状态语义色统一消费 `--z-success` / `--z-warning` / `--z-danger` / `--z-purple` 及其 `-soft` / `-border` / `-solid` 派生令牌）。
+  - 禁止在常规业务组件中硬编码脱离设计令牌的色值与字体（状态语义色统一消费 `--z-info` / `--z-success` / `--z-warning` / `--z-danger` / `--z-purple` 及其 `-soft` / `-border` / `-solid` 派生令牌）。
 
 ---
 
@@ -48,30 +48,52 @@ ZTools 的核心视觉基因是**跨平台原生毛玻璃透传**（Windows 11 A
 
 ---
 
-## 3. 色彩、选中态与悬停极性二分法
+## 3. 五级色彩与视觉重量体系、选中态与悬停极性二分法
 
-### 3.1 强调色与双色阶体系
+### 3.1 五级色彩与视觉重量体系（90 / 5 / 5 配额法则）
+
+ZTools 全局界面遵循 **90% 中性原生毛玻璃表面 + 5% 克制主题强调色 + 5% 独立语义状态色** 的视觉重量配额，杜绝“彩斑污染”与焦点争抢：
+
+| 层级                      | 核心令牌                                                                                                      | 适用场景与配额约束                                                                                                                                                                                                                                  | 严禁误用                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tier 1 实心强强调**     | `--z-accent-solid` + `--z-accent-solid-fg`；`--z-danger-solid` / `--z-warning-solid` + `white`                | **单视口最多 1 个**主 CTA（`ZButton[solid]`）、二元开启态表单控件（`ZSwitch`、`ZCheckbox`、`ZRadioGroup[default]`、`ZSlider`）、高危二次确认主按钮。                                                                                                | 禁止将辅助「复制」、页头次级入口、或并行多张列表卡片中的重复动作设为 `solid`；严禁同屏出现两个互抢焦点的 `solid` 主按钮。                                |
+| **Tier 2 柔光次强调**     | `--z-accent-soft` + `--z-accent-border` + `--z-accent`                                                        | 表单选中态（`ZButton[active]`、`ZToggleGroup`、`ZRadioGroup[pills\|card\|cards]`）、正向轻量引导（`ZButton[soft]`：可更新胶囊、每日签到、免费领币、并行多条待审卡批准）、图标盒强调态（`ZIconBox[accent]`）与轻量语义标记（如超级面板「译」标签）。 | 禁止用高饱和实心色块替代静态标签或轻量入口。                                                                                                             |
+| **Tier 3 线性与文字点缀** | `--z-accent` / `--z-accent-hover` / `--z-accent-ring`                                                         | 侧栏 `3×14px` 激活竖条与激活图标（`ZNavItem`）、键盘 `focus-ring`、行内文字动作（`ZButton[link]`：修改、充值、兑换、重试、作者主页）、`ZSpinner` / `ZProgress`、Markdown 链接。                                                                     | **严禁用于不可点击的静态只读文本或代码块**（如只读 HTTP Header 示例）。                                                                                  |
+| **Tier 4 独立语义状态色** | `--z-info` / `--z-success` / `--z-warning` / `--z-danger` / `--z-purple`（含 `-soft` / `-border` / `-solid`） | **与用户主题色彻底解耦**，亮色前景均校准至 WCAG AA ≥ 4.5:1 对比度（见 3.1.1 映射表）。                                                                                                                                                              | 禁止用 `danger` 表示“可更新”等正向引导；禁止用 `success` 表示 `INFO` 信息日志；禁止用 `warning` 表示“文件夹”等静态分类；禁止将 `info` 绑定到用户主题色。 |
+| **Tier 5 搜索匹配高亮**   | `--z-highlight`                                                                                               | 4 档材质统一不透明实色（**亮 `#c2410c` / 暗 `#fb923c`**），专用于搜索结果命中词 `<mark class="highlight">`。                                                                                                                                        | 禁止半透明混色降低可读性，禁止挪作普通标签或按钮底色。                                                                                                   |
+
+#### 3.1.1 独立语义状态色映射表（Tier 4）
+
+| 语义角色                   | 亮色前景 / 暗色前景   | 柔光底 / 柔光边（亮 → 暗）                                                 | 规范用途                                                                                               |
+| -------------------------- | --------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **`info`（信息）**         | `#0369a1` / `#38bdf8` | `#e0f2fe` / `#7dd3fc` → `rgba(56,189,248,0.16)` / `0.36`                   | `ZAlert[info]`、`ZBadge[info]`、`ZIconBox[info]`、`ZToaster` 与全局 Toast `info` 图标、`INFO` 日志级别 |
+| **`success`（成功/在线）** | `#047857` / `#34d399` | `#ecfdf5` / `#a7f3d0` → `rgba(52,211,153,0.16)` / `0.34`                   | 运行中状态、服务在线、同步实时、成功反馈、`ZIconBox[success]`                                          |
+| **`warning`（告警/受限）** | `#b45309` / `#fbbf24` | `#fef3c7` / `#fcd34d` → `rgba(251,191,36,0.16)` / `0.34`                   | `WARN` 日志、已禁用状态、终止运行（`ZButton[warning-icon]`）、重置/完全授权风险提示                    |
+| **`danger`（危险/错误）**  | `#dc2626` / `#f87171` | `#fee2e2` / `#fca5a5` → `rgba(248,113,113,0.16)` / `0.36`                  | `ERROR` 日志、删除/卸载/永久注销、未读角标与待审高危计数（实心角标用 `--z-danger-solid` + 纯白字）     |
+| **`purple`（扩展分类）**   | `#8b5cf6` / `#a78bfa` | `#f3e8ff` / `#d8b4fe` → `rgba(139,92,246,0.18)` / `rgba(167,139,250,0.36)` | **限定用于**扩展/插件提供商能力、附件类型、正则/`TRACE` 技术分类                                       |
+
+### 3.2 双轨主题色与自定义色对比度
 
 - **双轨主题色（`--z-accent` vs `--z-accent-solid`）**：支持 6 套预设（翡翠绿 `green`、天空蓝 `blue`、罗兰紫 `purple`、活力橙 `orange`、宝石红 `red`、樱花粉 `pink`）与 `custom` 自定义色，唯一色值表位于 [theme.ts](../src/shared/theme.ts)（`PRIMARY_COLOR_PALETTE` 与 `PRIMARY_SOLID_PALETTE`）：
-  - `--z-accent`（暗色自动提亮）：用于文字高亮、激活态图标、焦点环（`--z-accent-ring`）、`3px` 导航指示条及柔光边框/背景派生（`--z-accent-soft` / `--z-accent-border`）。
-  - `--z-accent-solid`（亮/暗统一沉稳色阶，配 `--z-accent-solid-fg`）：专用于实心主按钮（`ZButton variant="solid"`）、开启态开关/复选框/单选圆点（`ZSwitch`、`ZCheckbox`、`ZRadioGroup[default]`）与滑块填充轨（`ZSlider`）。
+  - `--z-accent`（暗色自动提亮）：用于 Tier 2 / Tier 3 柔光边框、激活图标、文字链接、焦点环与 `3px` 导航指示条；暗色悬停 `--z-accent-hover` 统一按 `color-mix(in srgb, var(--z-accent), white 12%)` 独立派生（不借用 `--z-accent-fg`）。
+  - `--z-accent-solid`（亮/暗统一沉稳色阶，配 `--z-accent-solid-fg`）：专用于 Tier 1 实心主按钮（`ZButton variant="solid"`）与开启态二元控件。
   - 自定义色通过 `adjustColorForTheme()` 与 `resolveContrastForeground()` 按 WCAG 2.x 相对亮度自动择优 `#111827` 或 `#ffffff` 前景色，杜绝极亮/极暗自定义色不可读。
 
-### 3.2 选中态二分法（Navigation vs Form Selection）
+### 3.3 选中态二分法（Navigation vs Form Selection）
 
 1. **导航、菜单、分段标签与列表高亮**：统一采用**纯中性玻璃选中态 `--z-selection-bg`**（亮 `rgba(0,0,0,0.075)` / 暗 `rgba(255,255,255,0.11)`），绝不整块染成刺眼主题色：
-   - 侧边导航栏（`LeftMenu`、`AllCommandsSetting` 来源侧栏）：激活项 `bg-[var(--z-selection-bg)]` + 左侧 `3px × 14px` `--z-accent` 圆角竖条 + 图标染 `--z-accent`。
+   - 侧边导航栏（`LeftMenu`、`AllCommandsSetting` 来源侧栏）：统一使用 `ZNavItem`，激活项 `bg-[var(--z-selection-bg)]` + 左侧 `3px × 14px` `--z-accent` 圆角竖条 + 图标染 `--z-accent`；悬停 `--z-hover`、按压 `--z-active`（无缩放抖动、禁止 Material 水波纹涟漪）。
    - 分段标签（`ZTabs`）：激活滑块 `bg-[var(--z-selection-bg)]` + 微内高光阴影 + `font-semibold`。
    - 命令列表与下拉项（`CommandList`、`ZDropdown`）：高亮行采用 `--z-selection-bg`。
 2. **表单切换、筛选按钮与可勾选卡片**：统一采用**语义强调柔光态 `--z-accent-soft` + `--z-accent-border` + `--z-accent`**：
    - 覆盖 `ZButton[active]`、`ZToggleGroup`、`ZRadioGroup`（`pills` / `card` / `cards` 变体）。
 
-### 3.3 悬停极性二分法（Borderless vs Bordered Hover）
+### 3.4 悬停极性二分法（Borderless vs Bordered Hover）
 
-1. **无边框透明控件（Ghost / Icon / Nav / Row）**：悬停与按压使用半透明叠层 **`--z-hover` / `--z-active`**（覆盖 `ZButton[ghost|icon]`、`LeftMenu`、`ZSettingRow[clickable]`、`ZTabs` 未激活项、弹窗关闭按钮、主进程弹窗「稍后处理」按钮）。
+1. **无边框透明控件（Ghost / Icon / Nav / Row）**：悬停与按压使用半透明叠层 **`--z-hover` / `--z-active`**（覆盖 `ZButton[ghost|icon]`、`ZNavItem`、`ZSettingRow[clickable]`、`ZTabs` 未激活项、弹窗关闭按钮、主进程弹窗「稍后处理」按钮）。
 2. **有边框 L2 实体控件（Default Button / Input / Select）**：悬停与按压使用控件表面色阶 **`--z-control-hover` + `--z-border-strong` / `--z-control-active`**（覆盖 `ZButton[default]`、`ZInput`、`ZNumberInput`、`ZSelect`、`ZMultiSelect`、`ZColorPicker` 等）。
 3. **可交互 L1 卡片（`ZCard[hoverable|clickable]`）**：悬停使用 **`--z-surface-hover` + `--z-control-border`**。
-4. **破坏性图标操作**：行内删除/归档图标按钮统一使用 `ZButton variant="danger-icon"`（默认中性次要色，悬停显现 `--z-danger-soft` 底与 `--z-danger` 前景），禁止手写 `hover:!bg-...` 覆盖类。
+4. **语义行内操作**：行内删除/归档图标按钮使用 `ZButton variant="danger-icon"`、行内终止运行等风险图标按钮使用 `ZButton variant="warning-icon"`、行内轻量危险文字动作使用 `ZButton variant="danger-ghost"`（默认克制，悬停显对应柔光底与语义前景），禁止手写 `hover:!bg-...` 覆盖类。
 
 ---
 
@@ -79,7 +101,14 @@ ZTools 的核心视觉基因是**跨平台原生毛玻璃透传**（Windows 11 A
 
 ### 4.1 关键 `@ui` 原语规范
 
-- **`ZButton`**：仅提供语义变体 `default`、`solid`、`ghost`、`icon`、`danger-icon`、`danger`、`danger-solid`、`warning`、`warning-solid`、`success`、`purple`（**无 `primary` 变体**，主操作统一用 `variant="solid"`）。支持 `active` 布尔属性（自动输出 `aria-pressed`、`data-active` 与主题柔光激活态）。未显式传 `size` 时，`icon` / `danger-icon` 默认 `28×28px`（`size-7`），其余变体默认 `md`（`32px`）。全宽整行按钮须传 `active:enabled:scale-100` 防止按压缩放露出容器内角。
+- **`ZButton`**：提供语义变体 `default`、`solid`、`soft`、`ghost`、`link`、`icon`、`danger-icon`、`warning-icon`、`danger`、`danger-solid`、`danger-ghost`、`warning`、`warning-solid`（**无 `primary` / `success` / `purple` 变体**，主操作统一用 `variant="solid"`，正向轻量引导用 `variant="soft"`，行内文字动作统一用 `variant="link"`）。`danger` / `warning` 静态即呈克制的 `--z-danger` / `--z-warning` 前景并保留中性 L2 表面，悬停显柔光语义底与边。支持 `active` 布尔属性（自动输出 `aria-pressed`、`data-active` 与主题柔光激活态）。尺寸涵盖 `xs`（`24px`）、`sm`（`28px`）、`md`（`32px`）、`lg`（`36px`）、`icon`（`32px`）、`icon-sm`（`28px`）、`icon-xs`（`20px`，供芯片/徽标内微删除钮使用）；未显式传 `size` 时，`icon` / `danger-icon` / `warning-icon` 默认 `28×28px`，`link` 默认无框无底行内排版，其余变体默认 `md`（`32px`）。全宽整行按钮须传 `active:enabled:scale-100` 防止按压缩放露出容器内角。
+- **`ZNavItem`**：侧栏导航唯一原语（统一承载 `LeftMenu` 主导航与 `AllCommandsSetting` 来源侧栏）。渲染原生 `<button type="button">`，固定规格 `h-[31px] rounded-[7px] px-[10px] gap-[10px] text-[13px]`，提供 `#leading`、`#default`、`#trailing` 插槽与 `active` / `ariaCurrent` 属性；悬停 `--z-hover`、按压 `--z-active`（无缩放、无涟漪），激活态自动附加 `.active`、`data-active`、`bg-[var(--z-selection-bg)]`、左侧 `3×14px` `--z-accent` 竖条与 `#leading` 图标 `--z-accent` 着色，内置 `focus-ring` 与 `motion-reduce:transition-none`。
+- **`ZAccordion`**：`<AccordionTrigger>` 直接作为原生整行语义按钮渲染（内置 `px-4 py-3`、`hover:enabled:bg-[var(--z-surface-hover)]`、`active:enabled:bg-[var(--z-active)]`、内嵌 `focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]`，存在 `#trigger-aside` 时自动预留 `pr-[68px]`，并支持 `trigger-class` / `item.triggerClass` 透传），业务侧直接在 `#trigger` 插槽放置内容，**严禁在 `#trigger` 内再套 `<ZButton>` 与 `!` 覆写**。
+- **`ZAlert` / `ZBadge` / `ZIconBox` / `ZToaster`**：
+  - `ZAlert` 支持 `tone: 'info' | 'accent' | 'warning' | 'danger' | 'success'`，其中 `info` 独立消费 `--z-info-*` 令牌，`accent` 消费 `--z-accent-soft` / `--z-accent-border`（用于进行中/检测中等柔光强调条）。
+  - `ZBadge` 支持 `tone: 'neutral' | 'accent' | 'info' | 'success' | 'warning' | 'danger' | 'purple'`。
+  - `ZIconBox` 支持 `tone: 'default' | 'subtle' | 'accent' | 'info' | 'success' | 'warning' | 'danger'`，其中 `accent` 统一对齐 `--z-accent-soft` + `--z-accent-border` + `--z-accent`。
+  - `ZToaster` 的 `info` 图标基座独立消费 `--z-info-soft` + `--z-info`，不随用户主题色漂移。
 - **`ZCard`**：默认 **`hoverable: false`**（静态承载卡片悬停不变色）；交互卡片显式传 `clickable`，组件内部自动补齐 `role="button"`、`tabindex="0"`、`focus-ring` 以及跳过嵌套子按钮/输入框的 `Enter` / `Space` 键盘激活（保持根节点为 `<div>`，避免 `button` 嵌套 `button` 非法 DOM）。
 - **`ZSettingGroup` + `ZSettingRow`**：分组眉标为 `11.5px`–`12px font-semibold text-[var(--z-fg-secondary)]`；`ZSettingRow` 统一内边距 **`px-4 py-3`（`min-h-[46px]`）**，支持 `vertical`、`clickable` 与 `chevron`（内嵌 `inset 0 0 0 2px var(--z-accent)` 焦点环，完美贴合分组卡片 `overflow-hidden` 圆角）。同组内自定义复合设置行必须同样遵守 `px-4 py-3`。
 - **`ZPageShell` 头部槽位分工**：
@@ -146,7 +175,7 @@ ZTools 的核心视觉基因是**跨平台原生毛玻璃透传**（Windows 11 A
   - `renderPluginRequestDialog` 同时内嵌 `:root`（亮色）、`@media (prefers-color-scheme: dark)` 与 `:root[data-theme='dark']` 双轨 CSS 变量；
   - `createPluginRequestWindow` 监听 `nativeTheme.on('updated')` 实时同步 `window.setBackgroundColor(...)`，并在窗口 `closed` 事件中调用 `nativeTheme.off('updated', ...)` 释放监听防泄漏；
   - 系统切换明暗模式时弹窗原地平滑刷新配色，**绝不重载页面或重置用户已勾选的复选框状态**。
-- **Toast 对齐**：`toast.ts` 暗色背景严格对齐 `--z-popover`（`#333437`）、文本对齐 `--z-fg`（`#f2f2f2`）、入场/退场动效节奏与 [ZToaster.vue](../src/ui/components/ZToaster.vue) 保持一致。
+- **Toast 对齐**：`toast.ts` 暗色背景严格对齐 `--z-popover`（`#333437`）、文本对齐 `--z-fg`（`#f2f2f2`）、`info` 图标独立消费 `SHARED_SURFACE_TOKENS.info / infoSoft`（保留 `--toast-accent` IPC 同步契约），入场/退场动效节奏与 [ZToaster.vue](../src/ui/components/ZToaster.vue) 保持一致。
 
 ### 6.3 视觉特例与品牌海报明确豁免
 

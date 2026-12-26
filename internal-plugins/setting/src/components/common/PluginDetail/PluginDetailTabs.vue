@@ -289,31 +289,26 @@ function openReadmeLink(event: MouseEvent): void {
             :items="docAccordionItems"
             :model-value="expandedDataId"
             unmount-on-hide
-            item-class="data-[state=open]:!bg-[var(--z-selection-bg)]"
+            item-class="data-[state=open]:bg-[var(--z-selection-bg)]"
             @update:model-value="handleDataAccordionChange"
           >
             <template #trigger="{ data: item, open }">
-              <ZButton
-                variant="ghost"
-                class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+              <span
+                class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
               >
-                <span
-                  class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
-                >
-                  {{ item.key }}
-                </span>
-                <div class="flex shrink-0 items-center gap-2">
-                  <ZBadge :tone="item.type === 'document' ? 'accent' : 'purple'">
-                    {{ item.type === 'document' ? '文档' : '附件' }}
-                  </ZBadge>
-                  <ChevronRight
-                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                    :class="open && 'rotate-90'"
-                    :size="16"
-                    aria-hidden="true"
-                  />
-                </div>
-              </ZButton>
+                {{ item.key }}
+              </span>
+              <div class="flex shrink-0 items-center gap-2">
+                <ZBadge :tone="item.type === 'document' ? 'accent' : 'purple'">
+                  {{ item.type === 'document' ? '文档' : '附件' }}
+                </ZBadge>
+                <ChevronRight
+                  class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                  :class="open && 'rotate-90'"
+                  :size="16"
+                  aria-hidden="true"
+                />
+              </div>
             </template>
 
             <template #content>

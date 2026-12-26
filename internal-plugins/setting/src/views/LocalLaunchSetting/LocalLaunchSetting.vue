@@ -316,9 +316,8 @@ function getTypeLabel(type: string): string {
  * @returns 对应的 ZBadge 色调名称。
  */
 function getTypeTone(type: LocalShortcut['type']): ZBadgeTone {
-  // 区分应用、文件夹与普通文件，便于列表快速扫描。
+  // 仅对应用类启动项使用轻量主题色区分，文件与文件夹静态分类保持中性色调，避免误用告警色。
   if (type === 'app') return 'accent'
-  if (type === 'folder') return 'warning'
   return 'neutral'
 }
 

@@ -9,9 +9,8 @@ import {
   promptDefaultDataImportAfterLogin
 } from '@/composables/useZToolsAccount'
 import type { MenuRouterItemType } from '@/router'
-import { computed, onBeforeUnmount, onMounted, ref, type ObjectDirective } from 'vue'
-import { useEventListener } from '@vueuse/core'
-import { vImgFade, ZButton, ZIcon, ZTooltip } from '@ui'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { vImgFade, ZButton, ZIcon, ZNavItem, ZTooltip } from '@ui'
 import { useAccountProfile, useNotificationCenter } from '@/composables'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -72,82 +71,6 @@ const groupedMenuRoutes = computed(() => buildMenuGroups(menuRoutes.value))
 const loggedIn = computed(() => accountProfile.loggedIn)
 const avatar = computed(() => accountProfile.avatarUrl || defaultAvatar)
 const displayName = computed(() => accountProfile.nickname || accountProfile.uid || 'ZTools 用户')
-
-const pressedRipples = new Map<number, HTMLSpanElement>()
-
-/**
- * 让指定指针的波纹淡出，允许下一次按压立即创建新的波纹。
- * @param pointerId 本次按压的指针编号
- * @returns 无返回值
- */
-function releaseRipple(pointerId: number): void {
-  const ripple = pressedRipples.get(pointerId)
-  if (!ripple) return
-
-  // 外层淡出时，内部圆形仍可继续扩散，快速点击也能看到反馈。
-  pressedRipples.delete(pointerId)
-  const fade = ripple.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' })
-  fade.onfinish = () => ripple.remove()
-}
-
-/**
- * 在菜单项的按压位置创建一个能扩散到最远角的圆形波纹。
- * @param event 菜单项收到的指针按下事件
- * @returns 无返回值
- */
-function startRipple(event: PointerEvent): void {
-  // 辅助按键和系统减少动态效果模式均沿用菜单原有的静态反馈。
-  if (event.button !== 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-
-  const item = event.currentTarget as HTMLElement
-  const rect = item.getBoundingClientRect()
-  const x = event.clientX - rect.left
-  const y = event.clientY - rect.top
-  const radius = Math.hypot(Math.max(x, rect.width - x), Math.max(y, rect.height - y))
-
-  // 每次按压单独裁剪，连续点击不会中断上一圈的退场动画。
-  releaseRipple(event.pointerId)
-  const ripple = document.createElement('span')
-  ripple.className = 'menu-ripple'
-  ripple.setAttribute('aria-hidden', 'true')
-  ripple.style.setProperty('--ripple-left', `${x - radius}px`)
-  ripple.style.setProperty('--ripple-top', `${y - radius}px`)
-  ripple.style.setProperty('--ripple-size', `${radius * 2}px`)
-  item.append(ripple)
-  pressedRipples.set(event.pointerId, ripple)
-}
-
-const vRipple: ObjectDirective<HTMLElement> = {
-  /**
-   * 在菜单项挂载时启用按压反馈。
-   * @param item 当前菜单项
-   * @returns 无返回值
-   */
-  mounted(item) {
-    item.addEventListener('pointerdown', startRipple)
-  },
-  /**
-   * 在菜单项卸载时解除按压监听。
-   * @param item 即将卸载的菜单项
-   * @returns 无返回值
-   */
-  beforeUnmount(item) {
-    item.removeEventListener('pointerdown', startRipple)
-  }
-}
-
-// 在窗口捕获释放事件，移出菜单松手也能淡出，并保留浏览器原有的点击目标。
-useEventListener(
-  window,
-  ['pointerup', 'pointercancel'],
-  (event) => releaseRipple(event.pointerId),
-  {
-    capture: true
-  }
-)
-useEventListener(window, 'blur', () => {
-  for (const pointerId of pressedRipples.keys()) releaseRipple(pointerId)
-})
 
 /**
  * 切换右侧设置页面。
@@ -316,24 +239,19 @@ async function handleOAuthLoginSuccess(
       >
         <div class="menu-group-title">{{ group.title }}</div>
         <div class="menu-group-items">
-          <ZButton
+          <ZNavItem
             v-for="menuRoute in group.items"
             :key="menuRoute.name"
-            v-ripple
-            variant="ghost"
-            class="menu-item h-[31px] w-full justify-start gap-[10px] rounded-[7px] px-[10px] py-0 font-normal text-[var(--z-fg)] active:enabled:scale-100"
-            :class="{ active: route.name === menuRoute.name }"
+            class="menu-item"
+            :active="route.name === menuRoute.name"
             :aria-current="route.name === menuRoute.name ? 'page' : undefined"
             @click="setActiveMenu(menuRoute)"
           >
-            <ZIcon
-              :name="menuRoute.meta?.menu?.icon ?? ''"
-              class="menu-icon"
-              :size="16"
-              :stroke-width="1.85"
-            />
-            <span class="menu-label">{{ menuRoute.meta?.menu?.label ?? '' }}</span>
-          </ZButton>
+            <template #leading>
+              <ZIcon :name="menuRoute.meta?.menu?.icon ?? ''" :size="16" :stroke-width="1.85" />
+            </template>
+            {{ menuRoute.meta?.menu?.label ?? '' }}
+          </ZNavItem>
         </div>
       </div>
     </div>
@@ -367,7 +285,9 @@ async function handleOAuthLoginSuccess(
             @click="openNotifications"
           >
             <ZIcon name="bell" :size="15" :stroke-width="1.85" />
-            <span v-if="unreadCount > 0" class="notification-badge">{{ unreadLabel }}</span>
+            <span v-if="unreadCount > 0" class="notification-badge text-white">{{
+              unreadLabel
+            }}</span>
           </ZButton>
         </ZTooltip>
       </div>
@@ -453,116 +373,6 @@ async function handleOAuthLoginSuccess(
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.menu-item {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  height: 31px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 0 10px;
-  gap: 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--z-fg);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    color 150ms ease;
-}
-
-.menu-item:focus-visible {
-  outline: none;
-  border-color: var(--z-accent);
-  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
-}
-
-.menu-icon {
-  flex-shrink: 0;
-  color: var(--z-fg-secondary);
-  transition: color 150ms ease;
-}
-
-.menu-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 指令创建的装饰层位于菜单背景和内容之间，沿用菜单项圆角。 */
-.menu-item :deep(.menu-ripple) {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.menu-item :deep(.menu-ripple)::before {
-  content: '';
-  position: absolute;
-  left: var(--ripple-left);
-  top: var(--ripple-top);
-  width: var(--ripple-size);
-  height: var(--ripple-size);
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.08;
-  animation: menu-ripple-expand 420ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes menu-ripple-expand {
-  from {
-    transform: scale(0);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
-.menu-item:hover:not(.active) {
-  background: var(--z-hover);
-}
-
-.menu-item:hover:not(.active) .menu-icon {
-  color: var(--z-fg);
-}
-
-/* 激活项统一使用与主页一致的无描边柔光选中填充与左侧主题色细指示条。 */
-.menu-item.active {
-  background: var(--z-selection-bg);
-  color: var(--z-fg);
-  font-weight: 500;
-}
-
-.menu-item.active .menu-icon {
-  color: var(--z-accent);
-}
-
-.menu-item.active::before {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 14px;
-  border-radius: 9999px;
-  background: var(--z-accent);
-  pointer-events: none;
 }
 
 /* 底部账号与消息停靠区 */
@@ -698,7 +508,6 @@ async function handleOAuthLoginSuccess(
   border: 1.5px solid var(--z-surface);
   border-radius: 9999px;
   background: var(--z-danger-solid);
-  color: #ffffff;
   padding: 0 3px;
   font-size: 8.5px;
   font-weight: 700;
@@ -707,8 +516,6 @@ async function handleOAuthLoginSuccess(
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .menu-item,
-  .menu-icon,
   .sidebar-footer,
   .account-dock,
   .notification-dock {

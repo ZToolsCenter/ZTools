@@ -130,7 +130,7 @@ function buildDialogCssVariables(
           --active: ${surface.active};
           --primary: ${accentTokens.accent};
           --primary-fg: ${accentTokens.foreground};
-          --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'var(--primary-fg) 10%' : 'black 10%'});
+          --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'white 12%' : 'black 10%'});
           --primary-solid: ${accentTokens.solid};
           --primary-solid-fg: ${accentTokens.solidForeground};
           --primary-solid-hover: color-mix(in srgb, var(--primary-solid), ${isDark ? 'white 11%' : 'black 9%'});
@@ -141,7 +141,7 @@ function buildDialogCssVariables(
           --selection-bg: ${surface.selectionBg};
           --selection-border: ${surface.selectionBorder};
           --danger: ${surface.danger};
-          --danger-hover: ${surface.dangerSoft};
+          --danger-soft: ${surface.dangerSoft};
           --danger-border: ${surface.dangerBorder};
           --scrollbar-thumb: ${surface.scrollbarThumb};
           --scrollbar-thumb-hover: ${surface.scrollbarThumbHover};
@@ -300,7 +300,7 @@ export function renderPluginRequestDialog(
         }
         .dialog-badge.shield {
           color: var(--danger);
-          background: var(--danger-hover);
+          background: var(--danger-soft);
           border-color: var(--danger-border);
         }
         .dialog-badge.clock, .dialog-badge.payment {

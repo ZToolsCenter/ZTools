@@ -87,13 +87,19 @@ export interface SharedSurfaceTokens {
   popoverShadow: string
   specular: string
   badgeSpecular: string
+  info: string
+  infoSoft: string
+  infoBorder: string
   danger: string
+  dangerSolid: string
   dangerSoft: string
   dangerBorder: string
   warning: string
+  warningSolid: string
   warningSoft: string
   warningBorder: string
   success: string
+  successSolid: string
   successSoft: string
   successBorder: string
   scrollbarThumb: string
@@ -133,13 +139,19 @@ export const SHARED_SURFACE_TOKENS: Record<'light' | 'dark', SharedSurfaceTokens
       '0 12px 32px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.86)',
     specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.72)',
     badgeSpecular: 'inset 0 1px 0 rgba(255, 255, 255, 0.65)',
-    danger: '#ef4444',
+    info: '#0369a1',
+    infoSoft: '#e0f2fe',
+    infoBorder: '#7dd3fc',
+    danger: '#dc2626',
+    dangerSolid: '#cf2a2a',
     dangerSoft: '#fee2e2',
     dangerBorder: '#fca5a5',
-    warning: '#f59e0b',
+    warning: '#b45309',
+    warningSolid: '#c96a08',
     warningSoft: '#fef3c7',
     warningBorder: '#fcd34d',
-    success: '#10b981',
+    success: '#047857',
+    successSolid: '#059669',
     successSoft: '#ecfdf5',
     successBorder: '#a7f3d0',
     scrollbarThumb: 'rgba(0, 0, 0, 0.16)',
@@ -174,13 +186,19 @@ export const SHARED_SURFACE_TOKENS: Record<'light' | 'dark', SharedSurfaceTokens
       '0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.09)',
     specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
     badgeSpecular: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+    info: '#38bdf8',
+    infoSoft: 'rgba(56, 189, 248, 0.16)',
+    infoBorder: 'rgba(56, 189, 248, 0.36)',
     danger: '#f87171',
+    dangerSolid: '#c93338',
     dangerSoft: 'rgba(248, 113, 113, 0.16)',
     dangerBorder: 'rgba(248, 113, 113, 0.36)',
     warning: '#fbbf24',
+    warningSolid: '#c87619',
     warningSoft: 'rgba(251, 191, 36, 0.16)',
     warningBorder: 'rgba(251, 191, 36, 0.34)',
     success: '#34d399',
+    successSolid: '#059669',
     successSoft: 'rgba(52, 211, 153, 0.16)',
     successBorder: 'rgba(52, 211, 153, 0.34)',
     scrollbarThumb: 'rgba(255, 255, 255, 0.18)',

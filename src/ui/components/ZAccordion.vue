@@ -16,6 +16,8 @@ export interface ZAccordionItem<TData = unknown> {
   disabled?: boolean
   /** 单条卡片容器附加样式类。 */
   class?: HTMLAttributes['class']
+  /** 单条触发按钮附加样式类。 */
+  triggerClass?: HTMLAttributes['class']
   /** 可选无障碍角色（如 article）。 */
   role?: string
   /** 可选测试标识（透传到 data-testid）。 */
@@ -44,6 +46,8 @@ const props = withDefaults(
     class?: HTMLAttributes['class']
     /** 单条卡片容器公共附加样式类。 */
     itemClass?: HTMLAttributes['class']
+    /** 触发按钮公共附加样式类。 */
+    triggerClass?: HTMLAttributes['class']
     /** 折叠内容容器公共附加样式类。 */
     contentClass?: HTMLAttributes['class']
   }>(),
@@ -114,7 +118,16 @@ function handleValueChange(nextValue: string | string[] | undefined): void {
       "
     >
       <AccordionHeader class="relative m-0 flex items-center text-[length:inherit] font-normal">
-        <AccordionTrigger as-child>
+        <AccordionTrigger
+          :class="
+            cn(
+              'appearance-none font-[inherit] flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-4 py-3 text-left text-[13.5px] font-normal text-[var(--z-fg)] select-none outline-none transition-[background-color,box-shadow,color] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] active:enabled:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none',
+              $slots['trigger-aside'] && 'pr-[68px]',
+              triggerClass,
+              item.triggerClass
+            )
+          "
+        >
           <slot name="trigger" :item="item" :data="item.data" :open="open" />
         </AccordionTrigger>
         <div

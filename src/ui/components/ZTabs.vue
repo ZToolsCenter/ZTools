@@ -137,9 +137,9 @@ onBeforeUnmount(() => {
  * @returns 徽标对应的样式类字符串。
  */
 function getBadgeClasses(item: ZTabItem): string {
-  // danger 与 accent 徽标优先保持醒目语义，其余随当前激活态微调对比度。
+  // danger 与 accent 徽标优先保持醒目语义，使用实心深色底确保亮暗模式纯白数字对比度达标。
   if (item.badgeTone === 'danger') {
-    return 'bg-[var(--z-danger)] font-semibold text-white'
+    return 'bg-[var(--z-danger-solid)] font-semibold text-white'
   }
   if (item.badgeTone === 'accent') {
     return 'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)]'

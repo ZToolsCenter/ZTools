@@ -261,7 +261,7 @@ class ToastManager {
   }
 
   /**
-   * 生成与 ZToaster 视觉令牌对齐的全局 Toast 容器窗口 HTML，支持明暗模式与主题色动态同步。
+   * 生成与 ZToaster 视觉令牌对齐的全局 Toast 容器窗口 HTML，信息态独立消费 SHARED_SURFACE_TOKENS.info 语义色，同时保留主题色同步变量。
    *
    * @param initialTheme 初始明暗状态与用户主题色。
    * @returns 完整的容器页面 HTML 字符串。
@@ -284,8 +284,8 @@ class ToastManager {
             --toast-warning-soft: ${dark.warningSoft};
             --toast-error: ${dark.danger};
             --toast-error-soft: ${dark.dangerSoft};
-            --toast-info: var(--toast-accent, #34d399);
-            --toast-info-soft: color-mix(in srgb, var(--toast-info), transparent 88%);
+            --toast-info: ${dark.info};
+            --toast-info-soft: ${dark.infoSoft};
             --toast-scroll-thumb: ${dark.scrollbarThumb};
             --toast-scroll-thumb-hover: ${dark.scrollbarThumbHover};
             --toast-scroll-thumb-active: ${dark.scrollbarThumbActive};
@@ -311,8 +311,8 @@ class ToastManager {
             --toast-warning-soft: ${light.warningSoft};
             --toast-error: ${light.danger};
             --toast-error-soft: ${light.dangerSoft};
-            --toast-info: var(--toast-accent, #059669);
-            --toast-info-soft: color-mix(in srgb, var(--toast-info), white 84%);
+            --toast-info: ${light.info};
+            --toast-info-soft: ${light.infoSoft};
             --toast-scroll-thumb: ${light.scrollbarThumb};
             --toast-scroll-thumb-hover: ${light.scrollbarThumbHover};
             --toast-scroll-thumb-active: ${light.scrollbarThumbActive};

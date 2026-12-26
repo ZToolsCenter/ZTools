@@ -284,7 +284,7 @@ onMounted(() => {
               class="min-w-0 flex-1 font-mono text-[12.5px] tabular-nums"
               readonly
             />
-            <ZButton variant="solid" @click="copyAddress">复制</ZButton>
+            <ZButton @click="copyAddress">复制</ZButton>
           </div>
         </ZSettingRow>
 
@@ -324,7 +324,7 @@ onMounted(() => {
       >
         <ZSettingRow label="认证方式" vertical>
           <code
-            class="w-full break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1.5 font-mono text-[12px] text-[var(--z-accent)] select-text"
+            class="w-full break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1.5 font-mono text-[12px] text-[var(--z-fg)] select-text"
           >
             Authorization: Bearer &lt;API_KEY&gt;
           </code>

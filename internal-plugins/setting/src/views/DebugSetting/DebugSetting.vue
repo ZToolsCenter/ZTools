@@ -93,10 +93,10 @@ function levelLabel(level: string): string {
  * @returns 对应的 ZBadge 色调名称。
  */
 function levelBadgeTone(level: string): ZBadgeTone {
-  // 按严重程度区分颜色，方便快速定位异常日志。
+  // 按日志语义严重度映射独立状态色，避免将普通信息日志误标为成功态。
   if (level === 'error') return 'danger'
   if (level === 'warn') return 'warning'
-  if (level === 'info') return 'success'
+  if (level === 'info') return 'info'
   if (level === 'verbose') return 'purple'
   return 'neutral'
 }

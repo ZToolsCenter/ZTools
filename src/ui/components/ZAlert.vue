@@ -37,6 +37,7 @@ const slots = useSlots()
 
 const TONE_ICON_NAMES: Record<ZAlertTone, string> = {
   info: 'info',
+  accent: 'info',
   warning: 'alert-triangle',
   danger: 'alert-circle',
   success: 'check-circle'
