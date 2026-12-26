@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
@@ -17,6 +18,7 @@ import type {
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
 import type { WindowBackground } from '@shared/windowBackground'
 import { isWindowInsideBlurCoverage, type WindowBlurPayload } from '@shared/windowBlur'
+import { invokeIpcContract } from './ipcClient'
 import type {
   ContextMenuClose,
   ContextMenuCloseSubmenus,
@@ -415,7 +417,11 @@ const api = {
   }) => ipcRenderer.invoke('launch', options),
   launchAsAdmin: (appPath: string, name?: string) =>
     ipcRenderer.invoke('launch-as-admin', appPath, name),
-  takeSleepingSearch: () => ipcRenderer.invoke('take-sleeping-search'),
+  /**
+   * 领取休眠前保存的主窗口搜索状态。
+   * @returns 待恢复的搜索状态或 null。
+   */
+  takeSleepingSearch: () => invokeIpcContract(windowContracts.takeSleepingSearch),
   mainSearchReady: () => ipcRenderer.send('main-search-ready'),
   hideWindow: () => ipcRenderer.send('hide-window'),
   resizeWindow: (height: number) => ipcRenderer.send('resize-window', height),
@@ -425,17 +431,37 @@ const api = {
     pastedFiles: Array<{ path: string; name: string; isDirectory: boolean }> | null
     pastedText: string | null
   }) => ipcRenderer.send('update-launch-context', context),
-  getWindowPosition: () => ipcRenderer.invoke('get-window-position'),
+  /**
+   * 查询主窗口的当前屏幕坐标。
+   * @returns 窗口左上角坐标。
+   */
+  getWindowPosition: () => invokeIpcContract(windowContracts.getWindowPosition),
   setWindowPosition: (x: number, y: number) => ipcRenderer.send('set-window-position', x, y),
   setWindowSizeLock: (lock: boolean) => ipcRenderer.send('set-window-size-lock', lock),
-  getWindowMaterial: () => ipcRenderer.invoke('get-window-material'),
+  /**
+   * 查询当前页面所在窗口的原生材质。
+   * @returns 当前窗口材质。
+   */
+  getWindowMaterial: () => invokeIpcContract(windowContracts.getWindowMaterial),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
-  copyToClipboard: (text: string) => ipcRenderer.invoke('copy-to-clipboard', text),
+  /**
+   * 写入纯文本到系统剪贴板。
+   * @param text 待复制的内容。
+   * @returns 写入完成后结束的 Promise。
+   * @throws 主进程写入失败时拒绝 Promise。
+   */
+  copyToClipboard: (text: string) =>
+    invokeIpcContract(rendererClipboardContracts.copyToClipboard, text),
   openTerminal: (path: string) => ipcRenderer.invoke('open-terminal', path),
   getFinderPath: () => ipcRenderer.invoke('get-finder-path'),
   analyzeImage: (imagePath: string) => ipcRenderer.invoke('analyze-image', imagePath),
+  /**
+   * 读取剪贴板监听器最近捕获的内容。
+   * @param timeLimit 可选的内容有效期，单位为毫秒。
+   * @returns 有效期内的内容或 null。
+   */
   getLastCopiedContent: (timeLimit?: number) =>
-    ipcRenderer.invoke('get-last-copied-content', timeLimit),
+    invokeIpcContract(rendererClipboardContracts.getLastCopiedContent, timeLimit),
   getFrontmostApp: () => ipcRenderer.invoke('get-frontmost-app'),
   activateApp: (identifier: string, type?: 'name' | 'bundleId' | 'path') =>
     ipcRenderer.invoke('activate-app', identifier, type),

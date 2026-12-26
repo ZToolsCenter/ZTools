@@ -1,6 +1,9 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { BrowserWindow, ipcMain, screen } from 'electron'
+import { z } from 'zod'
+import { windowContracts as contracts } from '../../../shared/ipc/contracts/window'
 import { WINDOW_WIDTH } from '../../common/constants.js'
+import { defineIpcHandler } from '../../common/ipcContract'
 import windowManager from '../../managers/windowManager.js'
 import {
   applyHostWindowOpacity,
@@ -30,17 +33,25 @@ export class WindowAPI extends MainWindowClient {
    * @returns 无返回值
    */
   private setupIPC(): void {
-    // 主程序窗口控制集中注册，不承载插件页面就绪协议。
-    ipcMain.handle('take-sleeping-search', (event) =>
-      event.sender === this.mainWindow?.webContents ? windowManager.takeSleepingSearch() : null
-    )
+    // 只有当前主窗口可以领取并消费休眠搜索状态。
+    const noArgs = z.tuple([])
+    defineIpcHandler(contracts.takeSleepingSearch, () => windowManager.takeSleepingSearch(), {
+      argsSchema: noArgs,
+      verifySender: (event) => event.sender === this.mainWindow?.webContents,
+      onValidationError: () => null
+    })
     ipcMain.on('hide-window', () => this.hideWindow())
     ipcMain.on('resize-window', (_event, height: number) => this.resizeWindow(height))
     ipcMain.on('update-launch-context', (_event, context: any) => this.updateLaunchContext(context))
-    ipcMain.handle('get-window-position', () => this.getWindowPosition())
+    defineIpcHandler(contracts.getWindowPosition, () => this.getWindowPosition(), {
+      argsSchema: noArgs,
+      onValidationError: () => ({ x: 0, y: 0 })
+    })
     // 页面的查询只读取其自身窗口，不受主窗口休眠或销毁影响。
-    ipcMain.handle('get-window-material', (event) =>
-      getHostWindowMaterial(BrowserWindow.fromWebContents(event.sender))
+    defineIpcHandler(
+      contracts.getWindowMaterial,
+      (event) => getHostWindowMaterial(BrowserWindow.fromWebContents(event.sender)),
+      { argsSchema: noArgs, onValidationError: () => 'none' as const }
     )
     ipcMain.on('set-window-position', (_event, x: number, y: number) =>
       this.setWindowPosition(x, y)
@@ -72,8 +83,10 @@ export class WindowAPI extends MainWindowClient {
       }
     })
     ipcMain.on('set-window-opacity', (_event, opacity: number) => this.setWindowOpacity(opacity))
-    ipcMain.handle('set-tray-icon-visible', (_event, visible: boolean) =>
-      this.setTrayIconVisible(visible)
+    defineIpcHandler(
+      contracts.setTrayIconVisible,
+      (_event, visible) => this.setTrayIconVisible(visible),
+      { argsSchema: z.tuple([z.boolean()]), onValidationError: () => undefined }
     )
     ipcMain.on('open-settings', () => this.openSettings())
   }
