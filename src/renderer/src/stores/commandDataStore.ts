@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import arrowBackwardIcon from '../assets/image/arrow-backward.png'
-import settingsFillIcon from '../assets/image/settings-fill.png'
+import settingsFillIcon from '@shared/assets/icons/settings-fallback.png'
 import {
   emptyCommandSearchResult,
   getRecommendationPinKey,

@@ -11,7 +11,7 @@ import {
 } from '../utils/windowMaterial'
 import { isWindows11 } from '../utils/windowUtils'
 import { WindowManager as NativeWindowManager } from '../core/native/index.js'
-import appIcon from '../../renderer/src/assets/image/default.png?asset'
+import appIcon from '@shared/assets/icons/ztools-logo.png?asset'
 import { isInAppUpdateSource } from '../../shared/updateSource'
 import { fetchLatestServerUpdate, resolvePlatformUpdateInfo } from './serverUpdateCatalog'
 

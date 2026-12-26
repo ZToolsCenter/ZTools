@@ -195,7 +195,7 @@ import ZSelect, { type ZSelectOption, type ZSelectValue } from '@ui/components/Z
 import ZSpinner from '@ui/components/ZSpinner.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '../../assets/image/default.png'
+import logo from '@shared/assets/icons/ztools-logo.png'
 import { getDefaultUpdateSourceID, isInAppUpdateSource } from '@shared/updateSource'
 
 interface UpdateInfo {

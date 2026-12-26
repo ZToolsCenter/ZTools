@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import defaultAvatar from '@/assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 import { AccountLoginDialog, useToast } from '@/components'
 import type { OAuthLoginSession } from '@/composables/useLinuxDOAuth'
 import {

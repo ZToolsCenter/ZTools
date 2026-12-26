@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'fs'
 import { LRUCache } from 'lru-cache'
 import path from 'path'
-import settingsFallbackIcon from '../../renderer/src/assets/image/settings-fill.png?asset'
+import settingsFallbackIcon from '@shared/assets/icons/settings-fallback.png?asset'
 import { IconExtractor, WindowsSettingsNative } from './native/index'
 import {
   WINDOWS_CONTROL_PANEL_ICON,

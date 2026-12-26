@@ -5,7 +5,7 @@ import {
   applyPrimaryColor as applySharedPrimaryColor,
   normalizePrimaryColor
 } from '@ui/utils/theme'
-import defaultAvatar from '../assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
 import {
   resolveVisibleAiRequestStatus,

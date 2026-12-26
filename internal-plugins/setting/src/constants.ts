@@ -1,4 +1,4 @@
-import defaultAvatar from './assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 
 // 默认配置常量
 export const DEFAULT_PLACEHOLDER = '搜索应用和指令 / 粘贴文件或图片'

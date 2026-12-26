@@ -13,7 +13,7 @@ import {
   ZSkeleton,
   ZTooltip
 } from '@ui'
-import defaultAvatar from '@/assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 import { BaseDialog, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
 import { useLinuxDOAuth } from '@/composables/useLinuxDOAuth'

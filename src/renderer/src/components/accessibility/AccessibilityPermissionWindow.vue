@@ -102,7 +102,7 @@ import ZAlert, { type ZAlertTone } from '@ui/components/ZAlert.vue'
 import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '../../assets/image/default.png'
+import logo from '@shared/assets/icons/ztools-logo.png'
 
 interface GeneralAppearanceSettings {
   primaryColor?: unknown

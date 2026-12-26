@@ -508,7 +508,7 @@ import ZSpinner from '@ui/components/ZSpinner.vue'
 import { useSuperPanelDrag } from '../composables/useSuperPanelDrag'
 import { isDevelopmentPluginName } from '../../../shared/pluginRuntimeNamespace'
 import type { PanelSearchSnapshot } from '@shared/commandService'
-import defaultAvatar from '../assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 
 interface CommandItem {
   name: string

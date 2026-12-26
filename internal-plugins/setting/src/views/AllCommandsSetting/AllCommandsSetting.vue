@@ -17,7 +17,7 @@ import {
 import { Search } from 'lucide-vue-next'
 import { useInfiniteScroll } from '@vueuse/core'
 import { computed, onMounted, ref, watch } from 'vue'
-import settingsFillIcon from '@/assets/image/settings-fill.png'
+import settingsFillIcon from '@shared/assets/icons/settings-fallback.png'
 import { weightedSearch } from '@/utils'
 import FeatureCard from '@/components/common/FeatureCard/FeatureCard.vue'
 import { CommandTag, CommandCard, MatchCommandDetailDialog } from '@/components'
