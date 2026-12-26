@@ -3,7 +3,7 @@ import { session } from 'electron'
 import { createWriteStream } from 'fs'
 import { rename, rm } from 'fs/promises'
 import path from 'path'
-import { Transform } from 'stream'
+import { Readable, Transform } from 'stream'
 import { pipeline } from 'stream/promises'
 
 export interface DownloadProgress {
@@ -119,9 +119,12 @@ export async function downloadFile(
       throw error
     }
 
-    // 写盘速度通过 pipeline 传回网络流，且对外只发布完整文件。
+    // 通过 Node 流传递背压，写盘失败时也能取消等待下一块数据的响应体。
     writing = true
-    await pipeline(body, progress, createWriteStream(tempPath), { signal })
+    const source = Readable.fromWeb(body as import('node:stream/web').ReadableStream)
+    await pipeline(source, progress, createWriteStream(tempPath), { signal })
+
+    // 完整写入并确认未取消后才发布目标文件。
     onProgress?.({ receivedBytes, totalBytes, percent: hasPercent ? 100 : null })
     signal?.throwIfAborted()
     await rename(tempPath, filePath)

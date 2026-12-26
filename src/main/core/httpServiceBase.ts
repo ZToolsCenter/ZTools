@@ -177,7 +177,11 @@ export abstract class HttpServiceBase {
       apiKey: this.config.apiKey || this.generateApiKey(),
       ...patch
     })
-    databaseAPI.dbPut(this.dbKey, next)
+    // LMDB 也会通过返回值报告写入失败，确认落盘后才切换内存配置。
+    const result = databaseAPI.dbPut(this.dbKey, next)
+    if (result?.error === true || result?.ok === false) {
+      throw new Error(result.message || '保存服务配置失败')
+    }
     this.config = next
     return { ...next }
   }
@@ -188,8 +192,8 @@ export abstract class HttpServiceBase {
    */
   public getConfig(): HttpServiceConfig {
     if (!this.config.apiKey) {
-      this.config.apiKey = this.generateApiKey()
-      void this.saveConfig({ apiKey: this.config.apiKey }).catch((error) => {
+      // 初次生成的密钥也必须经过持久化才可用于鉴权。
+      void this.saveConfig({ apiKey: this.generateApiKey() }).catch((error) => {
         console.error(`[${this.name}] 保存访问密钥失败:`, error)
       })
     }

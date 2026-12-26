@@ -27,13 +27,18 @@ function getUserProfileCacheId(uid: string): string {
 }
 
 /**
- * 将服务端确认的资料合并到设备级缓存，供设置页和插件 API 读取。
+ * 将服务端确认的资料规范化后写入设备级缓存，供设置页和插件 API 读取。
  * @param profile 服务端返回的完整资料或更新字段
  * @param fallbackUid 发起请求的账号，资料缺少 uid 时用作缓存键
+ * @param options 完整资料刷新时启用覆盖，局部更新默认保留未返回字段
  * @returns 无返回值
  */
-export function cacheUserProfile(profile: unknown, fallbackUid: string = ''): void {
-  if (!profile || typeof profile !== 'object') return
+export function cacheUserProfile(
+  profile: unknown,
+  fallbackUid: string = '',
+  options: { replace?: boolean } = {}
+): void {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return
 
   const source = profile as CachedUserProfile
   const expectedUid = fallbackUid.trim()
@@ -45,21 +50,21 @@ export function cacheUserProfile(profile: unknown, fallbackUid: string = ''): vo
     // 保留现有 revision，确保重复刷新资料时更新同一缓存文档。
     const docId = getUserProfileCacheId(uid)
     const existing = lmdbInstance.get(docId)
-    // 头像、昵称、绑定或余额接口可能只返回已更新字段，保留此前缓存的其他字段。
-    const merged: CachedUserProfile = { ...existing?.data, ...source }
-    const balance = merged.zCoinBalance
+    // 完整资料省略的字段按默认值写入，局部更新才继承缓存字段。
+    const next: CachedUserProfile = options.replace ? source : { ...existing?.data, ...source }
+    const balance = next.zCoinBalance
     lmdbInstance.put({
       _id: docId,
       _rev: existing?._rev,
       data: {
         uid,
-        nickname: typeof merged.nickname === 'string' ? merged.nickname : '',
-        avatarUrl: typeof merged.avatarUrl === 'string' ? merged.avatarUrl : '',
+        nickname: typeof next.nickname === 'string' ? next.nickname : '',
+        avatarUrl: typeof next.avatarUrl === 'string' ? next.avatarUrl : '',
         zCoinBalance:
           typeof balance === 'number' && Number.isSafeInteger(balance) && balance >= 0
             ? balance
             : null,
-        linuxDoUsername: typeof merged.linuxDoUsername === 'string' ? merged.linuxDoUsername : '',
+        linuxDoUsername: typeof next.linuxDoUsername === 'string' ? next.linuxDoUsername : '',
         updatedAt: Date.now()
       }
     })

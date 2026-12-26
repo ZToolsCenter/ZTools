@@ -107,7 +107,7 @@ describe('official sync IPC refresh', () => {
     expect(mocks.cacheProfile).not.toHaveBeenCalled()
   })
 
-  it('uses the current account cache key after a successful authenticated retry', async () => {
+  it('replaces the current account profile after a successful authenticated retry', async () => {
     const profile = { nickname: 'Zing', linuxDoUsername: 'forum-user' }
     mocks.refreshTokens.mockResolvedValue({
       status: 'reused',
@@ -118,7 +118,7 @@ describe('official sync IPC refresh', () => {
       .mockResolvedValueOnce(Response.json(profile))
 
     await expect(handler('sync:get-account-profile')()).resolves.toEqual({ success: true, profile })
-    expect(mocks.cacheProfile).toHaveBeenCalledExactlyOnceWith(profile, 'zing')
+    expect(mocks.cacheProfile).toHaveBeenCalledExactlyOnceWith(profile, 'zing', { replace: true })
   })
 
   it('does not refresh again when the replay also returns 401', async () => {

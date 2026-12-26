@@ -334,20 +334,25 @@ async function getAppDisplayInfo(appPath: string): Promise<LocalizedAppMetadata>
  * @param depth 应继续扫描的普通子目录层数。
  * @param out 用于累积应用包路径的列表。
  * @param errors 用于累积目录和链接读取失败的列表。
+ * @param failedDirs 无法确认应用枚举结果的路径列表。
  * @returns 当前目录是否成功读取。
  */
 async function collectAppBundles(
   dir: string,
   depth: number,
   out: string[],
-  errors: string[]
+  errors: string[],
+  failedDirs: string[]
 ): Promise<boolean> {
   let entries: fsSync.Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
   } catch (error) {
     // 用户应用目录可能尚未创建，缺失目录和读取失败分别处理。
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.push(`${dir}: ${error}`)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      errors.push(`${dir}: ${error}`)
+      failedDirs.push(dir)
+    }
     return false
   }
 
@@ -361,7 +366,10 @@ async function collectAppBundles(
         isDirectory = (await fs.stat(fullPath)).isDirectory()
       } catch (error) {
         // 忽略断链，其余错误可能导致已安装应用漏扫。
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.push(`${fullPath}: ${error}`)
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          errors.push(`${fullPath}: ${error}`)
+          failedDirs.push(fullPath)
+        }
         continue
       }
     }
@@ -374,7 +382,7 @@ async function collectAppBundles(
     }
 
     if (depth > 0) {
-      await collectAppBundles(fullPath, depth - 1, out, errors)
+      await collectAppBundles(fullPath, depth - 1, out, errors, failedDirs)
     }
   }
   return true
@@ -382,10 +390,11 @@ async function collectAppBundles(
 
 /**
  * 扫描 macOS 本地应用，报告影响缓存安全性的枚举失败。
- * @returns 扫描到的应用、扫描完整性和错误摘要。
+ * @returns 扫描到的应用、扫描完整性、错误摘要和无法扫描的路径。
  */
 export async function scanApplications(): Promise<ApplicationScanResult> {
   const errors: string[] = []
+  const failedDirs: string[] = []
   console.time('[Scanner] 扫描应用')
   try {
     // 扫描常用应用目录（与 AppWatcher 监听路径共用同一数据源）
@@ -397,7 +406,7 @@ export async function scanApplications(): Promise<ApplicationScanResult> {
 
     // 读取所有应用路径（下钻一层以覆盖浏览器 PWA 等嵌套在子目录中的 .app）
     for (const searchPath of searchPaths) {
-      if (await collectAppBundles(searchPath, 1, collected, errors)) readableDirs++
+      if (await collectAppBundles(searchPath, 1, collected, errors, failedDirs)) readableDirs++
     }
 
     // 所有应用目录都不可读时，保留旧缓存并等待后续重试。
@@ -442,10 +451,10 @@ export async function scanApplications(): Promise<ApplicationScanResult> {
 
     console.log(`[Scanner] 成功加载 ${apps.length} 个应用`)
 
-    return { apps, complete: errors.length === 0, errors }
+    return { apps, complete: errors.length === 0, errors, failedDirs, readableDirs }
   } catch (error) {
     console.error('[Scanner] 扫描应用失败:', error)
-    return { apps: [], complete: false, errors: [...errors, String(error)] }
+    return { apps: [], complete: false, errors: [...errors, String(error)], readableDirs: 0 }
   } finally {
     console.timeEnd('[Scanner] 扫描应用')
   }

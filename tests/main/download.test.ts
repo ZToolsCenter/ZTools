@@ -1,3 +1,4 @@
+import { createWriteStream } from 'fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
@@ -5,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetchDownload = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ session: { defaultSession: { fetch: fetchDownload } } }))
+vi.mock('fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('fs')>()
+  return { ...fs, createWriteStream: vi.fn(fs.createWriteStream) }
+})
 
 import { DownloadCancelledError, downloadFile } from '../../src/main/utils/download'
 
@@ -108,6 +113,37 @@ describe('downloadFile', () => {
     await expect(downloadFile('https://example.test/package', dest)).rejects.toBe(failure)
     expect(await readdir(directory)).toEqual(['package.zip'])
     expect(await readFile(dest, 'utf8')).toBe('existing file')
+  })
+
+  it('cancels a stalled web stream and removes its partial file on asynchronous ENOSPC', async () => {
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({
+      /**
+       * 送出首块数据后保持响应打开，等待下载方取消。
+       * @param controller 测试流的控制器。
+       * @returns 无返回值。
+       */
+      start(controller) {
+        controller.enqueue(Uint8Array.of(1, 2, 3))
+      },
+      cancel
+    })
+    fetchDownload.mockResolvedValue(new Response(body))
+    const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    const realFs = await vi.importActual<typeof import('fs')>('fs')
+    vi.mocked(createWriteStream).mockImplementationOnce((file) => {
+      const output = realFs.createWriteStream(file)
+      const write = output._write.bind(output)
+      // 先让真实流写入临时文件，再异步将磁盘写入失败传给 pipeline。
+      vi.spyOn(output, '_write').mockImplementation((chunk, encoding, callback) => {
+        write(chunk, encoding, (error) => setImmediate(() => callback(error ?? failure)))
+      })
+      return output
+    })
+
+    await expect(downloadFile('https://example.test/package', dest)).rejects.toBe(failure)
+    expect(cancel).toHaveBeenCalledWith(failure)
+    expect(await readdir(directory)).toEqual([])
   })
 
   it('reports HTTP errors without saving an error body and skips an already aborted request', async () => {

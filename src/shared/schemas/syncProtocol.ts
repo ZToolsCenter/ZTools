@@ -1,13 +1,18 @@
 import { z } from 'zod'
 
 const sequence = z.int().nonnegative()
+// 旧检查点可能把序号存为十进制字符串，转换后仍需通过安全整数校验。
+const checkpointSequence = z.union([
+  sequence,
+  z.string().regex(/^\d+$/).transform(Number).pipe(sequence)
+])
 const checkpoint = z.object({
   id: z.string(),
   sourceId: z.string().optional(),
   targetId: z.string().optional(),
-  lastSeq: sequence.optional(),
-  remotePullSeq: sequence.optional(),
-  localPushSeq: sequence.optional(),
+  lastSeq: checkpointSequence.optional(),
+  remotePullSeq: checkpointSequence.optional(),
+  localPushSeq: checkpointSequence.optional(),
   syncEpoch: sequence.optional(),
   protocolVersion: sequence.optional(),
   updatedAt: z.number().optional(),
@@ -95,3 +100,12 @@ export const syncServerMessageSchema = z.discriminatedUnion('type', [
 ])
 
 export type ServerMessage = z.infer<typeof syncServerMessageSchema>
+
+// 保留未受当前版本支持的同步消息名，避免把它们误当作可跳过的扩展。
+export const syncServerProtocolTypes: ReadonlySet<string> = new Set([
+  ...syncServerMessageSchema.options.map((schema) => schema.shape.type.value),
+  'pull_response',
+  'push_ack',
+  'conflict',
+  'auth_error'
+])

@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { LRUCache } from 'lru-cache'
+import { physicalFs } from '../utils/physicalFs'
 
 type PluginManifest = Readonly<Record<string, unknown>>
 
@@ -13,12 +14,17 @@ const manifests = new LRUCache<string, { signature: string; manifest: PluginMani
  * @param pluginPath 插件目录或 ASAR 路径。
  * @returns 已解析的清单，读取或解析失败时为 undefined。
  */
-export function readPluginManifest(pluginPath: string): PluginManifest | undefined {
-  const root = path.resolve(pluginPath)
-  const manifestPath = path.join(root, 'plugin.json')
+export function readPluginManifest(pluginPath: unknown): PluginManifest | undefined {
+  if (typeof pluginPath !== 'string' || !pluginPath) return undefined
+
+  let root: string | undefined
   try {
-    // ASAR 内部条目的时间信息可能固定，使用归档本身判断是否已被替换。
-    const stat = fs.statSync(root.toLowerCase().endsWith('.asar') ? root : manifestPath)
+    // 归档签名读取实体文件，清单正文仍通过 Electron 的归档文件系统读取。
+    root = path.resolve(pluginPath)
+    const manifestPath = path.join(root, 'plugin.json')
+    const stat = root.toLowerCase().endsWith('.asar')
+      ? physicalFs.statSync(root)
+      : fs.statSync(manifestPath)
     const signature = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
     const cached = manifests.get(root)
     if (cached?.signature === signature) return cached.manifest
@@ -31,7 +37,7 @@ export function readPluginManifest(pluginPath: string): PluginManifest | undefin
     return entry
   } catch {
     // 临时读不到清单时清掉旧结果，文件修复后可正常读取。
-    manifests.delete(root)
+    if (root !== undefined) manifests.delete(root)
     return undefined
   }
 }
@@ -41,6 +47,13 @@ export function readPluginManifest(pluginPath: string): PluginManifest | undefin
  * @param pluginPath 已变更或即将移除的插件路径。
  * @returns 无返回值。
  */
-export function invalidatePluginManifest(pluginPath: string): void {
-  manifests.delete(path.resolve(pluginPath))
+export function invalidatePluginManifest(pluginPath: unknown): void {
+  if (typeof pluginPath !== 'string' || !pluginPath) return
+
+  try {
+    // 注册表可能包含无法解析的路径，失效操作不能阻断调用方。
+    manifests.delete(path.resolve(pluginPath))
+  } catch {
+    return
+  }
 }

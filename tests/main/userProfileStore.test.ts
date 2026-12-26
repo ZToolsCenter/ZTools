@@ -135,4 +135,33 @@ describe('user profile store', () => {
       }
     })
   })
+
+  it('replaces a full profile and clears cached fields missing from the response', () => {
+    lmdbGet.mockReturnValueOnce({
+      _rev: '5-existing',
+      data: {
+        uid: 'zing',
+        nickname: 'Zing',
+        avatarUrl: 'https://z-tools.top/avatar/old.png',
+        zCoinBalance: 5,
+        linuxDoUsername: 'forum-user'
+      }
+    })
+
+    cacheUserProfile({ nickname: 'Renamed' }, 'zing', { replace: true })
+
+    expect(lmdbPut).toHaveBeenCalledOnce()
+    expect(lmdbPut).toHaveBeenCalledWith({
+      _id: 'ZTOOLS/account-profile-cache:zing',
+      _rev: '5-existing',
+      data: {
+        uid: 'zing',
+        nickname: 'Renamed',
+        avatarUrl: '',
+        zCoinBalance: null,
+        linuxDoUsername: '',
+        updatedAt: expect.any(Number)
+      }
+    })
+  })
 })

@@ -36,6 +36,7 @@ interface LastMatchState {
 interface AppsCacheRefreshResult {
   apps: any[]
   cacheUpdated: boolean
+  partial?: true
 }
 
 interface UwpAppsScanResult {
@@ -73,6 +74,9 @@ export class AppsAPI extends MainWindowClient {
   private pluginLaunchParams = new Map<string, any>()
   private lastMatchState: LastMatchState | null = null
   private isLocalAppSearchEnabled = true
+  private partialApps?: any[]
+  // 递增扫描代次，避免并发扫描逆序完成时用过期结果覆盖更新后的运行时列表。
+  private appScanGeneration = 0
   private afterFirstAppsReadyCallback: (() => void) | null = null
   private hasNotifiedFirstAppsReady = false
   /** 由外部注入，用于在多屏场景下正确显示窗口（跟随光标所在屏幕） */
@@ -243,10 +247,9 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 获取系统应用列表，并处理图标缓存
-   * 优先从数据库缓存读取，没有缓存时才扫描
+   * 获取系统应用列表，优先使用当前进程发布的部分扫描结果。
    *
-   * @returns 系统应用列表；有效缓存存在时直接返回缓存。
+   * @returns 运行时列表、有效的数据库缓存或修复性扫描结果。
    */
   public async getApps(): Promise<any[]> {
     console.log('[Commands] 收到获取应用列表请求')
@@ -255,6 +258,11 @@ export class AppsAPI extends MainWindowClient {
     if (!this.isLocalAppSearchEnabled) {
       console.log('[Commands] 本地应用搜索已关闭，返回空列表')
       return []
+    }
+
+    if (this.partialApps) {
+      this.notifyFirstAppsReady()
+      return this.partialApps
     }
 
     let currentUwpPackageSnapshot: string[] | undefined
@@ -335,9 +343,9 @@ export class AppsAPI extends MainWindowClient {
 
     // 缓存缺失、版本过旧或图标格式失效时执行一次修复性扫描。
     console.log('[Commands] 应用缓存不可用，开始扫描应用...')
-    const { apps } = await this.scanAndCacheApps(currentUwpPackageSnapshot)
+    const { result } = await this.runTrackedAppScan(currentUwpPackageSnapshot)
     this.notifyFirstAppsReady()
-    return apps
+    return result.apps
   }
 
   /**
@@ -419,7 +427,17 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 扫描应用并缓存到数据库
+   * 获取当前有效的应用列表，优先返回部分扫描发布的运行时列表，否则回退到持久化缓存。
+   * @returns 应用条目数组；尚无可用数据时返回 `null`。
+   */
+  private getRuntimeCachedApps(): any[] | null {
+    if (this.partialApps) return this.partialApps
+    const cachedApps = databaseAPI.dbGet('cached-commands')
+    return Array.isArray(cachedApps) ? cachedApps : null
+  }
+
+  /**
+   * 完整扫描时更新数据库，部分目录失败时合并运行时列表。
    *
    * @param knownUwpPackageSnapshot 启动校验阶段已经读取的 UWP 包快照。
    * @returns 扫描结果和持久化缓存是否发生更新。
@@ -428,12 +446,17 @@ export class AppsAPI extends MainWindowClient {
     knownUwpPackageSnapshot?: string[]
   ): Promise<AppsCacheRefreshResult> {
     let fallbackApps: any[] = []
-    try {
-      // 扫描失败时保留进入本次刷新前的最后一份完整缓存。
-      const cachedApps = databaseAPI.dbGet('cached-commands')
-      if (Array.isArray(cachedApps)) fallbackApps = cachedApps
-    } catch (error) {
-      console.error('[Commands] 读取扫描失败回退缓存失败:', error)
+    if (this.partialApps !== undefined) {
+      // 连续部分扫描时基于最新运行时列表回退，避免交替失败目录恢复成持久化旧版本。
+      fallbackApps = this.partialApps
+    } else {
+      try {
+        // 扫描失败时保留进入本次刷新前的最后一份完整缓存。
+        const cachedApps = databaseAPI.dbGet('cached-commands')
+        if (Array.isArray(cachedApps)) fallbackApps = cachedApps
+      } catch (error) {
+        console.error('[Commands] 读取扫描失败回退缓存失败:', error)
+      }
     }
 
     const scanResult = await scanApplications()
@@ -442,8 +465,30 @@ export class AppsAPI extends MainWindowClient {
 
     if (!scanResult.complete) {
       console.error('[Commands] 本地应用扫描不完整，不覆盖现有缓存:', scanResult.errors)
-      if (fallbackApps.length > 0) {
-        return { apps: fallbackApps, cacheUpdated: false }
+      if (fallbackApps.length > 0 || this.partialApps !== undefined) {
+        const { failedDirs, readableDirs } = scanResult
+        // 区分“成功目录已被清空”与“所有目录均不可读”，仅在至少一个目录可读时更新运行时列表。
+        const hasReadableDirs =
+          typeof readableDirs === 'number' ? readableDirs > 0 : apps.length > 0
+        if (!hasReadableDirs || !failedDirs?.length) {
+          return { apps: fallbackApps, cacheUpdated: false }
+        }
+
+        // 成功扫描的记录优先，只从失败的目录恢复缓存应用。
+        const byPath = new Map(apps.map((app) => [app.path, app]))
+        for (const app of fallbackApps) {
+          if (typeof app?.path !== 'string' || byPath.has(app.path)) continue
+          const inFailedDir = failedDirs.some((dir) => {
+            const relative = path.relative(dir, app.path)
+            return (
+              relative !== '..' &&
+              !relative.startsWith(`..${path.sep}`) &&
+              !path.isAbsolute(relative)
+            )
+          })
+          if (inFailedDir) byPath.set(app.path, app)
+        }
+        return { apps: [...byPath.values()], cacheUpdated: false, partial: true }
       }
 
       // 首次启动没有旧缓存时允许临时展示成功来源，但保持数据库为空以便下次重试。
@@ -500,7 +545,30 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 刷新应用缓存，并在持久化成功后更新指令索引。
+   * 分配扫描代次并执行应用扫描，仅当结果仍为最新代次时才发布运行时列表，防止并发扫描逆序覆盖。
+   * @param knownUwpPackageSnapshot 启动校验阶段已经读取的 UWP 包快照。
+   * @returns 扫描结果及本次扫描是否仍为最新代次。
+   */
+  private async runTrackedAppScan(
+    knownUwpPackageSnapshot?: string[]
+  ): Promise<{ result: AppsCacheRefreshResult; isLatest: boolean }> {
+    const generation = ++this.appScanGeneration
+    const result = await this.scanAndCacheApps(knownUwpPackageSnapshot)
+    const isLatest = generation === this.appScanGeneration
+    if (isLatest) {
+      if (result.cacheUpdated) {
+        // 完整结果已持久化，后续读取重新使用数据库缓存。
+        this.partialApps = undefined
+      } else if (result.partial) {
+        // 发布合并结果，让本次运行中的索引和历史查询都能识别新发现或已删除的应用。
+        this.partialApps = result.apps
+      }
+    }
+    return { result, isLatest }
+  }
+
+  /**
+   * 刷新应用结果，有可用的完整或部分扫描结果时更新指令索引。
    * @returns 刷新尝试结束后完成的 Promise。
    */
   public async refreshAppsCache(): Promise<void> {
@@ -511,10 +579,13 @@ export class AppsAPI extends MainWindowClient {
 
     console.log('[Commands] 开始刷新应用缓存...')
     try {
-      const result = await this.scanAndCacheApps()
+      const { result, isLatest } = await this.runTrackedAppScan()
+      if (!isLatest) return
       if (result.cacheUpdated) {
         this.invalidateCommandsCache(true)
         console.log('[Commands] 应用缓存刷新成功')
+      } else if (result.partial) {
+        this.invalidateCommandsCache(true)
       } else {
         console.warn('[Commands] 应用缓存刷新未完成')
       }
@@ -937,8 +1008,8 @@ export class AppsAPI extends MainWindowClient {
 
       // 特殊指令和内置指令不需要查找应用信息，前端会处理显示
       if (appPath.startsWith('special:') || appPath.startsWith('builtin:')) {
-        // 尝试从缓存的应用列表中获取完整信息（包括图标）
-        const cachedApps = databaseAPI.dbGet('cached-commands')
+        // 尝试从运行时或缓存的应用列表中获取完整信息（包括图标）
+        const cachedApps = this.getRuntimeCachedApps()
         const cachedBuiltin = cachedApps?.find((a: any) => a.path === appPath)
 
         appInfo = {
@@ -994,8 +1065,8 @@ export class AppsAPI extends MainWindowClient {
           }
         }
       } else {
-        // 从系统应用列表中查找
-        const cachedApps = databaseAPI.dbGet('cached-commands')
+        // 优先从当前运行时应用列表查找，确保部分扫描新发现的应用也能正常记录历史。
+        const cachedApps = this.getRuntimeCachedApps()
         const app = cachedApps?.find((a: any) => a.path === appPath)
 
         if (app) {

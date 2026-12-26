@@ -79,10 +79,38 @@ describe('同步消息边界', () => {
     expect(syncServerMessageSchema.parse(reply)).toEqual(reply)
   })
 
+  it('仅将旧检查点的序号字符串规范化为整数', () => {
+    expect(
+      syncServerMessageSchema.parse({
+        type: 'checkpoint',
+        checkpoint: { id: 'device', lastSeq: '7', remotePullSeq: '8', localPushSeq: '9' }
+      })
+    ).toEqual({
+      type: 'checkpoint',
+      checkpoint: { id: 'device', lastSeq: 7, remotePullSeq: 8, localPushSeq: 9 }
+    })
+  })
+
+  it.each(['-1', '1.5', '1e2', ' 7 ', '', '7\n', '9007199254740992'])(
+    '拒绝无效的旧检查点序号 %j',
+    (value) => {
+      for (const field of ['lastSeq', 'remotePullSeq', 'localPushSeq']) {
+        expect(
+          syncServerMessageSchema.safeParse({
+            type: 'checkpoint',
+            checkpoint: { id: 'device', [field]: value }
+          }).success
+        ).toBe(false)
+      }
+    }
+  )
+
   it.each([
     null,
     { type: 'unrecognized' },
     { type: 'auth_ok', serverSeq: '1' },
+    { type: 'checkpoint', checkpoint: { id: 'device', syncEpoch: '7' } },
+    { type: 'change', change: { ...change, seq: '7' } },
     { type: 'changes', seq: 0, changes: [{ ...change, deleted: 'false' }] },
     { type: 'pull_page', epoch: 0, seq: 0, snapshot: true, fragment: { offset: -1 } }
   ])('拒绝畸形消息 %j', (message) => {

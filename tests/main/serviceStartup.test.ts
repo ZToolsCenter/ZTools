@@ -10,6 +10,7 @@ vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({ default: {} }))
 
 import httpServer from '../../src/main/core/httpServer'
 import mcpServer from '../../src/main/core/mcpServer'
+import databaseAPI from '../../src/main/api/shared/database'
 
 describe.each([
   { name: 'HTTP', service: httpServer, host: '127.0.0.1' },
@@ -44,4 +45,17 @@ describe.each([
     await expect(started).rejects.toBeInstanceOf(Error)
     expect(service.isRunning()).toBe(false)
   })
+
+  it.each([{ error: true }, { ok: false }])(
+    '持久化返回 %j 时拒绝且保留原内存配置',
+    async (result) => {
+      const original = await service.saveConfig({ port: 0, apiKey: 'old-key' })
+      vi.mocked(databaseAPI.dbPut).mockReturnValueOnce({ ...result, message: 'LMDB write failed' })
+
+      await expect(service.saveConfig({ port: 36578, apiKey: 'new-key' })).rejects.toThrow(
+        'LMDB write failed'
+      )
+      expect(service.getConfig()).toEqual(original)
+    }
+  )
 })

@@ -748,8 +748,8 @@ export class SyncAPI extends MainWindowClient {
         if (!response.ok) {
           return { success: false, error: data.error || '获取账号资料失败' }
         }
-        // 主进程先更新同步快照，确保插件随后调用 getUser 时可立即读取最新资料。
-        cacheUserProfile(data, config.username || '')
+        // 完整刷新覆盖旧快照，服务端省略的字段也会在插件 getUser 结果中清除。
+        cacheUserProfile(data, config.username || '', { replace: true })
         return { success: true, profile: data }
       } catch (error: any) {
         return { success: false, error: error.message }

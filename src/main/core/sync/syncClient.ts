@@ -26,7 +26,10 @@ import {
 import { ACCOUNT_SYNC_PREFIXES } from '../storage/storageRouting'
 import { SYNC_SUBSCRIPTION_REQUIRED } from '../../../shared/officialSyncSubscription'
 import { isOfficialSyncServerUrl } from '../../../shared/syncServerUrl'
-import { syncServerMessageSchema } from '../../../shared/schemas/syncProtocol'
+import {
+  syncServerMessageSchema,
+  syncServerProtocolTypes
+} from '../../../shared/schemas/syncProtocol'
 import {
   clearInvalidStoredAccessToken,
   loadStoredSyncConfig,
@@ -69,6 +72,9 @@ export class SyncClient extends EventEmitter {
   private currentPushTaskId: string | null = null
   private pushMode: 'queue' | 'task' | null = null
   private fullScanPushUpperSeq: number | null = null
+  // 旧协议分批拉取进行中时暂存实时变更，避免提前提交检查点跳过未完成批次。
+  private pullBatchInProgress: boolean = false
+  private pendingRemoteChanges: FullChangeEntry[] = []
   private checkpoint: SyncCheckpoint
   private checkpointStore: SyncCheckpointStore
   private taskStore: SyncTaskStore
@@ -303,12 +309,22 @@ export class SyncClient extends EventEmitter {
   }
 
   /**
+   * 清理旧协议分批拉取状态与暂存实时变更，确保连接切换后不跨批次提交进度。
+   * @returns 无返回值。
+   */
+  private resetLegacyPullBatchState(): void {
+    this.pullBatchInProgress = false
+    this.pendingRemoteChanges = []
+  }
+
+  /**
    * 释放连接和调度资源，先让旧连接的迟到事件失效。
    * @param emitDisconnected 是否通知界面进入未连接状态。
    * @returns 无返回值。
    */
   private disconnect(emitDisconnected = true): void {
     this.clearTimers()
+    this.resetLegacyPullBatchState()
     const socket = this.ws
     this.ws = null
     socket?.close()
@@ -354,7 +370,8 @@ export class SyncClient extends EventEmitter {
     })
 
     ws.on('message', (raw: WebSocket.Data) => {
-      if (this.ws === ws) this.handleSocketMessage(raw)
+      // 关闭握手期间仍可能收到已排队的数据，不能继续推进检查点。
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.handleSocketMessage(ws, raw)
     })
 
     ws.on('close', (code, reason) => {
@@ -368,6 +385,7 @@ export class SyncClient extends EventEmitter {
         return
       }
       console.log('[SyncClient] 连接已关闭')
+      this.resetLegacyPullBatchState()
       if (this.checkpoint.push?.inProgress) {
         this.checkpoint = this.checkpointStore.failPush(
           this.checkpoint,
@@ -389,11 +407,12 @@ export class SyncClient extends EventEmitter {
   }
 
   /**
-   * 校验并分发 WebSocket 入站消息，日志只保留错误位置。
+   * 校验并分发入站消息，遇到无效同步消息时从已提交的检查点重连。
+   * @param ws 收到消息的连接。
    * @param raw 当前连接收到的消息正文。
    * @returns 无返回值。
    */
-  private handleSocketMessage(raw: WebSocket.Data): void {
+  private handleSocketMessage(ws: WebSocket, raw: WebSocket.Data): void {
     let payload: unknown
     try {
       const buffer =
@@ -404,14 +423,22 @@ export class SyncClient extends EventEmitter {
             : Buffer.from(raw)
       payload = JSON.parse(buffer.toString())
     } catch {
-      console.warn('[SyncClient] 忽略非 JSON 消息')
+      console.error('[SyncClient] 无法解码同步消息，关闭连接')
+      this.resetLegacyPullBatchState()
+      ws.close()
       return
     }
+
+    const type = payload && typeof payload === 'object' && 'type' in payload ? payload.type : null
+    // 带有未知类型的扩展与同步进度无关，可以继续处理当前连接。
+    if (typeof type === 'string' && type && !syncServerProtocolTypes.has(type)) return
 
     // 消息必须通过校验才能修改同步状态或写入文档。
     const parsed = syncServerMessageSchema.safeParse(payload)
     if (!parsed.success) {
-      console.warn('[SyncClient] 忽略无效协议消息:', parsed.error.issues[0]?.path)
+      console.error('[SyncClient] 无效同步消息，关闭连接:', parsed.error.issues[0]?.path)
+      this.resetLegacyPullBatchState()
+      ws.close()
       return
     }
     try {
@@ -429,6 +456,7 @@ export class SyncClient extends EventEmitter {
   private handleMessage(msg: ServerMessage): void {
     switch (msg.type) {
       case 'auth_ok': {
+        this.resetLegacyPullBatchState()
         console.log('[SyncClient] 认证成功, remote serverSeq:', msg.serverSeq)
         console.log(`[SyncClient][Trace] auth_ok received +${Date.now() - this.startTraceAt}ms`)
         const serverEpoch = msg.syncEpoch || 0
@@ -736,6 +764,13 @@ export class SyncClient extends EventEmitter {
     }
   }
 
+  /**
+   * 应用旧协议的批量拉取结果，在连接仍有效时提交进度。
+   * @param changes 本次响应中的文档变更。
+   * @param seq 本次响应的水位。
+   * @param options 快照与同步世代信息。
+   * @returns 无返回值。
+   */
   private handlePullResponse(
     changes: FullChangeEntry[] = [],
     seq: number,
@@ -745,6 +780,7 @@ export class SyncClient extends EventEmitter {
     const docChanges = Array.isArray(changes) ? changes : []
     this.checkpoint = this.checkpointStore.beginPull(this.checkpoint, seq)
 
+    const socket = this.ws
     if (docChanges.length <= BATCH_SIZE) {
       // 少量变更，直接批量写入
       try {
@@ -754,6 +790,8 @@ export class SyncClient extends EventEmitter {
         this.checkpoint = this.checkpointStore.failPull(this.checkpoint, err)
         console.error('[SyncClient] 应用拉取变更失败:', err)
         this.setState('error')
+        // 写入失败时关闭当前连接，避免后续实时变更越过未应用文档推进检查点。
+        socket?.close()
       }
       return
     }
@@ -761,11 +799,40 @@ export class SyncClient extends EventEmitter {
     // 大量变更，分批 + yield 避免阻塞 UI
     let offset = 0
     let totalDownloaded = 0
+    // 标记分批拉取进行中，确保期间到达的实时变更延后至整批提交后再应用。
+    this.pullBatchInProgress = true
 
+    /**
+     * 在连接有效期间应用下一批文档，最后一批结束后提交检查点并回放暂存实时变更。
+     * @returns 无返回值。
+     */
     const processNextBatch = (): void => {
+      // 让旧连接已经排队的批次随关闭失效，从最后一次提交的位置重新拉取。
+      if (this.ws !== socket || socket?.readyState !== WebSocket.OPEN) {
+        this.resetLegacyPullBatchState()
+        return
+      }
       const batch = docChanges.slice(offset, offset + BATCH_SIZE)
       if (batch.length === 0) {
-        this.finishPull(totalDownloaded, docChanges, seq, options)
+        const queuedChanges = this.pendingRemoteChanges.splice(0)
+        this.pullBatchInProgress = false
+        try {
+          this.finishPull(totalDownloaded, docChanges, seq, options)
+        } catch (err) {
+          // 收尾阶段监听器或推送启动同步抛错时立即关闭连接，防止后续实时帧越过未回放的暂存变更。
+          this.resetLegacyPullBatchState()
+          console.error('[SyncClient] 完成分批拉取失败:', err)
+          this.setState('error')
+          socket?.close()
+          return
+        }
+        // 按到达顺序回放分批期间暂存的实时变更，任一条写入失败即中止回放并关闭连接。
+        for (const pendingChange of queuedChanges) {
+          if (this.ws !== socket || socket?.readyState !== WebSocket.OPEN) break
+          if (!this.handleRemoteChange(pendingChange)) {
+            break
+          }
+        }
         return
       }
 
@@ -773,9 +840,12 @@ export class SyncClient extends EventEmitter {
         totalDownloaded += this.db.applyRemoteBatch(batch)
         offset += BATCH_SIZE
       } catch (err) {
+        this.resetLegacyPullBatchState()
         this.checkpoint = this.checkpointStore.failPull(this.checkpoint, err)
         console.error('[SyncClient] 应用拉取批次失败:', err)
         this.setState('error')
+        // 批次写入异常后立即关闭连接，防止后续更高序号实时变更跳过失败批次。
+        socket?.close()
         return
       }
 
@@ -1465,7 +1535,17 @@ export class SyncClient extends EventEmitter {
     }
   }
 
-  private handleRemoteChange(change: FullChangeEntry): void {
+  /**
+   * 应用服务端推送的单条实时文档变更；旧协议分批拉取未完成前先排队等待整批提交。
+   * @param change 服务端下发的实时文档变更。
+   * @returns 是否已成功应用或入队；本地写入异常时关闭当前连接并返回 `false`。
+   */
+  private handleRemoteChange(change: FullChangeEntry): boolean {
+    // 分批拉取尚未提交检查点时暂存实时变更，防止提前推进 remotePullSeq 导致未应用批次被跳过。
+    if (this.pullBatchInProgress) {
+      this.pendingRemoteChanges.push(change)
+      return true
+    }
     try {
       this.db.applyRemoteChange({
         docId: change.docId,
@@ -1488,8 +1568,12 @@ export class SyncClient extends EventEmitter {
         this.emit('pull', [change.doc])
       }
       this.downloadMissingDocumentAttachments([change])
+      return true
     } catch (err) {
       console.error('[SyncClient] 应用实时变更失败:', change.docId, err)
+      // 本地写入失败后关闭当前连接，避免后续更高序号消息越过失败项提交检查点。
+      this.ws?.close()
+      return false
     }
   }
 
@@ -1522,8 +1606,9 @@ export class SyncClient extends EventEmitter {
     this.checkpointLoadedFromRemote = true
 
     if (remote?.id) {
-      const remotePullSeq = this.safeSeq(remote.remotePullSeq ?? remote.lastSeq)
-      const remotePushSeq = this.safeSeq(remote.localPushSeq)
+      // 入站校验已将旧格式序号规范化为安全整数。
+      const remotePullSeq = remote.remotePullSeq ?? remote.lastSeq ?? 0
+      const remotePushSeq = remote.localPushSeq ?? 0
       if (
         !this.checkpoint.page &&
         remotePullSeq > 0 &&
@@ -1579,15 +1664,6 @@ export class SyncClient extends EventEmitter {
     const serverUrl = config?.serverUrl || 'unknown-server'
     const input = `${uid}\n${deviceId}\n${serverUrl}\n${SYNC_PROTOCOL_VERSION}`
     return `ztools-${crypto.createHash('sha1').update(input).digest('hex')}`
-  }
-
-  private safeSeq(value: unknown): number {
-    if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, Math.floor(value))
-    if (typeof value === 'string') {
-      const parsed = parseInt(value, 10)
-      return Number.isFinite(parsed) ? Math.max(0, parsed) : 0
-    }
-    return 0
   }
 
   /**

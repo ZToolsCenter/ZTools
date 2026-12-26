@@ -762,9 +762,14 @@ export class PluginsAPI extends MainWindowClient {
    * 覆盖写入插件注册表。
    * @param plugins 完整插件记录列表
    * @returns 无返回值
+   * @throws 注册表写入失败时抛出，让安装流程回滚。
    */
   private writeInstalledPlugins(plugins: any[]): void {
-    databaseAPI.dbPut('plugins', plugins)
+    // 让调用方在注册表写入失败时保留或恢复原插件版本。
+    const result = databaseAPI.dbPut('plugins', plugins)
+    if (result?.error === true || result?.ok === false) {
+      throw new Error(result.message || '写入插件注册表失败')
+    }
   }
 
   /**
