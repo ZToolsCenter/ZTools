@@ -989,10 +989,11 @@ defineExpose({ loadPanelItems })
   <div class="flex flex-1 flex-col gap-3">
     <ZEmpty
       v-if="!loading && pinnedItems.length === 0"
+      framed
       :icon="Terminal"
       title="超级面板暂无内容"
       description="点击右上角“添加内容”，把常用指令固定到面板中"
-      class="panel-empty-state min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      class="panel-empty-state min-h-[300px] flex-1"
     />
 
     <section
@@ -1029,7 +1030,7 @@ defineExpose({ loadPanelItems })
           :class="[
             isFolder(item)
               ? 'folder-card overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]'
-              : 'pinned-row flex items-center gap-2.5 px-3.5 py-2.5 transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]',
+              : 'pinned-row flex items-center gap-2.5 px-4 py-3 transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--z-surface-hover)]',
             !isFolder(item) &&
               dragOverKey === getPanelItemKey(item) &&
               'drag-over !border-[var(--z-accent)] !bg-[var(--z-accent-soft)]'
@@ -1050,7 +1051,7 @@ defineExpose({ loadPanelItems })
         >
           <template v-if="isFolder(item)">
             <div
-              class="folder-header flex items-center gap-2.5 px-3.5 py-2.5 transition-colors duration-150"
+              class="folder-header flex items-center gap-2.5 px-4 py-3 transition-colors duration-150"
               :class="
                 dragOverKey === getPanelItemKey(item) &&
                 'drag-over bg-[var(--z-accent-soft)] ring-1 ring-inset ring-[var(--z-accent)]'
@@ -1126,8 +1127,8 @@ defineExpose({ loadPanelItems })
                 </ZTooltip>
                 <ZTooltip content="删除文件夹" :wrap-trigger="mutating">
                   <ZButton
-                    variant="icon"
-                    class="delete-btn hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                    variant="danger-icon"
+                    class="delete-btn"
                     aria-label="删除文件夹"
                     :disabled="mutating"
                     @click="removePinnedItem(getPanelItemKey(item), item.name)"
@@ -1200,8 +1201,8 @@ defineExpose({ loadPanelItems })
                   </ZTooltip>
                   <ZTooltip content="删除" :wrap-trigger="mutating">
                     <ZButton
-                      variant="icon"
-                      class="delete-btn hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                      variant="danger-icon"
+                      class="delete-btn"
                       aria-label="删除"
                       :disabled="mutating"
                       @click="
@@ -1264,8 +1265,8 @@ defineExpose({ loadPanelItems })
               </ZTooltip>
               <ZTooltip content="删除" :wrap-trigger="mutating">
                 <ZButton
-                  variant="icon"
-                  class="delete-btn hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                  variant="danger-icon"
+                  class="delete-btn"
                   aria-label="删除"
                   :disabled="mutating"
                   @click="removePinnedItem(getPanelItemKey(item), item.name)"

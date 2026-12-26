@@ -602,13 +602,13 @@ onUnmounted(() => {
                 class="min-h-[260px] flex-1"
               />
 
-              <div v-else class="flex flex-col gap-1.5">
+              <div v-else class="flex flex-col gap-2">
                 <ZCard
                   v-for="docItem in docKeys"
                   :key="docItem.key"
                   padding="none"
                   clickable
-                  class="flex items-center gap-2 px-3.5 py-2.5"
+                  class="flex items-center gap-2 px-4 py-3"
                   :class="
                     selectedDocKey === docItem.key &&
                     'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'

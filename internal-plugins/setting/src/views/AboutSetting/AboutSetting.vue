@@ -189,12 +189,17 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
   <ZPageShell title="关于" description="版本信息、自动更新与社区支持">
     <template #actions>
       <div
-        class="inline-flex shrink-0 items-center gap-2 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-1.5 pl-3 shadow-[var(--z-card-shadow)]"
+        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pl-3 shadow-[var(--z-card-shadow)]"
+        :class="showBetaUpdateOption ? 'pr-1.5' : 'pr-2.5'"
       >
         <label
-          class="cursor-pointer whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg-secondary)]"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
           for="auto-check-update"
         >
+          <span
+            class="size-1.5 rounded-full transition-colors duration-150"
+            :class="autoCheckUpdate ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+          />
           自动检查更新
         </label>
         <ZSwitch
@@ -267,7 +272,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
       >
         社区与支持
       </h3>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <ZCard :hoverable="false" class="flex flex-col items-center text-center">
           <div
             class="mb-2.5 flex size-[38px] items-center justify-center rounded-[9px] bg-[var(--z-accent-soft)] text-[var(--z-accent)]"
@@ -330,7 +335,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
 
     <!-- 核心技术栈（L1 分组卡片，保留 .about-techs .tech-tag 契约） -->
     <ZSettingGroup title="运行环境与核心技术">
-      <div class="about-techs flex flex-wrap gap-2 px-3.5 py-3">
+      <div class="about-techs flex flex-wrap gap-2 px-4 py-3">
         <ZBadge size="md" class="tech-tag tabular-nums">
           {{ electronVersion ? `Electron ${electronVersion}` : 'Electron' }}
         </ZBadge>

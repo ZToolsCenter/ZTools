@@ -585,8 +585,7 @@ onMounted(() => {
                 :key="n"
                 padding="none"
                 :hoverable="false"
-                class="card skeleton-card flex min-w-0 items-center gap-3"
-                :class="group === 'categories' ? 'px-[15px] py-[13px]' : 'px-3.5 py-3'"
+                class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
               >
                 <ZSkeleton
                   :rounded="group === 'categories' ? 'md' : 'lg'"
@@ -611,10 +610,11 @@ onMounted(() => {
         <template v-else-if="isSearchMode">
           <ZEmpty
             v-if="filteredPlugins.length === 0"
+            framed
             :icon="Search"
             title="未找到匹配的插件"
             description="尝试使用其他关键词搜索"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            class="min-h-[300px] flex-1"
           />
           <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard
@@ -748,10 +748,11 @@ onMounted(() => {
         <template v-else>
           <ZEmpty
             v-if="plugins.length === 0"
+            framed
             :icon="Store"
             title="暂无插件"
             description="稍后刷新再试"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            class="min-h-[300px] flex-1"
           />
           <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard

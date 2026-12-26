@@ -9,6 +9,7 @@ import {
   ZIcon,
   ZIconBox,
   ZPageShell,
+  ZSpinner,
   ZTabs,
   ZTooltip,
   type ZDropdownItem,
@@ -990,13 +991,20 @@ async function handleInstallFromNpm(data: {
         </template>
 
         <!-- 插件列表 -->
-        <div class="flex flex-1 flex-col gap-2">
+        <div
+          v-if="isLoading && plugins.length === 0"
+          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+        >
+          <ZSpinner size="md" label="正在加载插件..." class="flex-col gap-3" />
+        </div>
+
+        <div v-else class="flex flex-1 flex-col gap-2">
           <ZCard
             v-for="plugin in filteredPlugins"
             :key="plugin.path"
             padding="none"
             clickable
-            class="plugin-item group flex items-center gap-3 px-3.5 py-2.5"
+            class="plugin-item group flex items-center gap-3 px-4 py-3"
             :class="isPluginDisabled(plugin.path) && 'opacity-75'"
             @click="openPluginDetail(plugin)"
           >

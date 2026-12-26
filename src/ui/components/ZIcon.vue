@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component, type HTMLAttributes } from 'vue'
+import { computed, useId, type Component, type HTMLAttributes } from 'vue'
 import {
   AlertCircle,
   AlertTriangle,
@@ -136,6 +136,7 @@ const normalizedName = computed(() => props.name.replace(/^i-z-/, ''))
 const lucideComponent = computed<Component | null>(
   () => LUCIDE_ICON_MAP[normalizedName.value] ?? null
 )
+const linuxdoClipId = useId()
 </script>
 
 <template>
@@ -175,13 +176,34 @@ const lucideComponent = computed<Component | null>(
     :class="cn('inline-block shrink-0', props.class)"
     aria-hidden="true"
   >
-    <clipPath id="z-linuxdo-clip">
+    <clipPath :id="linuxdoClipId">
       <circle cx="60" cy="60" r="47" />
     </clipPath>
     <circle fill="#f0f0f0" cx="60" cy="60" r="50" />
-    <rect fill="#1c1c1e" clip-path="url(#z-linuxdo-clip)" x="10" y="10" width="100" height="30" />
-    <rect fill="#f0f0f0" clip-path="url(#z-linuxdo-clip)" x="10" y="40" width="100" height="40" />
-    <rect fill="#ffb003" clip-path="url(#z-linuxdo-clip)" x="10" y="80" width="100" height="30" />
+    <rect
+      fill="#1c1c1e"
+      :clip-path="`url(#${linuxdoClipId})`"
+      x="10"
+      y="10"
+      width="100"
+      height="30"
+    />
+    <rect
+      fill="#f0f0f0"
+      :clip-path="`url(#${linuxdoClipId})`"
+      x="10"
+      y="40"
+      width="100"
+      height="40"
+    />
+    <rect
+      fill="#ffb003"
+      :clip-path="`url(#${linuxdoClipId})`"
+      x="10"
+      y="80"
+      width="100"
+      height="30"
+    />
   </svg>
 
   <!-- MCP 拓扑节点图标 -->

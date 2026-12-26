@@ -313,7 +313,7 @@ onUnmounted(() => {
         <ZCard
           padding="none"
           :hoverable="false"
-          class="toolbar flex flex-wrap items-center gap-3 px-3.5 py-2.5"
+          class="toolbar flex flex-wrap items-center gap-3 px-4 py-3"
         >
           <ZCheckbox
             v-if="removable.length"
@@ -375,9 +375,10 @@ onUnmounted(() => {
 
         <ZEmpty
           v-if="!rows.length && !loadError"
+          framed
           :icon="Package"
           title="暂无适用于当前平台的插件安装记录"
-          class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+          class="min-h-[280px] flex-1"
         />
 
         <ul
@@ -387,7 +388,7 @@ onUnmounted(() => {
           <li
             v-for="row in rows"
             :key="row.name"
-            class="flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            class="flex min-h-[64px] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
             @click.self="openMarketDetail(row)"
           >
             <ZCheckbox
@@ -466,9 +467,9 @@ onUnmounted(() => {
             />
             <ZTooltip v-if="!row.path" content="删除安装记录" :wrap-trigger="busy">
               <ZButton
-                variant="icon"
+                variant="danger-icon"
                 type="button"
-                class="delete-record-button hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                class="delete-record-button"
                 :aria-label="'删除' + row.title + '的安装记录'"
                 :disabled="busy"
                 @click.stop="deleteRecords([row.name])"

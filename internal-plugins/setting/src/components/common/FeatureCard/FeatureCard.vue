@@ -48,7 +48,7 @@ if (!isSupported.value) {
   <ZCard
     ref="cardRef"
     padding="none"
-    class="feature-card flex cursor-default flex-col gap-2 px-3.5 py-3"
+    class="feature-card flex cursor-default flex-col gap-2 px-4 py-3"
   >
     <div class="feature-header">
       <div v-if="feature.icon" class="feature-icon">

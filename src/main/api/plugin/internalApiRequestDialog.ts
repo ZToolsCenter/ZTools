@@ -408,10 +408,10 @@ class InternalApiRequestDialogManager {
           }
           .btn-later:hover:not(:disabled) {
             color: var(--text);
-            background: var(--control-hover);
+            background: var(--hover);
           }
           .btn-later:active:not(:disabled) {
-            background: var(--control-active);
+            background: var(--active);
           }
           .btn-reject {
             background: var(--control-bg);

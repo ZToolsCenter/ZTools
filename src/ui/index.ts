@@ -8,6 +8,9 @@ export { renderSafeMarkdown } from './utils/markdown'
 export {
   PRIMARY_COLOR_PALETTE,
   PRIMARY_SOLID_PALETTE,
+  SHARED_FONT_MONO,
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
   adjustColorForTheme,
   applyAcrylicOverlay,
   applyCustomColor,
@@ -22,8 +25,10 @@ export {
   resolvePrimaryColorHex,
   resolvePrimarySolidColorHex,
   resolvePrimarySolidForeground,
+  resolveSharedSurfaceTokens,
   type DesktopOS,
   type PrimaryColorName,
+  type SharedSurfaceTokens,
   type ThemeMode,
   type WindowMaterialType
 } from './utils/theme'

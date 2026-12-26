@@ -8,6 +8,7 @@ import {
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
+  ZSkeleton,
   ZTooltip
 } from '@ui'
 import zCoinIcon from '@/assets/icons/zcoin.svg'
@@ -426,17 +427,17 @@ function formatBytes(value?: number): string {
     description="管理账号资料、安全与云同步"
     max-width="md"
   >
-    <div role="status" class="flex flex-col gap-5">
+    <div role="status" class="flex flex-col gap-4">
       <span class="sr-only">正在加载个人中心</span>
-      <div aria-hidden="true" class="flex flex-col gap-5">
+      <div aria-hidden="true" class="flex flex-col gap-4">
         <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
           <div class="flex flex-col items-center gap-1.5">
-            <span class="size-[68px] rounded-full bg-[var(--z-control)] animate-pulse" />
-            <span class="h-3.5 w-12 rounded bg-[var(--z-control)] animate-pulse" />
+            <ZSkeleton rounded="full" class="size-[68px]" />
+            <ZSkeleton rounded="sm" class="h-3.5 w-12" />
           </div>
           <div class="flex flex-col gap-2">
-            <span class="h-5 w-32 rounded bg-[var(--z-control)] animate-pulse" />
-            <span class="h-3.5 w-28 rounded bg-[var(--z-control)] animate-pulse" />
+            <ZSkeleton rounded="sm" class="h-5 w-32" />
+            <ZSkeleton rounded="sm" class="h-3.5 w-28" />
           </div>
         </ZCard>
 
@@ -444,29 +445,29 @@ function formatBytes(value?: number): string {
           <div
             v-for="row in 3"
             :key="row"
-            class="flex min-h-[52px] items-center justify-between px-4 py-3"
+            class="flex min-h-[46px] items-center justify-between px-4 py-3"
           >
-            <span class="h-3.5 w-16 rounded bg-[var(--z-control)] animate-pulse" />
-            <span class="h-3.5 w-28 rounded bg-[var(--z-control)] animate-pulse" />
+            <ZSkeleton rounded="sm" class="h-3.5 w-16" />
+            <ZSkeleton rounded="sm" class="h-3.5 w-28" />
           </div>
         </ZSettingGroup>
 
         <ZSettingGroup title="云同步用量">
-          <div class="grid grid-cols-2 gap-2.5 p-3.5 max-[640px]:grid-cols-1">
+          <div class="grid grid-cols-2 gap-2.5 p-4 max-[640px]:grid-cols-1">
             <div
               v-for="item in cloudStats"
               :key="item.label"
-              class="flex flex-col gap-2 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/50 p-3.5"
+              class="flex flex-col gap-2 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/50 px-3.5 py-3"
             >
-              <span class="h-3.5 w-16 rounded bg-[var(--z-control)] animate-pulse" />
-              <span class="h-5 w-20 rounded bg-[var(--z-control)] animate-pulse" />
+              <ZSkeleton rounded="sm" class="h-3.5 w-16" />
+              <ZSkeleton rounded="sm" class="h-5 w-20" />
             </div>
           </div>
         </ZSettingGroup>
 
         <div class="flex items-center justify-between gap-3">
-          <span class="h-8 w-24 rounded-[6px] bg-[var(--z-control)] animate-pulse" />
-          <span class="h-8 w-24 rounded-[6px] bg-[var(--z-control)] animate-pulse" />
+          <ZSkeleton rounded="md" class="h-8 w-24 !rounded-[6px]" />
+          <ZSkeleton rounded="md" class="h-8 w-24 !rounded-[6px]" />
         </div>
       </div>
     </div>
@@ -530,6 +531,7 @@ function formatBytes(value?: number): string {
         <div v-else class="flex flex-wrap items-center justify-end gap-2">
           <ZInput
             v-model="nicknameInput"
+            size="sm"
             maxlength="50"
             class="w-[200px] max-w-full"
             type="text"
@@ -537,10 +539,10 @@ function formatBytes(value?: number): string {
             @keyup.enter="saveNickname"
             @keyup.esc="cancelEditNickname"
           />
-          <ZButton variant="solid" :disabled="updatingNickname" @click="saveNickname">
+          <ZButton variant="solid" size="sm" :disabled="updatingNickname" @click="saveNickname">
             {{ updatingNickname ? '保存中...' : '保存' }}
           </ZButton>
-          <ZButton :disabled="updatingNickname" @click="cancelEditNickname">取消</ZButton>
+          <ZButton size="sm" :disabled="updatingNickname" @click="cancelEditNickname">取消</ZButton>
         </div>
       </ZSettingRow>
 
@@ -577,7 +579,11 @@ function formatBytes(value?: number): string {
           >
             充值
           </ZButton>
-          <ZButton size="sm" class="zcoin-claim-button" @click="promotionUid = username">
+          <ZButton
+            size="sm"
+            class="zcoin-claim-button border-[var(--z-warning-border)] bg-[var(--z-warning-soft)] font-semibold text-[var(--z-warning-solid)] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] hover:enabled:border-[var(--z-warning)] hover:enabled:bg-[color-mix(in_srgb,var(--z-warning)_22%,transparent)] hover:enabled:text-[var(--z-warning-solid-hover)] active:enabled:bg-[color-mix(in_srgb,var(--z-warning)_28%,transparent)] dark:text-[var(--z-warning)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] dark:hover:enabled:text-[var(--z-warning)] motion-reduce:transition-none"
+            @click="promotionUid = username"
+          >
             免费领币
           </ZButton>
         </div>
@@ -617,18 +623,14 @@ function formatBytes(value?: number): string {
     <!-- 云同步用量 -->
     <ZSettingGroup title="云同步用量">
       <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
-      <div class="grid grid-cols-2 gap-2.5 p-3.5 max-[640px]:grid-cols-1" :aria-busy="loadingStats">
+      <div class="grid grid-cols-2 gap-2.5 p-4 max-[640px]:grid-cols-1" :aria-busy="loadingStats">
         <div
           v-for="item in cloudStats"
           :key="item.label"
           class="flex flex-col gap-1 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/55 px-3.5 py-3"
         >
           <span class="text-[12px] text-[var(--z-fg-secondary)]">{{ item.label }}</span>
-          <span
-            v-if="loadingStats"
-            class="mt-1 h-[22px] w-20 rounded bg-[var(--z-control)] animate-pulse"
-            aria-hidden="true"
-          />
+          <ZSkeleton v-if="loadingStats" rounded="sm" class="mt-1 h-[22px] w-20" />
           <strong v-else class="text-[17px] font-semibold tabular-nums text-[var(--z-fg)]">
             {{ item.value }}
           </strong>
@@ -715,49 +717,3 @@ function formatBytes(value?: number): string {
     </form>
   </BaseDialog>
 </template>
-
-<style scoped>
-@property --zcoin-claim-beam-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.zcoin-claim-button {
-  position: relative;
-}
-
-.zcoin-claim-button::after {
-  content: '';
-  position: absolute;
-  inset: -1.5px;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: conic-gradient(
-    from var(--zcoin-claim-beam-angle),
-    transparent 0deg 245deg,
-    rgb(255 145 42 / 22%) 285deg,
-    #ff901a 325deg,
-    #ffe59a 351deg,
-    transparent 360deg
-  );
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
-  animation: zcoin-claim-beam 2.8s linear infinite;
-}
-
-@keyframes zcoin-claim-beam {
-  to {
-    --zcoin-claim-beam-angle: 1turn;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .zcoin-claim-button::after {
-    animation: none;
-  }
-}
-</style>

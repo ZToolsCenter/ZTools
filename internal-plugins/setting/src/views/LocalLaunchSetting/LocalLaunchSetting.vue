@@ -8,6 +8,7 @@ import {
   ZIcon,
   ZInput,
   ZPageShell,
+  ZSpinner,
   ZTooltip,
   type ZBadgeTone
 } from '@ui'
@@ -373,28 +374,38 @@ onMounted(() => {
         </ZButton>
       </template>
 
+      <!-- 加载状态 -->
+      <div
+        v-if="loading"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载本地启动项..." class="flex-col gap-3" />
+      </div>
+
       <!-- 空状态提示 -->
       <ZEmpty
-        v-if="!loading && shortcuts.length === 0"
+        v-else-if="shortcuts.length === 0"
+        framed
         :icon="FolderOpen"
         title="暂无本地启动项"
         description="拖拽文件、文件夹或应用到此处，或点击上方按钮添加"
-        class="min-h-[300px] flex-1 rounded-[10px] border border-dashed border-[var(--z-card-border)] bg-[var(--z-surface)]"
+        class="min-h-[300px] flex-1"
       />
 
       <!-- 搜索无结果 -->
       <ZEmpty
-        v-else-if="!loading && filteredShortcuts.length === 0"
+        v-else-if="filteredShortcuts.length === 0"
+        framed
         :icon="FolderOpen"
         title="未找到匹配的本地启动项"
         description="尝试调整搜索关键词"
-        class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        class="min-h-[300px] flex-1"
       />
 
       <!-- 本地启动项列表 -->
       <div v-else class="flex flex-col gap-2">
         <ZTooltip v-for="shortcut in filteredShortcuts" :key="shortcut.id" :content="shortcut.path">
-          <ZCard padding="none" class="flex items-center gap-3 px-3.5 py-2.5">
+          <ZCard padding="none" class="flex items-center gap-3 px-4 py-3">
             <ZAdaptiveIcon
               v-if="shortcut.icon"
               :src="shortcut.icon"
@@ -462,8 +473,7 @@ onMounted(() => {
               </ZTooltip>
               <ZTooltip content="删除" :wrap-trigger="isDeleting">
                 <ZButton
-                  variant="icon"
-                  class="hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                  variant="danger-icon"
                   aria-label="删除"
                   :disabled="isDeleting"
                   @click.stop="handleDelete(shortcut)"

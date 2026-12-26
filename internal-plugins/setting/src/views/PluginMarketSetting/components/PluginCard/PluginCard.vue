@@ -36,7 +36,7 @@ watch(
     <ZCard
       padding="none"
       clickable
-      class="plugin-card flex min-w-0 items-center gap-3 px-3.5 py-3"
+      class="plugin-card flex min-w-0 items-center gap-3 px-4 py-3"
       v-bind="$attrs"
       @click="$emit('click')"
     >

@@ -607,7 +607,7 @@ async function handleClearSearchWallpaper(): Promise<void> {
       <div
         v-for="{ mode, label } in windowBackgroundOptions"
         :key="mode"
-        class="flex min-h-[46px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5"
+        class="flex min-h-[46px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
       >
         <label
           class="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[var(--z-fg)]"
@@ -778,12 +778,14 @@ async function handleClearSearchWallpaper(): Promise<void> {
   </ZSettingGroup>
 </template>
 
-<style scoped>
-/* 原生亚克力不与整窗透明度混用；分离时按当前宿主的材质更新。 */
-:global(html[data-material='acrylic'] .window-opacity-setting) {
+<style>
+/* 原生亚克力不与整窗透明度混用；使用非 scoped 样式响应 html[data-material] 祖先属性，严禁在 scoped 内写 :global 后代规则。 */
+html[data-material='acrylic'] .window-opacity-setting {
   display: none;
 }
+</style>
 
+<style scoped>
 /* 窗口背景色与不透明度控件组 */
 .window-background-color-control {
   font-variant-numeric: tabular-nums;

@@ -7,12 +7,13 @@ import {
   ZEmpty,
   ZIcon,
   ZPageShell,
+  ZSpinner,
   ZTabs,
   ZTooltip,
   type ZDropdownItem,
   type ZTabItem
 } from '@ui'
-import { Loader2, Search } from 'lucide-vue-next'
+import { Search } from 'lucide-vue-next'
 import { useInfiniteScroll } from '@vueuse/core'
 import { computed, onMounted, ref, watch } from 'vue'
 import settingsFillIcon from '@/assets/image/settings-fill.png'
@@ -782,12 +783,12 @@ onMounted(async () => {
     class="flex flex-col overflow-hidden"
     content-class="min-h-0 flex-1 gap-3"
   >
-    <template #actions>
+    <template #toolbar>
       <ZTabs
         v-if="!loading && hasCommands"
         :model-value="activeTab"
         :items="commandTabItems"
-        size="sm"
+        aria-label="指令类型"
         @update:model-value="handleTabChange"
       />
     </template>
@@ -795,10 +796,9 @@ onMounted(async () => {
     <!-- 加载状态 -->
     <div
       v-if="loading"
-      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      class="flex min-h-0 flex-1 items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
     >
-      <Loader2 class="size-6 animate-spin text-[var(--z-accent)]" />
-      <span class="text-[13px] text-[var(--z-fg-secondary)]">加载指令数据...</span>
+      <ZSpinner size="md" label="正在加载指令数据..." class="flex-col gap-3" />
     </div>
 
     <!-- 主内容分栏卡片 -->
@@ -806,7 +806,7 @@ onMounted(async () => {
       v-else
       class="flex min-h-0 flex-1 overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
     >
-      <!-- 左侧：来源列表 -->
+      <!-- 左侧：来源列表（视觉语法与 LeftMenu 对齐） -->
       <aside
         class="flex w-[220px] shrink-0 flex-col border-r border-solid border-[var(--z-divider)]"
       >
@@ -820,7 +820,7 @@ onMounted(async () => {
         <div class="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
           <!-- 内置分组标题 -->
           <div
-            class="shrink-0 px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
+            class="shrink-0 px-2.5 pt-1 pb-1 text-[11px] font-medium leading-[1.3] tracking-[0.03em] text-[color-mix(in_srgb,var(--z-fg-secondary)_75%,transparent)]"
           >
             内置
           </div>
@@ -831,10 +831,10 @@ onMounted(async () => {
             :key="source.subType"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
+            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
             :class="
               activeSource?.subType === source.subType
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
                 : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource({ subType: source.subType, name: source.name })"
@@ -842,11 +842,12 @@ onMounted(async () => {
             <ZIcon
               :name="source.icon"
               :size="16"
-              class="shrink-0"
+              :stroke-width="1.85"
+              class="shrink-0 transition-colors duration-150"
               :class="
                 activeSource?.subType === source.subType
-                  ? 'text-[var(--z-fg)]'
-                  : 'text-[var(--z-fg-secondary)]'
+                  ? 'text-[var(--z-accent)]'
+                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
@@ -861,10 +862,10 @@ onMounted(async () => {
             :key="plugin.path"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
+            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
             :class="
               activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
                 : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource(plugin)"
@@ -879,11 +880,12 @@ onMounted(async () => {
               v-else
               name="plugin"
               :size="16"
-              class="shrink-0"
+              :stroke-width="1.85"
+              class="shrink-0 transition-colors duration-150"
               :class="
                 activeSource?.path === plugin.path
-                  ? 'text-[var(--z-fg)]'
-                  : 'text-[var(--z-fg-secondary)]'
+                  ? 'text-[var(--z-accent)]'
+                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
@@ -895,7 +897,7 @@ onMounted(async () => {
           <!-- 第三方插件分组标题 -->
           <div
             v-if="thirdPartyPlugins.length > 0"
-            class="shrink-0 px-2.5 pt-3 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
+            class="shrink-0 px-2.5 pt-2.5 pb-1 text-[11px] font-medium leading-[1.3] tracking-[0.03em] text-[color-mix(in_srgb,var(--z-fg-secondary)_75%,transparent)]"
           >
             插件
           </div>
@@ -906,10 +908,10 @@ onMounted(async () => {
             :key="plugin.path"
             variant="ghost"
             type="button"
-            class="!h-auto w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-[7px] text-left text-[13px] active:enabled:!scale-100"
+            class="group relative !h-[31px] w-full !justify-start gap-2.5 !rounded-[7px] !px-2.5 !py-0 text-left text-[13px] active:enabled:!scale-100 focus-ring:!border-[var(--z-accent)] focus-ring:!shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
             :class="
               activeSource?.path === plugin.path
-                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)]'
+                ? '!bg-[var(--z-selection-bg)] !font-medium !text-[var(--z-fg)] hover:!bg-[var(--z-selection-bg)] before:pointer-events-none before:absolute before:top-1/2 before:left-[3px] before:h-[14px] before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-[var(--z-accent)] before:content-[\'\']'
                 : '!font-normal !text-[var(--z-fg)] hover:!bg-[var(--z-hover)]'
             "
             @click="selectSource(plugin)"
@@ -924,11 +926,12 @@ onMounted(async () => {
               v-else
               name="plugin"
               :size="16"
-              class="shrink-0"
+              :stroke-width="1.85"
+              class="shrink-0 transition-colors duration-150"
               :class="
                 activeSource?.path === plugin.path
-                  ? 'text-[var(--z-fg)]'
-                  : 'text-[var(--z-fg-secondary)]'
+                  ? 'text-[var(--z-accent)]'
+                  : 'text-[var(--z-fg-secondary)] group-hover:text-[var(--z-fg)]'
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
@@ -967,7 +970,7 @@ onMounted(async () => {
           />
 
           <!-- 功能指令 Tab -->
-          <div v-else-if="activeTab === 'text'" class="flex min-h-full flex-col gap-1.5">
+          <div v-else-if="activeTab === 'text'" class="flex min-h-full flex-col gap-2">
             <ZEmpty
               v-if="textFeaturesCount === 0"
               :icon="Search"
@@ -1081,7 +1084,7 @@ onMounted(async () => {
           </div>
 
           <!-- 匹配指令 Tab -->
-          <div v-else-if="activeTab === 'match'" class="flex min-h-full flex-col gap-1.5">
+          <div v-else-if="activeTab === 'match'" class="flex min-h-full flex-col gap-2">
             <ZEmpty
               v-if="matchFeaturesCount === 0"
               :icon="Search"

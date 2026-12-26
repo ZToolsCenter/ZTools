@@ -193,11 +193,7 @@ function openReadmeLink(event: MouseEvent): void {
           ></div>
           <!-- eslint-enable vue/no-v-html -->
         </ZCard>
-        <ZEmpty
-          v-else
-          title="该插件暂无详情说明"
-          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
-        />
+        <ZEmpty v-else framed title="该插件暂无详情说明" class="py-10" />
       </div>
 
       <PluginReleaseNotes
@@ -264,11 +260,7 @@ function openReadmeLink(event: MouseEvent): void {
             </template>
           </FeatureCard>
         </div>
-        <ZEmpty
-          v-else
-          title="暂无指令"
-          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
-        />
+        <ZEmpty v-else framed title="暂无指令" class="py-10" />
       </div>
 
       <!-- 数据 Tab -->
@@ -303,7 +295,7 @@ function openReadmeLink(event: MouseEvent): void {
             <template #trigger="{ data: item, open }">
               <ZButton
                 variant="ghost"
-                class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-3.5 !py-2.5 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+                class="!h-auto w-full !justify-between !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal hover:enabled:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
               >
                 <span
                   class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)]"
@@ -325,7 +317,7 @@ function openReadmeLink(event: MouseEvent): void {
             </template>
 
             <template #content>
-              <div class="border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5">
+              <div class="border-t border-solid border-[var(--z-divider)] px-4 pt-3 pb-3.5">
                 <div class="mb-3 flex flex-wrap gap-4">
                   <div class="flex items-center gap-1.5 text-[12px]">
                     <span class="font-medium text-[var(--z-fg-secondary)]">类型:</span>
@@ -352,11 +344,7 @@ function openReadmeLink(event: MouseEvent): void {
             </template>
           </ZAccordion>
         </div>
-        <ZEmpty
-          v-else
-          title="该插件暂无存储数据"
-          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
-        />
+        <ZEmpty v-else framed title="该插件暂无存储数据" class="py-10" />
       </div>
 
       <!-- 额外 Tab 内容（留言等） -->

@@ -278,7 +278,7 @@ async function handleIgnoreHotkeysOnFullscreenChange(): Promise<void> {
       <ZSwitch v-model="showTrayIcon" aria-label="显示托盘图标" @change="handleTrayIconChange" />
     </ZSettingRow>
 
-    <div class="flex flex-col px-3.5 py-2.5">
+    <div class="flex flex-col px-4 py-3">
       <div class="flex items-center justify-between gap-3.5">
         <div class="min-w-0 flex-1">
           <span class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]">

@@ -1,11 +1,16 @@
 import { BrowserWindow, nativeTheme, screen, type BrowserWindowConstructorOptions } from 'electron'
 import {
+  SHARED_FONT_MONO,
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
   normalizePrimaryColor,
   resolveContrastForeground,
   resolvePrimaryColorHex,
   resolvePrimarySolidColorHex,
   resolvePrimarySolidForeground,
-  type PrimaryColorName
+  resolveSharedSurfaceTokens,
+  type PrimaryColorName,
+  type SharedSurfaceTokens
 } from '../../../shared/theme'
 
 interface PluginRequestDialogContent {
@@ -87,9 +92,68 @@ function resolveDialogThemeAccent(isDark: boolean): DialogAccentTokens {
 }
 
 /**
- * 创建插件请求弹窗，使用统一的窗口规格并定位在宿主附近。
- * @param options 弹窗高度、定位窗口及页面权限设置
- * @returns 未显示的弹窗实例
+ * 将单套明或暗表面及强调色令牌格式化为弹窗 CSS 自定义属性声明块。
+ *
+ * @param surface 共享表面令牌快照。
+ * @param accentTokens 对应明暗模式下的用户强调色集合。
+ * @param isDark 是否为暗色分支。
+ * @returns CSS 变量声明文本。
+ */
+function buildDialogCssVariables(
+  surface: SharedSurfaceTokens,
+  accentTokens: DialogAccentTokens,
+  isDark: boolean
+): string {
+  // 按 tokens.css 同等混合公式派生强调色悬停、柔光底与焦点环。
+  return `
+          color-scheme: ${isDark ? 'dark' : 'light'};
+          --font-sans: ${SHARED_FONT_SANS};
+          --font-mono: ${SHARED_FONT_MONO};
+          --bg: ${surface.canvas};
+          --window-border: ${surface.border};
+          --specular: ${surface.specular};
+          --badge-specular: ${surface.badgeSpecular};
+          --card-bg: ${surface.cardBg};
+          --surface-subtle: ${surface.surfaceSubtle};
+          --card-shadow: ${surface.cardShadow};
+          --text: ${surface.fg};
+          --text-secondary: ${surface.fgSecondary};
+          --border: ${surface.cardBorder};
+          --border-strong: ${surface.borderStrong};
+          --divider: ${surface.divider};
+          --control-bg: ${surface.controlBg};
+          --control-hover: ${surface.controlHover};
+          --control-active: ${surface.controlActive};
+          --control-border: ${surface.controlBorder};
+          --control-shadow: ${surface.controlShadow};
+          --hover: ${surface.hover};
+          --active: ${surface.active};
+          --primary: ${accentTokens.accent};
+          --primary-fg: ${accentTokens.foreground};
+          --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'var(--primary-fg) 10%' : 'black 10%'});
+          --primary-solid: ${accentTokens.solid};
+          --primary-solid-fg: ${accentTokens.solidForeground};
+          --primary-solid-hover: color-mix(in srgb, var(--primary-solid), ${isDark ? 'white 11%' : 'black 9%'});
+          --primary-solid-active: color-mix(in srgb, var(--primary-solid), ${isDark ? 'black 11%' : 'black 17%'});
+          --primary-soft: color-mix(in srgb, var(--primary), ${isDark ? 'transparent 88%' : 'white 84%'});
+          --primary-border: color-mix(in srgb, var(--primary) ${isDark ? '34%' : '32%'}, transparent);
+          --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '26%'}, transparent);
+          --selection-bg: ${surface.selectionBg};
+          --selection-border: ${surface.selectionBorder};
+          --danger: ${surface.danger};
+          --danger-hover: ${surface.dangerSoft};
+          --danger-border: ${surface.dangerBorder};
+          --scrollbar-thumb: ${surface.scrollbarThumb};
+          --scrollbar-thumb-hover: ${surface.scrollbarThumbHover};
+          --scrollbar-thumb-active: ${surface.scrollbarThumbActive};
+  `
+}
+
+/**
+ * 创建插件请求弹窗，使用统一的窗口规格定位在宿主附近，并随系统主题实时同步原生窗口底色。
+ *
+ * @param options 弹窗高度、定位窗口及页面权限设置。
+ * @returns 未显示的弹窗实例。
  */
 export function createPluginRequestWindow(options: {
   anchor: BrowserWindow | null
@@ -102,7 +166,7 @@ export function createPluginRequestWindow(options: {
   // 宿主不可见时使用主屏工作区，避免后台插件唤起隐藏的宿主。
   const parent = anchor && !anchor.isDestroyed() && anchor.isVisible() ? anchor : undefined
   const bounds = parent?.getBounds() ?? screen.getPrimaryDisplay().workArea
-  return new BrowserWindow({
+  const window = new BrowserWindow({
     width,
     height,
     x: Math.round(bounds.x + (bounds.width - width) / 2),
@@ -117,16 +181,37 @@ export function createPluginRequestWindow(options: {
     alwaysOnTop: true,
     skipTaskbar: true,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#303133' : '#f4f4f4',
+    backgroundColor: resolveSharedSurfaceTokens(Boolean(nativeTheme.shouldUseDarkColors)).canvas,
     webPreferences
   })
+
+  // 在系统切换明暗模式时实时同步窗口底色，无需重载页面即可配合双轨 CSS 变量无损刷新，并在关闭时解绑防泄漏。
+  if (typeof nativeTheme.on === 'function') {
+    const syncWindowBackground = (): void => {
+      if (window.isDestroyed() || typeof window.setBackgroundColor !== 'function') return
+      window.setBackgroundColor(
+        resolveSharedSurfaceTokens(Boolean(nativeTheme.shouldUseDarkColors)).canvas
+      )
+    }
+    nativeTheme.on('updated', syncWindowBackground)
+    window.once('closed', () => {
+      if (typeof nativeTheme.off === 'function') {
+        nativeTheme.off('updated', syncWindowBackground)
+      } else if (typeof nativeTheme.removeListener === 'function') {
+        nativeTheme.removeListener('updated', syncWindowBackground)
+      }
+    })
+  }
+
+  return window
 }
 
 /**
- * 使用授权弹窗的共用布局渲染插件请求。
- * @param content 主进程生成的页面片段，外部文本应先转义
- * @param isDark 是否使用深色主题
- * @returns 可在弹窗中加载的 HTML
+ * 使用授权弹窗的共用布局渲染插件请求，同时内嵌亮/暗双轨 CSS 令牌以支持弹窗存活期间实时切换主题而不丢失勾选态。
+ *
+ * @param content 主进程生成的页面片段，外部文本应先转义。
+ * @param isDark 初始是否使用深色主题。
+ * @returns 可在弹窗中加载的 HTML。
  */
 export function renderPluginRequestDialog(
   content: PluginRequestDialogContent,
@@ -135,52 +220,37 @@ export function renderPluginRequestDialog(
   const { marker, testId, title, subtitle, badge, body, footer, styles, script, dataImages } =
     content
   const imagePolicy = dataImages ? '; img-src data:' : ''
-  // 动态计算用户主题色与沉稳实心主按钮色，确保明暗及自定义主题均清晰协调。
-  const { accent, foreground, solid, solidForeground } = resolveDialogThemeAccent(isDark)
+  // 同时预计算亮色与暗色两套表面及强调色变量，由 prefers-color-scheme 与可选 data-theme 双轨驱动。
+  const lightCss = buildDialogCssVariables(
+    SHARED_SURFACE_TOKENS.light,
+    resolveDialogThemeAccent(false),
+    false
+  )
+  const darkCss = buildDialogCssVariables(
+    SHARED_SURFACE_TOKENS.dark,
+    resolveDialogThemeAccent(true),
+    true
+  )
+  // 仅当调用方传入的初始明暗与当前 nativeTheme 不一致时写入显式 data-theme，常规跟随系统时交由媒体查询实时切换。
+  const explicitThemeAttr =
+    isDark !== Boolean(nativeTheme.shouldUseDarkColors)
+      ? ` data-theme="${isDark ? 'dark' : 'light'}"`
+      : ''
 
   return `
     <!DOCTYPE html>
-    <html lang="zh-CN">
+    <html lang="zh-CN"${explicitThemeAttr}>
     <head>
       <meta charset="UTF-8" />
       <meta name="${marker}" content="1" />
       ${script ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${imagePolicy}" />`}
       <title>${title}</title>
       <style>
-        :root {
-          color-scheme: ${isDark ? 'dark' : 'light'};
-          --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-          --font-mono: 'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-          --bg: ${isDark ? '#303133' : '#f4f4f4'};
-          --card-bg: ${isDark ? 'rgba(255,255,255,0.045)' : '#ffffff'};
-          --surface-subtle: ${isDark ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.032)'};
-          --card-shadow: ${isDark ? '0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.055)' : '0 1px 2px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.85)'};
-          --text: ${isDark ? '#f3f4f6' : '#333333'};
-          --text-secondary: ${isDark ? '#bfc0c3' : '#616161'};
-          --border: ${isDark ? 'rgba(255,255,255,0.095)' : 'rgba(0,0,0,0.085)'};
-          --border-strong: ${isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.22)'};
-          --divider: ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.075)'};
-          --control-bg: ${isDark ? 'rgba(255,255,255,0.07)' : '#ffffff'};
-          --control-hover: ${isDark ? 'rgba(255,255,255,0.115)' : '#f5f5f7'};
-          --control-active: ${isDark ? 'rgba(255,255,255,0.155)' : '#ebebee'};
-          --control-border: ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'};
-          --control-shadow: ${isDark ? '0 1px 2px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.075)' : '0 1px 1.5px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.9)'};
-          --primary: ${accent};
-          --primary-fg: ${foreground};
-          --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'var(--primary-fg) 10%' : 'black 10%'});
-          --primary-solid: ${solid};
-          --primary-solid-fg: ${solidForeground};
-          --primary-solid-hover: color-mix(in srgb, var(--primary-solid), ${isDark ? 'white 11%' : 'black 9%'});
-          --primary-solid-active: color-mix(in srgb, var(--primary-solid), ${isDark ? 'black 11%' : 'black 17%'});
-          --primary-soft: color-mix(in srgb, var(--primary) ${isDark ? '16%' : '12%'}, transparent);
-          --primary-border: color-mix(in srgb, var(--primary) ${isDark ? '34%' : '30%'}, transparent);
-          --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '26%'}, transparent);
-          --selection-bg: ${isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.075)'};
-          --selection-border: ${isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.11)'};
-          --danger: ${isDark ? '#f87171' : '#ef4444'};
-          --danger-hover: ${isDark ? 'rgba(248,113,113,0.16)' : '#fee2e2'};
-          --danger-border: ${isDark ? 'rgba(248,113,113,0.36)' : '#fca5a5'};
+        :root {${lightCss}}
+        @media (prefers-color-scheme: dark) {
+          :root:where(:not([data-theme='light'])) {${darkCss}}
         }
+        :root[data-theme='dark'] {${darkCss}}
         * { margin: 0; padding: 0; box-sizing: border-box; }
         html, body {
           width: 100%;
@@ -197,8 +267,9 @@ export function renderPluginRequestDialog(
           color: var(--text);
           display: flex;
           flex-direction: column;
-          border: 1px solid ${isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.09)'};
-          box-shadow: inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.72)'};
+          border: 1px solid var(--window-border);
+          box-shadow: var(--specular);
+          transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
           -webkit-app-region: no-drag;
         }
         code, pre, .select-text, [data-selectable='true'] {
@@ -225,7 +296,7 @@ export function renderPluginRequestDialog(
           display: flex; align-items: center; justify-content: center;
           flex-shrink: 0;
           border: 1px solid transparent;
-          box-shadow: inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.65)'};
+          box-shadow: var(--badge-specular);
         }
         .dialog-badge.shield {
           color: var(--danger);
@@ -239,7 +310,7 @@ export function renderPluginRequestDialog(
         }
         .dialog-titles { flex: 1; min-width: 0; }
         .dialog-title {
-          font-size: 15.5px;
+          font-size: 16px;
           font-weight: 600;
           letter-spacing: -0.015em;
           line-height: 1.35;
@@ -263,16 +334,16 @@ export function renderPluginRequestDialog(
         .dialog-body::-webkit-scrollbar-thumb {
           border: 3px solid transparent;
           background-clip: content-box;
-          background-color: ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)'};
+          background-color: var(--scrollbar-thumb);
           border-radius: 9999px;
           transition: background-color 0.2s ease, border-width 0.15s ease;
         }
         .dialog-body::-webkit-scrollbar-thumb:hover {
           border-width: 2px;
-          background-color: ${isDark ? 'rgba(255,255,255,0.32)' : 'rgba(0,0,0,0.28)'};
+          background-color: var(--scrollbar-thumb-hover);
         }
         .dialog-body::-webkit-scrollbar-thumb:active {
-          background-color: ${isDark ? 'rgba(255,255,255,0.46)' : 'rgba(0,0,0,0.4)'};
+          background-color: var(--scrollbar-thumb-active);
         }
         .dialog-body::-webkit-scrollbar-corner { background: transparent; }
         .dialog-footer {
@@ -280,7 +351,7 @@ export function renderPluginRequestDialog(
           display: flex;
           align-items: center;
           justify-content: flex-end;
-          gap: 10px;
+          gap: 8px;
           border-top: 1px solid var(--divider);
           -webkit-app-region: no-drag;
         }
@@ -288,7 +359,7 @@ export function renderPluginRequestDialog(
           height: 32px;
           border-radius: 6px;
           font-family: inherit;
-          font-size: 12.5px;
+          font-size: 13px;
           font-weight: 500;
           line-height: 1;
           padding: 0 14px;
@@ -305,6 +376,7 @@ export function renderPluginRequestDialog(
         .btn:active:not(:disabled) { transform: scale(0.985); }
         .dialog-footer button:focus-visible {
           outline: none;
+          border-color: var(--primary);
           box-shadow: 0 0 0 2.5px var(--primary-ring);
         }
         .btn-secondary {
@@ -321,13 +393,14 @@ export function renderPluginRequestDialog(
         .btn-approve {
           background: var(--primary-solid);
           color: var(--primary-solid-fg);
-          font-weight: 600;
+          font-weight: 500;
           box-shadow: 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.18);
         }
         .btn-approve:hover:not(:disabled) { background: var(--primary-solid-hover); }
         .btn-approve:active:not(:disabled) { background: var(--primary-solid-active); }
         .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
         @media (prefers-reduced-motion: reduce) {
+          body,
           .btn { transition: none; }
         }
         ${styles}

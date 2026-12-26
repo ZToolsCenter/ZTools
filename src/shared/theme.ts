@@ -45,6 +45,161 @@ export const PRIMARY_SOLID_PALETTE: Record<Exclude<PrimaryColorName, 'custom'>, 
   pink: '#db2777'
 }
 
+/**
+ * 唯一真相源：跨平台原生无衬线系统字体栈（与 src/ui/styles/tokens.css 保持 1:1 对齐）。
+ */
+export const SHARED_FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+
+/**
+ * 唯一真相源：跨平台原生等宽系统字体栈（与 src/ui/styles/tokens.css 保持 1:1 对齐）。
+ */
+export const SHARED_FONT_MONO =
+  "'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace"
+
+/**
+ * 跨进程共享的亮/暗表面与状态令牌结构（供主进程独立 HTML 弹窗、全局 Toast 与渲染进程对齐使用）。
+ */
+export interface SharedSurfaceTokens {
+  canvas: string
+  popover: string
+  fg: string
+  fgSecondary: string
+  fgMuted: string
+  border: string
+  borderStrong: string
+  divider: string
+  surface: string
+  surfaceHover: string
+  surfaceSubtle: string
+  cardBg: string
+  cardBorder: string
+  cardShadow: string
+  controlBg: string
+  controlHover: string
+  controlActive: string
+  controlBorder: string
+  controlShadow: string
+  hover: string
+  active: string
+  selectionBg: string
+  selectionBorder: string
+  popoverShadow: string
+  specular: string
+  badgeSpecular: string
+  danger: string
+  dangerSoft: string
+  dangerBorder: string
+  warning: string
+  warningSoft: string
+  warningBorder: string
+  success: string
+  successSoft: string
+  successBorder: string
+  scrollbarThumb: string
+  scrollbarThumbHover: string
+  scrollbarThumbActive: string
+}
+
+/**
+ * 唯一真相源：与 src/ui/styles/tokens.css 1:1 对齐的亮/暗表面语义令牌表。
+ */
+export const SHARED_SURFACE_TOKENS: Record<'light' | 'dark', SharedSurfaceTokens> = {
+  light: {
+    canvas: '#f4f4f4',
+    popover: '#ffffff',
+    fg: '#333333',
+    fgSecondary: '#666666',
+    fgMuted: '#858585',
+    border: 'rgba(0, 0, 0, 0.09)',
+    borderStrong: 'rgba(0, 0, 0, 0.22)',
+    divider: 'rgba(0, 0, 0, 0.075)',
+    surface: '#ffffff',
+    surfaceHover: '#fafafa',
+    surfaceSubtle: 'rgba(0, 0, 0, 0.032)',
+    cardBg: '#ffffff',
+    cardBorder: 'rgba(0, 0, 0, 0.08)',
+    cardShadow: '0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+    controlBg: '#ffffff',
+    controlHover: '#f5f5f7',
+    controlActive: '#ebebee',
+    controlBorder: 'rgba(0, 0, 0, 0.12)',
+    controlShadow: '0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+    hover: 'rgba(0, 0, 0, 0.04)',
+    active: 'rgba(0, 0, 0, 0.075)',
+    selectionBg: 'rgba(0, 0, 0, 0.075)',
+    selectionBorder: 'rgba(0, 0, 0, 0.11)',
+    popoverShadow:
+      '0 12px 32px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.86)',
+    specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.72)',
+    badgeSpecular: 'inset 0 1px 0 rgba(255, 255, 255, 0.65)',
+    danger: '#ef4444',
+    dangerSoft: '#fee2e2',
+    dangerBorder: '#fca5a5',
+    warning: '#f59e0b',
+    warningSoft: '#fef3c7',
+    warningBorder: '#fcd34d',
+    success: '#10b981',
+    successSoft: '#ecfdf5',
+    successBorder: '#a7f3d0',
+    scrollbarThumb: 'rgba(0, 0, 0, 0.16)',
+    scrollbarThumbHover: 'rgba(0, 0, 0, 0.28)',
+    scrollbarThumbActive: 'rgba(0, 0, 0, 0.4)'
+  },
+  dark: {
+    canvas: '#303133',
+    popover: '#333437',
+    fg: '#f2f2f2',
+    fgSecondary: '#adadad',
+    fgMuted: '#8c8c8c',
+    border: 'rgba(255, 255, 255, 0.1)',
+    borderStrong: 'rgba(255, 255, 255, 0.22)',
+    divider: 'rgba(255, 255, 255, 0.08)',
+    surface: 'rgba(255, 255, 255, 0.045)',
+    surfaceHover: 'rgba(255, 255, 255, 0.075)',
+    surfaceSubtle: 'rgba(255, 255, 255, 0.055)',
+    cardBg: 'rgba(255, 255, 255, 0.045)',
+    cardBorder: 'rgba(255, 255, 255, 0.085)',
+    cardShadow: '0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055)',
+    controlBg: 'rgba(255, 255, 255, 0.07)',
+    controlHover: 'rgba(255, 255, 255, 0.115)',
+    controlActive: 'rgba(255, 255, 255, 0.155)',
+    controlBorder: 'rgba(255, 255, 255, 0.12)',
+    controlShadow: '0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075)',
+    hover: 'rgba(255, 255, 255, 0.055)',
+    active: 'rgba(255, 255, 255, 0.11)',
+    selectionBg: 'rgba(255, 255, 255, 0.11)',
+    selectionBorder: 'rgba(255, 255, 255, 0.15)',
+    popoverShadow:
+      '0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.09)',
+    specular: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
+    badgeSpecular: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+    danger: '#f87171',
+    dangerSoft: 'rgba(248, 113, 113, 0.16)',
+    dangerBorder: 'rgba(248, 113, 113, 0.36)',
+    warning: '#fbbf24',
+    warningSoft: 'rgba(251, 191, 36, 0.16)',
+    warningBorder: 'rgba(251, 191, 36, 0.34)',
+    success: '#34d399',
+    successSoft: 'rgba(52, 211, 153, 0.16)',
+    successBorder: 'rgba(52, 211, 153, 0.34)',
+    scrollbarThumb: 'rgba(255, 255, 255, 0.18)',
+    scrollbarThumbHover: 'rgba(255, 255, 255, 0.32)',
+    scrollbarThumbActive: 'rgba(255, 255, 255, 0.46)'
+  }
+}
+
+/**
+ * 按当前明暗环境返回共享表面语义令牌快照。
+ *
+ * @param dark 是否处于暗色模式。
+ * @returns 对应明暗模式的共享表面令牌集合。
+ */
+export function resolveSharedSurfaceTokens(dark: boolean = false): SharedSurfaceTokens {
+  // 直接返回不可变预置表对应分支，确保跨进程弹窗与 tokens.css 零偏差。
+  return dark ? SHARED_SURFACE_TOKENS.dark : SHARED_SURFACE_TOKENS.light
+}
+
 const VALID_PRIMARY_COLORS = new Set<PrimaryColorName>([
   'blue',
   'purple',

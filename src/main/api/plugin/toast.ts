@@ -1,5 +1,7 @@
 import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
 import {
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
   normalizePrimaryColor,
   resolvePrimaryColorHex,
   type PrimaryColorName
@@ -266,6 +268,28 @@ class ToastManager {
    */
   private generateContainerHTML(initialTheme: ToastThemeState): string {
     const initialThemeMode = initialTheme.isDark ? 'dark' : 'light'
+    const light = SHARED_SURFACE_TOKENS.light
+    const dark = SHARED_SURFACE_TOKENS.dark
+    // macOS 全屏覆盖窗起点位于菜单栏上方，预留状态栏安全距离后保持与 ZToaster 一致的 16px 呼吸间距。
+    const topOffset = process.platform === 'darwin' ? '44px' : '16px'
+    const darkTokensCss = `
+            color-scheme: dark;
+            --toast-bg: ${dark.popover};
+            --toast-fg: ${dark.fg};
+            --toast-border: ${dark.cardBorder};
+            --toast-shadow: ${dark.popoverShadow};
+            --toast-success: ${dark.success};
+            --toast-success-soft: ${dark.successSoft};
+            --toast-warning: ${dark.warning};
+            --toast-warning-soft: ${dark.warningSoft};
+            --toast-error: ${dark.danger};
+            --toast-error-soft: ${dark.dangerSoft};
+            --toast-info: var(--toast-accent, #34d399);
+            --toast-info-soft: color-mix(in srgb, var(--toast-info), transparent 88%);
+            --toast-scroll-thumb: ${dark.scrollbarThumb};
+            --toast-scroll-thumb-hover: ${dark.scrollbarThumbHover};
+            --toast-scroll-thumb-active: ${dark.scrollbarThumbActive};
+    `
 
     return `
       <!DOCTYPE html>
@@ -277,44 +301,26 @@ class ToastManager {
           :root {
             color-scheme: light;
             --toast-accent: ${initialTheme.accent};
-            --toast-bg: rgba(255, 255, 255, 0.98);
-            --toast-fg: #333333;
-            --toast-border: rgba(0, 0, 0, 0.08);
-            --toast-shadow:
-              0 12px 32px rgba(0, 0, 0, 0.13),
-              0 2px 8px rgba(0, 0, 0, 0.06),
-              inset 0 1px 0 rgba(255, 255, 255, 0.86);
-            --toast-success: #10b981;
-            --toast-success-soft: #ecfdf5;
-            --toast-warning: #f59e0b;
-            --toast-warning-soft: #fef3c7;
-            --toast-error: #ef4444;
-            --toast-error-soft: #fee2e2;
+            --toast-bg: ${light.popover};
+            --toast-fg: ${light.fg};
+            --toast-border: ${light.cardBorder};
+            --toast-shadow: ${light.popoverShadow};
+            --toast-success: ${light.success};
+            --toast-success-soft: ${light.successSoft};
+            --toast-warning: ${light.warning};
+            --toast-warning-soft: ${light.warningSoft};
+            --toast-error: ${light.danger};
+            --toast-error-soft: ${light.dangerSoft};
             --toast-info: var(--toast-accent, #059669);
             --toast-info-soft: color-mix(in srgb, var(--toast-info), white 84%);
-            --toast-scroll-thumb: rgba(0, 0, 0, 0.16);
-            --toast-scroll-thumb-hover: rgba(0, 0, 0, 0.28);
+            --toast-scroll-thumb: ${light.scrollbarThumb};
+            --toast-scroll-thumb-hover: ${light.scrollbarThumbHover};
+            --toast-scroll-thumb-active: ${light.scrollbarThumbActive};
           }
-          :root[data-theme='dark'] {
-            color-scheme: dark;
-            --toast-bg: #24262b;
-            --toast-fg: #f3f4f6;
-            --toast-border: rgba(255, 255, 255, 0.12);
-            --toast-shadow:
-              0 14px 36px rgba(0, 0, 0, 0.44),
-              0 2px 10px rgba(0, 0, 0, 0.24),
-              inset 0 1px 0 rgba(255, 255, 255, 0.09);
-            --toast-success: #34d399;
-            --toast-success-soft: rgba(52, 211, 153, 0.16);
-            --toast-warning: #fbbf24;
-            --toast-warning-soft: rgba(251, 191, 36, 0.16);
-            --toast-error: #f87171;
-            --toast-error-soft: rgba(248, 113, 113, 0.16);
-            --toast-info: var(--toast-accent, #34d399);
-            --toast-info-soft: color-mix(in srgb, var(--toast-info), transparent 84%);
-            --toast-scroll-thumb: rgba(255, 255, 255, 0.18);
-            --toast-scroll-thumb-hover: rgba(255, 255, 255, 0.32);
+          @media (prefers-color-scheme: dark) {
+            :root:where(:not([data-theme='light'])) {${darkTokensCss}}
           }
+          :root[data-theme='dark'] {${darkTokensCss}}
           * {
             margin: 0;
             padding: 0;
@@ -329,7 +335,7 @@ class ToastManager {
             -webkit-user-select: none;
           }
           body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            font-family: ${SHARED_FONT_SANS};
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             -webkit-app-region: no-drag;
@@ -345,10 +351,10 @@ class ToastManager {
             pointer-events: none;
           }
           .toast-container.top {
-            top: 60px;
+            top: ${topOffset};
           }
           .toast-container.bottom {
-            bottom: 20px;
+            bottom: 16px;
           }
           .toast-item {
             display: inline-flex;
@@ -366,8 +372,8 @@ class ToastManager {
             line-height: 1.4;
             box-shadow: var(--toast-shadow);
             border: 1px solid var(--toast-border);
-            animation: toast-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-            transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, margin-bottom 0.24s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+            animation: toast-in 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out, margin-bottom 200ms ease, background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
             will-change: transform, opacity, margin-bottom;
           }
           .toast-item:last-child {
@@ -376,7 +382,7 @@ class ToastManager {
           @keyframes toast-in {
             from {
               opacity: 0;
-              transform: translateY(-8px) scale(0.96);
+              transform: translateY(-8px) scale(0.97);
             }
             to {
               opacity: 1;
@@ -386,17 +392,17 @@ class ToastManager {
           @keyframes toast-out {
             0% {
               opacity: 1;
-              transform: scale(1);
+              transform: translateY(0) scale(1);
               max-height: 300px;
             }
-            40% {
+            58% {
               opacity: 0;
-              transform: scale(0.96);
+              transform: translateY(-8px) scale(0.97);
               max-height: 300px;
             }
             100% {
               opacity: 0;
-              transform: scale(0.96);
+              transform: translateY(-8px) scale(0.97);
               max-height: 0;
               margin-bottom: 0;
               padding-top: 0;
@@ -405,7 +411,7 @@ class ToastManager {
             }
           }
           .toast-item.removing {
-            animation: toast-out 0.28s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            animation: toast-out 240ms ease-in forwards;
             overflow: hidden;
           }
           .toast-icon {
@@ -458,6 +464,9 @@ class ToastManager {
           .toast-message::-webkit-scrollbar-thumb:hover {
             border-width: 2px;
             background-color: var(--toast-scroll-thumb-hover);
+          }
+          .toast-message::-webkit-scrollbar-thumb:active {
+            background-color: var(--toast-scroll-thumb-active);
           }
           @media (prefers-reduced-motion: reduce) {
             .toast-item,

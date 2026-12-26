@@ -1136,8 +1136,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
                 </ZTooltip>
                 <ZTooltip content="删除">
                   <ZButton
-                    variant="icon"
-                    class="hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                    variant="danger-icon"
                     aria-label="删除"
                     @click.stop="deleteAliasRow(row)"
                   >
@@ -1150,18 +1149,20 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 
           <ZEmpty
             v-else-if="showAliasEmptyState"
+            framed
             :icon="Terminal"
             title="暂无指令别名"
             description="点击右上角“添加映射”，或从所有指令中直接创建"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            class="min-h-[300px] flex-1"
           />
 
           <ZEmpty
             v-else-if="showAliasSearchEmptyState"
+            framed
             :icon="Search"
             title="未找到匹配映射"
             description="换个关键词试试"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            class="min-h-[300px] flex-1"
           />
         </div>
 
@@ -1203,8 +1204,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
                     </ZTooltip>
                     <ZTooltip content="删除" :wrap-trigger="isDeleting">
                       <ZButton
-                        variant="icon"
-                        class="hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                        variant="danger-icon"
                         aria-label="删除"
                         :disabled="isDeleting"
                         @click="handleDelete(shortcut.id)"
@@ -1311,8 +1311,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
                   </ZTooltip>
                   <ZTooltip content="删除" :wrap-trigger="isDeleting">
                     <ZButton
-                      variant="icon"
-                      class="hover:!bg-[var(--z-danger-soft)] hover:!text-[var(--z-danger)]"
+                      variant="danger-icon"
                       aria-label="删除"
                       :disabled="isDeleting"
                       @click="handleDelete(shortcut.id)"
@@ -1326,18 +1325,20 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 
             <ZEmpty
               v-if="!loading && currentShortcuts.length === 0"
+              framed
               :icon="Keyboard"
               title="暂无全局快捷键"
               description="点击右上角“添加快捷键”来创建你的第一个全局快捷键"
-              class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+              class="min-h-[300px] flex-1"
             />
 
             <ZEmpty
               v-else-if="!loading && filteredShortcuts.length === 0"
+              framed
               :icon="Search"
               title="未找到匹配的快捷键"
               description="换个关键词试试"
-              class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+              class="min-h-[300px] flex-1"
             />
           </template>
         </div>

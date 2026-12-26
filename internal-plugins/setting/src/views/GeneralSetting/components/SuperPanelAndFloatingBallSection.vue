@@ -343,7 +343,7 @@ async function handleClearFloatingBallDoubleClick(): Promise<void> {
       <ZButton size="sm" @click="goToTranslationProviders">前往翻译</ZButton>
     </ZSettingRow>
 
-    <div v-if="superPanelEnabled" class="flex flex-col px-3.5 py-2.5">
+    <div v-if="superPanelEnabled" class="flex flex-col px-4 py-3">
       <div class="flex items-center justify-between gap-3.5">
         <div class="min-w-0 flex-1">
           <span class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]">

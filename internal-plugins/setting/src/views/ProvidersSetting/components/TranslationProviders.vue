@@ -200,12 +200,12 @@ onMounted(() => {
       >
         插件翻译提供商
       </h3>
-      <div class="flex flex-col gap-2.5">
+      <div class="flex flex-col gap-2">
         <ZCard
           v-for="p in pluginProviders"
           :key="p.id"
-          padding="lg"
-          class="flex items-center justify-between gap-4"
+          padding="none"
+          class="flex items-center justify-between gap-4 px-4 py-3"
         >
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">

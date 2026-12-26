@@ -1,6 +1,9 @@
 import {
   PRIMARY_COLOR_PALETTE,
   PRIMARY_SOLID_PALETTE,
+  SHARED_FONT_MONO,
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
   adjustColorForTheme as adjustColorForThemeShared,
   normalizePrimaryColor,
   normalizeTheme,
@@ -8,17 +11,24 @@ import {
   resolvePrimaryColorHex as resolvePrimaryColorHexShared,
   resolvePrimarySolidColorHex as resolvePrimarySolidColorHexShared,
   resolvePrimarySolidForeground as resolvePrimarySolidForegroundShared,
+  resolveSharedSurfaceTokens,
   type PrimaryColorName,
+  type SharedSurfaceTokens,
   type ThemeMode
 } from '@shared/theme'
 
 export {
   PRIMARY_COLOR_PALETTE,
   PRIMARY_SOLID_PALETTE,
+  SHARED_FONT_MONO,
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
   normalizePrimaryColor,
   normalizeTheme,
   resolveContrastForeground,
+  resolveSharedSurfaceTokens,
   type PrimaryColorName,
+  type SharedSurfaceTokens,
   type ThemeMode
 }
 

@@ -43,7 +43,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   title: '确认操作',
   type: 'info',
-  confirmText: '确定',
+  confirmText: '确认',
   cancelText: '取消'
 })
 

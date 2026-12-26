@@ -54,7 +54,7 @@ if (!isSupported.value) {
     <ZCard
       ref="cardRef"
       padding="none"
-      class="command-card flex cursor-default items-center px-3.5 py-3"
+      class="command-card flex cursor-default items-center px-4 py-3"
       :data-command-path="command.path || undefined"
       v-bind="$attrs"
     >

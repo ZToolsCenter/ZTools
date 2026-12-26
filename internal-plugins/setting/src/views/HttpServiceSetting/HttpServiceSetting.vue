@@ -3,6 +3,7 @@ import {
   useClipboardCopy,
   ZBadge,
   ZButton,
+  ZEmpty,
   ZInput,
   ZJsonViewer,
   ZNumberInput,
@@ -11,6 +12,7 @@ import {
   ZSettingRow,
   ZSwitch
 } from '@ui'
+import { Globe } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
@@ -234,22 +236,48 @@ onMounted(() => {
 </script>
 <template>
   <ZPageShell title="HTTP 服务" description="提供本地 HTTP API 供外部调用">
-    <ZSettingGroup title="服务配置">
-      <ZSettingRow label="启用 HTTP 服务" description="开启后外部应用可通过 HTTP 接口调用功能">
-        <template #badge>
-          <ZBadge v-if="enabled" :tone="running ? 'success' : 'neutral'">
-            <span
-              class="size-1.5 rounded-full"
-              :class="running ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
-            />
-            {{ running ? '服务运行中' : '服务未启动' }}
-          </ZBadge>
-        </template>
-        <ZSwitch v-model="enabled" aria-label="HTTP 服务" @change="handleToggle" />
-      </ZSettingRow>
+    <template #actions>
+      <div
+        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
+      >
+        <label
+          for="http-service-toggle"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
+        >
+          <span
+            class="size-1.5 rounded-full transition-colors duration-150"
+            :class="
+              enabled && running
+                ? 'bg-[var(--z-success)]'
+                : enabled
+                  ? 'bg-[var(--z-warning)]'
+                  : 'bg-[var(--z-fg-muted)]'
+            "
+          />
+          HTTP 服务
+        </label>
+        <ZSwitch
+          id="http-service-toggle"
+          v-model="enabled"
+          size="sm"
+          aria-label="HTTP 服务"
+          @change="handleToggle"
+        />
+      </div>
+    </template>
 
-      <template v-if="enabled">
+    <template v-if="enabled">
+      <ZSettingGroup title="服务配置">
         <ZSettingRow label="服务地址" vertical>
+          <template #badge>
+            <ZBadge :tone="running ? 'success' : 'neutral'">
+              <span
+                class="size-1.5 rounded-full"
+                :class="running ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+              />
+              {{ running ? '运行中' : '未启动' }}
+            </ZBadge>
+          </template>
           <div class="flex w-full items-center gap-2">
             <ZInput
               :model-value="serviceAddress"
@@ -288,48 +316,56 @@ onMounted(() => {
             <ZButton variant="warning" @click="regenerateKey">重新生成</ZButton>
           </div>
         </ZSettingRow>
-      </template>
-    </ZSettingGroup>
+      </ZSettingGroup>
 
-    <ZSettingGroup
-      v-if="enabled"
-      title="API 文档"
-      description="业务接口均为 POST 请求，需在请求头中携带 API 密钥"
-    >
-      <ZSettingRow label="认证方式" vertical>
-        <code
-          class="w-full break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1.5 font-mono text-[12px] text-[var(--z-accent)] select-text"
-        >
-          Authorization: Bearer &lt;API_KEY&gt;
-        </code>
-      </ZSettingRow>
-
-      <div v-for="item in apiEndpoints" :key="item.path" class="px-4 py-3.5">
-        <div class="flex items-center gap-2.5">
-          <ZBadge
-            :tone="item.method === 'GET' ? 'success' : 'accent'"
-            size="xs"
-            shape="tag"
-            class="shrink-0 font-mono font-bold tracking-[0.04em]"
-          >
-            {{ item.method }}
-          </ZBadge>
+      <ZSettingGroup
+        title="API 文档"
+        description="业务接口均为 POST 请求，需在请求头中携带 API 密钥"
+      >
+        <ZSettingRow label="认证方式" vertical>
           <code
-            class="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-[var(--z-fg)] select-text"
+            class="w-full break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1.5 font-mono text-[12px] text-[var(--z-accent)] select-text"
           >
-            {{ item.path }}
+            Authorization: Bearer &lt;API_KEY&gt;
           </code>
-          <ZButton size="sm" class="shrink-0" @click="copyCurl(item)">复制 curl</ZButton>
-        </div>
-        <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
-          {{ item.desc }}
-        </p>
-        <ZJsonViewer v-if="item.body" :data="item.body" :deep="3" compact class="mt-2.5" />
-      </div>
+        </ZSettingRow>
 
-      <ZSettingRow label="统一返回格式" vertical>
-        <ZJsonViewer :data="responseExample" :deep="3" compact class="w-full" />
-      </ZSettingRow>
-    </ZSettingGroup>
+        <div v-for="item in apiEndpoints" :key="item.path" class="px-4 py-3">
+          <div class="flex items-center gap-2.5">
+            <ZBadge
+              :tone="item.method === 'GET' ? 'success' : 'accent'"
+              size="xs"
+              shape="tag"
+              class="shrink-0 font-mono font-bold tracking-[0.04em]"
+            >
+              {{ item.method }}
+            </ZBadge>
+            <code
+              class="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-[var(--z-fg)] select-text"
+            >
+              {{ item.path }}
+            </code>
+            <ZButton size="sm" class="shrink-0" @click="copyCurl(item)">复制 curl</ZButton>
+          </div>
+          <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+            {{ item.desc }}
+          </p>
+          <ZJsonViewer v-if="item.body" :data="item.body" :deep="3" compact class="mt-2.5" />
+        </div>
+
+        <ZSettingRow label="统一返回格式" vertical>
+          <ZJsonViewer :data="responseExample" :deep="3" compact class="w-full" />
+        </ZSettingRow>
+      </ZSettingGroup>
+    </template>
+
+    <ZEmpty
+      v-else
+      framed
+      :icon="Globe"
+      title="HTTP 服务未开启"
+      description="开启右上角「HTTP 服务」开关后，外部应用可通过本地 HTTP 接口调用功能"
+      class="min-h-[300px] flex-1"
+    />
   </ZPageShell>
 </template>

@@ -265,17 +265,19 @@ function formatDetailTime(value: number): string {
         class="absolute inset-0"
       >
         <template #actions>
-          <ZTabs
-            :model-value="activeFilter"
-            :items="filterTabItems"
-            size="sm"
-            aria-label="消息筛选"
-            @update:model-value="handleFilterTabChange"
-          />
           <ZButton v-if="unreadCount > 0" size="sm" @click="markAllRead">
             <ZIcon name="check" :size="14" />
             <span>全部已读</span>
           </ZButton>
+        </template>
+
+        <template #toolbar>
+          <ZTabs
+            :model-value="activeFilter"
+            :items="filterTabItems"
+            aria-label="消息筛选"
+            @update:model-value="handleFilterTabChange"
+          />
         </template>
 
         <div
@@ -287,6 +289,7 @@ function formatDetailTime(value: number): string {
 
         <ZEmpty
           v-else-if="error && items.length === 0"
+          framed
           :icon="AlertCircle"
           :title="error"
           class="min-h-[300px] flex-1 text-[var(--z-danger)]"
@@ -296,6 +299,7 @@ function formatDetailTime(value: number): string {
 
         <ZEmpty
           v-else-if="items.length === 0"
+          framed
           :icon="Bell"
           :title="activeFilter === 'unread' ? '没有未读消息' : '暂时没有消息'"
           :description="
@@ -312,7 +316,7 @@ function formatDetailTime(value: number): string {
             :key="item.id"
             padding="none"
             clickable
-            class="group flex items-start gap-3 px-4 py-3.5"
+            class="group flex items-start gap-3 px-4 py-3"
             @click="openNotification(item)"
           >
             <div

@@ -60,7 +60,7 @@ let lastScrollTop = 0
 let userPausedUpward = false
 
 const levelOptions = [
-  { key: 'all', label: 'ALL' },
+  { key: 'all', label: '全部' },
   { key: 'error', label: 'ERROR' },
   { key: 'warn', label: 'WARN' },
   { key: 'info', label: 'INFO' },
@@ -517,14 +517,27 @@ onUnmounted(() => {
     content-class="min-h-0 flex-1 gap-3"
   >
     <template #actions>
-      <ZBadge :tone="enabled ? 'success' : 'neutral'">
-        <span
-          class="size-1.5 rounded-full"
-          :class="enabled ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+      <div
+        class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
+      >
+        <label
+          for="debug-live-log"
+          class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
+        >
+          <span
+            class="size-1.5 rounded-full transition-colors duration-150"
+            :class="enabled ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+          />
+          实时日志
+        </label>
+        <ZSwitch
+          id="debug-live-log"
+          v-model="enabled"
+          size="sm"
+          aria-label="实时日志"
+          @change="handleToggle"
         />
-        {{ enabled ? '已启用' : '已禁用' }}
-      </ZBadge>
-      <ZSwitch v-model="enabled" aria-label="实时日志" @change="handleToggle" />
+      </div>
     </template>
 
     <!-- 已启用：磨砂控制台容器 -->
@@ -552,8 +565,8 @@ onUnmounted(() => {
             icon="search"
             clearable
             class="w-[180px]"
-            input-class="search-input font-mono text-[12px]"
-            placeholder="Filter logs..."
+            input-class="search-input text-[12px]"
+            placeholder="筛选日志..."
           />
           <ZTooltip :content="copied ? '已复制' : '复制当前日志'">
             <ZButton
@@ -652,12 +665,12 @@ onUnmounted(() => {
       >
         <div class="flex items-center gap-3">
           <span v-if="counts.error > 0" class="font-medium text-[var(--z-danger)]">
-            {{ counts.error }} errors
+            错误 {{ counts.error }}
           </span>
           <span v-if="counts.warn > 0" class="font-medium text-[var(--z-warning)]">
-            {{ counts.warn }} warnings
+            警告 {{ counts.warn }}
           </span>
-          <span class="font-medium">{{ counts.info }} info</span>
+          <span class="font-medium">信息 {{ counts.info }}</span>
           <span v-if="filteredLogs.length !== allLogs.length" class="text-[var(--z-fg-muted)]">
             显示 {{ filteredLogs.length }} / {{ allLogs.length }}
           </span>
@@ -666,7 +679,7 @@ onUnmounted(() => {
           <ZTooltip :content="autoScroll ? '正在自动吸底' : '回到底部并恢复自动滚动'">
             <ZButton :active="autoScroll" size="xs" @click="scrollToBottom">
               <ZIcon name="arrow-down" :size="12" />
-              <span>{{ autoScroll ? 'Scroll' : '回到底部' }}</span>
+              <span>{{ autoScroll ? '自动滚动' : '回到底部' }}</span>
             </ZButton>
           </ZTooltip>
           <span class="inline-flex items-center gap-1.5 font-medium">
@@ -678,22 +691,20 @@ onUnmounted(() => {
                   : 'bg-[var(--z-fg-muted)]'
               "
             />
-            Live
+            {{ paused ? '已暂停' : '实时' }}
           </span>
         </div>
       </div>
     </div>
 
     <!-- 未启用状态 -->
-    <div
+    <ZEmpty
       v-else
-      class="flex min-h-0 flex-1 items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
-    >
-      <ZEmpty
-        :icon="Terminal"
-        title="实时日志未开启"
-        description="开启右上角开关以查看应用实时日志"
-      />
-    </div>
+      framed
+      :icon="Terminal"
+      title="实时日志未开启"
+      description="开启右上角「实时日志」开关以查看应用运行日志"
+      class="min-h-0 flex-1"
+    />
   </ZPageShell>
 </template>

@@ -108,8 +108,9 @@ function shuffleSection(): void {
     >
       <ZEmpty
         v-if="!category.plugins.length"
+        framed
         title="暂无插件"
-        class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        class="min-h-[280px] flex-1"
       />
 
       <div v-for="section in resolvedSections" :key="section.key" class="flex flex-col gap-2">

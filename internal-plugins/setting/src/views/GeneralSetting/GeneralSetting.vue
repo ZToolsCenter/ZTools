@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ZPageShell } from '@ui'
+import { ZPageShell, ZSpinner } from '@ui'
 import AppearanceSettingSection from './components/AppearanceSettingSection.vue'
 import BasicSettingSection from './components/BasicSettingSection.vue'
 import BehaviorSettingSection from './components/BehaviorSettingSection.vue'
@@ -13,13 +13,21 @@ const { settingsLoaded } = useGeneralSettings()
 </script>
 
 <template>
-  <ZPageShell v-if="settingsLoaded" title="通用设置" description="配置外观、快捷键与基础行为">
-    <BasicSettingSection />
-    <AppearanceSettingSection />
-    <TerminalAndSearchSection />
-    <BehaviorSettingSection />
-    <SuperPanelAndFloatingBallSection />
-    <NetworkAndDevSettingSection />
+  <ZPageShell
+    title="通用设置"
+    description="配置外观、快捷键与基础行为"
+    :aria-busy="!settingsLoaded"
+  >
+    <template v-if="settingsLoaded">
+      <BasicSettingSection />
+      <AppearanceSettingSection />
+      <TerminalAndSearchSection />
+      <BehaviorSettingSection />
+      <SuperPanelAndFloatingBallSection />
+      <NetworkAndDevSettingSection />
+    </template>
+    <div v-else class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12">
+      <ZSpinner size="md" label="正在加载设置..." class="flex-col gap-3" />
+    </div>
   </ZPageShell>
-  <div v-else class="content-panel h-full bg-[var(--z-canvas)]" aria-busy="true"></div>
 </template>

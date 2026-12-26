@@ -18,7 +18,7 @@ defineEmits<{
   <ZCard
     padding="none"
     clickable
-    class="group category-card flex h-full w-full items-center justify-between px-[15px] py-[13px] text-start"
+    class="group category-card flex h-full w-full items-center justify-between px-4 py-3 text-start"
     @click="$emit('click')"
   >
     <span class="flex min-w-0 flex-1 items-center gap-3">

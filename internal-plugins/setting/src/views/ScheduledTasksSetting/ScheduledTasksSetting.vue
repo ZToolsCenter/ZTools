@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZBadge, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSwitch } from '@ui'
+import { ZBadge, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSpinner, ZSwitch } from '@ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useToast } from '@/components'
 import { useZtoolsSubInput } from '@/composables'
@@ -224,7 +224,14 @@ onUnmounted(() => unsubscribe?.())
           <ZButton variant="solid" size="sm" @click="openEditor()">添加任务</ZButton>
         </template>
 
-        <div v-if="filteredTasks.length > 0" class="flex flex-col gap-2">
+        <div
+          v-if="loading && tasks.length === 0"
+          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+        >
+          <ZSpinner size="md" label="正在加载定时任务..." class="flex-col gap-3" />
+        </div>
+
+        <div v-else-if="filteredTasks.length > 0" class="flex flex-col gap-2">
           <ZCard
             v-for="task in filteredTasks"
             :key="task.id"
@@ -289,8 +296,8 @@ onUnmounted(() => unsubscribe?.())
               </ZTooltip>
               <ZTooltip content="删除">
                 <ZButton
-                  variant="icon"
-                  class="icon-btn hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                  variant="danger-icon"
+                  class="icon-btn"
                   aria-label="删除"
                   @click="handleDelete(task)"
                 >
@@ -309,18 +316,13 @@ onUnmounted(() => unsubscribe?.())
           </ZCard>
         </div>
 
-        <ZCard
+        <ZEmpty
           v-else-if="!loading"
-          :hoverable="false"
-          padding="none"
-          class="flex min-h-[300px] flex-1 flex-col"
-        >
-          <ZEmpty
-            class="flex-1"
-            :title="searchQuery ? '未找到匹配的任务' : '暂无定时任务'"
-            :description="searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令'"
-          />
-        </ZCard>
+          framed
+          class="min-h-[300px] flex-1"
+          :title="searchQuery ? '未找到匹配的任务' : '暂无定时任务'"
+          :description="searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令'"
+        />
       </ZPageShell>
     </Transition>
 

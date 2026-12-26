@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import '@ui/styles/markdown.css'
-import { renderSafeMarkdown, ZBadge, ZButton, ZCard, ZEmpty } from '@ui'
+import { renderSafeMarkdown, ZBadge, ZButton, ZCard, ZEmpty, ZSpinner } from '@ui'
 import type { PluginReleaseHistoryItem } from '@shared/pluginReleaseHistory'
 
 const props = defineProps<{ pluginName: string; version?: string }>()
@@ -73,14 +73,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="flex flex-col gap-3" aria-label="更新日志" @click="openLink">
-    <ZCard
+    <div
       v-if="loading && !items.length"
-      padding="md"
-      :hoverable="false"
-      class="text-center text-[13px] text-[var(--z-fg-secondary)]"
+      class="flex flex-col items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10 shadow-[var(--z-card-shadow)]"
     >
-      加载中...
-    </ZCard>
+      <ZSpinner size="sm" label="正在加载更新日志..." class="flex-col gap-2.5" />
+    </div>
     <ZCard
       v-if="error"
       padding="md"
@@ -91,11 +89,7 @@ onBeforeUnmount(() => {
       <span>{{ error }}</span>
       <ZButton size="sm" :disabled="loading" @click="load(false)">重试</ZButton>
     </ZCard>
-    <ZEmpty
-      v-if="!loading && !error && !items.length"
-      title="暂无更新日志"
-      class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
-    />
+    <ZEmpty v-if="!loading && !error && !items.length" framed title="暂无更新日志" class="py-10" />
     <ZCard
       v-if="renderedNotes.length > 0"
       padding="none"

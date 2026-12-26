@@ -59,11 +59,11 @@ function renderToastList(container: HTMLElement, toasts: ToastItem[]): void {
   const current = new Map(Array.from(container.children, (element) => [element.id, element]))
   const nextIds = new Set(toasts.map((toast) => toast.id))
 
-  // 过期条目只启动一次退场动画。
+  // 过期条目只启动一次退场动画，待 240ms 退场与折叠动画完成后卸载节点。
   for (const [id, element] of current) {
     if (nextIds.has(id) || element.classList.contains('removing')) continue
     element.classList.add('removing')
-    setTimeout(() => element.remove(), 320)
+    setTimeout(() => element.remove(), 260)
   }
 
   // 按顺序插入新条目或移动已有节点，避免重建正在展示的提示。

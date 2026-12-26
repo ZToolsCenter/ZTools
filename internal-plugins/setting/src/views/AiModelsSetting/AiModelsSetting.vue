@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZBadge, ZButton, ZCard, ZCollapsible, ZEmpty, ZIcon, ZSwitch } from '@ui'
+import { ZBadge, ZButton, ZCard, ZCollapsible, ZEmpty, ZIcon, ZSpinner, ZSwitch } from '@ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useToast } from '@/components'
 import { ACCOUNT_CHANGED_EVENT } from '@/composables/useZToolsAccount'
@@ -346,14 +346,21 @@ defineExpose({
 </script>
 
 <template>
-  <div class="flex flex-1 flex-col gap-3">
+  <div class="flex flex-1 flex-col gap-2">
+    <div
+      v-if="loading && !officialProvider && store.providers.length === 0"
+      class="flex min-h-[280px] flex-1 flex-col items-center justify-center py-12"
+    >
+      <ZSpinner size="md" label="正在加载供应商..." class="flex-col gap-3" />
+    </div>
+
     <!-- 官方模型卡片 -->
     <ZCard
       v-if="officialProvider"
       role="article"
       padding="none"
       :hoverable="false"
-      class="provider-item p-3.5"
+      class="provider-item px-4 py-3.5"
     >
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-2">
@@ -622,8 +629,8 @@ defineExpose({
       v-for="provider in filteredProviders"
       :key="provider.id"
       role="article"
-      padding="lg"
-      class="provider-item flex flex-col gap-3"
+      padding="none"
+      class="provider-item flex flex-col gap-3 px-4 py-3"
       :class="{ 'provider-disabled': !provider.enabled }"
     >
       <header class="flex items-start justify-between gap-4">
@@ -676,8 +683,8 @@ defineExpose({
           </ZTooltip>
           <ZTooltip content="删除供应商" :wrap-trigger="isWorking">
             <ZButton
-              variant="icon"
-              class="icon-btn hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+              variant="danger-icon"
+              class="icon-btn"
               aria-label="删除供应商"
               :disabled="isWorking"
               @click="handleDelete(provider)"
@@ -709,6 +716,7 @@ defineExpose({
 
     <ZEmpty
       v-if="!loading && !officialProvider && store.providers.length === 0"
+      framed
       title="暂无 AI 供应商"
       description="添加供应商后选择需要使用的模型"
       class="min-h-[280px] flex-1"
@@ -716,6 +724,7 @@ defineExpose({
 
     <ZEmpty
       v-else-if="!loading && filteredProviders.length === 0 && (searchQuery || !officialProvider)"
+      framed
       title="没有匹配的供应商或模型"
       class="min-h-[260px] flex-1"
     />

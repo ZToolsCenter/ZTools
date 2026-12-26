@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZButton, ZCard, ZEmpty, ZTextarea } from '@ui'
+import { ZButton, ZCard, ZEmpty, ZSpinner, ZTextarea } from '@ui'
 import commentLikeIcon from '@/assets/icons/comment-like.svg'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useToast } from '@/components'
@@ -423,14 +423,12 @@ function highlightComment(commentId: number): void {
           </div>
         </ZCard>
 
-        <ZCard
+        <div
           v-if="commentsLoading"
-          padding="lg"
-          :hoverable="false"
-          class="text-center text-[13px] text-[var(--z-fg-secondary)]"
+          class="flex flex-col items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10 shadow-[var(--z-card-shadow)]"
         >
-          加载中...
-        </ZCard>
+          <ZSpinner size="sm" label="正在加载评论..." class="flex-col gap-2.5" />
+        </div>
         <ZCard
           v-else-if="commentsError"
           padding="lg"
@@ -439,11 +437,7 @@ function highlightComment(commentId: number): void {
         >
           {{ commentsError }}
         </ZCard>
-        <ZEmpty
-          v-else-if="!comments.length"
-          title="暂无评论"
-          class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10"
-        />
+        <ZEmpty v-else-if="!comments.length" framed title="暂无评论" class="py-10" />
         <ZCard
           v-else
           padding="none"

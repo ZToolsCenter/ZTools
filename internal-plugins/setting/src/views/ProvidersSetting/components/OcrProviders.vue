@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ZBadge, ZButton, ZCard, ZEmpty, ZSwitch } from '@ui'
+import { ZBadge, ZButton, ZCard, ZEmpty, ZSpinner, ZSwitch } from '@ui'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
@@ -89,13 +89,20 @@ onMounted(load)
 
 <template>
   <div class="flex flex-1 flex-col gap-4">
+    <div
+      v-if="loading && providers.length === 0"
+      class="flex min-h-[280px] flex-1 flex-col items-center justify-center py-12"
+    >
+      <ZSpinner size="md" label="正在加载 OCR 提供商..." class="flex-col gap-3" />
+    </div>
+
     <!-- 插件 OCR 提供商列表 -->
-    <div v-if="providers.length > 0" class="flex flex-col gap-2.5">
+    <div v-else-if="providers.length > 0" class="flex flex-col gap-2">
       <ZCard
         v-for="p in providers"
         :key="p.id"
-        padding="lg"
-        class="flex items-center justify-between gap-4"
+        padding="none"
+        class="flex items-center justify-between gap-4 px-4 py-3"
       >
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">

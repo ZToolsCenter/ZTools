@@ -209,6 +209,7 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
     <!-- 错误状态 -->
     <ZEmpty
       v-else-if="errorMsg"
+      framed
       :icon="AlertCircle"
       title="无法读取插件信息"
       :description="errorMsg"

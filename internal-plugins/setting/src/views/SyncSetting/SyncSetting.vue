@@ -786,12 +786,23 @@ onUnmounted(() => {
         :inert="currentLevel !== 'main'"
       >
         <template #actions>
-          <div class="header-toggle flex shrink-0 items-center gap-2">
-            <span class="text-[12.5px] text-[var(--z-fg-secondary)]">
-              {{ syncEnabled ? '已启用' : '已禁用' }}
-            </span>
+          <div
+            class="header-toggle inline-flex min-h-[32px] shrink-0 items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-1 pr-2.5 pl-3 shadow-[var(--z-card-shadow)]"
+          >
+            <label
+              for="sync-master-toggle"
+              class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
+            >
+              <span
+                class="size-1.5 rounded-full transition-colors duration-150"
+                :style="{ background: syncEnabled ? stateColor : 'var(--z-fg-muted)' }"
+              />
+              数据同步
+            </label>
             <ZSwitch
+              id="sync-master-toggle"
               v-model="syncEnabled"
+              size="sm"
               :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
               aria-label="开启同步"
               @change="handleSyncToggle"
@@ -1071,12 +1082,13 @@ onUnmounted(() => {
                 framed
                 class="min-h-[280px] flex-1"
               />
-              <div v-else class="flex flex-col gap-2.5">
+              <div v-else class="flex flex-col gap-2">
                 <ZCard
                   v-for="item in conflictItems"
                   :key="item.docId"
                   clickable
-                  padding="md"
+                  padding="none"
+                  class="px-4 py-3"
                   @click="openConflictDetail(item.docId)"
                 >
                   <div class="flex flex-col gap-1.5">
@@ -1131,7 +1143,7 @@ onUnmounted(() => {
               </ZButton>
             </div>
 
-            <ZEmpty v-if="conflictDetail.conflicts.length === 0" title="暂无 loser leaf" />
+            <ZEmpty v-if="conflictDetail.conflicts.length === 0" framed title="暂无冲突分支" />
             <div v-else class="flex flex-col gap-3">
               <ZCard
                 v-for="(item, index) in conflictDetail.conflicts"

@@ -12,6 +12,7 @@ import {
   ZInput,
   ZMultiSelect,
   ZPageShell,
+  ZSpinner,
   ZSwitch,
   ZTabs,
   ZTooltip,
@@ -608,23 +609,22 @@ onUnmounted(() => {
 
     <!-- ==================== 待处理申请页签 ==================== -->
     <section v-show="activeTab === 'pending'" class="flex flex-1 flex-col">
-      <ZCard
+      <div
         v-if="loading"
-        padding="lg"
-        :hoverable="false"
-        class="flex min-h-[300px] flex-1 items-center justify-center text-center text-[13px] text-[var(--z-fg-secondary)]"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
       >
-        加载中…
-      </ZCard>
+        <ZSpinner size="md" label="正在加载权限数据..." class="flex-col gap-3" />
+      </div>
 
       <ZEmpty
         v-else-if="pendingRequests.length === 0"
+        framed
         title="暂无待处理的权限申请"
         description="插件调用 ztools.requestInternalApiPermissions 后会出现在这里"
-        class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        class="min-h-[300px] flex-1"
       />
 
-      <transition-group v-else name="card" tag="div" class="relative flex flex-col gap-2.5">
+      <transition-group v-else name="card" tag="div" class="relative flex flex-col gap-2">
         <ZCard
           v-for="request in pendingRequests"
           :key="request.pluginName"
@@ -634,7 +634,7 @@ onUnmounted(() => {
           class="overflow-hidden pb-3.5"
           data-testid="permission-request-card"
         >
-          <div class="plugin-head flex items-center justify-between gap-2.5 px-3.5 pt-3">
+          <div class="plugin-head flex items-center justify-between gap-2.5 px-4 pt-3">
             <div class="flex min-w-0 items-center gap-2.5">
               <ZIconBox size="xs" tone="subtle" class="text-[12.5px] font-semibold">
                 {{ avatarChar(request.pluginName) }}
@@ -668,12 +668,12 @@ onUnmounted(() => {
 
           <p
             v-if="request.reason"
-            class="mx-3.5 mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+            class="mx-4 mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
           >
             {{ request.reason }}
           </p>
 
-          <div class="mx-3.5 mt-3 flex flex-wrap gap-2">
+          <div class="mx-4 mt-3 flex flex-wrap gap-2">
             <ZCheckbox
               v-for="api in request.apis"
               :key="api"
@@ -692,7 +692,7 @@ onUnmounted(() => {
             </ZCheckbox>
           </div>
 
-          <p class="mx-3.5 mt-2.5 mb-0 text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
+          <p class="mx-4 mt-2.5 mb-0 text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
             已选 {{ request.selected.length }} / {{ request.apis.length }}
           </p>
         </ZCard>
@@ -701,27 +701,26 @@ onUnmounted(() => {
 
     <!-- ==================== 已授权插件页签 ==================== -->
     <section v-show="activeTab === 'granted'" class="flex flex-1 flex-col">
-      <ZCard
+      <div
         v-if="loading"
-        padding="lg"
-        :hoverable="false"
-        class="flex min-h-[300px] flex-1 items-center justify-center text-center text-[13px] text-[var(--z-fg-secondary)]"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
       >
-        加载中…
-      </ZCard>
+        <ZSpinner size="md" label="正在加载权限数据..." class="flex-col gap-3" />
+      </div>
 
       <ZEmpty
         v-else-if="authorizedPlugins.length === 0"
+        framed
         title="暂无已授权插件"
         description="插件申请获批或手动授权后会出现在这里"
-        class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+        class="min-h-[300px] flex-1"
       />
 
       <ZAccordion v-else :items="grantAccordionItems" class="relative">
         <template #trigger="{ data: grant, open }">
           <ZButton
             variant="ghost"
-            class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-3.5 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+            class="plugin-head !h-auto w-full !justify-start !rounded-none !border-0 !bg-transparent !py-3 !pr-[68px] !pl-4 text-left font-normal hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
             type="button"
           >
             <div class="flex min-w-0 items-center gap-2.5">
@@ -773,7 +772,7 @@ onUnmounted(() => {
         <template #content="{ data: grant }">
           <!-- 展开区：高度受限 + 内部滚动，避免 API 过多撑高页面 -->
           <div
-            class="flex flex-col gap-3 border-t border-solid border-[var(--z-divider)] px-3.5 pt-3 pb-3.5"
+            class="flex flex-col gap-3 border-t border-solid border-[var(--z-divider)] px-4 pt-3 pb-3.5"
           >
             <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
             <p
@@ -820,15 +819,16 @@ onUnmounted(() => {
                 <ZMultiSelect
                   v-model="addApiSelections[grant.pluginName]"
                   :options="availableOptionsFor(grant.pluginName)"
-                  size="md"
+                  size="sm"
                   mono
                   placeholder="选择要追加的 API"
                   class="min-w-0 flex-1"
                 />
-                <ZButton @click="handleAddGrantedApi(grant.pluginName)">追加</ZButton>
+                <ZButton size="sm" @click="handleAddGrantedApi(grant.pluginName)">追加</ZButton>
               </template>
               <ZButton
                 variant="danger"
+                size="sm"
                 :class="{ 'ml-auto': availableOptionsFor(grant.pluginName).length === 0 }"
                 data-testid="grant-remove-all"
                 @click="handleRemoveAllGrants(grant.pluginName)"
