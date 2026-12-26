@@ -213,12 +213,17 @@ describe('Windows 设置索引', () => {
       for (const appName of ['画图', '截图工具', '计算器', '记事本', 'Windows Terminal']) {
         expect(settings.find((item) => item.name === appName)).toBeUndefined()
       }
-      // 非 System32 根目录的系统工具应命中真实可执行文件图标而非回落白齿轮。
-      expect(settings.find((item) => item.name === '注册表编辑器')?.icon).toContain(
-        encodeURIComponent('windows-setting:')
-      )
+      // 非 System32 根目录的系统工具、回收站与 rundll32 序号入口均应获得真实系统图标 URL，无任何静态项缺失图标。
       expect(settings.find((item) => item.name === '注册表编辑器')?.icon).toContain('regedit.exe')
       expect(settings.find((item) => item.name === 'PowerShell')?.icon).toContain('powershell.exe')
+      expect(settings.find((item) => item.name === '回收站')?.icon).toContain(
+        encodeURIComponent('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+      )
+      expect(settings.find((item) => item.name === '清空回收站')?.icon).toContain(
+        encodeURIComponent('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+      )
+      expect(settings.find((item) => item.name === '打开运行')?.icon).toBeDefined()
+      expect(settings.every((item) => Boolean(item.icon))).toBe(true)
 
       // 1. 夜间模式仅保留一条，维持更精确的静态子页 URI 并吸收动态关键词。
       const nightlightItems = settings.filter((item) => item.name === '夜间模式')

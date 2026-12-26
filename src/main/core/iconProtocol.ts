@@ -7,6 +7,7 @@ import settingsFallbackIcon from '@shared/assets/icons/settings-fallback.png?ass
 import { IconExtractor, WindowsSettingsNative } from './native/index'
 import {
   WINDOWS_CONTROL_PANEL_ICON,
+  WINDOWS_RECYCLE_BIN_ICON,
   WINDOWS_SETTINGS_APP_ICON,
   WINDOWS_SETTING_ICON_PREFIX
 } from './systemSettings/windowsSettingsTargets'
@@ -191,19 +192,34 @@ function getWindowsSettingIconSource(raw: string): string | undefined {
   const source = raw.toLowerCase()
   if (source === WINDOWS_SETTINGS_APP_ICON.toLowerCase()) return WINDOWS_SETTINGS_APP_ICON
   if (source === WINDOWS_CONTROL_PANEL_ICON.toLowerCase()) return WINDOWS_CONTROL_PANEL_ICON
+  if (source === WINDOWS_RECYCLE_BIN_ICON.toLowerCase()) return WINDOWS_RECYCLE_BIN_ICON
 
-  // 图标 URL 可由渲染进程构造，只允许独立模块名或索引中的诊断资源路径。
+  // 图标 URL 可由渲染进程构造，只允许白名单系统目录内的独立模块名或诊断资源路径。
   const systemRoot = (process.env.SystemRoot || 'C:\\Windows').toLowerCase()
   const diagnostics =
     /^@?%(?:systemroot|windir)%\\(diagnostics\\(?:system|scheduled)\\[a-z0-9]+\\diagpackage\.dll,-?\d{1,10})$/.exec(
       source
     )
   if (diagnostics) return path.win32.join(systemRoot, diagnostics[1])
-  const directory = path.win32.join(systemRoot, 'system32') + '\\'
-  let file = source.replace(/^@?(?:(?:%systemroot%|%windir%)\\system32\\)?/, '')
-  if (file.startsWith(directory)) file = file.slice(directory.length)
-  if (!/^[a-z0-9_][a-z0-9_.-]*\.(?:dll|exe|cpl|msc)(?:,-?\d{1,10})?$/.test(file)) return undefined
-  return directory + file
+
+  const modulePattern = /^[a-z0-9_][a-z0-9_.-]*\.(?:dll|exe|cpl|msc)(?:,-?\d{1,10})?$/
+  // 依次匹配 PowerShell v1.0、System32 与 Windows 根目录（覆盖 powershell.exe、regedit.exe 等系统工具）。
+  const allowedDirectories = [
+    path.win32.join(systemRoot, 'system32', 'windowspowershell', 'v1.0') + '\\',
+    path.win32.join(systemRoot, 'system32') + '\\',
+    systemRoot + '\\'
+  ]
+  const normalized = source.replace(/^@?(?:%systemroot%|%windir%)\\/, systemRoot + '\\')
+  for (const dir of allowedDirectories) {
+    if (normalized.startsWith(dir)) {
+      const file = normalized.slice(dir.length)
+      return modulePattern.test(file) ? dir + file : undefined
+    }
+  }
+  const bareFile = source.replace(/^@/, '')
+  return modulePattern.test(bareFile)
+    ? path.win32.join(systemRoot, 'system32') + '\\' + bareFile
+    : undefined
 }
 
 /**

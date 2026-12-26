@@ -7,6 +7,7 @@ import {
   resolveWindowsSettingTarget,
   windowsSettingIconUrl,
   WINDOWS_CONTROL_PANEL_ICON,
+  WINDOWS_RECYCLE_BIN_ICON,
   WINDOWS_SETTINGS_APP_ICON,
   type WindowsSettingTarget
 } from './windowsSettingsTargets'
@@ -121,8 +122,11 @@ async function staticCatalog(root: string): Promise<SystemSetting[]> {
   return Promise.all(
     WINDOWS_SETTINGS.map(async (setting) => {
       if (setting.icon) return { ...setting }
+      if (/RecycleBin/i.test(setting.uri)) {
+        return { ...setting, icon: windowsSettingIconUrl(WINDOWS_RECYCLE_BIN_ICON) }
+      }
       const target = resolveWindowsSettingTarget(setting.uri, root)
-      const source = setting.uri.startsWith('ms-settings:')
+      const source = /^ms-settings(?:-connectabledevices)?:/i.test(setting.uri)
         ? WINDOWS_SETTINGS_APP_ICON
         : target?.kind === 'process'
           ? await resolveExistingProcessIconSource(target.requires.at(-1)!, root)

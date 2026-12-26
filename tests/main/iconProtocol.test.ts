@@ -355,4 +355,37 @@ describe('icon protocol', () => {
     ])
     expect(getIconCacheStats().coalescedRequests).toBe(1)
   })
+
+  it('allows whitelisted Windows root and PowerShell icon modules while blocking arbitrary paths', async () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    extractSetting.mockResolvedValue(png)
+    const { registerIconProtocolForSession } = await loadIconProtocol('win32')
+    const request = createProtocolRequest(registerIconProtocolForSession)
+
+    // 允许 Windows 根目录（regedit.exe）、PowerShell v1.0 与回收站 Shell 图标。
+    const regeditResp = await request('windows-setting:C:\\Windows\\regedit.exe')
+    expect(regeditResp.status).toBe(200)
+    expect(extractSetting).toHaveBeenCalledWith('c:\\windows\\regedit.exe')
+
+    const psResp = await request(
+      'windows-setting:C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+    )
+    expect(psResp.status).toBe(200)
+    expect(extractSetting).toHaveBeenCalledWith(
+      'c:\\windows\\system32\\windowspowershell\\v1.0\\powershell.exe'
+    )
+
+    const binResp = await request('windows-setting:shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+    expect(binResp.status).toBe(200)
+    expect(extractSetting).toHaveBeenCalledWith('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+
+    // 任意目录或路径穿越不得进入原生设置图标提取器。
+    extractSetting.mockClear()
+    const blockedResp = await request('windows-setting:C:\\Users\\evil\\app.exe')
+    expect(blockedResp.status).toBe(404)
+    expect(extractSetting).not.toHaveBeenCalled()
+    const traversalResp = await request('windows-setting:C:\\Windows\\..\\Users\\evil.exe')
+    expect(traversalResp.status).toBe(404)
+    expect(extractSetting).not.toHaveBeenCalled()
+  })
 })
