@@ -160,9 +160,6 @@ vi.mock('../../src/main/core/doubleTapManager.js', () => ({
   default: { register: mocks.registerDoubleTap }
 }))
 vi.mock('../../src/main/core/detachedWindowManager', () => ({ default: {} }))
-vi.mock('../../src/main/core/floatingBallManager', () => ({
-  default: { isEnabled: vi.fn(() => false) }
-}))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
   default: { closeForHiddenHost: vi.fn() }
 }))
@@ -232,7 +229,12 @@ async function loadWindowManager(): Promise<TestWindowManager> {
   manager.setHost({
     bindRecreatedMainWindow: mocks.bindRecreatedMainWindow,
     launchPlugin: vi.fn(),
-    handleGlobalShortcutTrigger: vi.fn()
+    handleGlobalShortcutTrigger: vi.fn(),
+    openSuperPanelAtCursor: vi.fn(),
+    isFloatingBallEnabled: vi.fn(() => false),
+    toggleFloatingBall: vi.fn(),
+    updateFloatingBallTheme: vi.fn(),
+    checkUpdate: vi.fn()
   })
   return manager as unknown as TestWindowManager
 }

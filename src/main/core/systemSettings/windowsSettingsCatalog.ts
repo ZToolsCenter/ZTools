@@ -1,7 +1,8 @@
 import { access } from 'node:fs/promises'
 import { win32 as path } from 'node:path'
 import type { WindowsSettingsIndexEntry } from './windowsSettingsIndex'
-import { WINDOWS_SETTINGS, type SystemSetting } from './windowsSettings'
+import { WINDOWS_SETTINGS } from './windowsSettings'
+import type { SystemSetting } from './types'
 import {
   resolveWindowsSettingTarget,
   windowsSettingIconUrl,

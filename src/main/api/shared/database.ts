@@ -1,6 +1,5 @@
 import { ipcMain, IpcMainEvent, IpcMainInvokeEvent, type WebContents } from 'electron'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
-import pluginWindowManager from '../../core/pluginWindowManager'
 import { getPluginDataPath } from '../../core/appData/appDataPaths'
 import { physicalFs } from '../../utils/physicalFs'
 import {
@@ -11,6 +10,7 @@ import {
 
 interface PluginDataHost {
   getPluginInfoByWebContents(contents: WebContents): { name: string } | null
+  getChildWindowPluginName(webContentsId: number): string | null
 }
 
 /**
@@ -18,16 +18,25 @@ interface PluginDataHost {
  * 提供同步和异步两种API版本
  */
 export class DatabaseAPI {
-  private pluginHost: PluginDataHost | null = null
+  private pluginHost!: PluginDataHost
 
   /**
-   * 绑定插件身份查询并注册数据库 IPC。
+   * 绑定用于插件数据命名空间校验的身份查询。
    * @param pluginHost 识别当前请求所属插件的运行时接口。
    * @returns 无返回值。
    */
-  public init(pluginHost: PluginDataHost): void {
-    // 在接收请求前绑定插件身份查询，供数据命名空间校验使用。
+  public setPluginDataHost(pluginHost: PluginDataHost): void {
     this.pluginHost = pluginHost
+  }
+
+  /**
+   * 在插件身份查询装配后注册数据库 IPC。
+   * @returns 无返回值。
+   * @throws 尚未绑定插件身份查询时抛出错误。
+   */
+  public init(): void {
+    // 只有能识别插件发送方时才开放数据库 IPC。
+    if (!this.pluginHost) throw new Error('数据库插件身份查询尚未初始化')
     this.setupIPC()
   }
 
@@ -56,14 +65,14 @@ export class DatabaseAPI {
    * @returns 插件数据前缀，主程序调用时为 null。
    */
   private getPluginPrefix(event: IpcMainEvent | IpcMainInvokeEvent): string | null {
-    // 1. 检查是否来自插件主 BrowserView
-    const pluginInfo = this.pluginHost?.getPluginInfoByWebContents(event.sender)
+    // 优先使用已登记的插件主视图身份。
+    const pluginInfo = this.pluginHost.getPluginInfoByWebContents(event.sender)
     if (pluginInfo) {
       return getPluginDataPrefix(pluginInfo.name)
     }
 
-    // 2. 检查是否来自插件创建的子窗口（BrowserWindow）
-    const pluginName = pluginWindowManager.getPluginNameByWebContentsId(event.sender.id)
+    // 子窗口也需使用所属插件的数据命名空间。
+    const pluginName = this.pluginHost.getChildWindowPluginName(event.sender.id)
     if (pluginName) {
       return getPluginDataPrefix(pluginName)
     }

@@ -2,7 +2,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getTempPath } from '../../core/appData/appDataPaths'
 import { WindowsSettingsNative } from '../../core/native'
-import { WINDOWS_SETTINGS, type SystemSetting } from '../../core/systemSettings/windowsSettings'
+import { WINDOWS_SETTINGS } from '../../core/systemSettings/windowsSettings'
+import type { SystemSetting } from '../../core/systemSettings/types'
 import {
   buildWindowsSettingsCatalog,
   mergeWindowsIndexes,

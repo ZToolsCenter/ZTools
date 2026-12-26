@@ -14,7 +14,7 @@ import {
   writeClipboardFiles
 } from '../utils/clipboardFiles'
 import { sleep } from '../utils/common'
-import api from '../api'
+import databaseAPI from '../api/shared/database'
 import pluginManager from './pluginManager'
 import ClipboardMonitor, { WindowMonitor, WindowManager } from '../core/native'
 // 剪贴板类型
@@ -126,13 +126,17 @@ class ClipboardManager {
     this.init()
   }
 
+  /**
+   * 准备剪贴板历史资源并读取设备配置。
+   * @returns 初始化完成后结束的 Promise。
+   */
   private async init(): Promise<void> {
     // 确保图片目录存在
     await fs.mkdir(this.IMAGE_DIR, { recursive: true })
 
     // 读取剪贴板配置（如：历史记录保存天数）
     try {
-      const settings = api.dbGet('settings-general')
+      const settings = databaseAPI.dbGet('settings-general')
       if (settings && typeof settings.clipboardRetentionDays === 'number') {
         console.log('[Clipboard] 加载剪贴板配置，保存天数:', settings.clipboardRetentionDays)
         this.updateConfig({ retentionDays: settings.clipboardRetentionDays })

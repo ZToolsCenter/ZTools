@@ -2,7 +2,12 @@ import { EventEmitter } from 'events'
 import type LmdbDatabase from '../lmdb'
 import type { ChangeEntry, DbDoc, DbResult, SyncMeta } from '../lmdb/types'
 import { getStorageScopeForKey } from './storageRouting'
-import type { StorageManager } from './storageManager'
+
+interface StorageRouterHost {
+  getDeviceDb(): LmdbDatabase
+  getAccountDb(): LmdbDatabase
+  close(): void
+}
 
 type DbSelector = 'device' | 'account'
 
@@ -25,8 +30,14 @@ export class StorageRouter extends EventEmitter {
   private readonly forwardAttachmentAdded = (payload: unknown): boolean =>
     this.emit('attachment-added', payload)
 
-  constructor(private manager: StorageManager) {
+  /**
+   * 创建分库路由并提供对应的 Promise 接口。
+   * @param manager 提供设备库、当前账号库及关闭操作的宿主。
+   * @returns 初始化后的存储路由。
+   */
+  constructor(private manager: StorageRouterHost) {
     super()
+    // 复用同步路由，让两种调用方式始终使用同一组分库规则。
     this.promises = {
       put: async (doc) => this.put(doc),
       get: async (id) => this.get(id),

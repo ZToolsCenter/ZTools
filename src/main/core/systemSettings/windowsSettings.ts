@@ -1,16 +1,5 @@
-import type { ConfirmDialogOptions } from '../commandLauncher/types'
 import { MS_SETTINGS_URIS } from './msSettingsUris'
-
-export interface SystemSetting {
-  name: string
-  uri: string
-  /** 同一启动目标的首个目录入口，仅用于功能聚合。 */
-  featureUri?: string
-  category: string
-  icon?: string
-  keywords?: string[]
-  confirmDialog?: ConfirmDialogOptions // 确认对话框配置
-}
+import type { SystemSetting } from './types'
 
 // 合并所有系统设置并统一添加图标
 const allSettings: Omit<SystemSetting, 'icon'>[] = [

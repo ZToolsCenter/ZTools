@@ -1,6 +1,5 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
-import { app, dialog, IpcMainInvokeEvent, ipcMain } from 'electron'
-import { getCurrentWindowBackground, updateWindowBackground } from '../../appMain.js'
+import { app, dialog, IpcMainInvokeEvent, ipcMain, type WebContents } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
 import windowManager from '../../managers/windowManager.js'
 import floatingOverlayWindowManager from '../../core/floatingOverlayWindowManager'
@@ -52,6 +51,16 @@ import {
 import { getMarketInstallHistory } from '../../core/storage/marketInstallHistory'
 import type { GlassContextMenuItem, GlassContextMenuShowOptions } from '@shared/contextMenu'
 
+interface WindowBackgroundHost {
+  getCurrentWindowBackground(): Partial<WindowBackground>
+  updateWindowBackground(
+    mode: keyof WindowBackground,
+    color: string | null,
+    preview: boolean,
+    sender: WebContents
+  ): void
+}
+
 /**
  * 权限错误类
  */
@@ -102,7 +111,16 @@ export function requireInternalPlugin(
 export class InternalPluginAPI extends MainWindowClient {
   /** 当前用于鉴权和插件查询的插件管理器。 */
   private pluginManager: PluginManager | null = null
-  /** 当前主窗口实例，供部分内部能力复用。 */
+  private windowBackgroundHost!: WindowBackgroundHost
+
+  /**
+   * 绑定读取背景、预览及保存操作使用的宿主接口。
+   * @param host 宿主窗口的背景读写能力。
+   * @returns 无返回值。
+   */
+  public setWindowBackgroundHost(host: WindowBackgroundHost): void {
+    this.windowBackgroundHost = host
+  }
 
   /**
    * 初始化内置插件专用 API，并注册对应的 IPC 通道。
@@ -860,7 +878,7 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       (_event) => {
         // 通过内置 API 鉴权后才读取宿主设置。
-        return getCurrentWindowBackground()
+        return this.windowBackgroundHost.getCurrentWindowBackground()
       }
     )
 
@@ -877,7 +895,7 @@ export class InternalPluginAPI extends MainWindowClient {
        */
       (event, mode: keyof WindowBackground, color: string | null, preview: boolean) => {
         // 使用内置设置通道的现有鉴权，避免普通插件修改宿主外观。
-        updateWindowBackground(mode, color, preview, event.sender)
+        this.windowBackgroundHost.updateWindowBackground(mode, color, preview, event.sender)
       }
     )
 

@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron'
 import type { PluginManager } from '../managers/pluginManager'
 import type { PluginLaunchOptions } from '../common/pluginLaunch'
+import type { GlobalShortcutPreparation } from '../common/shortcutTypes'
 
 // 共享API（主程序和插件都能用）
 import clipboardAPI from './shared/clipboard'
@@ -86,11 +87,6 @@ interface ShortcutLaunchContext {
   pastedText: string | null
 }
 
-export interface GlobalShortcutPreparation {
-  target: string
-  shouldCaptureSelectedText: boolean
-}
-
 /**
  * API管理器 - 统一初始化和管理所有API模块
  */
@@ -123,7 +119,7 @@ class APIManager {
     const currentWindow = (): BrowserWindow | null => windowManager.getMainWindow()
 
     // 初始化共享API
-    databaseAPI.init(pluginManager)
+    databaseAPI.init()
     // 启动时统一迁移mac图标历史遗留数据
     runStartupDataMigrations()
     clipboardAPI.init()
@@ -162,10 +158,6 @@ class APIManager {
     pluginUIAPI.init(currentWindow, pluginManager)
     pluginUserAPI.init(pluginManager)
     pluginPaymentAPI.init(pluginManager, currentWindow)
-    // 注入主题信息变更钩子：当主题色/材质变更时通知所有插件视图
-    windowManager.setOnThemeInfoChanged(() => {
-      pluginUIAPI.broadcastThemeInfoToAllPlugins()
-    })
     pluginClipboardAPI.init()
     pluginDeviceAPI.init()
     pluginDialogAPI.init(currentWindow, pluginManager)
@@ -275,11 +267,6 @@ class APIManager {
 
     // 设置一些特殊的IPC处理器
     this.setupSpecialHandlers()
-
-    // 设置全局快捷键处理器（需要访问多个模块）
-    settingsAPI.setGlobalShortcutHandler((target, context) =>
-      this.handleGlobalShortcut(target, context)
-    )
 
     // 定时任务在主进程调度，依赖上面已初始化的指令服务。
     startScheduledTasks(pluginManager)

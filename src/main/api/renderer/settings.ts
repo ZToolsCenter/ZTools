@@ -11,15 +11,13 @@ import {
   type SelectedContentDiagnostics,
   WindowManager as NativeWindowManager
 } from '../../core/native/index.js'
-import { getCurrentShortcut, getShortcutRegistrationError, updateShortcut } from '../../appMain.js'
 
 import dndManager from '../../core/dndManager.js'
 import doubleTapManager from '../../core/doubleTapManager.js'
 import proxyManager from '../../managers/proxyManager.js'
 import windowManager from '../../managers/windowManager.js'
 import { primeScreenCaptureFrame } from '../../core/screenCapture'
-import type { GlobalShortcutPreparation } from '../index'
-import api from '../index'
+import type { GlobalShortcutPreparation } from '../../common/shortcutTypes'
 import databaseAPI from '../shared/database'
 import { normalizeCompactMainWindowHeader } from '../../../shared/mainWindowLayout'
 import { getDoubleTapModifier, toElectronAccelerator } from '../../../shared/shortcut'
@@ -85,11 +83,22 @@ export class SettingsAPI extends MainWindowClient {
   > = new Map()
   private globalShortcutTargets = new Map<string, string>()
   private globalShortcutPreparations = new Map<string, GlobalShortcutPreparation>()
+  private prepareGlobalShortcut!: (target: string) => Promise<GlobalShortcutPreparation>
   private nativeOptimizedShortcutSet = new Set<string>()
   private globalShortcutKeyboardStateReleasers = new Map<string, () => void>()
   // 全局快捷键触发流程执行中时，后续触发会被忽略，避免重复复制和重复启动。
   private isGlobalShortcutTriggering = false
 
+  /**
+   * 绑定用于解析快捷键目标的回调。
+   * @param prepare 解析目标及其输入采集需求的回调。
+   * @returns 无返回值。
+   */
+  public setGlobalShortcutPreparer(
+    prepare: (target: string) => Promise<GlobalShortcutPreparation>
+  ): void {
+    this.prepareGlobalShortcut = prepare
+  }
   // 启动 native 优化快捷键监听，并把命中事件回流到既有执行链路。
   private setupOptimizedShortcutListener(): void {
     if (process.platform !== 'win32') {
@@ -318,7 +327,7 @@ export class SettingsAPI extends MainWindowClient {
         }
         // 应用快捷键设置
         if (data.hotkey) {
-          const success = updateShortcut(data.hotkey)
+          const success = windowManager.registerShortcut(data.hotkey)
           console.log('[Settings] 启动时应用快捷键设置:', data.hotkey, success ? '成功' : '失败')
         }
         // 应用主题设置
@@ -513,15 +522,22 @@ export class SettingsAPI extends MainWindowClient {
     return settings.openAtLogin
   }
 
-  // 更新快捷键
+  /**
+   * 更新主窗口唤起快捷键并报告注册结果。
+   * @param shortcut ZTools 内部格式的快捷键。
+   * @returns 注册结果及失败时的提示。
+   */
   public updateShortcut(shortcut: string): { success: boolean; error?: string } {
     try {
-      const success = updateShortcut(shortcut)
+      const success = windowManager.registerShortcut(shortcut)
       if (success) {
         return { success: true }
       } else {
         // 透出底层原因：失败可能是被占用，也可能是 Wayland 拒绝绑定
-        return { success: false, error: getShortcutRegistrationError() ?? '快捷键已被占用' }
+        return {
+          success: false,
+          error: windowManager.getShortcutRegistrationError() ?? '快捷键已被占用'
+        }
       }
     } catch (error: unknown) {
       console.error('[Settings] 更新快捷键失败:', error)
@@ -529,9 +545,12 @@ export class SettingsAPI extends MainWindowClient {
     }
   }
 
-  // 获取当前快捷键
+  /**
+   * 读取当前已经生效的主窗口唤起快捷键。
+   * @returns 已注册的快捷键。
+   */
   public getCurrentShortcutValue(): string {
-    return getCurrentShortcut()
+    return windowManager.getCurrentShortcut()
   }
 
   /**
@@ -559,8 +578,9 @@ export class SettingsAPI extends MainWindowClient {
       this.globalShortcutTargets.set(shortcut, target)
       console.log('[Settings] 快捷键配置已存储到 Map')
 
+      // 注册前解析目标，供触发时决定是否采集输入。
       this.ensureGlobalShortcutKeyboardState(shortcut)
-      const preparation = await api.prepareGlobalShortcut(target)
+      const preparation = await this.prepareGlobalShortcut(target)
       this.globalShortcutPreparations.set(shortcut, preparation)
 
       const previousWasNative = this.nativeOptimizedShortcutSet.has(shortcut)

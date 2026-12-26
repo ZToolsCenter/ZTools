@@ -16,7 +16,6 @@ import trayIcon from '../../../resources/icons/trayTemplate@2x.png?asset'
 import windowsIcon from '../../../resources/icons/windows-icon.png?asset'
 
 import databaseAPI from '../api/shared/database'
-import floatingBallManager from '../core/floatingBallManager'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import { FloatingOverlayBlurSuppression } from '../utils/floatingOverlay'
 import dndManager from '../core/dndManager.js'
@@ -100,6 +99,11 @@ interface WindowManagerHost {
   bindRecreatedMainWindow(window: BrowserWindow): void
   launchPlugin(options: PluginLaunchOptions): Promise<{ success: boolean; error?: string }>
   handleGlobalShortcutTrigger(target: string, context: AppShortcutLaunchContext): Promise<void>
+  openSuperPanelAtCursor(): void
+  isFloatingBallEnabled(): boolean
+  toggleFloatingBall(): Promise<void>
+  updateFloatingBallTheme(data: { primaryColor: string; customColor?: string }): void
+  checkUpdate(): Promise<{ hasUpdate: boolean; success?: boolean; error?: string }>
 }
 
 /**
@@ -1110,7 +1114,7 @@ class WindowManager {
         id: 'toggle-floating-ball',
         label: '悬浮球',
         type: 'checkbox',
-        checked: floatingBallManager.isEnabled()
+        checked: this.host.isFloatingBallEnabled()
       },
       {
         id: 'toggle-dnd',
@@ -1155,16 +1159,14 @@ class WindowManager {
         case 'open-settings':
           await this.showSettings()
           break
-        case 'open-super-panel': {
-          const { default: superPanelManager } = await import('../core/superPanelManager')
-          await superPanelManager.openAtCursor()
+        case 'open-super-panel':
+          this.host.openSuperPanelAtCursor()
           break
-        }
         case 'install-system-shortcut':
           await this.installLinuxShortcut()
           break
         case 'toggle-floating-ball':
-          await floatingBallManager.setEnabled(!floatingBallManager.isEnabled())
+          await this.host.toggleFloatingBall()
           break
         case 'toggle-dnd':
           dndManager.toggleManual()
@@ -1191,8 +1193,7 @@ class WindowManager {
    * @returns 检查完成并展示结果后结束的 Promise。
    */
   private async checkUpdateFromTray(): Promise<void> {
-    const { default: updaterAPI } = await import('../api/updater')
-    const result = await updaterAPI.checkUpdate()
+    const result = await this.host.checkUpdate()
     // 更新服务发现新版本时会直接显示更新窗口。
     if (result.hasUpdate) return
 
@@ -2160,7 +2161,7 @@ class WindowManager {
     broadcastToTrustedHostWindows('update-primary-color', data)
 
     // 悬浮球使用独立页面，需要单独同步主题配置。
-    floatingBallManager.updateThemeAppearance(data)
+    this.host.updateFloatingBallTheme(data)
 
     // 通过插件主题订阅通道通知有权限的插件。
     this.notifyThemeInfoChanged()

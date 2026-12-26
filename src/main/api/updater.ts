@@ -5,7 +5,6 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import createPlatformUpdater from '@platform-updater'
 import type { PlatformUpdateInfo, PlatformUpdaterService } from './platformUpdater/types'
 import databaseAPI from './shared/database.js'
-import windowManager from '../managers/windowManager'
 import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
@@ -25,6 +24,16 @@ export class UpdaterAPI extends MainWindowClient {
   private autoCheckTimer: NodeJS.Timeout | null = null
   private autoCheckEnabled = false
   private autoCheckInFlight = false
+  private beforeQuitForInstall!: () => void
+
+  /**
+   * 绑定平台更新器开始退出安装前的宿主清理回调。
+   * @param prepareQuit 标记窗口进入退出状态的回调。
+   * @returns 无返回值。
+   */
+  public setBeforeQuitForInstall(prepareQuit: () => void): void {
+    this.beforeQuitForInstall = prepareQuit
+  }
 
   /**
    * 初始化平台更新服务并注册更新窗口使用的 IPC。
@@ -33,13 +42,14 @@ export class UpdaterAPI extends MainWindowClient {
    */
   public init(mainWindow: MainWindowSource): void {
     this.mainWindow = mainWindow
+    // 创建平台服务时传入已装配的退出钩子，安装前可同步准备主窗口。
     this.platformUpdater = createPlatformUpdater({
       onDownloadStart: (info) => this.sendUpdateEvent('update-download-start', info),
       onDownloadProgress: (info) => this.sendUpdateEvent('update-download-progress', info),
       onDownloadCancelled: () => this.sendUpdateEvent('update-download-cancelled', undefined),
       onDownloaded: (info, showWindow) => this.handleUpdateDownloaded(info, showWindow),
       onDownloadFailed: (error) => this.sendUpdateEvent('update-download-failed', { error }),
-      onBeforeInstall: () => windowManager.setQuitting(true)
+      onBeforeInstall: this.beforeQuitForInstall
     })
     this.initializationPromise = this.platformUpdater.initialize().catch((error) => {
       console.error('[Updater] 初始化平台更新器失败:', error)

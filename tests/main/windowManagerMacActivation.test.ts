@@ -194,10 +194,6 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
   }
 }))
 
-vi.mock('../../src/main/core/floatingBallManager', () => ({
-  default: { isEnabled: vi.fn(() => false) }
-}))
-
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
   default: { closeForHiddenHost: vi.fn() }
 }))

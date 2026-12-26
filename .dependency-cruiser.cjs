@@ -20,7 +20,7 @@ module.exports = {
     },
     {
       name: 'circular-dependency',
-      severity: 'warn',
+      severity: 'error',
       from: { path: '^src/' },
       to: { circular: true }
     }
