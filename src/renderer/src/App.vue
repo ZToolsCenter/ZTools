@@ -16,12 +16,7 @@
         :style="searchWallpaperStyle"
       ></div>
       <div class="search-window relative z-[1] flex size-full flex-col">
-        <div
-          :class="[
-            'search-box-wrapper shrink-0',
-            { 'with-divider': currentView === ViewMode.Plugin }
-          ]"
-        >
+        <div class="search-box-wrapper shrink-0">
           <SearchBox
             ref="searchBoxRef"
             v-model:pasted-image="pastedImageData"

@@ -47,10 +47,17 @@
       <!-- 插件模式胶囊标签 -->
       <div
         v-if="currentView === 'plugin' && windowStore.currentPlugin"
-        class="plugin-tag inline-flex h-8 max-w-[280px] shrink-0 items-center overflow-hidden rounded-full pr-1 select-none"
-        :class="{ 'has-cmd': windowStore.currentPlugin.cmdName }"
+        class="plugin-tag inline-flex h-8 max-w-[280px] shrink-0 items-center overflow-hidden rounded-full pr-1 transition-colors duration-150 select-none [-webkit-app-region:no-drag] motion-reduce:transition-none"
+        :class="
+          windowStore.currentPlugin.cmdName
+            ? 'has-cmd bg-white/62 hover:bg-white/78 dark:bg-white/[0.155] dark:hover:bg-white/[0.185]'
+            : 'bg-[var(--z-selection-bg)] hover:bg-[color-mix(in_srgb,var(--z-fg)_10%,transparent)] dark:hover:bg-white/15'
+        "
       >
-        <div class="plugin-tag-left flex h-full min-w-0 items-center gap-1.5">
+        <div
+          class="plugin-tag-left flex h-full min-w-0 items-center gap-1.5"
+          :class="windowStore.currentPlugin.cmdName && 'bg-black/[0.055] dark:bg-black/[0.22]'"
+        >
           <ZAdaptiveIcon
             v-if="windowStore.currentPlugin.logo"
             :src="windowStore.currentPlugin.logo"
@@ -79,7 +86,7 @@
       <!-- 粘贴的图片缩略图 -->
       <div
         v-if="pastedImage"
-        class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-(--z-control) select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_3px_rgba(0,0,0,0.08)]"
+        class="pasted-image-thumbnail relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-solid border-(--z-control-border) bg-(--z-control) shadow-(--z-control-shadow) select-none [-webkit-app-region:no-drag]"
       >
         <img
           :src="pastedImage"
@@ -90,7 +97,7 @@
       <!-- 粘贴的文件显示 -->
       <div
         v-if="pastedFiles && pastedFiles.length > 0"
-        class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--z-control) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+        class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] border border-solid border-(--z-control-border) bg-(--z-control) px-3 shadow-(--z-control-shadow) select-none [-webkit-app-region:no-drag]"
       >
         <div
           class="file-icon flex shrink-0 items-center justify-center text-(--z-accent) opacity-80"
@@ -111,7 +118,7 @@
       <!-- 粘贴的文本显示 -->
       <div
         v-if="pastedText"
-        class="pasted-text relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] bg-(--z-control) px-3 select-none [-webkit-app-region:no-drag] [box-shadow:0_1px_2px_rgba(0,0,0,0.05)]"
+        class="pasted-text relative inline-flex h-9 max-w-[200px] shrink cursor-pointer items-center gap-2 rounded-[6px] border border-dashed border-(--z-border-strong) bg-(--z-control) px-3 shadow-(--z-control-shadow) transition-[background-color,border-color,box-shadow] duration-150 select-none [-webkit-app-region:no-drag] hover:border-(--z-accent) hover:bg-(--z-control-hover) motion-reduce:transition-none"
         @click="handlePastedTextClick"
       >
         <div
@@ -143,12 +150,12 @@
       <!-- 更新提示 -->
       <div
         v-if="windowStore.shouldShowUpdateNotification"
-        class="update-notification inline-flex h-8 shrink-0 items-center overflow-hidden rounded-full border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] shadow-[var(--z-shadow-xs),var(--z-specular)] transition-[background-color,border-color,box-shadow] duration-150 ease-out select-none [-webkit-app-region:no-drag] hover:border-[color-mix(in_srgb,var(--z-accent)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--z-accent)_16%,transparent)]"
+        class="update-notification inline-flex h-8 shrink-0 items-center overflow-hidden rounded-full border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] shadow-[var(--z-shadow-xs),var(--z-specular)] transition-[background-color,border-color,box-shadow] duration-150 ease-out select-none [-webkit-app-region:no-drag] hover:border-[color-mix(in_srgb,var(--z-accent)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--z-accent)_16%,transparent)] motion-reduce:transition-none"
       >
         <ZTooltip :content="updateActionTitle" side="bottom">
           <ZButton
             variant="ghost"
-            class="update-action !h-full !rounded-l-full !rounded-r-none !border-0 !bg-transparent !py-0 !pr-2.5 !pl-[7px] !text-[var(--z-accent)] [-webkit-app-region:no-drag] hover:enabled:!bg-[color-mix(in_srgb,var(--z-accent)_10%,transparent)] hover:enabled:!text-[var(--z-accent)] active:enabled:!scale-100 active:enabled:opacity-75 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+            class="update-action h-full rounded-l-full rounded-r-none border-0 bg-transparent py-0 pr-2.5 pl-[7px] text-[var(--z-accent)] [-webkit-app-region:no-drag] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_10%,transparent)] hover:enabled:text-[var(--z-accent)] active:enabled:scale-100 active:enabled:opacity-75 focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
             :aria-label="updateActionTitle"
             @click="handleUpdateClick"
           >
@@ -166,7 +173,7 @@
         <ZTooltip content="关闭本次提示" side="bottom">
           <ZButton
             variant="icon"
-            class="update-dismiss !h-full !w-7 !rounded-r-full !rounded-l-none !border-0 !bg-transparent !py-0 !pr-0.5 !pl-0 !text-[color-mix(in_srgb,var(--z-accent)_68%,transparent)] [-webkit-app-region:no-drag] hover:enabled:!bg-[color-mix(in_srgb,var(--z-accent)_14%,transparent)] hover:enabled:!text-[var(--z-accent)] active:enabled:!scale-100 active:enabled:opacity-75 focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+            class="update-dismiss h-full w-7 rounded-r-full rounded-l-none border-0 bg-transparent py-0 pr-0.5 pl-0 text-[color-mix(in_srgb,var(--z-accent)_68%,transparent)] [-webkit-app-region:no-drag] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_14%,transparent)] hover:enabled:text-[var(--z-accent)] active:enabled:scale-100 active:enabled:opacity-75 focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
             aria-label="关闭更新提示"
             @click="handleDismissUpdateNotification"
           >
@@ -188,7 +195,7 @@
               <ZButton
                 variant="ghost"
                 size="xs"
-                class="plugin-upgrade-action market-action !h-full !rounded-none !border-0 !px-2.5 !text-[12px] !font-normal !text-[var(--z-fg)] [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                class="plugin-upgrade-action market-action h-full rounded-none border-0 px-2.5 text-[12px] font-normal text-[var(--z-fg)] [-webkit-app-region:no-drag] active:enabled:scale-100"
                 :disabled="pluginUpdateStatus === 'upgrading'"
                 @click.stop="handleOpenPluginMarket"
               >
@@ -197,7 +204,12 @@
               <ZButton
                 variant="ghost"
                 size="xs"
-                class="plugin-upgrade-action upgrade-now-action !h-full !rounded-none !border-y-0 !border-r-0 !px-2.5 !text-[12px] !font-medium [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                :class="[
+                  'plugin-upgrade-action upgrade-now-action h-full min-w-[76px] rounded-none border-y-0 border-r-0 px-2.5 text-[12px] font-medium [-webkit-app-region:no-drag] active:enabled:scale-100',
+                  pluginUpdateStatus === 'error'
+                    ? 'text-[var(--z-danger)] hover:enabled:text-[var(--z-danger)]'
+                    : 'text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]'
+                ]"
                 :disabled="pluginUpdateStatus === 'upgrading'"
                 @click.stop="handleUpgradePlugin"
               >
@@ -208,7 +220,7 @@
             <ZButton
               variant="ghost"
               size="icon-sm"
-              class="plugin-upgrade-trigger !h-full !w-7 !rounded-none !border-y-0 !border-r-0 !p-0 !text-[var(--z-accent)] [-webkit-app-region:no-drag] active:enabled:!scale-100"
+              class="plugin-upgrade-trigger h-full w-7 rounded-none border-y-0 border-r-0 p-0 text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)] [-webkit-app-region:no-drag] active:enabled:scale-100"
               :aria-label="pluginUpgradeTitle"
               @click.stop
             >
@@ -248,8 +260,8 @@
         <div class="avatar-container relative flex size-[38px] items-center justify-center">
           <!-- AI 状态动画层 -->
           <div v-if="windowStore.aiRequestStatus !== 'idle'" class="ai-animation-layer">
-            <!-- 蒙版层 -->
-            <div class="ai-mask"></div>
+            <!-- 蒙版层：双轨 dark 变体响应显式 html.dark 与系统暗色 -->
+            <div class="ai-mask bg-white/70 dark:bg-black/35"></div>
             <!-- AI 文字 -->
             <div class="ai-text">AI</div>
             <!-- 发送状态：同心圆向外扩散 -->
@@ -556,7 +568,7 @@ defineExpose({
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--z-dialog-overlay);
   z-index: 1000;
   pointer-events: none;
   animation: fadeIn 0.15s ease;
@@ -587,7 +599,7 @@ defineExpose({
 .placeholder-text {
   position: absolute;
   left: 0;
-  color: rgba(0, 0, 0, 0.38);
+  color: color-mix(in srgb, var(--z-fg) 46%, transparent);
   font-size: 22px;
   font-weight: 300;
   line-height: 1.3;
@@ -600,7 +612,7 @@ defineExpose({
 }
 
 .search-input {
-  color: rgba(0, 0, 0, 0.85);
+  color: var(--z-fg);
   font-size: 22px;
   font-weight: 400;
   line-height: 1.3;
@@ -616,22 +628,11 @@ defineExpose({
 
 .search-box.is-plugin-mode .placeholder-text {
   font-weight: 300;
-  color: rgba(0, 0, 0, 0.44);
+  color: color-mix(in srgb, var(--z-fg) 52%, transparent);
 }
 
 .search-box.is-plugin-mode .search-input {
   font-weight: 400;
-}
-
-@media (prefers-color-scheme: dark) {
-  .placeholder-text,
-  .search-box.is-plugin-mode .placeholder-text {
-    color: rgba(255, 255, 255, 0.46);
-  }
-
-  .search-input {
-    color: rgba(255, 255, 255, 0.88);
-  }
 }
 
 /* 移除了原生 placeholder 样式，因为现在使用独立的占位符元素 */
@@ -641,23 +642,7 @@ defineExpose({
   border: none;
   border-radius: 16px;
   padding-right: 4px;
-  background: rgba(0, 0, 0, 0.065);
-  -webkit-app-region: no-drag;
-  transition: background-color 0.18s ease;
   cursor: default;
-}
-
-.plugin-tag:hover {
-  background: rgba(0, 0, 0, 0.095);
-}
-
-/* 有 cmd 时对齐 uTools 双段极性：右侧整体更亮，左侧斜切段略深 */
-.plugin-tag.has-cmd {
-  background: rgba(255, 255, 255, 0.62);
-}
-
-.plugin-tag.has-cmd:hover {
-  background: rgba(255, 255, 255, 0.78);
 }
 
 /* 左侧区域：icon + 标题 */
@@ -668,7 +653,6 @@ defineExpose({
 
 /* 有 cmd 时，左侧使用更深底色 + 13px 斜切右边缘 */
 .plugin-tag.has-cmd .plugin-tag-left {
-  background: rgba(0, 0, 0, 0.055);
   padding: 0 20px 0 6px;
   clip-path: polygon(0 0, 100% 0, calc(100% - 13px) 100%, 0 100%);
 }
@@ -678,7 +662,7 @@ defineExpose({
   font-weight: 400;
   line-height: 1.2;
   font-family: var(--z-font-sans);
-  color: rgba(0, 0, 0, 0.88);
+  color: var(--z-fg);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -689,7 +673,7 @@ defineExpose({
   font-weight: 400;
   line-height: 1.2;
   font-family: var(--z-font-sans);
-  color: rgba(0, 0, 0, 0.72);
+  color: color-mix(in srgb, var(--z-fg) 78%, transparent);
   padding: 0 3px 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -700,102 +684,6 @@ defineExpose({
 .plugin-tag-close {
   width: 22px;
   height: 22px;
-  color: rgba(0, 0, 0, 0.45);
-  background: transparent;
-}
-
-.plugin-tag-close:focus {
-  outline: none;
-}
-
-.plugin-tag-close:hover:enabled {
-  color: rgba(0, 0, 0, 0.8);
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.plugin-tag-close:active:enabled {
-  background: rgba(0, 0, 0, 0.12);
-  transform: scale(0.92);
-}
-
-@media (prefers-color-scheme: dark) {
-  .plugin-tag {
-    background: rgba(255, 255, 255, 0.11);
-  }
-
-  .plugin-tag:hover {
-    background: rgba(255, 255, 255, 0.15);
-  }
-
-  .plugin-tag.has-cmd {
-    background: rgba(255, 255, 255, 0.155);
-  }
-
-  .plugin-tag.has-cmd:hover {
-    background: rgba(255, 255, 255, 0.185);
-  }
-
-  .plugin-tag.has-cmd .plugin-tag-left {
-    background: rgba(0, 0, 0, 0.22);
-  }
-
-  .plugin-tag-title {
-    color: rgba(255, 255, 255, 0.89);
-  }
-
-  .plugin-tag-cmd {
-    color: rgba(255, 255, 255, 0.76);
-  }
-
-  .plugin-tag-close {
-    color: rgba(255, 255, 255, 0.52);
-  }
-
-  .plugin-tag-close:hover:enabled {
-    color: rgba(255, 255, 255, 0.9);
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  .plugin-tag-close:active:enabled {
-    background: rgba(255, 255, 255, 0.16);
-  }
-}
-
-.pasted-image-thumbnail {
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
-
-/* 文件粘贴：实线描边（与图片一致） */
-.pasted-files {
-  border: 1px solid rgba(0, 0, 0, 0.15);
-}
-
-/* 文本粘贴：虚线描边，可点击 */
-.pasted-text {
-  border: 1px dashed rgba(0, 0, 0, 0.2);
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.pasted-text:hover {
-  background: var(--z-hover);
-  border-color: rgba(0, 0, 0, 0.3);
-}
-
-/* 暗色模式下使用透明白色描边（必须放在所有描边定义之后） */
-@media (prefers-color-scheme: dark) {
-  .pasted-image-thumbnail,
-  .pasted-files {
-    border-color: rgba(255, 255, 255, 0.15);
-  }
-
-  .pasted-text {
-    border-color: rgba(255, 255, 255, 0.2);
-  }
-
-  .pasted-text:hover {
-    border-color: rgba(255, 255, 255, 0.3);
-  }
 }
 
 .plugin-upgrade-slot {
@@ -868,17 +756,8 @@ defineExpose({
   border-left-color: color-mix(in srgb, var(--z-fg) 9%, transparent);
 }
 
-.upgrade-now-action {
-  min-width: 76px;
-  color: var(--z-accent) !important;
-}
-
 .plugin-upgrade-control.error {
   border-color: var(--z-danger-border);
-}
-
-.plugin-upgrade-control.error .upgrade-now-action {
-  color: var(--z-danger) !important;
 }
 
 /* Tab 键目标提示 */
@@ -982,15 +861,7 @@ defineExpose({
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.7);
   z-index: 1;
-}
-
-/* 暗色模式下使用黑色蒙版 */
-@media (prefers-color-scheme: dark) {
-  .ai-mask {
-    background: rgba(0, 0, 0, 0.3);
-  }
 }
 
 /* AI 文字 */
@@ -1085,6 +956,33 @@ defineExpose({
   100% {
     transform: scale(0);
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-overlay {
+    animation: none;
+  }
+
+  .ai-ripple-container::before,
+  .ai-pulse-container::before {
+    animation: none;
+    transform: scale(1);
+    opacity: 0.75;
+  }
+
+  .ai-ripple-container::after,
+  .ai-pulse-container::after {
+    animation: none;
+    display: none;
+  }
+
+  .search-btn,
+  .plugin-upgrade-control,
+  .plugin-upgrade-actions,
+  .tab-target-hint,
+  .action-indicator {
+    transition: none;
   }
 }
 </style>

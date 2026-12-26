@@ -10,103 +10,88 @@
     padding: 0;
     box-sizing: border-box;
   }
+
+  body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--titlebar-bg);
+    /* 仅由顶栏 .titlebar 声明 drag 区域；严禁在 100% 高度的 body 上设置 drag，否则会劫持下方插件 WebContentsView 的全部鼠标交互。 */
+    -webkit-app-region: no-drag;
+    user-select: none;
+  }
+
+  #titlebar-app {
+    width: 100%;
+    height: 100%;
+  }
 }
 
-/* 标题栏全局样式 - 与主应用颜色系统保持一致 */
+/* 独立标题栏窗口底色变量：文字、图标、控件统一消费 tokens.css 的 --z-* 语义令牌，此处仅维护分平台与分材质的窗口背景叠色。 */
 :root {
-  /* Windows 按钮颜色 */
-  --win-button-hover: rgba(0, 0, 0, 0.05);
-  --win-close-hover: #e81123;
-
-  /* 亮色模式颜色 */
   --titlebar-bg: var(--window-background-light, #f4f4f45c);
-  --titlebar-text: #333333;
-  --titlebar-icon: #616161;
-  --titlebar-icon-hover: #333333;
-  --titlebar-input-bg: rgba(0, 0, 0, 0.05);
-  --titlebar-input-focus-bg: rgba(0, 0, 0, 0.08);
-  --titlebar-hover-bg: rgba(0, 0, 0, 0.05);
 }
 
-/* Windows 下根据 data-material 属性应用不同材质样式 */
-.os-windows[data-material='mica'] {
+/* Windows 分材质窗口底色 */
+.os-windows[data-material='mica']:root {
   --titlebar-bg: transparent;
-  --titlebar-input-bg: rgba(255, 255, 255, 0.6);
-  --titlebar-input-focus-bg: rgba(255, 255, 255, 0.9);
-  --titlebar-hover-bg: rgba(0, 0, 0, 0.04);
-  --win-button-hover: rgba(0, 0, 0, 0.05);
 }
 
 /* 分离宿主使用与主搜索窗口一致的叠色，让标题栏及透明插件正文透出材质。 */
-.os-windows[data-material='acrylic'] {
+.os-windows[data-material='acrylic']:root {
   --titlebar-bg: var(--window-background-light, rgba(245, 245, 247, 0.72));
-  --titlebar-input-bg: rgba(255, 255, 255, 0.5);
-  --titlebar-input-focus-bg: rgba(255, 255, 255, 0.9);
-  --titlebar-hover-bg: rgba(0, 0, 0, 0.04);
-  --win-button-hover: rgba(0, 0, 0, 0.05);
 }
 
 .os-windows[data-material='none']:root {
   --titlebar-bg: var(--window-background-light, #f4f4f4);
-  background-color: #f4f4f4;
+  background-color: var(--z-canvas);
 }
 
-/* Linux 没有系统窗口材质：标题栏用与正文一致的半透明叠色，不再遮挡毛玻璃 */
-.os-linux {
+/* Linux 没有系统窗口材质：标题栏用与正文一致的半透明叠色，不再遮挡毛玻璃。 */
+.os-linux:root {
   --titlebar-bg: var(--window-background-light, #f4f4f4a6);
 }
 
-/* 暗色模式 */
+/* 跟随系统暗色模式：使用 :where(:not(.light)) 避免覆盖显式 html.light。 */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --win-button-hover: rgba(255, 255, 255, 0.1);
+  :root:where(:not(.light)) {
     --titlebar-bg: var(--window-background-dark, #3031335c);
-    --titlebar-text: #f3f4f6;
-    --titlebar-icon: #bfc0c3;
-    --titlebar-icon-hover: #f3f4f6;
-    --titlebar-input-bg: rgba(0, 0, 0, 0.2);
-    --titlebar-input-focus-bg: rgba(0, 0, 0, 0.3);
-    --titlebar-hover-bg: rgba(255, 255, 255, 0.06);
   }
 
-  /* Windows 暗色模式下根据 data-material 属性应用不同材质样式 */
-  .os-windows[data-material='mica'] {
+  .os-windows[data-material='mica']:root:where(:not(.light)) {
     --titlebar-bg: transparent;
-    --titlebar-input-bg: rgba(255, 255, 255, 0.06);
-    --titlebar-input-focus-bg: rgba(255, 255, 255, 0.1);
-    --titlebar-hover-bg: rgba(255, 255, 255, 0.05);
-    --win-button-hover: rgba(255, 255, 255, 0.08);
   }
 
-  .os-windows[data-material='acrylic'] {
+  .os-windows[data-material='acrylic']:root:where(:not(.light)) {
     --titlebar-bg: var(--window-background-dark, rgba(22, 22, 22, 0.72));
-    --titlebar-input-bg: rgba(255, 255, 255, 0.04);
-    --titlebar-input-focus-bg: rgba(255, 255, 255, 0.1);
-    --titlebar-hover-bg: rgba(255, 255, 255, 0.05);
-    --win-button-hover: rgba(255, 255, 255, 0.06);
   }
 
-  .os-windows[data-material='none']:root {
+  .os-windows[data-material='none']:root:where(:not(.light)) {
     --titlebar-bg: var(--window-background-dark, #303133);
-    background-color: #303133;
   }
 
-  /* Linux 暗色模式下标题栏同样用半透明叠色。 */
-  .os-linux {
+  .os-linux:root:where(:not(.light)) {
     --titlebar-bg: var(--window-background-dark, #303133a6);
   }
 }
 
-body {
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  /* 仅由顶栏 .titlebar 声明 drag 区域；严禁在 100% 高度的 body 上设置 drag，否则会劫持下方插件 WebContentsView 的全部鼠标交互。 */
-  -webkit-app-region: no-drag;
-  user-select: none;
+/* 显式暗色模式：html.dark 时立即切换窗口底色，与 tokens.css 双轨暗色保持一致。 */
+:root:where(.dark) {
+  --titlebar-bg: var(--window-background-dark, #3031335c);
 }
 
-#titlebar-app {
-  width: 100%;
-  height: 100%;
+.os-windows[data-material='mica']:root:where(.dark) {
+  --titlebar-bg: transparent;
+}
+
+.os-windows[data-material='acrylic']:root:where(.dark) {
+  --titlebar-bg: var(--window-background-dark, rgba(22, 22, 22, 0.72));
+}
+
+.os-windows[data-material='none']:root:where(.dark) {
+  --titlebar-bg: var(--window-background-dark, #303133);
+}
+
+.os-linux:root:where(.dark) {
+  --titlebar-bg: var(--window-background-dark, #303133a6);
 }

@@ -3,7 +3,7 @@
     <div
       class="section-header group m-0 flex min-h-[30px] items-center justify-between rounded-[6px] px-3 py-0.5 outline-none"
       :class="{
-        'clickable cursor-pointer [&:hover]:bg-(--z-hover) focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]':
+        'clickable cursor-pointer hover:bg-(--z-hover) focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]':
           canExpand
       }"
       :role="canExpand ? 'button' : undefined"
@@ -129,30 +129,22 @@ function handleAppsUpdate(newOrder: Command[]): void {
 <style scoped>
 .section-title {
   font-family: var(--z-font-sans);
-  color: rgba(0, 0, 0, 0.72);
+  color: color-mix(in srgb, var(--z-fg) 84%, transparent);
 }
 
 .expand-btn-text {
   font-family: var(--z-font-sans);
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--z-fg-secondary);
   transition: color 0.15s ease;
 }
 
 .section-header.clickable:hover .expand-btn-text {
-  color: rgba(0, 0, 0, 0.85);
+  color: var(--z-fg);
 }
 
-@media (prefers-color-scheme: dark) {
-  .section-title {
-    color: rgba(255, 255, 255, 0.8);
-  }
-
+@media (prefers-reduced-motion: reduce) {
   .expand-btn-text {
-    color: rgba(255, 255, 255, 0.65);
-  }
-
-  .section-header.clickable:hover .expand-btn-text {
-    color: rgba(255, 255, 255, 0.9);
+    transition: none;
   }
 }
 </style>

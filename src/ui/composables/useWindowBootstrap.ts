@@ -1,5 +1,5 @@
-import { usePreferredDark } from '@vueuse/core'
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useColorScheme } from './useColorScheme'
 import {
   applyAcrylicOverlay,
   applyPrimaryColor,
@@ -45,7 +45,7 @@ export function useWindowBootstrap(options: WindowBootstrapOptions = {}): {
   const material = ref<WindowMaterialType>('none')
   const primaryColor = ref<PrimaryColorName>('green')
   const customColor = ref<string | undefined>(undefined)
-  const isDark = usePreferredDark()
+  const { isDark } = useColorScheme()
 
   const disposers: Array<() => void> = []
 
@@ -78,10 +78,10 @@ export function useWindowBootstrap(options: WindowBootstrapOptions = {}): {
     if (typeof nextCustom === 'string') {
       customColor.value = nextCustom
     }
-    applyPrimaryColor(normalized, customColor.value)
+    applyPrimaryColor(normalized, customColor.value, isDark.value)
   }
 
-  // 监听系统明暗切换：自定义色与亚克力遮罩需要在暗/亮切换时重算。
+  // 监听双轨明暗切换（html.dark / html.light 与系统媒体查询）：自定义色与亚克力遮罩需同步重算。
   watch(isDark, (dark) => {
     if (primaryColor.value === 'custom' && customColor.value) {
       applyPrimaryColor('custom', customColor.value, dark)

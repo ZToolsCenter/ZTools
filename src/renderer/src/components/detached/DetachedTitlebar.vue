@@ -1,9 +1,8 @@
 <template>
   <ZTooltipProvider>
-    <!-- 间距工具类使用 `!` 覆盖此窗口 HTML 中的全局 margin/padding 重置。 -->
     <div
       :class="[
-        'titlebar flex h-[52px] w-full items-center gap-2 overflow-visible px-2! [&.darwin]:pl-[90px]! [-webkit-app-region:drag]',
+        'titlebar flex h-[52px] w-full items-center gap-2 overflow-visible px-2 [&.darwin]:pl-[90px] [-webkit-app-region:drag]',
         platform,
         { 'is-compact': compactWindowHeader }
       ]"
@@ -23,8 +22,8 @@
         >
           <!-- AI 状态动画层 -->
           <div v-if="aiRequestStatus !== 'idle'" class="ai-animation-layer">
-            <!-- 蒙版层 -->
-            <div class="ai-mask"></div>
+            <!-- 蒙版层：使用双轨 dark 变体响应 html.dark 与系统暗色 -->
+            <div class="ai-mask bg-white/70 dark:bg-black/35"></div>
             <!-- AI 文字 -->
             <div class="ai-text">AI</div>
             <!-- 发送状态：同心圆向外扩散 -->
@@ -35,18 +34,18 @@
           <ZAdaptiveIcon
             v-if="pluginLogo"
             :src="pluginLogo"
-            class="plugin-logo relative z-0 size-[35px] shrink-0 rounded-[6px] object-contain [transition:border-radius_0.24s_ease]"
+            class="plugin-logo relative z-0 size-[35px] shrink-0 rounded-[6px] object-contain [transition:border-radius_0.24s_ease] motion-reduce:transition-none"
             alt="Plugin Logo"
           />
         </div>
         <span
           v-if="pluginName"
-          class="plugin-name max-w-[120px] truncate text-[13px] font-medium text-(--titlebar-text) select-none"
+          class="plugin-name max-w-[120px] truncate text-[13px] font-medium text-fg select-none"
           >{{ pluginName }}</span
         >
       </div>
 
-      <!-- 搜索栏 -->
+      <!-- 搜索栏：采用 L2 交互控件表面与焦点环令牌 -->
       <div
         v-if="subInputVisible"
         class="search-container min-w-0 max-w-[300px] flex-1 [-webkit-app-region:no-drag]"
@@ -55,7 +54,7 @@
           ref="searchInputRef"
           v-model="searchQuery"
           type="text"
-          class="search-input h-[35px] w-full rounded-[6px] border-none bg-(--titlebar-input-bg) px-2.5! text-[14px] text-(--titlebar-text) outline-none [transition:background_0.2s]"
+          class="search-input h-[35px] w-full rounded-[6px] border border-solid border-control-border bg-control px-2.5 text-[14px] text-fg shadow-control placeholder:text-fg-placeholder outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-border-strong hover:bg-control-hover focus:border-accent focus:bg-control focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
           placeholder="搜索..."
           @input="handleSearchInput"
           @keydown="handleKeydown"
@@ -65,7 +64,7 @@
       </div>
 
       <!-- 工具按钮 -->
-      <div class="toolbar ml-auto! flex items-center gap-1 [-webkit-app-region:no-drag]">
+      <div class="toolbar ml-auto flex items-center gap-1 [-webkit-app-region:no-drag]">
         <!-- 当前插件存在市场新版本时显示，展开层向左覆盖以保持右侧工具位置稳定。 -->
         <div
           v-if="hasPluginUpdate"
@@ -86,7 +85,7 @@
                 <ZButton
                   variant="ghost"
                   size="xs"
-                  class="plugin-upgrade-action market-action !h-full !rounded-none !border-0 !px-2.5 !text-[12px] !font-normal !text-(--titlebar-text) [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                  class="plugin-upgrade-action market-action h-full rounded-none border-0 px-2.5 text-[12px] font-normal text-fg [-webkit-app-region:no-drag] active:enabled:scale-100"
                   :disabled="pluginUpdateStatus === 'upgrading'"
                   @click.stop="handleOpenPluginMarket"
                 >
@@ -95,7 +94,12 @@
                 <ZButton
                   variant="ghost"
                   size="xs"
-                  class="plugin-upgrade-action upgrade-now-action !h-full !rounded-none !border-y-0 !border-r-0 !px-2.5 !text-[12px] !font-medium [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                  :class="[
+                    'plugin-upgrade-action upgrade-now-action h-full min-w-[76px] rounded-none border-y-0 border-r-0 px-2.5 text-[12px] font-medium [-webkit-app-region:no-drag] active:enabled:scale-100',
+                    pluginUpdateStatus === 'error'
+                      ? 'text-danger hover:enabled:text-danger'
+                      : 'text-accent hover:enabled:text-accent'
+                  ]"
                   :disabled="pluginUpdateStatus === 'upgrading'"
                   @click.stop="handleUpgradePlugin"
                 >
@@ -106,7 +110,7 @@
               <ZButton
                 variant="ghost"
                 size="icon-sm"
-                class="plugin-upgrade-trigger !h-full !w-[26px] !rounded-none !border-y-0 !border-r-0 !p-0 !text-[var(--z-accent)] [-webkit-app-region:no-drag] active:enabled:!scale-100"
+                class="plugin-upgrade-trigger h-full w-[26px] rounded-none border-y-0 border-r-0 p-0 text-accent hover:enabled:text-accent [-webkit-app-region:no-drag] active:enabled:scale-100"
                 :aria-label="pluginUpgradeTitle"
                 @click.stop
               >
@@ -121,7 +125,7 @@
           <ZButton
             variant="icon"
             size="icon-sm"
-            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            class="toolbar-btn [-webkit-app-region:no-drag]"
             aria-label="插件设置"
             @click="showPluginSettings"
           >
@@ -134,12 +138,8 @@
           <ZButton
             variant="icon"
             size="icon-sm"
-            :class="[
-              'toolbar-btn !rounded-[6px] [-webkit-app-region:no-drag]',
-              isPinned
-                ? 'active !bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:enabled:!bg-[var(--z-selection-bg)] hover:enabled:!text-[var(--z-accent)]'
-                : '!text-(--titlebar-icon) hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)'
-            ]"
+            :active="isPinned"
+            :class="['toolbar-btn [-webkit-app-region:no-drag]', { active: isPinned }]"
             aria-label="置顶窗口"
             @click="togglePin"
           >
@@ -157,7 +157,7 @@
           <ZButton
             variant="icon"
             size="icon-sm"
-            class="toolbar-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+            class="toolbar-btn [-webkit-app-region:no-drag]"
             aria-label="开发者工具"
             @click="openDevTools"
           >
@@ -169,48 +169,34 @@
       <!-- Windows / Linux 窗口控制按钮（macOS 使用系统交通灯） -->
       <div
         v-if="platform !== 'darwin'"
-        class="window-controls ml-2! flex gap-1 [-webkit-app-region:no-drag]"
+        class="window-controls ml-2 flex items-center gap-0.5 [-webkit-app-region:no-drag]"
       >
         <ZButton
           variant="icon"
           size="icon-sm"
-          class="window-btn minimize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          class="window-btn minimize-btn [-webkit-app-region:no-drag]"
           aria-label="最小化"
           @click="minimize"
         >
-          <svg width="10" height="10" viewBox="0 0 10 10">
-            <path d="M 0 5 L 10 5" stroke="currentColor" stroke-width="1" />
-          </svg>
+          <Minus :size="14" :stroke-width="1.8" aria-hidden="true" />
         </ZButton>
         <ZButton
           variant="icon"
           size="icon-sm"
-          class="window-btn maximize-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--titlebar-hover-bg) hover:enabled:!text-(--titlebar-icon-hover)"
+          class="window-btn maximize-btn [-webkit-app-region:no-drag]"
           aria-label="最大化"
           @click="maximize"
         >
-          <svg width="10" height="10" viewBox="0 0 10 10">
-            <rect
-              width="9"
-              height="9"
-              x="0.5"
-              y="0.5"
-              stroke="currentColor"
-              stroke-width="1"
-              fill="none"
-            />
-          </svg>
+          <Square :size="12" :stroke-width="1.8" aria-hidden="true" />
         </ZButton>
         <ZButton
           variant="icon"
           size="icon-sm"
-          class="window-btn close-btn !rounded-[6px] !text-(--titlebar-icon) [-webkit-app-region:no-drag] hover:enabled:!bg-(--win-close-hover) hover:enabled:!text-white"
+          class="window-btn close-btn [-webkit-app-region:no-drag] hover:enabled:bg-[var(--z-danger-solid)] hover:enabled:text-white active:enabled:bg-[var(--z-danger-solid-active)] active:enabled:text-white"
           aria-label="关闭"
           @click="close"
         >
-          <svg width="10" height="10" viewBox="0 0 10 10">
-            <path d="M 0 0 L 10 10 M 10 0 L 0 10" stroke="currentColor" stroke-width="1" />
-          </svg>
+          <X :size="14" :stroke-width="1.8" aria-hidden="true" />
         </ZButton>
       </div>
     </div>
@@ -218,18 +204,14 @@
 </template>
 
 <script setup lang="ts">
-import { usePreferredDark } from '@vueuse/core'
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import {
-  applyPrimaryColor as applySharedPrimaryColor,
-  normalizePrimaryColor
-} from '@ui/utils/theme'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
 import ZButton from '@ui/components/ZButton.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
 import ZSpinner from '@ui/components/ZSpinner.vue'
-import { CodeXml } from 'lucide-vue-next'
+import { CodeXml, Minus, Square, X } from 'lucide-vue-next'
 import { normalizeConfigList } from '@shared/pluginSettings'
 import {
   resolveMainPushMenuState,
@@ -257,15 +239,8 @@ const modifierForwarder = createModifierForwarder(
 const isPinned = ref(false)
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const aiRequestStatus = ref<AiRequestStatus>('idle') // AI 请求状态
-const primaryColor = ref('green')
-const customColor = ref('#db2777')
 const compactWindowHeader = ref(false)
-const prefersDark = usePreferredDark()
-
-// 监听系统明暗切换并在标题栏卸载时自动清理，避免匿名 matchMedia 监听泄漏。
-watch(prefersDark, () => {
-  applyPrimaryColor()
-})
+let compactHeaderSyncedFromHost = false
 
 type PluginUpdateStatus = 'idle' | 'available' | 'upgrading' | 'error'
 
@@ -435,56 +410,54 @@ function handlePluginUpgradeProgress(payload: PluginMarketDownloadProgress): voi
 }
 
 /**
- * 将当前分离窗口的主题色同步到共享设计令牌。
+ * 读取独立标题栏初始化所需的通用外观配置，并在尚未收到宿主推送时同步紧凑顶栏开关。
  *
- * @returns 无返回值。
+ * @returns 初始主题色与自定义色配置；无配置或读取失败时返回 null。
  */
-function applyPrimaryColor(): void {
-  // 委托 @ui 共享主题工具，消除本地色表重复定义。
-  applySharedPrimaryColor(normalizePrimaryColor(primaryColor.value), customColor.value)
+async function loadInitialAppearanceSettings(): Promise<{
+  primaryColor?: unknown
+  customColor?: string
+} | null> {
+  // 无数据库桥接时回退到默认主题色。
+  if (!window.ztools?.dbGet) return null
+
+  try {
+    const settings = await window.ztools.dbGet('settings-general')
+    if (!settings) return null
+
+    // 仅当宿主尚未通过实时 IPC 下发紧凑状态时采用持久化值，避免异步读取覆盖最新推送。
+    if (!compactHeaderSyncedFromHost) {
+      compactWindowHeader.value = settings.compactMainWindowHeader === true
+    }
+
+    return {
+      primaryColor: settings.primaryColor,
+      customColor: settings.customColor
+    }
+  } catch (error) {
+    console.error('加载标题栏配置失败:', error)
+    return null
+  }
 }
 
 /**
- * 注册标题栏的 IPC 监听器并加载界面设置。
- * @returns 设置加载结束后的 Promise。
+ * 注册标题栏的 IPC 监听器；先完成同步监听挂载，再由 useWindowBootstrap 异步读取外观配置。
+ *
+ * @returns 无返回值。
  */
-onMounted(async () => {
+onMounted(() => {
   // 仅监听当前独立标题栏发起的市场升级进度。
   cleanupPluginUpdateProgressListener = window.ztools.pluginUpdates.onProgress(
     handlePluginUpgradeProgress
   )
   cleanupCompactWindowHeaderListener = window.ztools.onUpdateCompactMainWindowHeader((enabled) => {
+    compactHeaderSyncedFromHost = true
     compactWindowHeader.value = enabled
   })
   cleanupPluginMenuListener = window.electron.ipcRenderer.on(
     'detached-menu-result',
     handlePluginMenuSelection
   )
-
-  // 初始化时获取当前窗口材质
-  if (window.ztools?.getWindowMaterial) {
-    window.ztools
-      .getWindowMaterial()
-      .then((material: string) => {
-        console.log('标题栏初始化材质:', material)
-        document.documentElement.setAttribute('data-material', material)
-      })
-      .catch((err: Error) => {
-        console.error('获取窗口材质失败:', err)
-      })
-  }
-
-  // 监听主题色更新
-  if (window.ztools?.onUpdatePrimaryColor) {
-    window.ztools.onUpdatePrimaryColor((data: { primaryColor: string; customColor?: string }) => {
-      console.log('标题栏更新主题色:', data)
-      primaryColor.value = data.primaryColor
-      if (data.customColor) {
-        customColor.value = data.customColor
-      }
-      applyPrimaryColor()
-    })
-  }
 
   // 监听初始化事件（注意：preload 已经过滤掉了 event，第一个参数直接就是 data）
   window.electron.ipcRenderer.on('init-titlebar', (data: any) => {
@@ -495,6 +468,7 @@ onMounted(async () => {
     pluginPath.value = data.pluginPath || ''
     pluginLogo.value = data.pluginLogo
     aiRequestStatus.value = data.aiRequestStatus || 'idle'
+    compactHeaderSyncedFromHost = true
     compactWindowHeader.value = data.compactWindowHeader === true
 
     // 初始化信息到达后再检查版本，确保请求携带真实插件名和路径。
@@ -575,23 +549,13 @@ onMounted(async () => {
       }
     })
   }
+})
 
-  // 先注册 IPC 监听器，再读取设置，避免等待数据库时漏掉首次聚焦。
-  try {
-    const settings = await window.ztools.dbGet('settings-general')
-    if (settings) {
-      compactWindowHeader.value = settings.compactMainWindowHeader === true
-      if (settings.primaryColor) {
-        primaryColor.value = settings.primaryColor
-      }
-      if (settings.customColor) {
-        customColor.value = settings.customColor
-      }
-      applyPrimaryColor()
-    }
-  } catch (error) {
-    console.error('加载标题栏配置失败:', error)
-  }
+// 在标题栏核心 IPC 监听器之后接入共享窗口外观初始化，保证冷启动先挂好焦点与状态监听，并在卸载时自动清理监听。
+useWindowBootstrap({
+  getWindowMaterial: window.ztools?.getWindowMaterial,
+  getInitialPrimaryColor: loadInitialAppearanceSettings,
+  onPrimaryColorChange: window.ztools?.onUpdatePrimaryColor
 })
 
 /**
@@ -847,11 +811,6 @@ function sendKeyToPlugin(key: string, modifiers: CommonKeyboardModifier[] = []):
   }, 10)
 }
 </script>
-<style>
-body {
-  background: var(--titlebar-bg);
-}
-</style>
 
 <style scoped>
 .titlebar.is-compact {
@@ -893,15 +852,7 @@ body {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.7);
   z-index: 1;
-}
-
-/* 暗色模式下使用黑色蒙版 */
-@media (prefers-color-scheme: dark) {
-  .ai-mask {
-    background: rgba(0, 0, 0, 0.3);
-  }
 }
 
 /* AI 文字 */
@@ -999,18 +950,7 @@ body {
   }
 }
 
-/* 插件名称 */
-/* 搜索栏 */
-.search-input::placeholder {
-  color: var(--titlebar-icon);
-  opacity: 0.5;
-}
-
-.search-input:focus {
-  background: var(--titlebar-input-focus-bg);
-}
-
-/* 工具按钮 */
+/* 插件升级内联控件 */
 .plugin-upgrade-slot {
   position: relative;
   z-index: 4;
@@ -1054,8 +994,8 @@ body {
 .plugin-upgrade-control.upgrading,
 .plugin-upgrade-control.error {
   width: 214px;
-  border-color: color-mix(in srgb, var(--titlebar-text) 10%, transparent);
-  background: var(--titlebar-input-bg);
+  border-color: var(--z-control-border);
+  background: var(--z-control);
 }
 
 .plugin-upgrade-actions {
@@ -1077,7 +1017,7 @@ body {
 }
 
 .plugin-upgrade-action + .plugin-upgrade-action {
-  border-left: 1px solid color-mix(in srgb, var(--titlebar-text) 9%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--z-fg) 9%, transparent);
 }
 
 .plugin-upgrade-trigger {
@@ -1088,19 +1028,31 @@ body {
 .plugin-upgrade-control:focus-within .plugin-upgrade-trigger,
 .plugin-upgrade-control.upgrading .plugin-upgrade-trigger,
 .plugin-upgrade-control.error .plugin-upgrade-trigger {
-  border-left-color: color-mix(in srgb, var(--titlebar-text) 9%, transparent);
-}
-
-.upgrade-now-action {
-  min-width: 76px;
-  color: var(--z-accent) !important;
+  border-left-color: color-mix(in srgb, var(--z-fg) 9%, transparent);
 }
 
 .plugin-upgrade-control.error {
   border-color: var(--z-danger-border);
 }
 
-.plugin-upgrade-control.error .upgrade-now-action {
-  color: var(--z-danger) !important;
+@media (prefers-reduced-motion: reduce) {
+  .ai-ripple-container::before,
+  .ai-pulse-container::before {
+    animation: none;
+    transform: scale(1);
+    opacity: 0.75;
+  }
+
+  .ai-ripple-container::after,
+  .ai-pulse-container::after {
+    animation: none;
+    display: none;
+  }
+
+  .plugin-upgrade-slot,
+  .plugin-upgrade-control,
+  .plugin-upgrade-actions {
+    transition: none;
+  }
 }
 </style>

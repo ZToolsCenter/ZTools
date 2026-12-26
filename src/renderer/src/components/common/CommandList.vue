@@ -44,7 +44,7 @@
               >
               <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">
                 <span
-                  class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--z-canvas) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_3px_rgb(0_0_0/18%)]"
+                  class="app-pin-badge absolute -top-1 -right-1 inline-flex size-4 items-center justify-center rounded-[50%] border border-solid border-(--z-canvas) bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)]"
                   @pointermove.stop
                 >
                   <ZIcon name="pin" :size="12" />
@@ -281,16 +281,10 @@ defineExpose({
   pointer-events: none;
 }
 
-/* 应用名称排版（对齐 uTools 清晰度与亮暗层次） */
+/* 应用名称排版：消费双轨 --z-fg 语义令牌，保持亮暗高可读性对比度 */
 .app-name {
   font-family: var(--z-font-sans);
-  color: rgba(0, 0, 0, 0.88);
-}
-
-@media (prefers-color-scheme: dark) {
-  .app-name {
-    color: rgba(255, 255, 255, 0.94);
-  }
+  color: var(--z-fg);
 }
 
 /* 高亮样式 */

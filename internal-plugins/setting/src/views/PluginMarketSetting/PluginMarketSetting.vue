@@ -646,7 +646,7 @@ onMounted(() => {
                     v-for="(item, idx) in section.items"
                     :key="`${section.key}-${idx}-${item.image}`"
                     variant="ghost"
-                    class="banner-item !rounded-none !border-0 !p-0 leading-[normal] font-[inherit] whitespace-normal hover:enabled:!bg-transparent active:enabled:!scale-100 active:enabled:!bg-transparent focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+                    class="banner-item !rounded-none !border-0 !p-0 leading-[normal] font-[inherit] whitespace-normal hover:enabled:!bg-transparent active:enabled:!scale-100 active:enabled:!bg-transparent focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
                     :class="{
                       active: idx === getBannerActiveIndex(section),
                       clickable: !!item.url
@@ -823,25 +823,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* 相邻页面按同一进度移动一个视口宽度，使两页边缘在整个过渡中保持相接。 */
-.market-list-enter-active,
-.market-list-leave-active,
-.market-page-enter-active,
-.market-page-leave-active {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.market-list-enter-from,
-.market-list-leave-to {
-  transform: translateX(-100%);
-}
-
-.market-page-enter-from,
-.market-page-leave-to {
-  transform: translateX(100%);
-}
-
-/* Banner 舞台与轮播切换 */
+/* Banner 舞台与轮播切换（页面推拉过渡 market-list / market-page 统一由 global.css 提供） */
 .banner-stage {
   position: relative;
   aspect-ratio: 3.3 / 1;
@@ -916,10 +898,6 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .market-list-enter-active,
-  .market-list-leave-active,
-  .market-page-enter-active,
-  .market-page-leave-active,
   .banner-item,
   .banner-dot {
     transition: none;

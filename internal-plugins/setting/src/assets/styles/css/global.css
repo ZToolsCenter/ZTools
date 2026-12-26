@@ -30,28 +30,74 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
   }
 }
 
-/* 设置页一级列表与二级详情面板切换时的共享水平滑动过渡。 */
-.list-slide-enter-active {
-  transition:
-    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.15s ease;
+/*
+ * 设置页层级推拉过渡（统一单一曲线与时长）：
+ * 左右相邻面板按同一 200ms cubic-bezier(0.22, 1, 0.36, 1) 位移一个视口宽度，
+ * 在透明毛玻璃画布（--z-canvas: transparent）下保持两页边缘同帧紧贴，消除错速交叠导致的双层文字重影。
+ */
+.list-slide-enter-active,
+.list-slide-leave-active,
+.slide-enter-active,
+.slide-leave-active,
+.slide-reverse-enter-active,
+.slide-reverse-leave-active,
+.market-list-enter-active,
+.market-list-leave-active,
+.market-page-enter-active,
+.market-page-leave-active,
+.command-editor-slide-enter-active,
+.command-editor-slide-leave-active {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
+.list-slide-leave-active,
+.slide-leave-active,
+.slide-reverse-leave-active,
+.market-list-leave-active,
+.market-page-leave-active,
+.command-editor-slide-leave-active {
+  pointer-events: none;
 }
 
+/* 左侧主视图 / 上级列表：向左侧推入与推出 */
 .list-slide-enter-from,
-.list-slide-leave-to {
+.list-slide-leave-to,
+.slide-reverse-enter-from,
+.slide-reverse-leave-to,
+.market-list-enter-from,
+.market-list-leave-to {
   transform: translateX(-100%);
-  opacity: 0;
+}
+
+/* 右侧详情面板 / 子编辑器：从右侧推入与推出 */
+.slide-enter-from,
+.slide-leave-to,
+.market-page-enter-from,
+.market-page-leave-to,
+.command-editor-slide-enter-from,
+.command-editor-slide-leave-to {
+  transform: translateX(100%);
+}
+
+.scrollable-content.command-editor-slide-enter-from,
+.scrollable-content.command-editor-slide-leave-to {
+  transform: translateX(-100%);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .list-slide-enter-active,
-  .list-slide-leave-active {
+  .list-slide-leave-active,
+  .slide-enter-active,
+  .slide-leave-active,
+  .slide-reverse-enter-active,
+  .slide-reverse-leave-active,
+  .market-list-enter-active,
+  .market-list-leave-active,
+  .market-page-enter-active,
+  .market-page-leave-active,
+  .command-editor-slide-enter-active,
+  .command-editor-slide-leave-active {
     transition: none;
   }
 }

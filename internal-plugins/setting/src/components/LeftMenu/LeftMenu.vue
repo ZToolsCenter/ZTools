@@ -414,35 +414,21 @@ async function handleOAuthLoginSuccess(
   padding: 8px 4px 10px 8px;
 }
 
-/* 侧栏滚动条默认透明，仅在指针悬停列表时显现，避免紧贴右侧分割线出现永久双竖线。 */
+/* 侧栏滚动条默认透明，仅在指针悬停列表时显现，并复用双轨 --z-scrollbar-thumb 令牌避免紧贴右侧分割线出现永久双竖线。 */
 .menu-list::-webkit-scrollbar-thumb {
   background-color: transparent !important;
 }
 
 .menu-list:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.16) !important;
+  background-color: var(--z-scrollbar-thumb) !important;
 }
 
 .menu-list:hover::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.28) !important;
+  background-color: var(--z-scrollbar-thumb-hover) !important;
 }
 
 .menu-list:hover::-webkit-scrollbar-thumb:active {
-  background-color: rgba(0, 0, 0, 0.4) !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  .menu-list:hover::-webkit-scrollbar-thumb {
-    background-color: rgba(255, 255, 255, 0.18) !important;
-  }
-
-  .menu-list:hover::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255, 255, 255, 0.32) !important;
-  }
-
-  .menu-list:hover::-webkit-scrollbar-thumb:active {
-    background-color: rgba(255, 255, 255, 0.46) !important;
-  }
+  background-color: var(--z-scrollbar-thumb-active) !important;
 }
 
 .menu-group {
@@ -498,8 +484,8 @@ async function handleOAuthLoginSuccess(
 
 .menu-item:focus-visible {
   outline: none;
-  border-color: var(--z-accent-border);
-  box-shadow: 0 0 0 2px var(--z-accent-ring);
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
 }
 
 .menu-icon {
@@ -626,7 +612,7 @@ async function handleOAuthLoginSuccess(
 .account-dock:focus-visible,
 .notification-dock:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--z-accent-ring);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
 }
 
 .account-avatar {
@@ -711,13 +697,13 @@ async function handleOAuthLoginSuccess(
   justify-content: center;
   border: 1.5px solid var(--z-surface);
   border-radius: 9999px;
-  background: var(--z-danger);
+  background: var(--z-danger-solid);
   color: #ffffff;
   padding: 0 3px;
   font-size: 8.5px;
   font-weight: 700;
   line-height: 1;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--z-shadow-xs);
 }
 
 @media (prefers-reduced-motion: reduce) {

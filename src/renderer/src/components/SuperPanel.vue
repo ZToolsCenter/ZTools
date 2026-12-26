@@ -1,8 +1,7 @@
 <template>
   <ZTooltipProvider>
-    <!-- 间距工具类使用 `!` 覆盖此窗口 HTML 中的全局 margin/padding 重置。 -->
     <div
-      class="super-panel relative isolate flex h-screen w-full flex-col overflow-hidden rounded-[10px] outline-none select-none"
+      class="super-panel relative isolate flex h-screen w-full flex-col overflow-hidden rounded-[8px] outline-none select-none"
       :class="{ 'is-dragging': isDragging }"
       @keydown="handleKeydown"
       @click.capture="guardDragClick"
@@ -14,7 +13,7 @@
       <template v-if="mode === 'pinned'">
         <!-- 头部：头像 + 超级面板标题 -->
         <div
-          class="search-header pinned-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3! py-2!"
+          class="search-header pinned-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3 py-2"
         >
           <ZTooltip content="显示主搜索窗口" side="bottom">
             <img
@@ -39,7 +38,7 @@
             >
               <ZButton
                 variant="icon"
-                class="header-menu-btn compact-btn !size-[22px] !rounded-[6px]"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
                 :disabled="!currentWindowInfo"
                 aria-label="屏蔽面板弹出"
                 @click="addBlockedApp"
@@ -50,7 +49,7 @@
             <ZTooltip content="窗口匹配" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn compact-btn !size-[22px] !rounded-[6px]"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
                 :class="{ 'window-match-blink': windowMatchBlink }"
                 aria-label="窗口匹配"
                 @click="openWindowMatch"
@@ -66,12 +65,12 @@
         <div
           v-if="pinnedCommands.length > 0"
           :ref="(element) => (rootGrid = element as HTMLElement | null)"
-          class="pinned-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] content-start gap-0.5 overflow-y-auto p-2!"
+          class="pinned-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] content-start gap-0.5 overflow-y-auto p-2"
         >
           <div
             v-for="(cmd, index) in pinnedCommands"
             :key="getItemKey(cmd)"
-            class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1! pt-2.5! pb-2! [transition:background-color_0.15s]"
+            class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 pt-2.5 pb-2 [transition:background-color_0.15s]"
             :data-item-key="getItemKey(cmd)"
             :class="{
               selected: !isDragging && index === selectedIndex,
@@ -88,10 +87,11 @@
             <template v-if="isFolder(cmd)">
               <div class="folder-icon">
                 <template v-for="i in 4" :key="i">
-                  <img
+                  <ZAdaptiveIcon
                     v-if="cmd.items[i - 1]?.icon && !iconErrors.has(getItemKey(cmd.items[i - 1]))"
-                    v-img-fade
-                    :src="cmd.items[i - 1].icon"
+                    :src="cmd.items[i - 1].icon!"
+                    :loading="index < 9 ? 'eager' : 'lazy'"
+                    decoding="async"
                     class="folder-thumb"
                     draggable="false"
                     @error="iconErrors.add(getItemKey(cmd.items[i - 1]))"
@@ -106,11 +106,12 @@
             </template>
             <!-- 普通指令图标 -->
             <template v-else>
-              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5! size-9 shrink-0">
-                <img
+              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
+                <ZAdaptiveIcon
                   v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
-                  v-img-fade
                   :src="cmd.icon"
+                  :loading="index < 9 ? 'eager' : 'lazy'"
+                  decoding="async"
                   class="grid-icon"
                   draggable="false"
                   @error="iconErrors.add(getItemKey(cmd))"
@@ -118,11 +119,13 @@
                 <div v-else class="grid-icon-placeholder">
                   {{ cmd.name.charAt(0).toUpperCase() }}
                 </div>
-                <span
+                <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
-                  class="app-dev-badge"
-                  >DEV</span
+                  size="xs"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                 >
+                  DEV
+                </ZBadge>
               </div>
               <span class="grid-name">{{ cmd.name }}</span>
             </template>
@@ -142,7 +145,7 @@
       <template v-else-if="mode === 'search'">
         <!-- 头部：剪贴板内容描述 -->
         <div
-          class="search-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3! py-2!"
+          class="search-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3 py-2"
         >
           <ZBackButton
             size="xs"
@@ -165,7 +168,7 @@
             >
               <ZButton
                 variant="icon"
-                class="header-menu-btn compact-btn !size-[22px] !rounded-[6px]"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
                 :disabled="!currentWindowInfo"
                 aria-label="屏蔽面板弹出"
                 @click="addBlockedApp"
@@ -176,7 +179,7 @@
             <ZTooltip content="窗口匹配" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn compact-btn !size-[22px] !rounded-[6px]"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
                 :class="{ 'window-match-blink': windowMatchBlink }"
                 aria-label="窗口匹配"
                 @click="openWindowMatch"
@@ -195,20 +198,21 @@
         </div>
 
         <!-- 搜索结果列表 -->
-        <div class="search-list flex flex-1 flex-col gap-px overflow-y-auto p-1.5!">
+        <div class="search-list flex flex-1 flex-col gap-px overflow-y-auto p-1.5">
           <div
             v-for="(result, index) in searchResults"
             :key="`${result.name}|${result.path}-${result.featureCode || ''}`"
-            class="list-item flex! shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5! py-2! [transition:background-color_0.15s]"
+            class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
             :class="{ selected: index === selectedIndex }"
             @click="launch(result)"
             @mouseenter="selectedIndex = index"
           >
             <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
-              <img
+              <ZAdaptiveIcon
                 v-if="result.icon && !iconErrors.has(getItemKey(result))"
-                v-img-fade
                 :src="result.icon"
+                :loading="index < 10 ? 'eager' : 'lazy'"
+                decoding="async"
                 class="list-icon"
                 draggable="false"
                 @error="iconErrors.add(getItemKey(result))"
@@ -216,11 +220,13 @@
               <div v-else class="list-icon-placeholder">
                 {{ result.name.charAt(0).toUpperCase() }}
               </div>
-              <span
+              <ZBadge
                 v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
-                class="app-dev-badge"
-                >DEV</span
+                size="xs"
+                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
               >
+                DEV
+              </ZBadge>
             </div>
             <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
@@ -249,10 +255,11 @@
         <ZSpinner size="sm" label="加载中..." class="flex-col gap-2" />
       </div>
 
-      <!-- 文件夹弹窗：基于 ZDialog 底部抽屉样式，保留拖拽出界隐藏与点击拦截契约 -->
+      <!-- 文件夹弹窗：基于 ZDialog bottom 抽屉变体，保留拖拽出界隐藏与点击拦截契约 -->
       <ZDialog
         :open="showFolderPopup && !!currentFolder"
         :title="currentFolder?.name || '文件夹'"
+        placement="bottom"
         :show-header="false"
         :show-close="false"
         full-bleed
@@ -260,14 +267,14 @@
         :close-on-escape="!isDragging && !isRenamingFolder"
         :overlay-class="
           cn(
-            'folder-popup-overlay !z-[10] rounded-[10px] transition-opacity duration-150',
-            draggedOut && 'dragged-out !animate-none !opacity-0 !pointer-events-none'
+            'folder-popup-overlay z-[10] rounded-[8px] transition-opacity duration-150',
+            draggedOut && 'dragged-out data-[state=open]:animate-none opacity-0 pointer-events-none'
           )
         "
         :class="
           cn(
-            'folder-popup-panel !fixed !inset-x-0 !bottom-0 !top-auto !left-0 !translate-x-0 !translate-y-0 !z-[20] !w-full !max-w-none max-h-[75%] !rounded-t-[12px] !rounded-b-[10px] !border-x-0 !border-b-0 !border-t border-solid !border-[var(--z-card-border)] !bg-[var(--z-dialog-bg)] shadow-[0_-4px_16px_rgba(0,0,0,0.14)] transition-opacity duration-150',
-            draggedOut && '!animate-none !opacity-0 !pointer-events-none'
+            'folder-popup-panel z-[20] max-h-[75%] rounded-b-[8px] transition-opacity duration-150',
+            draggedOut && 'data-[state=open]:animate-none opacity-0 pointer-events-none'
           )
         "
         body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -279,7 +286,7 @@
           @click.capture="guardDragClick"
         >
           <div
-            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--z-divider) px-3.5! py-2.5!"
+            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--z-divider) px-3.5 py-2.5"
           >
             <span
               v-if="!isRenamingFolder"
@@ -294,7 +301,7 @@
               v-model="folderNameInput"
               size="sm"
               maxlength="20"
-              class="folder-rename-input !h-[26px] !min-h-[26px] max-w-[160px] flex-1 !px-2"
+              class="folder-rename-input h-[26px] min-h-[26px] max-w-[160px] flex-1 px-2"
               input-class="text-[13px] font-semibold"
               @blur="confirmRenameFolder"
               @keydown="handleRenameKeydown"
@@ -302,7 +309,7 @@
             <ZTooltip content="关闭" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn !size-6 !rounded-[6px]"
+                class="header-menu-btn size-6 rounded-[6px]"
                 aria-label="关闭文件夹"
                 @click="closeFolderPopup"
               >
@@ -312,12 +319,12 @@
           </div>
           <div
             :ref="(element) => (folderGrid = element as HTMLElement | null)"
-            class="folder-popup-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] gap-0.5 overflow-y-auto p-2!"
+            class="folder-popup-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] gap-0.5 overflow-y-auto p-2"
           >
             <div
               v-for="(cmd, idx) in currentFolder.items"
               :key="getItemKey(cmd)"
-              class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1! pt-2.5! pb-2! [transition:background-color_0.15s]"
+              class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 pt-2.5 pb-2 [transition:background-color_0.15s]"
               :data-item-key="getItemKey(cmd)"
               :style="dragItemStyle(cmd, idx, 'folder')"
               @pointerdown="beginDrag($event, cmd, 'folder')"
@@ -325,11 +332,12 @@
               @click="launchFromFolder(cmd)"
               @contextmenu.prevent="handleFolderItemContextMenu(idx)"
             >
-              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5! size-9 shrink-0">
-                <img
+              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
+                <ZAdaptiveIcon
                   v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
-                  v-img-fade
                   :src="cmd.icon"
+                  :loading="idx < 9 ? 'eager' : 'lazy'"
+                  decoding="async"
                   class="grid-icon"
                   draggable="false"
                   @error="iconErrors.add(getItemKey(cmd))"
@@ -337,11 +345,13 @@
                 <div v-else class="grid-icon-placeholder">
                   {{ cmd.name.charAt(0).toUpperCase() }}
                 </div>
-                <span
+                <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
-                  class="app-dev-badge"
-                  >DEV</span
+                  size="xs"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                 >
+                  DEV
+                </ZBadge>
               </div>
               <span class="grid-name">{{ cmd.name }}</span>
             </div>
@@ -349,27 +359,28 @@
         </div>
       </ZDialog>
 
-      <!-- 窗口匹配底部滑出面板：基于 ZDialog 统一表面与键盘导航 -->
+      <!-- 窗口匹配底部滑出面板：基于 ZDialog bottom 抽屉变体统一表面与键盘导航 -->
       <ZDialog
         :open="showWindowMatch"
         title="窗口匹配"
+        placement="bottom"
         :show-header="false"
         :show-close="false"
         full-bleed
-        overlay-class="window-match-overlay !z-[10] rounded-[10px]"
-        class="window-match-panel !fixed !inset-x-0 !bottom-0 !top-auto !left-0 !translate-x-0 !translate-y-0 !z-[20] !w-full !max-w-none max-h-[75%] !rounded-t-[12px] !rounded-b-[10px] !border-x-0 !border-b-0 !border-t border-solid !border-[var(--z-card-border)] !bg-[var(--z-dialog-bg)] shadow-[0_-4px_16px_rgba(0,0,0,0.14)]"
+        overlay-class="window-match-overlay z-[10] rounded-[8px]"
+        class="window-match-panel z-[20] max-h-[75%] rounded-b-[8px]"
         body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
         @update:open="handleWindowMatchDialogOpenChange"
       >
         <div class="flex min-h-0 flex-1 flex-col outline-none" @keydown="handleKeydown">
           <div
-            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--z-divider) px-3.5! py-2.5!"
+            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--z-divider) px-3.5 py-2.5"
           >
             <span class="window-match-title">窗口匹配</span>
             <ZTooltip content="关闭" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn !size-6 !rounded-[6px]"
+                class="header-menu-btn size-6 rounded-[6px]"
                 aria-label="关闭窗口匹配"
                 @click="closeWindowMatch"
               >
@@ -377,7 +388,7 @@
               </ZButton>
             </ZTooltip>
           </div>
-          <div class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5!">
+          <div class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
             <div
               v-if="fileLocationJumpTargets.length > 0"
               class="window-match-section flex flex-col gap-px"
@@ -386,7 +397,7 @@
               <div
                 v-for="(item, index) in fileLocationJumpTargets"
                 :key="getFileLocationJumpKey(item, index)"
-                class="list-item file-location-jump-item flex! shrink-0 cursor-pointer gap-2.5 rounded-[6px] px-2.5! py-2! [transition:background-color_0.15s] items-start"
+                class="list-item file-location-jump-item flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
                 :class="{ selected: index === windowMatchSelectedIndex }"
                 @click="jumpToFileLocationTarget(item)"
                 @mouseenter="windowMatchSelectedIndex = index"
@@ -416,7 +427,7 @@
               <div
                 v-for="(item, index) in windowMatchResults"
                 :key="`wm-${item.path}-${item.featureCode || ''}`"
-                class="list-item flex! shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5! py-2! [transition:background-color_0.15s]"
+                class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
                 :class="{
                   selected: fileLocationJumpTargets.length + index === windowMatchSelectedIndex
                 }"
@@ -424,10 +435,11 @@
                 @mouseenter="windowMatchSelectedIndex = fileLocationJumpTargets.length + index"
               >
                 <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
-                  <img
+                  <ZAdaptiveIcon
                     v-if="item.icon && !iconErrors.has(getItemKey(item))"
-                    v-img-fade
                     :src="item.icon"
+                    :loading="index < 10 ? 'eager' : 'lazy'"
+                    decoding="async"
                     class="list-icon"
                     draggable="false"
                     @error="iconErrors.add(getItemKey(item))"
@@ -435,11 +447,13 @@
                   <div v-else class="list-icon-placeholder">
                     {{ item.name.charAt(0).toUpperCase() }}
                   </div>
-                  <span
+                  <ZBadge
                     v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
-                    class="app-dev-badge"
-                    >DEV</span
+                    size="xs"
+                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-success-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                   >
+                    DEV
+                  </ZBadge>
                 </div>
                 <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
                   <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
@@ -472,17 +486,15 @@
 </template>
 
 <script setup lang="ts">
-import { useEventListener, usePreferredDark } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { vImgFade } from '@ui/directives/imgFade'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
 import { cn } from '@ui/utils/cn'
-import {
-  applyPrimaryColor as applySharedPrimaryColor,
-  normalizePrimaryColor
-} from '@ui/utils/theme'
+import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import ZBackButton from '@ui/components/ZBackButton.vue'
+import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import ZDialog from '@ui/components/ZDialog.vue'
 import ZEmpty from '@ui/components/ZEmpty.vue'
@@ -575,14 +587,6 @@ const translationText = ref('')
 const pendingTranslation = ref<{ text: string; sourceText?: string } | null>(null)
 // 头像（默认使用内置头像）
 const avatar = ref(defaultAvatar)
-const primaryColor = ref('green')
-const customColor = ref('#db2777')
-const prefersDark = usePreferredDark()
-
-// 监听系统明暗切换并刷新自定义主题色，组件卸载时自动释放。
-watch(prefersDark, () => {
-  applyPrimaryColor()
-})
 // 窗口匹配相关状态
 const showWindowMatch = ref(false)
 const windowMatchResults = ref<CommandItem[]>([])
@@ -633,15 +637,6 @@ function syncTranslationForClipboardContent(content: ClipboardContent | null): v
   }
 
   translationText.value = ''
-}
-
-/**
- * 将当前超级面板主题色同步到共享设计令牌。
- *
- * @returns 无返回值。
- */
-function applyPrimaryColor(): void {
-  applySharedPrimaryColor(normalizePrimaryColor(primaryColor.value), customColor.value)
 }
 
 // 剪贴板内容描述
@@ -1467,14 +1462,25 @@ function handleKeydown(event: KeyboardEvent): void {
   scrollToSelected()
 }
 
-// 滚动到选中项
+/**
+ * 将当前选中条目滚动到可视区域内，并遵循系统减少动态效果偏好。
+ *
+ * @returns 无返回值。
+ */
 function scrollToSelected(): void {
   const container = document.querySelector('.search-list') || document.querySelector('.pinned-grid')
   if (!container) return
 
   const selectedEl = container.querySelector('.selected') as HTMLElement
   if (selectedEl) {
-    selectedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    // 系统开启减少动态效果时禁用平滑滚动过渡。
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    selectedEl.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth'
+    })
   }
 }
 
@@ -1503,6 +1509,34 @@ function replaceSearchSnapshot(scope: 'content' | 'window', next?: PanelSearchSn
   state.value = next
   if (previous && previous.requestId !== next?.requestId)
     window.ztools.superPanelReleaseSearch({ ...previous })
+}
+
+/**
+ * 读取超级面板初始化所需的通用外观配置，并同步用户自定义头像。
+ *
+ * @returns 初始主题色与自定义色配置；无配置或读取失败时返回 null。
+ */
+async function loadInitialAppearanceSettings(): Promise<{
+  primaryColor?: unknown
+  customColor?: string
+} | null> {
+  // 无数据库桥接时保持默认头像与默认主题色。
+  if (!window.ztools?.dbGet) return null
+
+  try {
+    const settings = await window.ztools.dbGet('settings-general')
+    if (settings?.avatar) {
+      avatar.value = settings.avatar
+    }
+    if (!settings) return null
+
+    return {
+      primaryColor: settings.primaryColor,
+      customColor: settings.customColor
+    }
+  } catch {
+    return null
+  }
 }
 
 onMounted(() => {
@@ -1563,50 +1597,6 @@ onMounted(() => {
       windowMatchBlink.value = true
     }
   })
-
-  // 加载设置（头像、主题色）
-  window.ztools
-    .dbGet('settings-general')
-    .then((settings) => {
-      if (settings?.avatar) {
-        avatar.value = settings.avatar
-      }
-      if (settings) {
-        if (settings.primaryColor) {
-          primaryColor.value = settings.primaryColor
-        }
-        if (settings.customColor) {
-          customColor.value = settings.customColor
-        }
-        applyPrimaryColor()
-      }
-    })
-    .catch(() => {
-      // ignore
-    })
-
-  // 初始化时获取当前窗口材质
-  if (window.ztools?.getWindowMaterial) {
-    window.ztools
-      .getWindowMaterial()
-      .then((material: string) => {
-        document.documentElement.setAttribute('data-material', material)
-      })
-      .catch((err: Error) => {
-        console.error('获取窗口材质失败:', err)
-      })
-  }
-
-  // 监听主题色更新
-  if (window.ztools?.onUpdatePrimaryColor) {
-    window.ztools.onUpdatePrimaryColor((data: { primaryColor: string; customColor?: string }) => {
-      primaryColor.value = data.primaryColor
-      if (data.customColor) {
-        customColor.value = data.customColor
-      }
-      applyPrimaryColor()
-    })
-  }
 
   // 监听头像更新事件
   window.ztools.onUpdateAvatar((newAvatar: string) => {
@@ -1711,6 +1701,13 @@ onMounted(() => {
   window.ztools.superPanelReady()
 })
 
+// 统一接入平台标识、窗口材质与用户主题色，并在卸载时自动释放监听。
+useWindowBootstrap({
+  getWindowMaterial: window.ztools?.getWindowMaterial,
+  getInitialPrimaryColor: loadInitialAppearanceSettings,
+  onPrimaryColorChange: window.ztools?.onUpdatePrimaryColor
+})
+
 /**
  * 在无弹窗和重命名输入时保持主面板键盘焦点。
  *
@@ -1785,30 +1782,6 @@ onUnmounted(() => {
 }
 
 /* ========== 头部 ========== */
-.header-menu-btn {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--z-fg-secondary);
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-
-.header-menu-btn:hover {
-  background: var(--z-hover);
-  color: var(--z-fg);
-}
-
-.compact-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-}
-
 .clickable {
   cursor: pointer;
   transition: opacity 0.15s;
@@ -1841,25 +1814,6 @@ onUnmounted(() => {
 .list-icon-wrap {
   width: 28px;
   height: 28px;
-}
-
-/* 与主搜索宫格保持相同的 DEV 角标尺寸、颜色和位置。 */
-.app-dev-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--z-canvas);
-  border-radius: 999px;
-  background: var(--z-success-solid);
-  color: #ffffff;
-  font-size: 8.5px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
 }
 
 .grid-icon {
@@ -2072,7 +2026,7 @@ onUnmounted(() => {
   margin-bottom: 6px;
   border-radius: 8px;
   background: var(--z-control);
-  border: 1.5px solid var(--z-control-border);
+  border: 1px solid var(--z-control-border);
   padding: 3px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2135,6 +2089,20 @@ onUnmounted(() => {
   }
   50% {
     opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window-match-blink {
+    animation: none;
+  }
+
+  .clickable,
+  .folder-popup-title,
+  .grid-item,
+  .list-item,
+  .merge-target > :first-child {
+    transition: none;
   }
 }
 </style>

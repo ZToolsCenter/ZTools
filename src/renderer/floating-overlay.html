@@ -4,11 +4,23 @@
     <meta charset="UTF-8" />
     <title>ZTools 浮层</title>
     <style>
-      html,
-      body {
-        margin: 0;
-        padding: 0;
-        overflow: hidden;
+      @layer theme, base, components, utilities;
+
+      @layer base {
+        html,
+        body {
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+        }
+
+        html.light {
+          color-scheme: light;
+        }
+
+        html.dark {
+          color-scheme: dark;
+        }
       }
 
       /* 保留透明文档根，让各模式在 body 或面板上绘制自己的底色。 */
@@ -26,14 +38,6 @@
       html[data-overlay-mode='popover'] #floating-overlay-app {
         border-radius: 0;
         overflow: hidden;
-      }
-
-      html.light {
-        color-scheme: light;
-      }
-
-      html.dark {
-        color-scheme: dark;
       }
 
       html[data-overlay-mode='menu'],

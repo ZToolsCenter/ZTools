@@ -125,7 +125,7 @@ test('设置页滚动鼠标滚轮时，主进程统一自动关闭已展开的 Z
     // 等待「已安装插件」正文和顶栏子输入框同步并完成聚焦后再点击「更多」。
     await expect
       .poll(() => executeInSettings(electronApp!, 'document.body.innerText'))
-      .toContain('管理本机插件')
+      .toContain('管理已安装插件与版本更新')
     await expect(page.getByText('搜索已安装插件...')).toBeVisible()
     await expect
       .poll(() =>

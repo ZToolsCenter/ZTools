@@ -117,32 +117,3 @@ const emit = defineEmits<{ (e: 'back'): void }>()
   }
 }
 </style>
-
-<style>
-/* 同步移动两页，列表从左侧进出，编辑器从右侧进出。 */
-.command-editor-slide-enter-active,
-.command-editor-slide-leave-active {
-  transition: transform 200ms ease;
-}
-
-.command-editor-slide-leave-active {
-  pointer-events: none;
-}
-
-.command-editor-slide-enter-from,
-.command-editor-slide-leave-to {
-  transform: translateX(100%);
-}
-
-.scrollable-content.command-editor-slide-enter-from,
-.scrollable-content.command-editor-slide-leave-to {
-  transform: translateX(-100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .command-editor-slide-enter-active,
-  .command-editor-slide-leave-active {
-    transition: none;
-  }
-}
-</style>

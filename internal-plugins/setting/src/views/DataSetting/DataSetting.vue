@@ -139,15 +139,9 @@ const docKeys = ref<DocItem[]>([])
 const selectedDocKey = ref('')
 const currentDocContent = ref<any>(null)
 const currentDocType = ref<'document' | 'attachment'>('document')
-const docListAnimation = ref('slide') // 二级页面的动画名称，完全手动控制
 let removeAccountStorageListener: (() => void) | undefined
 let removeDownloadProgressListener: (() => void) | undefined
 let loadRequestId = 0
-
-// 二级页面的动画类
-const docListAnimationClass = computed(() => {
-  return `detail-animate-${docListAnimation.value}`
-})
 
 const currentPluginDetailTitle = computed(() => {
   if (!currentPluginData.value) return '文档列表'
@@ -285,7 +279,6 @@ async function handleAccountStorageChanged(): Promise<void> {
 // 查看插件文档
 async function viewPluginDocs(pluginData: PluginData): Promise<void> {
   currentPluginData.value = pluginData
-  docListAnimation.value = 'slide' // 从一级进入二级，用 slide（从右进入）
   currentLevel.value = 'docList'
 
   try {
@@ -357,7 +350,6 @@ async function viewDocContent(key: string): Promise<void> {
   if (!currentPluginData.value) return
 
   selectedDocKey.value = key
-  docListAnimation.value = 'slide-reverse' // 进入三级，二级要向左离开
   currentLevel.value = 'docDetail'
 
   try {
@@ -376,7 +368,6 @@ async function viewDocContent(key: string): Promise<void> {
 
 // 关闭文档列表弹窗
 function closeDocListModal(): void {
-  docListAnimation.value = 'slide' // 返回一级，用 slide（向右离开）
   currentLevel.value = 'main'
   currentPluginData.value = null
   docKeys.value = []
@@ -385,7 +376,6 @@ function closeDocListModal(): void {
 
 // 关闭文档详情弹窗
 function closeDocDetailModal(): void {
-  docListAnimation.value = 'slide-reverse' // 从三级返回二级，二级从左进入
   currentLevel.value = 'docList'
   selectedDocKey.value = ''
   currentDocContent.value = null
@@ -479,6 +469,7 @@ onUnmounted(() => {
         title="数据管理"
         description="管理插件存储的文档与附件"
         class="absolute inset-0"
+        :inert="currentLevel !== 'main'"
       >
         <div
           v-if="!isLoaded"
@@ -581,76 +572,90 @@ onUnmounted(() => {
       </ZPageShell>
     </Transition>
 
-    <!-- 二级页面：文档列表 -->
-    <DetailPanel
-      v-show="currentLevel === 'docList'"
-      :title="currentPluginDetailTitle"
-      :subtitle="`共 ${docKeys.length} 项记录`"
-      :class="docListAnimationClass"
-      @back="closeDocListModal"
-    >
-      <template v-if="currentPluginData?.pluginName !== 'ZTOOLS'" #header-right>
-        <ZButton variant="danger" size="xs" @click="handleClearData">
-          <ZIcon name="trash" :size="13" />
-          <span>清空所有数据</span>
-        </ZButton>
-      </template>
-
-      <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-3.5">
-        <ZEmpty
-          v-if="docKeys.length === 0"
-          :icon="FileText"
-          title="暂无文档"
-          framed
-          class="min-h-[260px] flex-1"
-        />
-
-        <div v-else class="flex flex-col gap-1.5">
-          <ZCard
-            v-for="docItem in docKeys"
-            :key="docItem.key"
-            padding="none"
-            clickable
-            class="flex items-center gap-2 px-3.5 py-2.5"
-            :class="
-              selectedDocKey === docItem.key &&
-              'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
-            "
-            @click="viewDocContent(docItem.key)"
+    <!-- 二级页面：文档列表（外层负责一级↔二级推拉，内层负责二级↔三级同帧推拉并保留文档列表滚动位置） -->
+    <Transition name="slide">
+      <div
+        v-if="currentLevel !== 'main'"
+        class="absolute inset-0 z-10"
+        :inert="currentLevel !== 'docList'"
+      >
+        <Transition name="list-slide">
+          <DetailPanel
+            v-show="currentLevel === 'docList'"
+            :title="currentPluginDetailTitle"
+            :subtitle="`共 ${docKeys.length} 项记录`"
+            @back="closeDocListModal"
           >
-            <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--z-fg)]">
-              {{ docItem.key }}
-            </span>
-            <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
-              {{ docItem.type === 'document' ? '文档' : '附件' }}
-            </ZBadge>
-            <ZTooltip content="导出文档" side="top">
-              <ZButton
-                variant="icon"
-                class="hover:enabled:text-[var(--z-accent)]"
-                aria-label="导出文档"
-                @click.stop="exportDocContent(docItem)"
-              >
-                <ZIcon name="download" :size="15" />
+            <template v-if="currentPluginData?.pluginName !== 'ZTOOLS'" #header-right>
+              <ZButton variant="danger" size="xs" @click="handleClearData">
+                <ZIcon name="trash" :size="13" />
+                <span>清空所有数据</span>
               </ZButton>
-            </ZTooltip>
-            <ZTooltip content="删除文档" side="top">
-              <ZButton
-                variant="danger-icon"
-                aria-label="删除文档"
-                @click.stop="deleteDocContent(docItem)"
-              >
-                <ZIcon name="trash" :size="15" />
-              </ZButton>
-            </ZTooltip>
-          </ZCard>
-        </div>
+            </template>
+
+            <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-3.5">
+              <ZEmpty
+                v-if="docKeys.length === 0"
+                :icon="FileText"
+                title="暂无文档"
+                framed
+                class="min-h-[260px] flex-1"
+              />
+
+              <div v-else class="flex flex-col gap-1.5">
+                <ZCard
+                  v-for="docItem in docKeys"
+                  :key="docItem.key"
+                  padding="none"
+                  clickable
+                  class="flex items-center gap-2 px-3.5 py-2.5"
+                  :class="
+                    selectedDocKey === docItem.key &&
+                    'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
+                  "
+                  @click="viewDocContent(docItem.key)"
+                >
+                  <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--z-fg)]">
+                    {{ docItem.key }}
+                  </span>
+                  <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
+                    {{ docItem.type === 'document' ? '文档' : '附件' }}
+                  </ZBadge>
+                  <ZTooltip content="导出文档" side="top">
+                    <ZButton
+                      variant="icon"
+                      class="hover:enabled:text-[var(--z-accent)]"
+                      aria-label="导出文档"
+                      @click.stop="exportDocContent(docItem)"
+                    >
+                      <ZIcon name="download" :size="15" />
+                    </ZButton>
+                  </ZTooltip>
+                  <ZTooltip content="删除文档" side="top">
+                    <ZButton
+                      variant="danger-icon"
+                      aria-label="删除文档"
+                      @click.stop="deleteDocContent(docItem)"
+                    >
+                      <ZIcon name="trash" :size="15" />
+                    </ZButton>
+                  </ZTooltip>
+                </ZCard>
+              </div>
+            </div>
+          </DetailPanel>
+        </Transition>
       </div>
-    </DetailPanel>
+    </Transition>
 
     <!-- 三级页面：文档详情 -->
     <Transition name="slide">
-      <DetailPanel v-if="currentLevel === 'docDetail'" title="文档详情" @back="closeDocDetailModal">
+      <DetailPanel
+        v-if="currentLevel === 'docDetail'"
+        title="文档详情"
+        class="z-20"
+        @back="closeDocDetailModal"
+      >
         <div class="mx-auto flex w-full max-w-[840px] flex-col gap-4 px-5 py-3.5">
           <ZSettingGroup title="文档元信息">
             <ZSettingRow label="文档标识 (Key)">
@@ -675,43 +680,3 @@ onUnmounted(() => {
     </Transition>
   </div>
 </template>
-
-<style scoped>
-.detail-animate-slide {
-  animation: slideInFromRight 0.2s ease-out;
-}
-
-.detail-animate-slide-reverse {
-  animation: slideInFromLeft 0.2s ease-out;
-}
-
-@keyframes slideInFromRight {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@keyframes slideInFromLeft {
-  from {
-    transform: translateX(-100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .detail-animate-slide,
-  .detail-animate-slide-reverse {
-    transition: none;
-    animation: none;
-  }
-}
-</style>

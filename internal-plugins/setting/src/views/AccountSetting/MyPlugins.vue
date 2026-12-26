@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ZAdaptiveIcon, ZBadge, ZButton, ZCard, ZCheckbox, ZEmpty, ZIcon, ZTooltip } from '@ui'
-import { Loader2, Package } from 'lucide-vue-next'
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZCheckbox,
+  ZEmpty,
+  ZIcon,
+  ZSpinner,
+  ZTooltip
+} from '@ui'
+import { Package } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { DetailPanel, useToast } from '@/components'
 import type { MarketInstallRecord } from '@shared/marketInstallHistory'
@@ -286,7 +296,7 @@ onUnmounted(() => {
         v-if="loading"
         class="flex min-h-[280px] flex-1 flex-col items-center justify-center gap-3 py-12 text-[var(--z-fg-secondary)]"
       >
-        <Loader2 class="size-5 animate-spin text-[var(--z-accent)]" />
+        <ZSpinner size="md" />
         <p class="m-0">正在读取安装记录…</p>
       </div>
 
@@ -392,7 +402,7 @@ onUnmounted(() => {
             <ZButton
               variant="ghost"
               type="button"
-              class="history-detail group !h-auto min-w-0 flex-1 !justify-start gap-3 self-stretch !rounded-[6px] !border-0 !bg-transparent !px-1 !py-0.5 text-left font-normal !whitespace-normal text-inherit hover:!bg-transparent focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+              class="history-detail group !h-auto min-w-0 flex-1 !justify-start gap-3 self-stretch !rounded-[6px] !border-0 !bg-transparent !px-1 !py-0.5 text-left font-normal !whitespace-normal text-inherit hover:!bg-transparent focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
               :disabled="!row.market"
               :aria-label="'查看' + row.title + '的市场详情'"
               @click="openMarketDetail(row)"

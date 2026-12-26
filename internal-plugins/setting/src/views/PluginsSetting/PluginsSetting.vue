@@ -888,6 +888,7 @@ async function handleInstallFromNpm(data: {
         title="已安装插件"
         description="管理已安装插件与版本更新"
         class="scrollable-content absolute inset-0"
+        :inert="isDetailVisible"
       >
         <template #actions>
           <ZButton size="sm" :disabled="isImporting" @click="importPlugin">

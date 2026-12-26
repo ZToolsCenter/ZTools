@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { ZBackButton } from '@ui'
 import { useEscapeHandler } from '@/composables'
 
@@ -20,13 +21,22 @@ const emit = defineEmits<{
   (e: 'back'): void
 }>()
 
+const panelRef = ref<HTMLElement | null>(null)
+
 /**
- * 返回详情面板的上一级，并消费当前 ESC 事件。
+ * 返回详情面板的上一级，并消费当前 ESC 事件；面板被隐藏或标记 inert 时放行。
  *
  * @param _event 当前键盘事件。
- * @returns 已消费 ESC 事件。
+ * @returns 已消费 ESC 事件时返回 true，未激活时返回 false。
  */
 function handleEscape(_event: KeyboardEvent): boolean {
+  // 多级推拉导航使用 v-show 或 inert 保留上级面板滚动位置时，隐藏态不得拦截下层或全局 ESC。
+  if (
+    panelRef.value &&
+    (panelRef.value.getClientRects().length === 0 || Boolean(panelRef.value.closest('[inert]')))
+  ) {
+    return false
+  }
   emit('back')
   return true
 }
@@ -35,8 +45,8 @@ function handleEscape(_event: KeyboardEvent): boolean {
 useEscapeHandler(handleEscape, { priority: 50 })
 </script>
 <template>
-  <!-- 覆盖内容区的详情面板（无遮罩） -->
-  <div class="detail-panel">
+  <!-- 覆盖内容区的详情面板：保持透明 --z-canvas 透出宿主毛玻璃材质，配合 global.css 同帧推拉过渡避免底层文字重影 -->
+  <div ref="panelRef" class="detail-panel">
     <div class="detail-topbar">
       <ZBackButton size="sm" :appear-delay="backAppearDelay" @click="emit('back')" />
       <slot name="header-prefix" />
@@ -57,78 +67,8 @@ useEscapeHandler(handleEscape, { priority: 50 })
   </div>
 </template>
 
-<style>
-/* 全局过渡动画类（供 Transition 组件使用） */
-
-/* slide: 从右进入，向右离开（用于一级↔二级） */
-.slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.slide-leave-active {
-  transition:
-    transform 0.18s ease-in,
-    opacity 0s;
-}
-
-.slide-enter-from {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-.slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.slide-leave-to {
-  transform: translateX(100%);
-  opacity: 1;
-}
-
-/* slide-reverse: 从左进入，向左离开（用于二级↔三级） */
-.slide-reverse-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.slide-reverse-leave-active {
-  transition:
-    transform 0.18s ease-in,
-    opacity 0s;
-}
-
-.slide-reverse-enter-from {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.slide-reverse-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.slide-reverse-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.slide-reverse-leave-to {
-  transform: translateX(-100%);
-  opacity: 1;
-}
-</style>
-
 <style scoped>
-/* 覆盖内容区的详情面板 */
+/* 覆盖内容区的详情面板（水平推拉过渡统一由 global.css 管理） */
 .detail-panel {
   position: absolute;
   inset: 0;

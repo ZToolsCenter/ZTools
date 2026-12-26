@@ -184,7 +184,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       width: '36px',
       height: '36px',
       iconWidth: '18',
-      paths: ['M12 19V5', 'M5 12L12 5L19 12', 'M5 21H19']
+      paths: ['M12 16V8.5M12 8.5L8.75 11.75M12 8.5L15.25 11.75']
     })
     await captureSettingsScreenshot(electronApp, testInfo.outputPath('plugin-update-buttons.png'))
 
