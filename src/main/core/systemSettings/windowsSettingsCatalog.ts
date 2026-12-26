@@ -66,6 +66,24 @@ export function mergeWindowsIndexes(indexes: WindowsSettingsIndexEntry[][]): {
   return { rows: Array.from(entries.values()), pages }
 }
 
+const GENERIC_SYSTEM_HOST_FILES = new Set(['control.exe', 'rundll32.exe', 'mmc.exe', 'shell32.dll'])
+
+/**
+ * 为可执行进程类设置项解析适合展示的系统图标来源，避免通用宿主程序回退成默认白齿轮或杂乱 DLL 图标。
+ *
+ * @param target 已校验的进程执行目标。
+ * @returns 用于图标协议的资源路径或控制面板默认图标标识。
+ */
+function resolveProcessIconSource(
+  target: Extract<WindowsSettingTarget, { kind: 'process' }>
+): string {
+  // 优先取末位专用模块（如 .cpl / .msc / 独立 .exe），通用宿主或 shell32 回落至控制面板图标。
+  const leaf = target.requires.at(-1)!
+  return GENERIC_SYSTEM_HOST_FILES.has(path.basename(leaf).toLowerCase())
+    ? WINDOWS_CONTROL_PANEL_ICON
+    : leaf
+}
+
 /**
  * 给本机静态入口补充可按需加载的系统资源，保持持久化身份。
  * @param root Windows 系统目录。
@@ -78,10 +96,57 @@ function staticCatalog(root: string): SystemSetting[] {
     const source = setting.uri.startsWith('ms-settings:')
       ? WINDOWS_SETTINGS_APP_ICON
       : target?.kind === 'process'
-        ? target.requires.at(-1)
+        ? resolveProcessIconSource(target)
         : undefined
     return source ? { ...setting, icon: windowsSettingIconUrl(source) } : { ...setting }
   })
+}
+
+/**
+ * 判断动态设置名称是否属于已有静态设置页的「X设置 / X 设置」同义总入口。
+ *
+ * @param dynamicName 动态索引条目的本地化名称。
+ * @param staticName 已有静态条目的显示名称。
+ * @returns 当动态名称为静态名称的「设置」后缀变体时返回 true。
+ */
+function isSettingSuffixAlias(dynamicName: string, staticName: string): boolean {
+  const normalizedDynamic = dynamicName.trim().toLowerCase()
+  const normalizedStatic = staticName.trim().toLowerCase()
+  return (
+    normalizedDynamic === `${normalizedStatic}设置` ||
+    normalizedDynamic === `${normalizedStatic} 设置`
+  )
+}
+
+/**
+ * 将重合动态条目的名称、关键词和系统图标吸收到既有设置项中，避免列表出现重复项且不丢失搜索召回。
+ *
+ * @param existing 已发布的既有设置项。
+ * @param aliasName 重合动态条目的本地化显示名。
+ * @param extraKeywords 重合动态条目的搜索关键词。
+ * @param rowIcon 动态索引携带的图标来源（可选）。
+ * @returns 无返回值。
+ */
+function mergeDuplicateIntoSetting(
+  existing: SystemSetting,
+  aliasName: string,
+  extraKeywords: string[],
+  rowIcon: string
+): void {
+  // 合并别名与关键词并去重，避免把条目自身标题重复写入 keywords。
+  const normalizedOwnName = existing.name.trim().toLowerCase()
+  const mergedKeywords = new Set(existing.keywords ?? [])
+  if (aliasName && aliasName.trim().toLowerCase() !== normalizedOwnName) {
+    mergedKeywords.add(aliasName.trim())
+  }
+  for (const keyword of extraKeywords) {
+    if (keyword.trim().toLowerCase() !== normalizedOwnName) {
+      mergedKeywords.add(keyword)
+    }
+  }
+  existing.keywords = Array.from(mergedKeywords)
+  // 动态索引提供了精确系统模块图标时优先覆盖静态回退图标。
+  if (rowIcon) existing.icon = windowsSettingIconUrl(rowIcon)
 }
 
 /**
@@ -103,6 +168,9 @@ export async function buildWindowsSettingsCatalog(
   const settings = staticCatalog(root)
   const targets = new Map<string, WindowsSettingTarget>()
   const seen = new Map<string, SystemSetting>()
+  const staticByName = new Map<string, SystemSetting>()
+  const staticByProcessTarget = new Map<string, SystemSetting>()
+  const staticByUri = new Map<string, SystemSetting[]>()
   const features = new Map<string, { uri: string; target: WindowsSettingTarget }>()
   const available = new Map<string, Promise<boolean>>()
   const categories = new Map(settings.map((item) => [item.uri.toLowerCase(), item.category]))
@@ -125,12 +193,23 @@ export async function buildWindowsSettingsCatalog(
     return feature.target
   }
 
-  // 将相同名称、相同目标的本机条目合并到已有入口，保持原来的固定和历史记录。
+  // 索引所有静态条目，支撑按名称、精确进程目标与同 URI「X设置」变体的四层去重，同时维持历史固定身份。
   for (const setting of settings) {
+    const normalizedName = setting.name.trim().toLowerCase()
+    if (!staticByName.has(normalizedName)) staticByName.set(normalizedName, setting)
     const target = resolveWindowsSettingTarget(setting.uri, root)
     if (!target) continue
     bindFeature(setting, target)
     seen.set(settingKey(setting.name, target), setting)
+    if (target.kind === 'process') {
+      const targetKey = settingKey('', target)
+      if (!staticByProcessTarget.has(targetKey)) staticByProcessTarget.set(targetKey, setting)
+    } else if (/^ms-settings:/i.test(target.uri)) {
+      const normalizedUri = target.uri.toLowerCase()
+      const list = staticByUri.get(normalizedUri) ?? []
+      list.push(setting)
+      staticByUri.set(normalizedUri, list)
+    }
   }
   for (const row of rows) {
     if (
@@ -175,17 +254,20 @@ export async function buildWindowsSettingsCatalog(
       row.icon ||
       (modern
         ? WINDOWS_SETTINGS_APP_ICON
-        : target.kind === 'process' &&
-            !['control.exe', 'rundll32.exe', 'mmc.exe'].includes(
-              path.basename(target.requires.at(-1)!).toLowerCase()
-            )
-          ? target.requires.at(-1)!
+        : target.kind === 'process'
+          ? resolveProcessIconSource(target)
           : WINDOWS_CONTROL_PANEL_ICON)
     const key = settingKey(name, target)
-    const existing = seen.get(key)
+    // 依次匹配：同名称+同目标、同名静态项（优先保留更精确子页 URI）、同进程静态工具、同 URI「X设置」总入口。
+    const existing =
+      seen.get(key) ??
+      staticByName.get(name.toLowerCase()) ??
+      (target.kind === 'process' ? staticByProcessTarget.get(settingKey('', target)) : undefined) ??
+      (modern
+        ? staticByUri.get(uri)?.find((item) => isSettingSuffixAlias(name, item.name))
+        : undefined)
     if (existing) {
-      existing.keywords = Array.from(new Set([...(existing.keywords ?? []), ...keywords]))
-      if (row.icon) existing.icon = windowsSettingIconUrl(row.icon)
+      mergeDuplicateIntoSetting(existing, name, keywords, row.icon)
       continue
     }
 

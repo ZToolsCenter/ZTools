@@ -7,21 +7,17 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   ...MS_SETTINGS_URIS,
 
   // === 控制面板和系统工具（非 ms-settings）===
-  // 控制面板（16项）
+  // 控制面板
   {
     name: '编辑用户环境变量',
-    uri: 'rundll32 sysdm.cpl,EditEnvironmentVariables',
+    uri: 'rundll32.exe sysdm.cpl,EditEnvironmentVariables',
     category: '系统'
   },
   {
     name: '编辑系统环境变量',
     uri: 'SystemPropertiesAdvanced.exe',
-    category: '系统'
-  },
-  {
-    name: '系统属性',
-    uri: 'SystemPropertiesAdvanced.exe',
-    category: '系统'
+    category: '系统',
+    keywords: ['系统属性', '高级系统设置']
   },
   {
     name: '计算机名',
@@ -77,11 +73,6 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
       'userpasswords2',
       'automatic sign-in'
     ]
-  },
-  {
-    name: '日期和时间',
-    uri: 'timedate.cpl',
-    category: '时间'
   },
 
   // 管理工具（12项）
@@ -285,7 +276,7 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   },
   {
     name: '打开运行',
-    uri: 'rundll32 shell32.dll,#61',
+    uri: 'rundll32.exe shell32.dll,#61',
     category: '系统'
   },
   {
