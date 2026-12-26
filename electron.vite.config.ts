@@ -56,7 +56,9 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          'internal-api-request': resolve(__dirname, 'src/preload/internal-api-request.ts'),
           'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts'),
+          toast: resolve(__dirname, 'src/preload/toast.ts'),
           'wechat-payment': resolve(__dirname, 'src/preload/wechat-payment.ts')
         }
       }

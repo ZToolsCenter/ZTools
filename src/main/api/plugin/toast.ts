@@ -6,6 +6,7 @@ import {
 } from '../../../shared/theme'
 import databaseAPI from '../shared/database'
 import type { PluginManager } from '../../managers/pluginManager'
+import { getPreloadPath } from '../../utils/appBundlePath'
 
 interface ToastOptions {
   message: string
@@ -100,6 +101,7 @@ class ToastManager {
    * 创建或获取容器窗口。
    *
    * @returns 可用的透明全屏 Toast 容器窗口。
+   * @throws Electron 无法创建窗口时抛出异常。
    */
   private getContainerWindow(): BrowserWindow {
     this.ensureThemeListener()
@@ -128,10 +130,17 @@ class ToastManager {
       focusable: false,
       show: false,
       webPreferences: {
-        nodeIntegration: true,
-        contextIsolation: false
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        preload: getPreloadPath('toast.js')
       }
     })
+
+    // 容器只加载主进程生成的页面，始终阻止页面发起导航或打开新窗口。
+    const contents = this.containerWindow.webContents
+    contents.on('will-navigate', (event) => event.preventDefault())
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
     // 设置窗口忽略鼠标事件
     this.containerWindow.setIgnoreMouseEvents(true)
@@ -260,12 +269,14 @@ class ToastManager {
 
     return `
       <!DOCTYPE html>
-      <html lang="zh-CN" data-theme="${initialThemeMode}" style="--toast-accent: ${initialTheme.accent};">
+      <html lang="zh-CN" data-theme="${initialThemeMode}">
       <head>
         <meta charset="UTF-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
         <style>
           :root {
             color-scheme: light;
+            --toast-accent: ${initialTheme.accent};
             --toast-bg: rgba(255, 255, 255, 0.98);
             --toast-fg: #333333;
             --toast-border: rgba(0, 0, 0, 0.08);
@@ -460,144 +471,6 @@ class ToastManager {
       <body>
         <div id="top-container" class="toast-container top"></div>
         <div id="bottom-container" class="toast-container bottom"></div>
-
-        <script>
-          const { ipcRenderer } = require('electron');
-
-          // 应用主进程同步的最新明暗模式与用户主题色
-          function applyTheme(theme) {
-            if (!theme) return;
-            document.documentElement.dataset.theme = theme.isDark ? 'dark' : 'light';
-            if (typeof theme.accent === 'string' && theme.accent) {
-              document.documentElement.style.setProperty('--toast-accent', theme.accent);
-            }
-          }
-
-          ipcRenderer.on('sync-toast-theme', (_event, theme) => {
-            applyTheme(theme);
-          });
-
-          // 生成与 ZToaster 对齐的 20px 圆形语义图标徽章
-          function getIconHTML(type) {
-            if (type === 'success') {
-              return \`
-                <span class="toast-icon success" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10"/>
-                    <path d="m9 12 2 2 4-4"/>
-                  </svg>
-                </span>
-              \`;
-            } else if (type === 'warning') {
-              return \`
-                <span class="toast-icon warning" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
-                    <path d="M12 9v4"/>
-                    <path d="M12 17h.01"/>
-                  </svg>
-                </span>
-              \`;
-            } else if (type === 'error') {
-              return \`
-                <span class="toast-icon error" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="10"/>
-                    <line x1="12" x2="12" y1="8" y2="12"/>
-                    <line x1="12" x2="12.01" y1="16" y2="16"/>
-                  </svg>
-                </span>
-              \`;
-            }
-            return \`
-              <span class="toast-icon info" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10"/>
-                  <path d="M12 16v-4"/>
-                  <path d="M12 8h.01"/>
-                </svg>
-              </span>
-            \`;
-          }
-
-          // 转义 HTML
-          function escapeHTML(text) {
-            return String(text)
-              .replace(/&/g, '&amp;')
-              .replace(/</g, '&lt;')
-              .replace(/>/g, '&gt;')
-              .replace(/"/g, '&quot;')
-              .replace(/'/g, '&#039;');
-          }
-
-          // 更新 toast 列表（增量更新）
-          ipcRenderer.on('update-toasts', (_event, toasts) => {
-            const topContainer = document.getElementById('top-container');
-            const bottomContainer = document.getElementById('bottom-container');
-
-            // 获取当前所有 toast ID
-            const currentIds = new Set(
-              Array.from(document.querySelectorAll('.toast-item')).map(el => el.id)
-            );
-            const newIds = new Set(toasts.map(t => t.id));
-
-            // 1. 移除不存在的 toast（添加移除动画）
-            currentIds.forEach(id => {
-              if (!newIds.has(id)) {
-                const el = document.getElementById(id);
-                if (el) {
-                  el.classList.add('removing');
-                  setTimeout(() => el.remove(), 320);
-                }
-              }
-            });
-
-            // 2. 添加新的 toast
-            toasts.forEach(toast => {
-              if (!currentIds.has(toast.id)) {
-                const toastEl = document.createElement('div');
-                const normalizedType = toast.type || 'info';
-                toastEl.className = \`toast-item \${normalizedType}\`;
-                toastEl.id = toast.id;
-
-                toastEl.innerHTML = \`
-                  \${getIconHTML(normalizedType)}
-                  <div class="toast-message">\${escapeHTML(toast.message)}</div>
-                \`;
-
-                if (toast.position === 'top') {
-                  topContainer.appendChild(toastEl);
-                } else {
-                  bottomContainer.appendChild(toastEl);
-                }
-              }
-            });
-
-            // 3. 确保顺序正确（不改变已存在的元素）
-            const topToasts = toasts.filter(t => t.position === 'top');
-            const bottomToasts = toasts.filter(t => t.position === 'bottom');
-
-            topToasts.forEach((toast, index) => {
-              const el = document.getElementById(toast.id);
-              if (el && el.parentElement === topContainer) {
-                const currentIndex = Array.from(topContainer.children).indexOf(el);
-                if (currentIndex !== index) {
-                  topContainer.insertBefore(el, topContainer.children[index] || null);
-                }
-              }
-            });
-
-            bottomToasts.forEach((toast, index) => {
-              const el = document.getElementById(toast.id);
-              if (el && el.parentElement === bottomContainer) {
-                const currentIndex = Array.from(bottomContainer.children).indexOf(el);
-                if (currentIndex !== index) {
-                  bottomContainer.insertBefore(el, bottomContainer.children[index] || null);
-                }
-              }
-            });
-          });
-        </script>
       </body>
       </html>
     `

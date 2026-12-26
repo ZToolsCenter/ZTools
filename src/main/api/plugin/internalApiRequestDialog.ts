@@ -1,5 +1,6 @@
-import { ipcMain, nativeTheme, type BrowserWindow, type WebContents } from 'electron'
+import { nativeTheme, type BrowserWindow, type WebContents } from 'electron'
 import windowManager from '../../managers/windowManager.js'
+import { getPreloadPath } from '../../utils/appBundlePath'
 import { getPluginHostWindow } from './pluginHostWindow'
 import {
   createPluginRequestWindow,
@@ -7,7 +8,7 @@ import {
   renderPluginRequestDialog
 } from './pluginRequestDialog'
 
-/** 弹窗动作通道：弹窗页面将用户选择发回主进程（仅接受弹窗自身 webContents 的消息） */
+/** 弹窗动作通道，仅接受该弹窗主文档中 preload 的回传。 */
 const DIALOG_RESOLVE_CHANNEL = 'internal-api-request-dialog:resolve'
 
 /** 单条待展示的申请内容 */
@@ -50,8 +51,8 @@ class InternalApiRequestDialogManager {
   } | null = null
 
   /**
-   * 初始化弹窗管理器并注册弹窗回传通道。
-   * @param handlers 权限模块注入的回调：判断申请是否仍待审、批准与拒绝动作
+   * 初始化弹窗管理器的权限回调。
+   * @param handlers 权限模块注入的待审检查及批准、拒绝、关闭回调
    * @returns 无返回值
    */
   public init(handlers: {
@@ -61,12 +62,6 @@ class InternalApiRequestDialogManager {
     onDismiss: (pluginName: string) => void
   }): void {
     this.handlers = handlers
-
-    // 弹窗页面动作回传：严格校验 sender 是当前弹窗，防止其他 webContents 伪造。
-    ipcMain.on(DIALOG_RESOLVE_CHANNEL, (event, payload: InternalApiRequestDialogAction) => {
-      if (!this.dialogWindow || event.sender.id !== this.dialogWindow.webContents.id) return
-      void this.handleDialogAction(payload)
-    })
   }
 
   /**
@@ -205,12 +200,23 @@ class InternalApiRequestDialogManager {
       height: 420,
       modal: true,
       webPreferences: {
-        nodeIntegration: true,
-        contextIsolation: false
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        preload: getPreloadPath('internal-api-request.js')
       }
     })
 
     this.dialogWindow = window
+
+    // 只接收当前弹窗主文档的选择，并让监听随窗口销毁。
+    const contents = window.webContents
+    contents.ipc.on(DIALOG_RESOLVE_CHANNEL, (event, payload: InternalApiRequestDialogAction) => {
+      if (this.dialogWindow !== window || event.senderFrame !== contents.mainFrame) return
+      void this.handleDialogAction(payload)
+    })
+    contents.on('will-navigate', (event) => event.preventDefault())
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
     // 窗口被关闭（动作处理完成 / 稍后处理 / 系统 close）后推进队列展示下一条。
     window.on('closed', () => {
@@ -224,7 +230,7 @@ class InternalApiRequestDialogManager {
       }, 120)
     })
 
-    window.webContents.once('render-process-gone', () => {
+    contents.once('render-process-gone', () => {
       if (!window.isDestroyed()) window.destroy()
     })
     window.once('ready-to-show', () => {
@@ -277,7 +283,7 @@ class InternalApiRequestDialogManager {
   }
 
   /**
-   * 生成弹窗页面 HTML（含主题适配与用户动作回传脚本）。
+   * 生成包含主题样式、待审通道和操作按钮的弹窗 HTML。
    * @param item 待展示的申请条目
    * @param isDark 是否深色主题
    * @returns 完整 HTML 字符串
@@ -438,33 +444,6 @@ class InternalApiRequestDialogManager {
           <button type="button" class="btn btn-later" data-testid="popup-later">稍后处理</button>
           <button type="button" class="btn btn-reject" data-testid="popup-reject">拒绝</button>
           <button type="button" class="btn btn-approve" data-testid="popup-approve" disabled>批准所选</button>
-      `,
-        script: `
-          const { ipcRenderer } = require('electron')
-          const approveBtn = document.querySelector('[data-testid="popup-approve"]')
-          const checkboxes = () => Array.from(document.querySelectorAll('.api-chip input[type="checkbox"]'))
-
-          // 根据勾选状态更新批准按钮文案与可用性
-          function refreshApproveState() {
-            const checked = checkboxes().filter((box) => box.checked)
-            approveBtn.textContent = checked.length > 0 ? '批准所选（' + checked.length + '）' : '批准所选'
-            approveBtn.disabled = checked.length === 0
-          }
-          checkboxes().forEach((box) => box.addEventListener('change', refreshApproveState))
-          // 默认已勾选全部申请项，首次显示时也要同步按钮状态。
-          refreshApproveState()
-
-          approveBtn.addEventListener('click', () => {
-            const apis = checkboxes().filter((box) => box.checked).map((box) => box.value)
-            if (apis.length === 0) return
-            ipcRenderer.send('${DIALOG_RESOLVE_CHANNEL}', { action: 'approve', apis })
-          })
-          document.querySelector('[data-testid="popup-reject"]').addEventListener('click', () => {
-            ipcRenderer.send('${DIALOG_RESOLVE_CHANNEL}', { action: 'reject' })
-          })
-          document.querySelector('[data-testid="popup-later"]').addEventListener('click', () => {
-            ipcRenderer.send('${DIALOG_RESOLVE_CHANNEL}', { action: 'later' })
-          })
       `
       },
       isDark
