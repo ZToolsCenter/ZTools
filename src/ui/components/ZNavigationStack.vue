@@ -15,6 +15,40 @@ import { cn } from '../utils/cn'
 export type ZNavigationStackDepth = 0 | 1 | 2
 
 /**
+ * 面板开始离场时立即启用 inert 并释放内部焦点，阻止 200ms 滑出期间由 Enter/Space 误触旧按钮。
+ *
+ * @param el 正在执行离场过渡的面板根元素。
+ * @returns 无返回值。
+ */
+function markLeavingPanelInert(el: Element): void {
+  // 立即禁用离场子树的焦点与键盘激活能力。
+  const target = el as HTMLElement
+  target.inert = true
+
+  // 主动失焦仍停留在离场面板内的元素，避免 Esc 后紧接 Enter 触发已卸载面板动作。
+  if (
+    typeof document !== 'undefined' &&
+    document.activeElement instanceof HTMLElement &&
+    typeof target.contains === 'function' &&
+    target.contains(document.activeElement)
+  ) {
+    document.activeElement.blur()
+  }
+}
+
+/**
+ * 离场过渡被中断并恢复显示时，按目标激活态还原面板的 inert 标记。
+ *
+ * @param el 取消离场过渡的面板根元素。
+ * @param keepInert 取消后是否仍需维持 inert（例如三级栈中间层被更深层覆盖时）。
+ * @returns 无返回值。
+ */
+function restoreLeavingPanelInert(el: Element, keepInert = false): void {
+  // 按恢复后的实际层级决定是否重新开放交互。
+  ;(el as HTMLElement).inert = keepInert
+}
+
+/**
  * 共享 2/3 级子页面水平推拉导航容器原语（配套 tokens.css 中的 z-nav-prev / z-nav-next）。
  * 通过渲染函数直接将插槽原始 VNode 透传给 Vue Transition，避免模板 `<slot />` 产生的 Fragment 包裹吞掉子页面离场过渡。
  */
@@ -101,7 +135,9 @@ export default defineComponent({
             {
               name: 'z-nav-next',
               onBeforeEnter: () => emit('level1BeforeEnter'),
-              onAfterEnter: () => emit('level1AfterEnter')
+              onAfterEnter: () => emit('level1AfterEnter'),
+              onBeforeLeave: markLeavingPanelInert,
+              onLeaveCancelled: (el: Element) => restoreLeavingPanelInert(el, props.depth > 1)
             },
             {
               default: () =>
@@ -136,7 +172,9 @@ export default defineComponent({
             {
               name: 'z-nav-next',
               onBeforeEnter: () => emit('detailBeforeEnter'),
-              onAfterEnter: () => emit('detailAfterEnter')
+              onAfterEnter: () => emit('detailAfterEnter'),
+              onBeforeLeave: markLeavingPanelInert,
+              onLeaveCancelled: (el: Element) => restoreLeavingPanelInert(el)
             },
             {
               default: () => slots.detail?.()

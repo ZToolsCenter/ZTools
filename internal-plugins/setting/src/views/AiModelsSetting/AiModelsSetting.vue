@@ -181,6 +181,32 @@ function closeEditor(): void {
 }
 
 /**
+ * 供应商编辑面板开始离场时立即隔离键盘焦点，防止滑出期间 Enter/Space 误触旧按钮。
+ *
+ * @param el 正在执行离场过渡的编辑面板根元素。
+ * @returns 无返回值。
+ */
+function handleEditorBeforeLeave(el: Element): void {
+  // 立即标记为 inert 并清理内部残留焦点。
+  const target = el as HTMLElement
+  target.inert = true
+  if (document.activeElement instanceof HTMLElement && target.contains(document.activeElement)) {
+    document.activeElement.blur()
+  }
+}
+
+/**
+ * 编辑面板离场过渡被取消时恢复交互能力。
+ *
+ * @param el 取消离场过渡的编辑面板根元素。
+ * @returns 无返回值。
+ */
+function handleEditorLeaveCancelled(el: Element): void {
+  // 面板重新进入可见状态时解除 inert。
+  ;(el as HTMLElement).inert = false
+}
+
+/**
  * 新建或更新供应商，并在成功后刷新列表。
  * @param provider 供应商连接信息和已选模型
  * @returns 操作完成后结束的 Promise
@@ -729,7 +755,11 @@ defineExpose({
     />
 
     <Teleport :to="overlayTarget || 'body'" :disabled="!overlayTarget">
-      <Transition name="z-nav-next">
+      <Transition
+        name="z-nav-next"
+        @before-leave="handleEditorBeforeLeave"
+        @leave-cancelled="handleEditorLeaveCancelled"
+      >
         <AiProviderEditor
           v-if="showEditor"
           :editing-provider="editingProvider"

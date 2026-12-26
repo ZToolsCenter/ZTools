@@ -39,6 +39,18 @@ function handleColorSchemeChange(isDark: boolean): void {
 // 订阅明暗媒体查询变更，确保自定义主题色在亮暗切换时及时重算强调色与前景色，卸载时自动释放。
 watch(prefersDark, handleColorSchemeChange)
 
+/**
+ * 一级设置页路由离场时同步完成旧页卸载，避免 Vue 等待两帧导致新旧页面在文档流中共存。
+ *
+ * @param _el 正在离场的旧路由根元素。
+ * @param done 通知 Vue Transition 立即移除旧节点的回调。
+ * @returns 无返回值。
+ */
+function handleRouteLeave(_el: Element, done: () => void): void {
+  // 立即结束离场阶段，使新路由单独执行 100ms 仅入场微淡入。
+  done()
+}
+
 onMounted(() => {
   unmounted = false
   startNotificationPolling()
@@ -87,7 +99,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="setting-hone-content">
       <router-view v-slot="{ Component, route: currentRoute }">
-        <Transition name="z-route-fade">
+        <Transition name="z-route-fade" @leave="handleRouteLeave">
           <component :is="Component" :key="currentRoute.name" />
         </Transition>
       </router-view>

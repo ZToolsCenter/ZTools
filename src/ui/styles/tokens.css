@@ -140,17 +140,17 @@
   --z-info: #0369a1;
   --z-info-soft: #e0f2fe;
   --z-info-border: #7dd3fc;
-  --z-danger: #dc2626;
+  --z-danger: #b91c1c;
   --z-danger-solid: #cf2a2a;
   --z-danger-solid-hover: #b62020;
   --z-danger-solid-active: #991b1b;
   --z-warning: #b45309;
-  --z-warning-solid: #c96a08;
-  --z-warning-solid-hover: #ad5906;
-  --z-warning-solid-active: #8f4805;
+  --z-warning-solid: #b45309;
+  --z-warning-solid-hover: #9a4507;
+  --z-warning-solid-active: #7c3605;
   --z-success: #047857;
   --z-success-solid: #059669;
-  --z-purple: #8b5cf6;
+  --z-purple: #7c3aed;
   --z-purple-soft: #f3e8ff;
   --z-purple-border: #d8b4fe;
   --z-success-soft: #ecfdf5;
@@ -422,9 +422,9 @@ body {
     --z-danger-solid-hover: #d94146;
     --z-danger-solid-active: #b1292e;
     --z-warning: #fbbf24;
-    --z-warning-solid: #c87619;
-    --z-warning-solid-hover: #da8524;
-    --z-warning-solid-active: #b06512;
+    --z-warning-solid: #b45309;
+    --z-warning-solid-hover: #bd5a0a;
+    --z-warning-solid-active: #9a4507;
     --z-success: #34d399;
     --z-success-solid: #059669;
     --z-purple: #a78bfa;
@@ -704,9 +704,9 @@ body {
   --z-danger-solid-hover: #d94146;
   --z-danger-solid-active: #b1292e;
   --z-warning: #fbbf24;
-  --z-warning-solid: #c87619;
-  --z-warning-solid-hover: #da8524;
-  --z-warning-solid-active: #b06512;
+  --z-warning-solid: #b45309;
+  --z-warning-solid-hover: #bd5a0a;
+  --z-warning-solid-active: #9a4507;
   --z-success: #34d399;
   --z-success-solid: #059669;
   --z-purple: #a78bfa;
@@ -1366,10 +1366,9 @@ body {
 }
 
 @layer components {
-  /* 模态弹窗微透毛玻璃滤波层：仅作用于弹窗卡片本体，由 --z-dialog-backdrop-filter 随材质自动切换，实色模式退化为 none。 */
+  /* 模态弹窗微透毛玻璃滤波层：仅作用于弹窗卡片本体，由 --z-dialog-backdrop-filter 随材质自动切换，实色模式退化为 none。仅声明标准属性，避免 Lightning CSS 折叠掉标准 backdrop-filter。 */
   .z-dialog-glass {
     backdrop-filter: var(--z-dialog-backdrop-filter);
-    -webkit-backdrop-filter: var(--z-dialog-backdrop-filter);
   }
 
   .z-status-pulse {

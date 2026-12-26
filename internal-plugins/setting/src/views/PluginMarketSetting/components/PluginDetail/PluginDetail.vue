@@ -578,10 +578,6 @@ function highlightComment(commentId: number): void {
 </template>
 
 <style scoped>
-.tab-panel {
-  animation: z-fade-in 160ms ease-out;
-}
-
 .comment-like-icon {
   display: inline-block;
   width: 14px;
@@ -590,11 +586,5 @@ function highlightComment(commentId: number): void {
   flex-shrink: 0;
   mask: var(--comment-like-icon) center / contain no-repeat;
   -webkit-mask: var(--comment-like-icon) center / contain no-repeat;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tab-panel {
-    animation: none;
-  }
 }
 </style>

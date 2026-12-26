@@ -45,7 +45,7 @@ function handleEscape(_event: KeyboardEvent): boolean {
 useEscapeHandler(handleEscape, { priority: 50 })
 </script>
 <template>
-  <!-- 覆盖内容区的详情面板：保持透明 --z-canvas 透出宿主毛玻璃材质，配合 global.css 同帧推拉过渡避免底层文字重影 -->
+  <!-- 覆盖内容区的详情面板：保持透明 --z-canvas 透出宿主毛玻璃材质，配合 tokens.css / ZNavigationStack 同帧推拉过渡避免底层文字重影 -->
   <div ref="panelRef" class="detail-panel">
     <div class="detail-topbar">
       <ZBackButton
@@ -73,7 +73,7 @@ useEscapeHandler(handleEscape, { priority: 50 })
 </template>
 
 <style scoped>
-/* 覆盖内容区的详情面板（水平推拉过渡统一由 global.css 管理） */
+/* 覆盖内容区的详情面板（水平推拉过渡统一由 tokens.css 与 ZNavigationStack 管理） */
 .detail-panel {
   position: absolute;
   inset: 0;

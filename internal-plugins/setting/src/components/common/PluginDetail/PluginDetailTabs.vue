@@ -353,15 +353,3 @@ function openReadmeLink(event: MouseEvent): void {
     />
   </div>
 </template>
-
-<style scoped>
-.tab-panel {
-  animation: z-fade-in 160ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tab-panel {
-    animation: none;
-  }
-}
-</style>

@@ -85,8 +85,9 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeS
  * @returns 无返回值。
  */
 function openMarketDetail(row: HistoryRow): void {
-  // 历史快照可能仍存在，但下架或当前平台无市场条目时没有可跳转的详情。
-  if (row.market) jumpFunctionPluginMarketSetting({ type: 'detail', payload: row.market.name })
+  // 页面已卸载时忽略滞后的点击事件；下架或当前平台无市场条目时没有可跳转的详情。
+  if (disposed || !row.market) return
+  jumpFunctionPluginMarketSetting({ type: 'detail', payload: row.market.name })
 }
 
 /**
@@ -94,7 +95,7 @@ function openMarketDetail(row: HistoryRow): void {
  * @returns 合并及列表刷新完成后结束的 Promise。
  */
 async function mergeLocalPlugins(): Promise<void> {
-  if (busy.value || !account.loggedIn) return
+  if (disposed || busy.value || !account.loggedIn) return
   const owner = account.uid
   merging.value = true
   mergeNotice.value = undefined
@@ -128,7 +129,7 @@ async function mergeLocalPlugins(): Promise<void> {
  * @returns 删除和刷新完成后结束的 Promise。
  */
 async function deleteRecords(names: string[]): Promise<void> {
-  if (busy.value || !account.loggedIn) return
+  if (disposed || busy.value || !account.loggedIn) return
   const targets = removable.value.filter((row) => names.includes(row.name))
   if (!targets.length) return
   const owner = account.uid
@@ -245,7 +246,7 @@ async function load(): Promise<void> {
  * @returns 队列内各项处理完成后结束的 Promise。
  */
 async function install(names: string[]): Promise<void> {
-  if (busy.value) return
+  if (disposed || busy.value) return
   queueRunning.value = true
   // 防止先前发出的云端刷新用旧的本机路径替换正在处理的行。
   loadVersion++
