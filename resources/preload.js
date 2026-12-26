@@ -675,8 +675,29 @@ window.ztools = {
 
   // 剪贴板相关API
   clipboard: {
-    getHistory: async (page, pageSize, filter) =>
-      await electron.ipcRenderer.invoke('clipboard:get-history', page, pageSize, filter),
+    /**
+     * 分页读取历史，默认沿用三参数查询。
+     * @param {number} page 页码。
+     * @param {number} pageSize 每页条数。
+     * @param {string} [filter] 搜索关键词。
+     * @param {{projection?: 'full' | 'summary'}} [options] 返回内容的投影方式。
+     * @returns {Promise<object>} 当前页历史及分页信息。
+     */
+    getHistory: async (page, pageSize, filter, options) =>
+      await electron.ipcRenderer.invoke(
+        'clipboard:get-history',
+        page,
+        pageSize,
+        filter,
+        ...(options === undefined ? [] : [options])
+      ),
+    /**
+     * 获取历史图片的显示路径。
+     * @param {string} idOrPath 图片的历史 ID 或原图绝对路径。
+     * @returns {Promise<string | null>} 缩略图路径或 null。
+     */
+    getImageThumbnail: async (idOrPath) =>
+      await electron.ipcRenderer.invoke('clipboard:get-thumbnail', idOrPath),
     search: async (keyword) => await electron.ipcRenderer.invoke('clipboard:search', keyword),
     delete: async (id) => await electron.ipcRenderer.invoke('clipboard:delete', id),
     clear: async (type) => await electron.ipcRenderer.invoke('clipboard:clear', type),

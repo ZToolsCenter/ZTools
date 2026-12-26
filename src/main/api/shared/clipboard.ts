@@ -1,6 +1,9 @@
 import { ipcMain } from 'electron'
 import { WindowManager } from '../../core/native'
-import clipboardManager, { type ClipboardWriteContentData } from '../../managers/clipboardManager'
+import clipboardManager, {
+  type ClipboardHistoryOptions,
+  type ClipboardWriteContentData
+} from '../../managers/clipboardManager'
 import windowManager from '../../managers/windowManager'
 
 /**
@@ -20,15 +23,31 @@ export class ClipboardAPI {
     // 获取剪贴板历史
     ipcMain.handle(
       'clipboard:get-history',
-      async (_event, page: number, pageSize: number, filter?: string) => {
+      async (
+        _event,
+        page: number,
+        pageSize: number,
+        filter?: string,
+        options?: ClipboardHistoryOptions
+      ) => {
         try {
-          return await clipboardManager.getHistory(page, pageSize, filter)
+          return await clipboardManager.getHistory(page, pageSize, filter, options)
         } catch (error) {
           console.error('[Clipboard] 获取剪贴板历史失败:', error)
           return { items: [], total: 0, page, pageSize }
         }
       }
     )
+
+    // 按需生成指定历史图片的缩略图。
+    ipcMain.handle('clipboard:get-thumbnail', async (_event, idOrPath: string) => {
+      try {
+        return await clipboardManager.getImageThumbnail(idOrPath)
+      } catch (error) {
+        console.error('[Clipboard] 获取缩略图失败:', error)
+        return null
+      }
+    })
 
     // 搜索剪贴板
     ipcMain.handle('clipboard:search', async (_event, keyword: string) => {
