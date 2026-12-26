@@ -322,6 +322,22 @@ function isInternalPlugin(pluginName: string): boolean {
   return INTERNAL_PLUGIN_NAMES.includes(pluginName)
 }
 
+// 内置插件侧栏统一矢量图标映射（与系统应用、系统设置、本地启动保持一致的细线图标语法）
+const INTERNAL_PLUGIN_ICON_MAP: Record<string, string> = {
+  setting: 'sliders',
+  system: 'cpu'
+}
+
+/**
+ * 获取内置插件在侧栏中对应的 ZIcon 图标名称。
+ * @param pluginName 内置插件的唯一名称标识。
+ * @returns 匹配的 ZIcon 图标名称；未配置映射时返回 null 以回退到默认图标。
+ */
+function getInternalPluginIcon(pluginName: string): string | null {
+  // 仅对已映射的内置插件返回 ZIcon 名称，使激活态可随 --z-accent 着色。
+  return INTERNAL_PLUGIN_ICON_MAP[pluginName] ?? null
+}
+
 // 内置插件列表
 const internalPlugins = computed(() => {
   return plugins.value.filter((p) => isInternalPlugin(p.name) && pluginMatchesQuery(p))
@@ -854,8 +870,14 @@ onMounted(async () => {
             @click="selectSource(plugin)"
           >
             <template #leading>
+              <ZIcon
+                v-if="getInternalPluginIcon(plugin.name)"
+                :name="getInternalPluginIcon(plugin.name)!"
+                :size="16"
+                :stroke-width="1.85"
+              />
               <ZAdaptiveIcon
-                v-if="plugin.logo"
+                v-else-if="plugin.logo"
                 :src="plugin.logo"
                 class="size-[18px] shrink-0 rounded-[4px] object-contain"
                 draggable="false"
