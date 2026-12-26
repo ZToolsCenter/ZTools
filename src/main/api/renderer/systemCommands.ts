@@ -9,7 +9,10 @@ import windowManager from '../../managers/windowManager'
 import databaseAPI from '../shared/database'
 import * as terminalLauncher from '../../utils/terminalLauncher'
 import { ColorPicker } from '../../core/native/index.js'
+import { invalidateSystemTrashIconCache } from '../../core/iconProtocol'
+import { confirmAndEmptyTrash } from '../../core/trashService'
 import { getExplorerFolderPathFromWindow } from '../../utils/common'
+import pluginToastAPI from '../plugin/toast'
 
 interface SystemCommandContext {
   mainWindow: Electron.BrowserWindow | null
@@ -45,7 +48,11 @@ export function getWindowsExplorerPath(windowInfo: WindowsWindowInfo): string | 
 }
 
 /**
- * 执行系统内置指令
+ * 执行系统内置插件指令（含电源控制、回收站清理、截图、取色及文件管理器集成）。
+ * @param command 系统插件功能码（对应 `internal-plugins/system/public/plugin.json` 的 `code`）。
+ * @param ctx 主窗口、插件管理器与超级面板宿主上下文。
+ * @param param 可选的匹配参数或文件列表载荷。
+ * @returns 指令执行结果对象的 Promise。
  */
 export async function executeSystemCommand(
   command: string,
@@ -64,6 +71,10 @@ export async function executeSystemCommand(
 
     case 'clear-history':
       return handleClearHistory(ctx)
+
+    case 'empty-recycle-bin':
+    case 'empty-trash':
+      return handleEmptyTrash(ctx)
 
     case 'reboot':
       if (platform === 'darwin') {
@@ -204,6 +215,39 @@ function handleClearHistory(ctx: SystemCommandContext): any {
     console.error('[SystemCmd] 清除使用记录失败:', error)
     return { success: false, error: String(error) }
   }
+}
+
+/**
+ * 执行跨平台原生清空回收站 / 清倒废纸篓指令。
+ * @param ctx 系统指令执行上下文。
+ * @returns 指令执行结果 Promise。
+ */
+async function handleEmptyTrash(ctx: SystemCommandContext): Promise<{
+  success: boolean
+  cancelled?: boolean
+  alreadyEmpty?: boolean
+  error?: string
+}> {
+  console.log('[SystemCmd] 执行清空回收站 / 废纸篓')
+  const outcome = await confirmAndEmptyTrash({
+    parentWindow: ctx.hostWindow ?? ctx.mainWindow,
+    acquireBlurHideSuppression: () => windowManager.acquireBlurHideSuppression(),
+    onConfirmed: () => {
+      ctx.mainWindow?.webContents.send('app-launched')
+      ctx.mainWindow?.hide()
+    },
+    onEmptied: () => {
+      invalidateSystemTrashIconCache()
+    },
+    onNotify: (payload) => {
+      pluginToastAPI.showToast(payload)
+    }
+  })
+
+  if (outcome.cancelled) {
+    return { success: false, cancelled: true }
+  }
+  return outcome
 }
 
 async function handleTemplateSearch(

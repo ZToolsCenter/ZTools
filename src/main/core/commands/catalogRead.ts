@@ -4,6 +4,7 @@ import type {
   CommandCatalog,
   CommandHomeState
 } from '../../../shared/commandService'
+import { LEGACY_EMPTY_RECYCLE_BIN_URI } from '../trashConstants'
 import type { FeatureCatalog, FeatureCmd } from './catalog'
 
 export type CommandCatalogListing = Pick<CommandCatalog, 'canonical' | 'plugins'>
@@ -141,6 +142,10 @@ function getLookupIndex(catalog: FeatureCatalog): CatalogLookupIndex {
       ['feature-path', item.path, ...code]
     ]
     if (item.pluginName) identities.push(['plugin', item.pluginName, ...code])
+    // 兼容旧版 Windows 静态设置表持久化的「清空回收站」历史、固定项与超级面板记录。
+    if (item.pluginName === 'system' && item.featureCode === 'empty-recycle-bin') {
+      identities.push(['path', LEGACY_EMPTY_RECYCLE_BIN_URI])
+    }
     for (const identity of identities) {
       rememberFirst(home, identity, item)
       rememberFirst(home, [...identity, item.name], item)
@@ -170,6 +175,11 @@ function buildResolveIndex(catalog: FeatureCatalog): Map<string, FeatureCmd> {
     rememberFirst(index, ['feature-name', ...feature, item.name], item)
     rememberFirst(index, ['feature-rule', ...feature, ruleId], item)
     rememberFirst(index, ['feature', ...feature], item)
+    // 兼容旧版静态「清空回收站」URI 的执行解析。
+    if (item.pluginName === 'system' && item.featureCode === 'empty-recycle-bin') {
+      rememberFirst(index, ['feature-name', LEGACY_EMPTY_RECYCLE_BIN_URI, '', item.name], item)
+      rememberFirst(index, ['feature', LEGACY_EMPTY_RECYCLE_BIN_URI, ''], item)
+    }
   }
   return index
 }

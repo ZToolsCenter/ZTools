@@ -137,25 +137,11 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
     category: '安全'
   },
 
-  // 常用系统工具（16项）
+  // 常用系统工具
   {
     name: '回收站',
     uri: 'shell:RecycleBinFolder',
     category: '系统'
-  },
-  {
-    name: '清空回收站',
-    uri: 'PowerShell.exe -NoProfile -Command "Clear-RecycleBin -Force"',
-    category: '系统',
-    confirmDialog: {
-      type: 'warning',
-      buttons: ['取消', '清空回收站'],
-      defaultId: 0,
-      cancelId: 0,
-      title: '清空回收站',
-      message: '确定要清空回收站吗？',
-      detail: '回收站的全部文件将永久删除!'
-    }
   },
   {
     name: '命令提示符',

@@ -3,17 +3,24 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getPath, extractNative, extractSetting, readShortcutLink } = vi.hoisted(() => ({
-  getPath: vi.fn<() => string>(),
-  extractNative: vi.fn<(source: string) => Promise<Buffer | null>>(),
-  extractSetting: vi.fn<(source: string) => Promise<Buffer | null>>(),
-  readShortcutLink:
-    vi.fn<(shortcutPath: string) => { target: string; icon?: string; iconIndex?: number }>()
-}))
+const { getPath, extractNative, extractSetting, readShortcutLink, isTrashQuerySupported } =
+  vi.hoisted(() => ({
+    getPath: vi.fn<() => string>(),
+    extractNative: vi.fn<(source: string) => Promise<Buffer | null>>(),
+    extractSetting: vi.fn<(source: string) => Promise<Buffer | null>>(),
+    readShortcutLink:
+      vi.fn<(shortcutPath: string) => { target: string; icon?: string; iconIndex?: number }>(),
+    isTrashQuerySupported: vi.fn<() => boolean>(() => true)
+  }))
 
-vi.mock('electron', () => ({ app: { getPath }, protocol: {}, shell: { readShortcutLink } }))
+vi.mock('electron', () => ({
+  app: { getPath },
+  protocol: {},
+  shell: { readShortcutLink }
+}))
 vi.mock('../../src/main/core/native/index', () => ({
   IconExtractor: { getFileIcon: extractNative },
+  TrashManager: { isQuerySupported: isTrashQuerySupported },
   WindowsSettingsNative: { getIcon: extractSetting }
 }))
 
@@ -72,6 +79,7 @@ describe('icon protocol', () => {
     getPath.mockImplementation(() => {
       throw new Error('Electron userData is unavailable')
     })
+    isTrashQuerySupported.mockReturnValue(true)
     extractNative.mockResolvedValue(png)
   })
 
@@ -387,5 +395,39 @@ describe('icon protocol', () => {
     const traversalResp = await request('windows-setting:C:\\Windows\\..\\Users\\evil.exe')
     expect(traversalResp.status).toBe(404)
     expect(extractSetting).not.toHaveBeenCalled()
+  })
+
+  it('resolves ztools-icon://system-trash to native OS trash icons and invalidates memory cache', async () => {
+    // Windows 直接复用回收站 Shell 原生图标，并在失效缓存后重新提取。
+    extractSetting.mockResolvedValue(png)
+    const winProtocol = await loadIconProtocol('win32')
+    const winRequest = createProtocolRequest(winProtocol.registerIconProtocolForSession)
+    const winResp = await winRequest('system-trash')
+    expect(winResp.status).toBe(200)
+    expect(extractSetting).toHaveBeenCalledTimes(1)
+    expect(extractSetting).toHaveBeenCalledWith('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+
+    // 失效缓存后再次请求应重新触发原生提取以刷新满/空桶状态。
+    winProtocol.invalidateSystemTrashIconCache()
+    const refreshedResp = await winRequest('system-trash')
+    expect(refreshedResp.status).toBe(200)
+    expect(extractSetting).toHaveBeenCalledTimes(2)
+
+    // macOS 在新版原生动态库可用时直接走 Swift 原生 'trash' 提取器。
+    isTrashQuerySupported.mockReturnValue(true)
+    extractNative.mockResolvedValue(png)
+    const macProtocol = await loadIconProtocol('darwin')
+    const macRequest = createProtocolRequest(macProtocol.registerIconProtocolForSession)
+    const macResp = await macRequest('system-trash')
+    expect(macResp.status).toBe(200)
+    expect(extractNative).toHaveBeenCalledWith('trash')
+
+    // 旧版 macOS 动态库不支持原生回收站能力时，不得把 'trash' 误传给旧 Swift 提取器。
+    extractNative.mockClear()
+    isTrashQuerySupported.mockReturnValue(false)
+    const legacyMacProtocol = await loadIconProtocol('darwin')
+    const legacyMacRequest = createProtocolRequest(legacyMacProtocol.registerIconProtocolForSession)
+    await legacyMacRequest('system-trash')
+    expect(extractNative).not.toHaveBeenCalled()
   })
 })

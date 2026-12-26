@@ -20,6 +20,20 @@
       "cmds": ["清除使用记录", "Clear History"]
     },
     {
+      "code": "empty-recycle-bin",
+      "explain": "清空回收站",
+      "icon": "ztools-icon://system-trash",
+      "platform": ["win32", "linux"],
+      "cmds": ["清空回收站", "Empty Recycle Bin", "Clear Recycle Bin", "Empty Trash"]
+    },
+    {
+      "code": "empty-trash",
+      "explain": "清倒废纸篓",
+      "icon": "ztools-icon://system-trash",
+      "platform": "darwin",
+      "cmds": ["清倒废纸篓", "清空废纸篓", "清空回收站", "Empty Trash"]
+    },
+    {
       "code": "reboot",
       "explain": "重启",
       "icon": "reboot.png",

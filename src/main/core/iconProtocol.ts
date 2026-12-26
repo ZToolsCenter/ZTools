@@ -1,10 +1,13 @@
+import { execFile } from 'child_process'
 import { app, protocol, shell } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'fs'
+import os from 'node:os'
+import { promisify } from 'node:util'
 import { LRUCache } from 'lru-cache'
 import path from 'path'
 import settingsFallbackIcon from '@shared/assets/icons/settings-fallback.png?asset'
-import { IconExtractor, WindowsSettingsNative } from './native/index'
+import { IconExtractor, TrashManager, WindowsSettingsNative } from './native/index'
 import {
   WINDOWS_CONTROL_PANEL_ICON,
   WINDOWS_RECYCLE_BIN_ICON,
@@ -12,7 +15,25 @@ import {
   WINDOWS_SETTING_ICON_PREFIX
 } from './systemSettings/windowsSettingsTargets'
 
+const execFileAsync = promisify(execFile)
 const ICON_CACHE_VERSION = 2
+const SYSTEM_TRASH_ICON_KEY = 'system-trash'
+const MAC_TRASH_ICON_PATHS = [
+  '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/FullTrashIcon.icns',
+  '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns'
+]
+const LINUX_TRASH_ICON_PATHS = [
+  '/usr/share/icons/Adwaita/128x128/places/user-trash-full.png',
+  '/usr/share/icons/Adwaita/128x128/places/user-trash.png',
+  '/usr/share/icons/Yaru/128x128/places/user-trash-full.png',
+  '/usr/share/icons/Yaru/128x128/places/user-trash.png',
+  '/usr/share/icons/breeze/places/64/user-trash-full.png',
+  '/usr/share/icons/breeze/places/64/user-trash.png',
+  '/usr/share/icons/hicolor/128x128/places/user-trash-full.png',
+  '/usr/share/icons/hicolor/128x128/places/user-trash.png',
+  '/usr/share/icons/hicolor/64x64/places/user-trash-full.png',
+  '/usr/share/icons/hicolor/64x64/places/user-trash.png'
+]
 const DISK_CACHE_FILE_LIMIT = 1024
 const DISK_CACHE_CLEANUP_INTERVAL = 64
 // 仅回收超过 5 分钟仍未发布的遗留临时文件，避免误删并发写入中的文件。
@@ -484,6 +505,87 @@ async function writeDiskIcon(
 }
 
 /**
+ * 在 macOS 上使用系统内置 `sips` 将 `.icns` 转为 PNG（规避 Electron Skia 不直接解码 ICNS 的限制）。
+ * @param icnsPath 系统 `.icns` 文件绝对路径。
+ * @returns 合法的 PNG 缓冲区；转换失败或文件不存在时返回 undefined。
+ */
+async function convertMacIcnsToPng(icnsPath: string): Promise<Buffer | undefined> {
+  const tempPng = path.join(os.tmpdir(), `ztools-trash-icon-${randomUUID()}.png`)
+  try {
+    await fs.access(icnsPath)
+    await execFileAsync('sips', [
+      '-s',
+      'format',
+      'png',
+      '-z',
+      '128',
+      '128',
+      icnsPath,
+      '--out',
+      tempPng
+    ])
+    return await readPng(tempPng)
+  } catch {
+    return undefined
+  } finally {
+    await fs.unlink(tempPng).catch(() => undefined)
+  }
+}
+
+/**
+ * 读取跨平台系统回收站 / 废纸篓原生图标 PNG。
+ * @param priority 当前请求的共享调度优先级。
+ * @returns 原生回收站 / 废纸篓图标 PNG 数据。
+ * @throws 各平台均无法读取有效图标且兜底图标读取失败时抛出错误。
+ */
+async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
+  if (process.platform === 'win32') {
+    return loadIcon(WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON, priority)
+  }
+
+  if (process.platform === 'darwin') {
+    // 仅当新版 Swift 动态库已具备原生回收站能力（同时支持 'trash' 图标键）时优先走原生提取，
+    // 避免旧版 dylib 将 'trash' 当成文件扩展名返回白纸图标。
+    if (TrashManager.isQuerySupported()) {
+      const nativeBuffer = await nativeQueue
+        .run(priority, () => IconExtractor.getFileIcon('trash'))
+        .catch(() => undefined)
+      if (nativeBuffer && isPngBuffer(nativeBuffer)) return nativeBuffer
+    }
+    // 旧版 dylib 或原生提取未命中时，经 macOS 内置 sips 转换系统 CoreTypes 废纸篓 .icns。
+    for (const icnsPath of MAC_TRASH_ICON_PATHS) {
+      const pngBuffer = await convertMacIcnsToPng(icnsPath)
+      if (pngBuffer) return pngBuffer
+    }
+  }
+
+  if (process.platform === 'linux') {
+    for (const candidate of LINUX_TRASH_ICON_PATHS) {
+      const png = await pngQueue.run(priority, () => readPng(candidate))
+      if (png) return png
+    }
+  }
+
+  settingsFallback ??= fs.readFile(settingsFallbackIcon).catch((error: unknown) => {
+    settingsFallback = undefined
+    throw error
+  })
+  return settingsFallback
+}
+
+/**
+ * 主动失效系统回收站 / 废纸篓图标的内存缓存与负缓存，确保清空后及时刷新为空桶图标。
+ * @returns 无返回值。
+ */
+export function invalidateSystemTrashIconCache(): void {
+  const keys = [SYSTEM_TRASH_ICON_KEY, WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON]
+  for (const key of keys) {
+    iconMemoryCache.delete(key)
+    failedIcons.delete(key)
+  }
+}
+
+/**
  * 从各自的队列读取源 PNG 或提取原生图标，并复用有效的磁盘结果。
  * @param iconPath 图片、文件、扩展名或 Windows 设置资源。
  * @param priority 当前请求的共享调度优先级。
@@ -491,6 +593,10 @@ async function writeDiskIcon(
  * @throws 原生提取或内置兜底无法提供有效 PNG 时抛出错误。
  */
 async function loadIcon(iconPath: string, priority: IconPriority): Promise<Buffer> {
+  if (iconPath === SYSTEM_TRASH_ICON_KEY) {
+    return loadSystemTrashIcon(priority)
+  }
+
   const isSetting = iconPath.startsWith(WINDOWS_SETTING_ICON_PREFIX)
   if (!isSetting && path.extname(iconPath).toLowerCase() === '.png') {
     // UWP 图标直接读取源文件，缺失或损坏时交给文件图标提取器。

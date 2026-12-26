@@ -47,7 +47,8 @@ describe('Windows 设置索引', () => {
       uri: 'ms-settings:signinoptions',
       keywords: ['口令', '凭据', '身份验证', '登录']
     })
-    expect(settings.find((setting) => setting.name === '清空回收站')?.confirmDialog).toBeDefined()
+    // 「清空回收站」已迁移至 system 内置插件的原生实现，不再以 PowerShell 命令形式留在静态设置表。
+    expect(settings.find((setting) => setting.name === '清空回收站')).toBeUndefined()
   })
 
   it('拒绝文档类型声明和残缺 XML', () => {
@@ -219,9 +220,7 @@ describe('Windows 设置索引', () => {
       expect(settings.find((item) => item.name === '回收站')?.icon).toContain(
         encodeURIComponent('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
       )
-      expect(settings.find((item) => item.name === '清空回收站')?.icon).toContain(
-        encodeURIComponent('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
-      )
+      expect(settings.find((item) => item.name === '清空回收站')).toBeUndefined()
       expect(settings.find((item) => item.name === '打开运行')?.icon).toBeDefined()
       expect(settings.every((item) => Boolean(item.icon))).toBe(true)
 
