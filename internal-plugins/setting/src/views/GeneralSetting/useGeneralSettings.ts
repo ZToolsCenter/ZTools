@@ -119,7 +119,10 @@ export interface GeneralSettingsContext {
   saveSettings: () => Promise<boolean>
 }
 
-const GENERAL_SETTINGS_KEY: InjectionKey<GeneralSettingsContext> = Symbol('GeneralSettingsContext')
+// 使用全局注册表 Symbol.for 保持跨模块实例唯一性，避免 Vite 开发态 HMR 局部热更新产生双份模块实例导致 provide/inject 键失配。
+const GENERAL_SETTINGS_KEY: InjectionKey<GeneralSettingsContext> = Symbol.for(
+  'ztools:setting:GeneralSettingsContext'
+)
 
 /**
  * 创建并提供通用设置页面的共享状态、初始化加载、持久化保存与宿主事件订阅。
