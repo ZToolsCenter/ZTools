@@ -6,6 +6,7 @@ import {
   ZCard,
   ZIcon,
   ZInput,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -414,7 +415,7 @@ function formatBytes(value?: number): string {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
+  <ZNavigationStack :depth="showMyPlugins && accountProfile.loggedIn ? 1 : 0">
     <ZPageShell
       v-if="loadingProfile"
       title="个人中心"
@@ -467,252 +468,247 @@ function formatBytes(value?: number): string {
       </div>
     </ZPageShell>
 
-    <Transition v-else-if="accountProfile.loggedIn" name="z-nav-prev">
-      <ZPageShell
-        v-show="!showMyPlugins"
-        title="个人中心"
-        description="管理账号资料、安全与云同步"
-        max-width="md"
-        class="absolute inset-0"
-        :inert="showMyPlugins"
-      >
-        <!-- 账号概览卡片 -->
-        <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
-          <ZButton
-            variant="ghost"
-            type="button"
-            class="group h-auto shrink-0 flex-col gap-1.5 rounded-[8px] p-1 text-[12px] text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
-            @click="changeAvatar"
-          >
-            <img
-              v-img-fade
-              class="size-[68px] rounded-full border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] object-cover transition-opacity duration-150 group-hover:opacity-85"
-              :src="avatar"
-              alt=""
-            />
-            <span class="font-medium group-hover:underline">修改头像</span>
-          </ZButton>
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong
-                class="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]"
-              >
-                {{ displayName }}
-              </strong>
-              <ZBadge v-if="accountProfile.linuxDoUsername" tone="accent">
-                @{{ accountProfile.linuxDoUsername }}
-              </ZBadge>
-            </div>
-            <p class="mt-1 mb-0 text-[12.5px] text-[var(--z-fg-secondary)]">ZTools 云同步账号</p>
-          </div>
-        </ZCard>
-
-        <!-- 账号资料 -->
-        <ZSettingGroup title="账号资料" aria-label="账号资料">
-          <ZSettingRow label="用户名">
-            <span class="text-[13px] text-[var(--z-fg)] break-all">{{ username }}</span>
-          </ZSettingRow>
-
-          <ZSettingRow label="昵称">
-            <div v-if="!editingNickname" class="flex items-center gap-2">
-              <span class="text-[13.5px] text-[var(--z-fg)] break-all">
-                {{ nickname || username }}
-              </span>
-              <ZButton variant="link" size="xs" @click="startEditNickname">修改</ZButton>
-            </div>
-            <div v-else class="flex flex-wrap items-center justify-end gap-2">
-              <ZInput
-                v-model="nicknameInput"
-                size="sm"
-                maxlength="50"
-                class="w-[200px] max-w-full"
-                type="text"
-                placeholder="输入昵称"
-                @keyup.enter="saveNickname"
-                @keyup.esc="cancelEditNickname"
-              />
-              <ZButton variant="solid" size="sm" :disabled="updatingNickname" @click="saveNickname">
-                {{ updatingNickname ? '保存中...' : '保存' }}
-              </ZButton>
-              <ZButton size="sm" :disabled="updatingNickname" @click="cancelEditNickname">
-                取消
-              </ZButton>
-            </div>
-          </ZSettingRow>
-
-          <ZSettingRow label="Z 币">
-            <template #badge>
-              <ZTooltip
-                content="用途：兑换官方 AI 积分，开通或续费官方数据同步。获取：完成「免费领币」的每日任务，或使用微信支付充值。"
-              >
-                <ZButton
-                  variant="icon"
-                  size="icon-xs"
-                  type="button"
-                  class="rounded-full cursor-help"
-                  aria-label="了解 Z 币"
-                >
-                  <ZIcon name="help-circle" :size="14" :stroke-width="1.9" />
-                </ZButton>
-              </ZTooltip>
-            </template>
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              <span
-                class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
-                data-testid="zcoin-balance"
-              >
-                {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
-              </span>
-              <ZButton variant="link" size="sm" @click="rechargeUid = username">充值</ZButton>
-              <ZButton
-                variant="soft"
-                size="sm"
-                class="zcoin-claim-button font-semibold motion-reduce:transition-none"
-                @click="promotionUid = username"
-              >
-                免费领币
-              </ZButton>
-            </div>
-          </ZSettingRow>
-        </ZSettingGroup>
-
-        <!-- 账号安全 -->
-        <ZSettingGroup title="账号安全" aria-label="账号安全">
-          <ZSettingRow v-if="linuxDOEnabled || accountProfile.linuxDoUsername" label="LINUX DO">
-            <span v-if="accountProfile.linuxDoUsername" class="text-[13px] text-[var(--z-fg)]">
-              @{{ accountProfile.linuxDoUsername }}
-            </span>
-            <ZButton v-else size="sm" :disabled="bindingLinuxDO" @click="bindLinuxDO">
-              {{ bindingLinuxDO ? '等待授权…' : '绑定' }}
-            </ZButton>
-          </ZSettingRow>
-
-          <ZSettingRow label="密码" description="定期修改密码可保护账号安全">
-            <ZButton size="sm" data-testid="change-password" @click="openPasswordDialog">
-              修改密码
-            </ZButton>
-          </ZSettingRow>
-        </ZSettingGroup>
-
-        <!-- 我的插件入口 -->
-        <ZSettingGroup title="插件历史">
-          <ZSettingRow
-            clickable
-            chevron
-            class="plugins-entry"
-            label="我的插件"
-            description="查看市场安装记录、跨设备批量重装或管理已同步历史"
-            @click="showMyPlugins = true"
+    <ZPageShell
+      v-else-if="accountProfile.loggedIn"
+      title="个人中心"
+      description="管理账号资料、安全与云同步"
+      max-width="md"
+    >
+      <!-- 账号概览卡片 -->
+      <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
+        <ZButton
+          variant="ghost"
+          type="button"
+          class="group h-auto shrink-0 flex-col gap-1.5 rounded-[8px] p-1 text-[12px] text-[var(--z-accent)] hover:enabled:text-[var(--z-accent)]"
+          @click="changeAvatar"
+        >
+          <img
+            v-img-fade
+            class="size-[68px] rounded-full border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] object-cover transition-opacity duration-150 group-hover:opacity-85"
+            :src="avatar"
+            alt=""
           />
-        </ZSettingGroup>
-
-        <!-- 云同步用量 -->
-        <ZSettingGroup title="云同步用量">
-          <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
-          <div
-            class="grid grid-cols-2 gap-2.5 p-4 max-[640px]:grid-cols-1"
-            :aria-busy="loadingStats"
-          >
-            <div
-              v-for="item in cloudStats"
-              :key="item.label"
-              class="flex flex-col gap-1 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/55 px-3.5 py-3"
+          <span class="font-medium group-hover:underline">修改头像</span>
+        </ZButton>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong
+              class="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]"
             >
-              <span class="text-[12px] text-[var(--z-fg-secondary)]">{{ item.label }}</span>
-              <ZSkeleton v-if="loadingStats" rounded="sm" class="mt-1 h-[22px] w-20" />
-              <strong v-else class="text-[17px] font-semibold tabular-nums text-[var(--z-fg)]">
-                {{ item.value }}
-              </strong>
-            </div>
+              {{ displayName }}
+            </strong>
+            <ZBadge v-if="accountProfile.linuxDoUsername" tone="accent">
+              @{{ accountProfile.linuxDoUsername }}
+            </ZBadge>
           </div>
-        </ZSettingGroup>
+          <p class="mt-1 mb-0 text-[12.5px] text-[var(--z-fg-secondary)]">ZTools 云同步账号</p>
+        </div>
+      </ZCard>
 
-        <!-- 账号操作 -->
-        <footer class="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <ZButton :disabled="deletingAccount" @click="logout">退出登录</ZButton>
-          <ZButton
-            variant="danger"
-            data-testid="delete-account"
-            :disabled="deletingAccount"
-            @click="deleteAccount"
-          >
-            {{ deletingAccount ? '删除中...' : '删除账号' }}
+      <!-- 账号资料 -->
+      <ZSettingGroup title="账号资料" aria-label="账号资料">
+        <ZSettingRow label="用户名">
+          <span class="text-[13px] text-[var(--z-fg)] break-all">{{ username }}</span>
+        </ZSettingRow>
+
+        <ZSettingRow label="昵称">
+          <div v-if="!editingNickname" class="flex items-center gap-2">
+            <span class="text-[13.5px] text-[var(--z-fg)] break-all">
+              {{ nickname || username }}
+            </span>
+            <ZButton variant="link" size="xs" @click="startEditNickname">修改</ZButton>
+          </div>
+          <div v-else class="flex flex-wrap items-center justify-end gap-2">
+            <ZInput
+              v-model="nicknameInput"
+              size="sm"
+              maxlength="50"
+              class="w-[200px] max-w-full"
+              type="text"
+              placeholder="输入昵称"
+              @keyup.enter="saveNickname"
+              @keyup.esc="cancelEditNickname"
+            />
+            <ZButton variant="solid" size="sm" :disabled="updatingNickname" @click="saveNickname">
+              {{ updatingNickname ? '保存中...' : '保存' }}
+            </ZButton>
+            <ZButton size="sm" :disabled="updatingNickname" @click="cancelEditNickname">
+              取消
+            </ZButton>
+          </div>
+        </ZSettingRow>
+
+        <ZSettingRow label="Z 币">
+          <template #badge>
+            <ZTooltip
+              content="用途：兑换官方 AI 积分，开通或续费官方数据同步。获取：完成「免费领币」的每日任务，或使用微信支付充值。"
+            >
+              <ZButton
+                variant="icon"
+                size="icon-xs"
+                type="button"
+                class="rounded-full cursor-help"
+                aria-label="了解 Z 币"
+              >
+                <ZIcon name="help-circle" :size="14" :stroke-width="1.9" />
+              </ZButton>
+            </ZTooltip>
+          </template>
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <span
+              class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
+              data-testid="zcoin-balance"
+            >
+              {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
+            </span>
+            <ZButton variant="link" size="sm" @click="rechargeUid = username">充值</ZButton>
+            <ZButton
+              variant="soft"
+              size="sm"
+              class="zcoin-claim-button font-semibold motion-reduce:transition-none"
+              @click="promotionUid = username"
+            >
+              免费领币
+            </ZButton>
+          </div>
+        </ZSettingRow>
+      </ZSettingGroup>
+
+      <!-- 账号安全 -->
+      <ZSettingGroup title="账号安全" aria-label="账号安全">
+        <ZSettingRow v-if="linuxDOEnabled || accountProfile.linuxDoUsername" label="LINUX DO">
+          <span v-if="accountProfile.linuxDoUsername" class="text-[13px] text-[var(--z-fg)]">
+            @{{ accountProfile.linuxDoUsername }}
+          </span>
+          <ZButton v-else size="sm" :disabled="bindingLinuxDO" @click="bindLinuxDO">
+            {{ bindingLinuxDO ? '等待授权…' : '绑定' }}
           </ZButton>
-        </footer>
-      </ZPageShell>
-    </Transition>
+        </ZSettingRow>
 
-    <Transition name="z-nav-next">
+        <ZSettingRow label="密码" description="定期修改密码可保护账号安全">
+          <ZButton size="sm" data-testid="change-password" @click="openPasswordDialog">
+            修改密码
+          </ZButton>
+        </ZSettingRow>
+      </ZSettingGroup>
+
+      <!-- 我的插件入口 -->
+      <ZSettingGroup title="插件历史">
+        <ZSettingRow
+          clickable
+          chevron
+          class="plugins-entry"
+          label="我的插件"
+          description="查看市场安装记录、跨设备批量重装或管理已同步历史"
+          @click="showMyPlugins = true"
+        />
+      </ZSettingGroup>
+
+      <!-- 云同步用量 -->
+      <ZSettingGroup title="云同步用量">
+        <span v-if="loadingStats" class="sr-only" role="status">正在加载云同步用量</span>
+        <div class="grid grid-cols-2 gap-2.5 p-4 max-[640px]:grid-cols-1" :aria-busy="loadingStats">
+          <div
+            v-for="item in cloudStats"
+            :key="item.label"
+            class="flex flex-col gap-1 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]/55 px-3.5 py-3"
+          >
+            <span class="text-[12px] text-[var(--z-fg-secondary)]">{{ item.label }}</span>
+            <ZSkeleton v-if="loadingStats" rounded="sm" class="mt-1 h-[22px] w-20" />
+            <strong v-else class="text-[17px] font-semibold tabular-nums text-[var(--z-fg)]">
+              {{ item.value }}
+            </strong>
+          </div>
+        </div>
+      </ZSettingGroup>
+
+      <!-- 账号操作 -->
+      <footer class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <ZButton :disabled="deletingAccount" @click="logout">退出登录</ZButton>
+        <ZButton
+          variant="danger"
+          data-testid="delete-account"
+          :disabled="deletingAccount"
+          @click="deleteAccount"
+        >
+          {{ deletingAccount ? '删除中...' : '删除账号' }}
+        </ZButton>
+      </footer>
+    </ZPageShell>
+
+    <template #detail>
       <MyPlugins
         v-if="showMyPlugins && accountProfile.loggedIn"
         :key="username"
         @back="showMyPlugins = false"
       />
-    </Transition>
+    </template>
 
-    <QuarkPromotionDialog
-      v-if="promotionUid && promotionUid === username"
-      :key="promotionUid"
-      :uid="promotionUid"
-      @close="promotionUid = ''"
-      @redeemed="updateZCoinBalance"
-    />
-    <WeChatPaymentDialog
-      v-if="rechargeUid && rechargeUid === username"
-      :key="rechargeUid"
-      :uid="rechargeUid"
-      kind="zcoin"
-      @close="rechargeUid = ''"
-      @credited="refreshAccountProfile({ force: true })"
-    />
+    <template #extra>
+      <QuarkPromotionDialog
+        v-if="promotionUid && promotionUid === username"
+        :key="promotionUid"
+        :uid="promotionUid"
+        @close="promotionUid = ''"
+        @redeemed="updateZCoinBalance"
+      />
+      <WeChatPaymentDialog
+        v-if="rechargeUid && rechargeUid === username"
+        :key="rechargeUid"
+        :uid="rechargeUid"
+        kind="zcoin"
+        @close="rechargeUid = ''"
+        @credited="refreshAccountProfile({ force: true })"
+      />
 
-    <BaseDialog
-      v-model:visible="showPasswordDialog"
-      title="修改密码"
-      subtitle="修改成功后，所有设备都会退出登录。"
-      :close-on-overlay="!changingPassword"
-      @close="closePasswordDialog"
-    >
-      <form class="grid gap-3.5" @submit.prevent="changePassword">
-        <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
-          <span>当前密码</span>
-          <ZInput
-            v-model="currentPassword"
-            data-testid="current-password"
-            autocomplete="current-password"
-            type="password"
-          />
-        </label>
-        <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
-          <span>新密码</span>
-          <ZInput
-            v-model="newPassword"
-            data-testid="new-password"
-            autocomplete="new-password"
-            type="password"
-          />
-        </label>
-        <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
-          <span>确认新密码</span>
-          <ZInput
-            v-model="confirmPassword"
-            data-testid="confirm-password"
-            autocomplete="new-password"
-            type="password"
-          />
-        </label>
-        <div class="flex items-center justify-end gap-2 pt-2">
-          <ZButton :disabled="changingPassword" @click="closePasswordDialog">取消</ZButton>
-          <ZButton
-            variant="solid"
-            type="submit"
-            data-testid="submit-password-change"
-            :disabled="changingPassword"
-          >
-            {{ changingPassword ? '提交中...' : '确认修改' }}
-          </ZButton>
-        </div>
-      </form>
-    </BaseDialog>
-  </div>
+      <BaseDialog
+        v-model:visible="showPasswordDialog"
+        title="修改密码"
+        subtitle="修改成功后，所有设备都会退出登录。"
+        :close-on-overlay="!changingPassword"
+        @close="closePasswordDialog"
+      >
+        <form class="grid gap-3.5" @submit.prevent="changePassword">
+          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+            <span>当前密码</span>
+            <ZInput
+              v-model="currentPassword"
+              data-testid="current-password"
+              autocomplete="current-password"
+              type="password"
+            />
+          </label>
+          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+            <span>新密码</span>
+            <ZInput
+              v-model="newPassword"
+              data-testid="new-password"
+              autocomplete="new-password"
+              type="password"
+            />
+          </label>
+          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+            <span>确认新密码</span>
+            <ZInput
+              v-model="confirmPassword"
+              data-testid="confirm-password"
+              autocomplete="new-password"
+              type="password"
+            />
+          </label>
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <ZButton :disabled="changingPassword" @click="closePasswordDialog">取消</ZButton>
+            <ZButton
+              variant="solid"
+              type="submit"
+              data-testid="submit-password-change"
+              :disabled="changingPassword"
+            >
+              {{ changingPassword ? '提交中...' : '确认修改' }}
+            </ZButton>
+          </div>
+        </form>
+      </BaseDialog>
+    </template>
+  </ZNavigationStack>
 </template>

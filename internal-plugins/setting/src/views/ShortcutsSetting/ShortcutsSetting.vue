@@ -5,6 +5,7 @@ import {
   ZEmpty,
   ZIcon,
   ZKbd,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSwitch,
@@ -291,8 +292,16 @@ function focusAliasInput(select = true): void {
   aliasDialogRef.value?.focusAliasInput(select)
 }
 
+/**
+ * 在详情面板完成入场过渡后，若当前为指令别名编辑态则自动聚焦别名输入框。
+ *
+ * @returns 无返回值。
+ */
 function handleAliasDialogAfterEnter(): void {
-  focusAliasInput(false)
+  // 仅在指令别名编辑器激活时聚焦，避免其他子编辑器入场时误触发。
+  if (showAliasEditor.value) {
+    focusAliasInput(false)
+  }
 }
 
 function getAliasDisplayIcon(row: AliasRow): string | undefined {
@@ -1059,210 +1068,116 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 })
 </script>
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="!showDetailPanel"
-        title="快捷键与别名"
-        description="配置快捷键、指令别名与超级面板"
-        class="scrollable-content absolute inset-0"
-        :inert="showDetailPanel"
-      >
-        <template #actions>
-          <ZButton variant="solid" size="sm" @click="showAddEditor">
-            {{ addButtonLabel }}
-          </ZButton>
-        </template>
+  <ZNavigationStack
+    :depth="showDetailPanel ? 1 : 0"
+    root-class="scrollable-content"
+    @detail-after-enter="handleAliasDialogAfterEnter"
+  >
+    <ZPageShell title="快捷键与别名" description="配置快捷键、指令别名与超级面板">
+      <template #actions>
+        <ZButton variant="solid" size="sm" @click="showAddEditor">
+          {{ addButtonLabel }}
+        </ZButton>
+      </template>
 
-        <template #toolbar>
-          <ZTabs
-            :model-value="activeTab"
-            :items="shortcutTabItems"
-            aria-label="快捷键分类"
-            @update:model-value="handleTabChange"
-          />
-        </template>
+      <template #toolbar>
+        <ZTabs
+          :model-value="activeTab"
+          :items="shortcutTabItems"
+          aria-label="快捷键分类"
+          @update:model-value="handleTabChange"
+        />
+      </template>
 
-        <!-- 指令别名列表区 -->
-        <div v-if="activeTab === 'alias'" class="flex flex-1 flex-col gap-4">
-          <ZSettingGroup v-if="filteredAliasRows.length > 0" title="指令别名映射">
-            <div
-              v-for="row in filteredAliasRows"
-              :key="row.id"
-              class="grid grid-cols-[36px_minmax(130px,1fr)_minmax(160px,2fr)_auto] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
-            >
-              <div class="flex items-center justify-center">
-                <ZAdaptiveIcon
-                  v-if="getAliasDisplayIcon(row)"
-                  :src="getAliasDisplayIcon(row)!"
-                  class="size-[34px] shrink-0 rounded-[8px] object-contain"
-                  alt="指令图标"
-                  draggable="false"
-                />
-                <div
-                  v-else
-                  class="flex size-[34px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-                >
-                  <ZIcon name="command" :size="16" />
-                </div>
-              </div>
-
-              <div class="min-w-0">
-                <div class="truncate text-[13.5px] font-semibold text-[var(--z-fg)]">
-                  {{ row.alias }}
-                </div>
-              </div>
-
-              <div class="min-w-0">
-                <div
-                  class="truncate text-[13px] font-medium"
-                  :class="row.missingTarget ? 'text-[var(--z-danger)]' : 'text-[var(--z-fg)]'"
-                >
-                  {{ row.targetLabel }}
-                </div>
-                <div
-                  class="mt-0.5 truncate text-[var(--z-fg-secondary)]"
-                  :class="row.missingTarget ? 'font-mono text-[11.5px]' : 'text-[12px]'"
-                >
-                  {{ row.missingTarget ? row.commandId : row.target?.subtitle }}
-                </div>
-              </div>
-
-              <div class="flex items-center justify-end gap-1">
-                <ZTooltip content="编辑">
-                  <ZButton variant="icon" aria-label="编辑" @click.stop="openEditAliasDialog(row)">
-                    <ZIcon name="settings" :size="14" />
-                  </ZButton>
-                </ZTooltip>
-                <ZTooltip content="删除">
-                  <ZButton
-                    variant="danger-icon"
-                    aria-label="删除"
-                    @click.stop="deleteAliasRow(row)"
-                  >
-                    <ZIcon name="trash" :size="14" />
-                  </ZButton>
-                </ZTooltip>
+      <!-- 指令别名列表区 -->
+      <div v-if="activeTab === 'alias'" class="flex flex-1 flex-col gap-4">
+        <ZSettingGroup v-if="filteredAliasRows.length > 0" title="指令别名映射">
+          <div
+            v-for="row in filteredAliasRows"
+            :key="row.id"
+            class="grid grid-cols-[36px_minmax(130px,1fr)_minmax(160px,2fr)_auto] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+          >
+            <div class="flex items-center justify-center">
+              <ZAdaptiveIcon
+                v-if="getAliasDisplayIcon(row)"
+                :src="getAliasDisplayIcon(row)!"
+                class="size-[34px] shrink-0 rounded-[8px] object-contain"
+                alt="指令图标"
+                draggable="false"
+              />
+              <div
+                v-else
+                class="flex size-[34px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+              >
+                <ZIcon name="command" :size="16" />
               </div>
             </div>
-          </ZSettingGroup>
 
-          <ZEmpty
-            v-else-if="showAliasEmptyState"
-            framed
-            :icon="Terminal"
-            title="暂无指令别名"
-            description="点击右上角“添加映射”，或从所有指令中直接创建"
-            class="min-h-[300px] flex-1"
-          />
-
-          <ZEmpty
-            v-else-if="showAliasSearchEmptyState"
-            framed
-            :icon="Search"
-            title="未找到匹配映射"
-            description="换个关键词试试"
-            class="min-h-[300px] flex-1"
-          />
-        </div>
-
-        <!-- 超级面板内容管理区 -->
-        <div v-else-if="activeTab === 'superPanel'" class="flex flex-1 flex-col gap-4">
-          <SuperPanelSetting ref="superPanelSettingRef" @add="openSuperPanelPicker" />
-        </div>
-
-        <!-- 快捷键列表区 -->
-        <div v-else class="flex flex-1 flex-col gap-4">
-          <template v-if="activeTab === 'app'">
-            <ZSettingGroup title="自定义快捷键">
-              <template v-if="filteredShortcuts.length > 0">
-                <div
-                  v-for="shortcut in filteredShortcuts"
-                  :key="shortcut.id"
-                  class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
-                >
-                  <div class="flex min-w-0 flex-1 items-center gap-3.5">
-                    <ZKbd
-                      class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
-                    >
-                      {{ displayShortcut(shortcut.shortcut) }}
-                    </ZKbd>
-                    <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
-                      {{ shortcut.target }}
-                    </div>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1">
-                    <ZTooltip content="编辑" :wrap-trigger="isDeleting">
-                      <ZButton
-                        variant="icon"
-                        aria-label="编辑"
-                        :disabled="isDeleting"
-                        @click="handleEdit(shortcut)"
-                      >
-                        <ZIcon name="settings" :size="14" />
-                      </ZButton>
-                    </ZTooltip>
-                    <ZTooltip content="删除" :wrap-trigger="isDeleting">
-                      <ZButton
-                        variant="danger-icon"
-                        aria-label="删除"
-                        :disabled="isDeleting"
-                        @click="handleDelete(shortcut.id)"
-                      >
-                        <ZIcon name="trash" :size="14" />
-                      </ZButton>
-                    </ZTooltip>
-                  </div>
-                </div>
-              </template>
-              <ZEmpty
-                v-else-if="!loading"
-                :icon="Keyboard"
-                title="暂无自定义快捷键"
-                description="点击右上角“添加快捷键”按钮创建"
-                class="py-7"
-              />
-            </ZSettingGroup>
-
-            <ZSettingGroup v-if="builtInAppShortcuts.length > 0" title="内置快捷键">
-              <div
-                v-for="shortcut in builtInAppShortcuts"
-                :key="shortcut.id"
-                class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
-              >
-                <div class="flex min-w-0 flex-1 items-center gap-3.5">
-                  <ZKbd
-                    class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
-                  >
-                    {{ displayShortcut(shortcut.shortcut) }}
-                  </ZKbd>
-                  <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
-                    {{ shortcut.target }}
-                  </div>
-                </div>
-                <ZTooltip
-                  v-if="shortcut.configurable && shortcut.configKey"
-                  :content="
-                    builtInShortcutsEnabled[shortcut.configKey]
-                      ? '点击禁用该内置快捷键'
-                      : '点击启用该内置快捷键'
-                  "
-                >
-                  <div class="flex shrink-0 items-center">
-                    <ZSwitch
-                      :model-value="builtInShortcutsEnabled[shortcut.configKey]"
-                      size="sm"
-                      :aria-label="shortcut.target"
-                      @change="handleToggleBuiltInShortcut(shortcut.configKey, $event)"
-                    />
-                  </div>
-                </ZTooltip>
+            <div class="min-w-0">
+              <div class="truncate text-[13.5px] font-semibold text-[var(--z-fg)]">
+                {{ row.alias }}
               </div>
-            </ZSettingGroup>
-          </template>
+            </div>
 
-          <template v-else>
-            <ZSettingGroup v-if="filteredShortcuts.length > 0" title="全局快捷键">
+            <div class="min-w-0">
+              <div
+                class="truncate text-[13px] font-medium"
+                :class="row.missingTarget ? 'text-[var(--z-danger)]' : 'text-[var(--z-fg)]'"
+              >
+                {{ row.targetLabel }}
+              </div>
+              <div
+                class="mt-0.5 truncate text-[var(--z-fg-secondary)]"
+                :class="row.missingTarget ? 'font-mono text-[11.5px]' : 'text-[12px]'"
+              >
+                {{ row.missingTarget ? row.commandId : row.target?.subtitle }}
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-1">
+              <ZTooltip content="编辑">
+                <ZButton variant="icon" aria-label="编辑" @click.stop="openEditAliasDialog(row)">
+                  <ZIcon name="settings" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="删除">
+                <ZButton variant="danger-icon" aria-label="删除" @click.stop="deleteAliasRow(row)">
+                  <ZIcon name="trash" :size="14" />
+                </ZButton>
+              </ZTooltip>
+            </div>
+          </div>
+        </ZSettingGroup>
+
+        <ZEmpty
+          v-else-if="showAliasEmptyState"
+          framed
+          :icon="Terminal"
+          title="暂无指令别名"
+          description="点击右上角“添加映射”，或从所有指令中直接创建"
+          class="min-h-[300px] flex-1"
+        />
+
+        <ZEmpty
+          v-else-if="showAliasSearchEmptyState"
+          framed
+          :icon="Search"
+          title="未找到匹配映射"
+          description="换个关键词试试"
+          class="min-h-[300px] flex-1"
+        />
+      </div>
+
+      <!-- 超级面板内容管理区 -->
+      <div v-else-if="activeTab === 'superPanel'" class="flex flex-1 flex-col gap-4">
+        <SuperPanelSetting ref="superPanelSettingRef" @add="openSuperPanelPicker" />
+      </div>
+
+      <!-- 快捷键列表区 -->
+      <div v-else class="flex flex-1 flex-col gap-4">
+        <template v-if="activeTab === 'app'">
+          <ZSettingGroup title="自定义快捷键">
+            <template v-if="filteredShortcuts.length > 0">
               <div
                 v-for="shortcut in filteredShortcuts"
                 :key="shortcut.id"
@@ -1278,27 +1193,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
                     {{ shortcut.target }}
                   </div>
                 </div>
-
                 <div class="flex shrink-0 items-center gap-1">
-                  <!-- 自动复制开关（仅全局快捷键） -->
-                  <ZTooltip
-                    :content="(shortcut.autoCopy ?? false) ? '已启用自动复制' : '已禁用自动复制'"
-                  >
-                    <div
-                      class="mr-2 inline-flex shrink-0 items-center gap-2 border-r border-solid border-[var(--z-divider)] pr-2.5"
-                    >
-                      <span class="whitespace-nowrap text-[12px] text-[var(--z-fg-secondary)]">
-                        自动复制
-                      </span>
-                      <ZSwitch
-                        :model-value="shortcut.autoCopy ?? false"
-                        size="sm"
-                        aria-label="自动复制"
-                        @change="handleAutoCopyToggle(shortcut, $event)"
-                      />
-                    </div>
-                  </ZTooltip>
-
                   <ZTooltip content="编辑" :wrap-trigger="isDeleting">
                     <ZButton
                       variant="icon"
@@ -1321,31 +1216,137 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
                   </ZTooltip>
                 </div>
               </div>
-            </ZSettingGroup>
-
+            </template>
             <ZEmpty
-              v-if="!loading && currentShortcuts.length === 0"
-              framed
+              v-else-if="!loading"
               :icon="Keyboard"
-              title="暂无全局快捷键"
-              description="点击右上角“添加快捷键”来创建你的第一个全局快捷键"
-              class="min-h-[300px] flex-1"
+              title="暂无自定义快捷键"
+              description="点击右上角“添加快捷键”按钮创建"
+              class="py-7"
             />
+          </ZSettingGroup>
 
-            <ZEmpty
-              v-else-if="!loading && filteredShortcuts.length === 0"
-              framed
-              :icon="Search"
-              title="未找到匹配的快捷键"
-              description="换个关键词试试"
-              class="min-h-[300px] flex-1"
-            />
-          </template>
-        </div>
-      </ZPageShell>
-    </Transition>
+          <ZSettingGroup v-if="builtInAppShortcuts.length > 0" title="内置快捷键">
+            <div
+              v-for="shortcut in builtInAppShortcuts"
+              :key="shortcut.id"
+              class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            >
+              <div class="flex min-w-0 flex-1 items-center gap-3.5">
+                <ZKbd
+                  class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
+                >
+                  {{ displayShortcut(shortcut.shortcut) }}
+                </ZKbd>
+                <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
+                  {{ shortcut.target }}
+                </div>
+              </div>
+              <ZTooltip
+                v-if="shortcut.configurable && shortcut.configKey"
+                :content="
+                  builtInShortcutsEnabled[shortcut.configKey]
+                    ? '点击禁用该内置快捷键'
+                    : '点击启用该内置快捷键'
+                "
+              >
+                <div class="flex shrink-0 items-center">
+                  <ZSwitch
+                    :model-value="builtInShortcutsEnabled[shortcut.configKey]"
+                    size="sm"
+                    :aria-label="shortcut.target"
+                    @change="handleToggleBuiltInShortcut(shortcut.configKey, $event)"
+                  />
+                </div>
+              </ZTooltip>
+            </div>
+          </ZSettingGroup>
+        </template>
 
-    <Transition name="z-nav-next">
+        <template v-else>
+          <ZSettingGroup v-if="filteredShortcuts.length > 0" title="全局快捷键">
+            <div
+              v-for="shortcut in filteredShortcuts"
+              :key="shortcut.id"
+              class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            >
+              <div class="flex min-w-0 flex-1 items-center gap-3.5">
+                <ZKbd
+                  class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
+                >
+                  {{ displayShortcut(shortcut.shortcut) }}
+                </ZKbd>
+                <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
+                  {{ shortcut.target }}
+                </div>
+              </div>
+
+              <div class="flex shrink-0 items-center gap-1">
+                <!-- 自动复制开关（仅全局快捷键） -->
+                <ZTooltip
+                  :content="(shortcut.autoCopy ?? false) ? '已启用自动复制' : '已禁用自动复制'"
+                >
+                  <div
+                    class="mr-2 inline-flex shrink-0 items-center gap-2 border-r border-solid border-[var(--z-divider)] pr-2.5"
+                  >
+                    <span class="whitespace-nowrap text-[12px] text-[var(--z-fg-secondary)]">
+                      自动复制
+                    </span>
+                    <ZSwitch
+                      :model-value="shortcut.autoCopy ?? false"
+                      size="sm"
+                      aria-label="自动复制"
+                      @change="handleAutoCopyToggle(shortcut, $event)"
+                    />
+                  </div>
+                </ZTooltip>
+
+                <ZTooltip content="编辑" :wrap-trigger="isDeleting">
+                  <ZButton
+                    variant="icon"
+                    aria-label="编辑"
+                    :disabled="isDeleting"
+                    @click="handleEdit(shortcut)"
+                  >
+                    <ZIcon name="settings" :size="14" />
+                  </ZButton>
+                </ZTooltip>
+                <ZTooltip content="删除" :wrap-trigger="isDeleting">
+                  <ZButton
+                    variant="danger-icon"
+                    aria-label="删除"
+                    :disabled="isDeleting"
+                    @click="handleDelete(shortcut.id)"
+                  >
+                    <ZIcon name="trash" :size="14" />
+                  </ZButton>
+                </ZTooltip>
+              </div>
+            </div>
+          </ZSettingGroup>
+
+          <ZEmpty
+            v-if="!loading && currentShortcuts.length === 0"
+            framed
+            :icon="Keyboard"
+            title="暂无全局快捷键"
+            description="点击右上角“添加快捷键”来创建你的第一个全局快捷键"
+            class="min-h-[300px] flex-1"
+          />
+
+          <ZEmpty
+            v-else-if="!loading && filteredShortcuts.length === 0"
+            framed
+            :icon="Search"
+            title="未找到匹配的快捷键"
+            description="换个关键词试试"
+            class="min-h-[300px] flex-1"
+          />
+        </template>
+      </div>
+    </ZPageShell>
+
+    <template #detail>
       <!-- 快捷键编辑面板 -->
       <ShortcutEditor
         v-if="showShortcutEditor"
@@ -1356,24 +1357,20 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
         @back="closeEditor"
         @save="handleSave"
       />
-    </Transition>
 
-    <Transition name="z-nav-next">
       <!-- 超级面板添加内容面板 -->
       <SuperPanelPicker
-        v-if="superPanelPickerOpen"
+        v-else-if="superPanelPickerOpen"
         :pinned-keys="superPanelPinnedKeys"
         :folders="superPanelFolders"
         :initial-container-key="superPanelPickerContainerKey"
         @back="closeSuperPanelPicker"
         @added="handleSuperPanelAdded"
       />
-    </Transition>
 
-    <Transition name="z-nav-next" @after-enter="handleAliasDialogAfterEnter">
       <!-- alias 编辑面板 -->
       <AliasMappingDialog
-        v-if="showAliasEditor"
+        v-else-if="showAliasEditor"
         ref="aliasDialogRef"
         v-model:visible="aliasDialogVisible"
         :initial-state="aliasDialogState"
@@ -1382,6 +1379,6 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
         @save="handleSaveAliasDialog"
         @cancel="closeAliasDialog"
       />
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

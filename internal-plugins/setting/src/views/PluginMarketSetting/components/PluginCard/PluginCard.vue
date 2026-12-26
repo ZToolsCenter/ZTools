@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ZAdaptiveIcon, ZIcon, ZIconBox, ZSettingRow, ZTooltip } from '@ui'
+import { ZAdaptiveIcon, ZCard, ZIcon, ZIconBox, ZTooltip } from '@ui'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
 import type { Plugin, PluginDownloadState } from '../types'
@@ -33,52 +33,55 @@ watch(
 </script>
 <template>
   <ZTooltip :content="plugin.description">
-    <ZSettingRow
+    <ZCard
+      padding="none"
       clickable
-      chevron
-      :label="plugin.title || plugin.name"
-      label-class="plugin-name text-[13.5px] leading-[1.35] font-semibold truncate"
-      class="plugin-card w-full"
+      class="plugin-card flex min-w-0 items-center gap-3 px-4 py-3"
       v-bind="$attrs"
       @click="$emit('click')"
     >
-      <template #leading>
-        <ZAdaptiveIcon
-          v-if="plugin.logo && !iconError"
-          :src="plugin.logo"
-          class="size-10 shrink-0 rounded-[9px] object-contain"
-          alt="icon"
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          @error="iconError = true"
-        />
-        <ZIconBox v-else size="lg">
-          <ZIcon name="plugin" :size="18" />
-        </ZIconBox>
-      </template>
-      <template v-if="plugin.description" #description>
-        <p class="m-0 truncate text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
+      <ZAdaptiveIcon
+        v-if="plugin.logo && !iconError"
+        :src="plugin.logo"
+        class="size-11 shrink-0 rounded-[10px] object-contain"
+        alt="icon"
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        @error="iconError = true"
+      />
+      <ZIconBox v-else size="lg" class="size-11 rounded-[10px]">
+        <ZIcon name="plugin" :size="20" />
+      </ZIconBox>
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div
+          class="plugin-name truncate text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
+        >
+          {{ plugin.title || plugin.name }}
+        </div>
+        <div class="truncate text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]">
           {{ plugin.description }}
-        </p>
-      </template>
-      <PluginUpgradeButton
-        v-if="plugin.installed && canUpgrade"
-        class="upgrade-btn"
-        :version="plugin.version"
-        :loading="installingPlugin === plugin.name"
-        :download-state="downloadState"
-        :disabled="!!installingPlugin && installingPlugin !== plugin.name"
-        @click.stop="$emit('upgrade')"
-      />
-      <MarketPluginActionButton
-        v-else
-        :installed="plugin.installed"
-        :download-state="downloadState"
-        :disabled="!!installingPlugin && installingPlugin !== plugin.name"
-        @open="$emit('open')"
-        @download="$emit('download')"
-      />
-    </ZSettingRow>
+        </div>
+      </div>
+      <div class="shrink-0">
+        <PluginUpgradeButton
+          v-if="plugin.installed && canUpgrade"
+          class="upgrade-btn"
+          :version="plugin.version"
+          :loading="installingPlugin === plugin.name"
+          :download-state="downloadState"
+          :disabled="!!installingPlugin && installingPlugin !== plugin.name"
+          @click.stop="$emit('upgrade')"
+        />
+        <MarketPluginActionButton
+          v-else
+          :installed="plugin.installed"
+          :download-state="downloadState"
+          :disabled="!!installingPlugin && installingPlugin !== plugin.name"
+          @open="$emit('open')"
+          @download="$emit('download')"
+        />
+      </div>
+    </ZCard>
   </ZTooltip>
 </template>

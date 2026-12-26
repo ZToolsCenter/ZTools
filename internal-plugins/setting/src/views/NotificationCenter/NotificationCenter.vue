@@ -7,6 +7,7 @@ import {
   ZCard,
   ZEmpty,
   ZIcon,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -259,138 +260,131 @@ function formatDetailTime(value: number): string {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)] text-[var(--z-fg)]">
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="!selectedAnnouncement"
-        title="消息中心"
-        description="查看系统公告与互动消息"
-        class="absolute inset-0"
-      >
-        <template #actions>
-          <ZButton v-if="unreadCount > 0" size="sm" @click="markAllRead">
-            <ZIcon name="check" :size="14" />
-            <span>全部已读</span>
-          </ZButton>
-        </template>
+  <ZNavigationStack :depth="selectedAnnouncement ? 1 : 0" class="text-[var(--z-fg)]">
+    <ZPageShell title="消息中心" description="查看系统公告与互动消息">
+      <template #actions>
+        <ZButton v-if="unreadCount > 0" size="sm" @click="markAllRead">
+          <ZIcon name="check" :size="14" />
+          <span>全部已读</span>
+        </ZButton>
+      </template>
 
-        <template #toolbar>
-          <ZTabs
-            :model-value="activeFilter"
-            :items="filterTabItems"
-            aria-label="消息筛选"
-            @update:model-value="handleFilterTabChange"
-          />
-        </template>
-
-        <div
-          v-if="loading"
-          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
-        >
-          <ZSpinner size="md" label="正在加载消息..." class="flex-col gap-3" />
-        </div>
-
-        <ZEmpty
-          v-else-if="error && items.length === 0"
-          framed
-          :icon="AlertCircle"
-          :title="error"
-          title-class="text-[var(--z-danger)]"
-          class="min-h-[300px] flex-1"
-        >
-          <ZButton size="sm" @click="loadNotifications(activeFilter)">重试</ZButton>
-        </ZEmpty>
-
-        <ZEmpty
-          v-else-if="items.length === 0"
-          framed
-          :icon="Bell"
-          :title="activeFilter === 'unread' ? '没有未读消息' : '暂时没有消息'"
-          :description="
-            activeFilter === 'unread'
-              ? '所有消息都已阅读完毕'
-              : '收到系统公告、审核结果或评论回复时会显示在此处'
-          "
-          class="min-h-[300px] flex-1"
+      <template #toolbar>
+        <ZTabs
+          :model-value="activeFilter"
+          :items="filterTabItems"
+          aria-label="消息筛选"
+          @update:model-value="handleFilterTabChange"
         />
+      </template>
 
-        <div v-else class="flex flex-col gap-3">
-          <ZAlert v-if="error" tone="danger" compact :description="error" />
-          <ZSettingGroup>
-            <ZSettingRow
-              v-for="item in items"
-              :key="item.id"
-              clickable
-              chevron
-              @click="openNotification(item)"
-            >
-              <template #leading>
-                <div
-                  class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
-                  :class="
-                    item.level === 'warning' || item.level === 'important'
-                      ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
-                      : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
-                  "
-                >
-                  <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
-                </div>
-              </template>
+      <div
+        v-if="loading"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载消息..." class="flex-col gap-3" />
+      </div>
 
-              <template #title>
-                <div class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
-                  <strong
-                    class="text-[13px] leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
-                    :class="!item.read ? 'font-semibold' : 'font-medium'"
-                  >
-                    {{ item.title }}
-                  </strong>
-                  <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
-                    {{ formatTime(item.createdAt) }}
-                  </time>
-                </div>
-              </template>
+      <ZEmpty
+        v-else-if="error && items.length === 0"
+        framed
+        :icon="AlertCircle"
+        :title="error"
+        title-class="text-[var(--z-danger)]"
+        class="min-h-[300px] flex-1"
+      >
+        <ZButton size="sm" @click="loadNotifications(activeFilter)">重试</ZButton>
+      </ZEmpty>
 
-              <template #description>
-                <p class="m-0 line-clamp-2 text-[12px] leading-[1.5] text-[var(--z-fg-secondary)]">
-                  {{ item.content }}
-                </p>
-              </template>
+      <ZEmpty
+        v-else-if="items.length === 0"
+        framed
+        :icon="Bell"
+        :title="activeFilter === 'unread' ? '没有未读消息' : '暂时没有消息'"
+        :description="
+          activeFilter === 'unread'
+            ? '所有消息都已阅读完毕'
+            : '收到系统公告、审核结果或评论回复时会显示在此处'
+        "
+        class="min-h-[300px] flex-1"
+      />
 
-              <span
-                v-if="!item.read"
-                class="size-2 shrink-0 rounded-full bg-[var(--z-accent)]"
-                aria-label="未读"
-              />
-              <ZTooltip content="归档">
-                <ZButton
-                  variant="danger-icon"
-                  type="button"
-                  aria-label="归档"
-                  class="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-ring:opacity-100"
-                  @click.stop="archive(item)"
-                >
-                  <ZIcon name="trash" :size="15" />
-                </ZButton>
-              </ZTooltip>
-            </ZSettingRow>
-          </ZSettingGroup>
-
-          <ZButton
-            v-if="hasMore"
-            size="sm"
-            class="self-center"
-            :loading="loadingMore"
-            :disabled="loadingMore"
-            @click="loadMoreNotifications"
+      <div v-else class="flex flex-col gap-3">
+        <ZAlert v-if="error" tone="danger" compact :description="error" />
+        <ZSettingGroup>
+          <ZSettingRow
+            v-for="item in items"
+            :key="item.id"
+            clickable
+            chevron
+            @click="openNotification(item)"
           >
-            {{ loadingMore ? '加载中...' : '加载更多' }}
-          </ZButton>
-        </div>
-      </ZPageShell>
-    </Transition>
+            <template #leading>
+              <div
+                class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
+                :class="
+                  item.level === 'warning' || item.level === 'important'
+                    ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
+                    : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+                "
+              >
+                <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
+              </div>
+            </template>
 
-    <Transition name="z-nav-next">
+            <template #title>
+              <div class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                <strong
+                  class="text-[13px] leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
+                  :class="!item.read ? 'font-semibold' : 'font-medium'"
+                >
+                  {{ item.title }}
+                </strong>
+                <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
+                  {{ formatTime(item.createdAt) }}
+                </time>
+              </div>
+            </template>
+
+            <template #description>
+              <p class="m-0 line-clamp-2 text-[12px] leading-[1.5] text-[var(--z-fg-secondary)]">
+                {{ item.content }}
+              </p>
+            </template>
+
+            <span
+              v-if="!item.read"
+              class="size-2 shrink-0 rounded-full bg-[var(--z-accent)]"
+              aria-label="未读"
+            />
+            <ZTooltip content="归档">
+              <ZButton
+                variant="danger-icon"
+                type="button"
+                aria-label="归档"
+                class="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-ring:opacity-100"
+                @click.stop="archive(item)"
+              >
+                <ZIcon name="trash" :size="15" />
+              </ZButton>
+            </ZTooltip>
+          </ZSettingRow>
+        </ZSettingGroup>
+
+        <ZButton
+          v-if="hasMore"
+          size="sm"
+          class="self-center"
+          :loading="loadingMore"
+          :disabled="loadingMore"
+          @click="loadMoreNotifications"
+        >
+          {{ loadingMore ? '加载中...' : '加载更多' }}
+        </ZButton>
+      </div>
+    </ZPageShell>
+
+    <template #detail>
       <DetailPanel
         v-if="selectedAnnouncement"
         :title="selectedAnnouncement.type === 'plugin_review_result' ? '插件审核消息' : '系统公告'"
@@ -455,6 +449,6 @@ function formatDetailTime(value: number): string {
           </ZCard>
         </article>
       </DetailPanel>
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

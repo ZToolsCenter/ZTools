@@ -42,42 +42,8 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
   opacity: 0;
 }
 
-/*
- * 设置页层级推拉过渡（唯一语义对 z-nav-prev / z-nav-next）：
- * 左右相邻面板按同一 200ms cubic-bezier(0.22, 1, 0.36, 1) 位移一个视口宽度，
- * 在透明毛玻璃画布（--z-canvas: transparent）下保持两页边缘同帧紧贴，消除错速交叠导致的双层文字重影。
- */
-.z-nav-prev-enter-active,
-.z-nav-prev-leave-active,
-.z-nav-next-enter-active,
-.z-nav-next-leave-active {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.z-nav-prev-leave-active,
-.z-nav-next-leave-active {
-  pointer-events: none;
-}
-
-/* 左侧上级面板（主视图 / 上级列表）：向左侧推入与推出 */
-.z-nav-prev-enter-from,
-.z-nav-prev-leave-to {
-  transform: translateX(-100%);
-}
-
-/* 右侧下级面板（详情面板 / 子编辑器）：从右侧推入与推出 */
-.z-nav-next-enter-from,
-.z-nav-next-leave-to {
-  transform: translateX(100%);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .z-route-fade-enter-active,
-  .z-nav-prev-enter-active,
-  .z-nav-prev-leave-active,
-  .z-nav-next-enter-active,
-  .z-nav-next-leave-active {
+  .z-route-fade-enter-active {
     transition: none;
   }
 }

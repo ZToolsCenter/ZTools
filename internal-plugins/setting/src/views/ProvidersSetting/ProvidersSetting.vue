@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ZButton, ZPageShell, ZTabs, type ZTabItem } from '@ui'
+import { ZButton, ZNavigationStack, ZPageShell, ZTabs, type ZTabItem } from '@ui'
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AiModelsSetting from '@/views/AiModelsSetting/AiModelsSetting.vue'
@@ -69,59 +69,54 @@ function handleAiEditorVisibleChange(visible: boolean): void {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="!aiEditorVisible"
-        title="提供商"
-        description="管理 AI、OCR 与翻译服务"
-        class="absolute inset-0"
-      >
-        <template #actions>
-          <ZButton
-            v-if="activeTab === 'ai'"
-            variant="solid"
-            size="sm"
-            @click="aiModelsRef?.showAddEditor()"
-          >
-            添加供应商
-          </ZButton>
-        </template>
+  <ZNavigationStack :depth="aiEditorVisible ? 1 : 0">
+    <ZPageShell title="提供商" description="管理 AI、OCR 与翻译服务">
+      <template #actions>
+        <ZButton
+          v-if="activeTab === 'ai'"
+          variant="solid"
+          size="sm"
+          @click="aiModelsRef?.showAddEditor()"
+        >
+          添加供应商
+        </ZButton>
+      </template>
 
-        <template #toolbar>
-          <ZTabs :model-value="activeTab" :items="tabItems" @update:model-value="handleTabChange" />
-          <div
-            v-if="activeTab === 'ai' && aiModelsRef"
-            class="flex items-baseline gap-1.5 text-[12px] text-[var(--z-fg-secondary)]"
-          >
-            <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
-              {{ aiModelsRef.providerCount }}
-            </strong>
-            <span>个供应商</span>
-            <span class="mx-1 h-3 w-px bg-[var(--z-divider)]" />
-            <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
-              {{ aiModelsRef.modelCount }}
-            </strong>
-            <span>个模型</span>
-          </div>
-        </template>
+      <template #toolbar>
+        <ZTabs :model-value="activeTab" :items="tabItems" @update:model-value="handleTabChange" />
+        <div
+          v-if="activeTab === 'ai' && aiModelsRef"
+          class="flex items-baseline gap-1.5 text-[12px] text-[var(--z-fg-secondary)]"
+        >
+          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            {{ aiModelsRef.providerCount }}
+          </strong>
+          <span>个供应商</span>
+          <span class="mx-1 h-3 w-px bg-[var(--z-divider)]" />
+          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            {{ aiModelsRef.modelCount }}
+          </strong>
+          <span>个模型</span>
+        </div>
+      </template>
 
-        <!-- 内容区：直接渲染在单一 ZPageShell 内，无嵌套滚动容器 -->
-        <AiModelsSetting
-          v-show="activeTab === 'ai'"
-          ref="aiModelsRef"
-          :overlay-target="overlayHost"
-          @editor-visible-change="handleAiEditorVisibleChange"
-        />
-        <TranslationProviders v-if="activeTab === 'translation'" />
-        <OcrProviders v-if="activeTab === 'ocr'" />
-      </ZPageShell>
-    </Transition>
+      <!-- 内容区：直接渲染在单一 ZPageShell 内，无嵌套滚动容器 -->
+      <AiModelsSetting
+        v-show="activeTab === 'ai'"
+        ref="aiModelsRef"
+        :overlay-target="overlayHost"
+        @editor-visible-change="handleAiEditorVisibleChange"
+      />
+      <TranslationProviders v-if="activeTab === 'translation'" />
+      <OcrProviders v-if="activeTab === 'ocr'" />
+    </ZPageShell>
 
-    <!-- 详情编辑面板挂载层：位于滚动容器之外，避免被 overflow 裁切 -->
-    <div
-      ref="overlayHost"
-      class="pointer-events-none absolute inset-0 z-10 [&>*]:pointer-events-auto"
-    />
-  </div>
+    <template #extra>
+      <!-- 详情编辑面板挂载层：位于滚动容器之外，避免被 overflow 裁切 -->
+      <div
+        ref="overlayHost"
+        class="pointer-events-none absolute inset-0 z-10 [&>*]:pointer-events-auto"
+      />
+    </template>
+  </ZNavigationStack>
 </template>

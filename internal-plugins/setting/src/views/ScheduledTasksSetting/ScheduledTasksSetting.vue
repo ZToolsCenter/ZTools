@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZBadge, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSpinner, ZSwitch } from '@ui'
+import {
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZNavigationStack,
+  ZPageShell,
+  ZSpinner,
+  ZSwitch
+} from '@ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useToast } from '@/components'
 import { useZtoolsSubInput } from '@/composables'
@@ -210,123 +220,110 @@ onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="z-nav-prev">
-      <!-- 保持 .scrollable-content 直接承接过渡位移，满足编辑面板切换动画与 E2E 监听 -->
-      <ZPageShell
-        v-show="!showEditor"
-        title="定时任务"
-        description="按计划自动执行插件指令与脚本"
-        class="scrollable-content absolute inset-0"
-        :inert="showEditor"
+  <!-- 保持 .scrollable-content 由主视图过渡容器承接，满足编辑面板切换动画与 E2E 监听 -->
+  <ZNavigationStack :depth="showEditor ? 1 : 0" root-class="scrollable-content">
+    <ZPageShell title="定时任务" description="按计划自动执行插件指令与脚本">
+      <template #actions>
+        <ZButton variant="solid" size="sm" @click="openEditor()">添加任务</ZButton>
+      </template>
+
+      <div
+        v-if="loading && tasks.length === 0"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
       >
-        <template #actions>
-          <ZButton variant="solid" size="sm" @click="openEditor()">添加任务</ZButton>
-        </template>
+        <ZSpinner size="md" label="正在加载定时任务..." class="flex-col gap-3" />
+      </div>
 
-        <div
-          v-if="loading && tasks.length === 0"
-          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      <div v-else-if="filteredTasks.length > 0" class="flex flex-col gap-2">
+        <ZCard
+          v-for="task in filteredTasks"
+          :key="task.id"
+          padding="none"
+          class="task-item flex items-center gap-4 px-4 py-3"
         >
-          <ZSpinner size="md" label="正在加载定时任务..." class="flex-col gap-3" />
-        </div>
-
-        <div v-else-if="filteredTasks.length > 0" class="flex flex-col gap-2">
-          <ZCard
-            v-for="task in filteredTasks"
-            :key="task.id"
-            padding="none"
-            class="task-item flex items-center gap-4 px-4 py-3"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
-                  {{ taskTitle(task) }}
-                </div>
-                <ZBadge :tone="task.plugin ? 'purple' : 'neutral'" class="max-w-[240px]">
-                  <span class="truncate">
-                    {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
-                  </span>
-                </ZBadge>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
+                {{ taskTitle(task) }}
               </div>
-              <div
-                class="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
-              >
-                <span
-                  class="truncate tabular-nums"
-                  :class="task.schedule.kind === 'cron' && 'font-mono'"
-                >
-                  {{ describeSchedule(task.schedule) }}
+              <ZBadge :tone="task.plugin ? 'purple' : 'neutral'" class="max-w-[240px]">
+                <span class="truncate">
+                  {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
                 </span>
-                <ZBadge v-if="!task.plugin && !findTarget(task.target) && !loading" tone="danger">
-                  目标指令不可用
-                </ZBadge>
-              </div>
-              <div
-                class="mt-1 truncate text-[12px] tabular-nums"
-                :class="
-                  task.lastRun?.status === 'failed'
-                    ? 'text-[var(--z-danger)]'
-                    : 'text-[var(--z-fg-secondary)]'
-                "
+              </ZBadge>
+            </div>
+            <div
+              class="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
+            >
+              <span
+                class="truncate tabular-nums"
+                :class="task.schedule.kind === 'cron' && 'font-mono'"
               >
-                {{ taskStatus(task) }}
-              </div>
+                {{ describeSchedule(task.schedule) }}
+              </span>
+              <ZBadge v-if="!task.plugin && !findTarget(task.target) && !loading" tone="danger">
+                目标指令不可用
+              </ZBadge>
             </div>
-            <div class="flex shrink-0 items-center gap-1.5">
-              <ZTooltip content="立即运行">
-                <ZButton
-                  variant="icon"
-                  class="icon-btn"
-                  aria-label="立即运行"
-                  @click="handleRun(task)"
-                >
-                  <ZIcon name="play" :size="14" />
-                </ZButton>
-              </ZTooltip>
-              <ZTooltip content="编辑">
-                <ZButton
-                  variant="icon"
-                  class="icon-btn"
-                  aria-label="编辑"
-                  @click="openEditor(task)"
-                >
-                  <ZIcon name="settings" :size="14" />
-                </ZButton>
-              </ZTooltip>
-              <ZTooltip content="删除">
-                <ZButton
-                  variant="danger-icon"
-                  class="icon-btn"
-                  aria-label="删除"
-                  @click="handleDelete(task)"
-                >
-                  <ZIcon name="trash" :size="14" />
-                </ZButton>
-              </ZTooltip>
-              <ZTooltip :content="task.enabled ? '停用' : '启用'" wrap-trigger>
-                <ZSwitch
-                  size="sm"
-                  :model-value="task.enabled"
-                  :aria-label="task.enabled ? '停用任务' : '启用任务'"
-                  @change="handleToggle(task, $event)"
-                />
-              </ZTooltip>
+            <div
+              class="mt-1 truncate text-[12px] tabular-nums"
+              :class="
+                task.lastRun?.status === 'failed'
+                  ? 'text-[var(--z-danger)]'
+                  : 'text-[var(--z-fg-secondary)]'
+              "
+            >
+              {{ taskStatus(task) }}
             </div>
-          </ZCard>
-        </div>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <ZTooltip content="立即运行">
+              <ZButton
+                variant="icon"
+                class="icon-btn"
+                aria-label="立即运行"
+                @click="handleRun(task)"
+              >
+                <ZIcon name="play" :size="14" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip content="编辑">
+              <ZButton variant="icon" class="icon-btn" aria-label="编辑" @click="openEditor(task)">
+                <ZIcon name="settings" :size="14" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip content="删除">
+              <ZButton
+                variant="danger-icon"
+                class="icon-btn"
+                aria-label="删除"
+                @click="handleDelete(task)"
+              >
+                <ZIcon name="trash" :size="14" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip :content="task.enabled ? '停用' : '启用'" wrap-trigger>
+              <ZSwitch
+                size="sm"
+                :model-value="task.enabled"
+                :aria-label="task.enabled ? '停用任务' : '启用任务'"
+                @change="handleToggle(task, $event)"
+              />
+            </ZTooltip>
+          </div>
+        </ZCard>
+      </div>
 
-        <ZEmpty
-          v-else-if="!loading"
-          framed
-          class="min-h-[300px] flex-1"
-          :title="searchQuery ? '未找到匹配的任务' : '暂无定时任务'"
-          :description="searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令'"
-        />
-      </ZPageShell>
-    </Transition>
+      <ZEmpty
+        v-else-if="!loading"
+        framed
+        class="min-h-[300px] flex-1"
+        :title="searchQuery ? '未找到匹配的任务' : '暂无定时任务'"
+        :description="searchQuery ? '换个关键词试试' : '点击“添加任务”，定时打开指令'"
+      />
+    </ZPageShell>
 
-    <Transition name="z-nav-next">
+    <template #detail>
       <ScheduledTaskEditor
         v-if="showEditor"
         :task="editingTask"
@@ -336,6 +333,6 @@ onUnmounted(() => unsubscribe?.())
         @back="showEditor = false"
         @save="handleSave"
       />
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

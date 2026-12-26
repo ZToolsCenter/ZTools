@@ -7,6 +7,7 @@ import {
   ZIcon,
   ZIconBox,
   ZJsonViewer,
+  ZNavigationStack,
   ZPageShell,
   ZProgressCircleButton,
   ZSettingGroup,
@@ -461,172 +462,157 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
+  <ZNavigationStack
+    :depth="currentLevel === 'docDetail' ? 2 : currentLevel === 'docList' ? 1 : 0"
+    :has-level1="currentLevel !== 'main'"
+  >
     <!-- 主内容：插件列表 -->
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="currentLevel === 'main'"
-        title="数据管理"
-        description="管理插件存储的文档与附件"
-        class="absolute inset-0"
-        :inert="currentLevel !== 'main'"
-      >
-        <div
-          v-if="!isLoaded"
-          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
-        >
-          <ZSpinner size="md" label="正在加载数据..." class="flex-col gap-3" />
-        </div>
-
-        <ZEmpty
-          v-else-if="filteredPluginDataList.length === 0"
-          :icon="Database"
-          title="暂无插件数据"
-          description="插件保存文档或附件后将展示在此列表中"
-          framed
-          class="min-h-[300px] flex-1"
-        />
-
-        <ZSettingGroup v-else>
-          <ZSettingRow
-            v-for="pluginData in filteredPluginDataList"
-            :key="getPluginDataKey(pluginData)"
-            clickable
-            chevron
-            :label="getDisplayName(pluginData)"
-            :label-class="
-              pluginData.pluginName === 'ZTOOLS' ? 'truncate font-semibold' : 'truncate'
-            "
-            :description="`${pluginData.docCount} 个文档 / ${pluginData.attachmentCount} 个附件`"
-            @click="viewPluginDocs(pluginData)"
-          >
-            <template #leading>
-              <!-- 图标区域 -->
-              <div class="relative size-10 shrink-0">
-                <!-- 主程序特殊图标 -->
-                <ZIconBox v-if="pluginData.pluginName === 'ZTOOLS'" size="lg" tone="accent">
-                  <ZIcon name="database" :size="20" />
-                </ZIconBox>
-                <!-- 插件图标 -->
-                <ZAdaptiveIcon
-                  v-else-if="getPluginLogo(pluginData)"
-                  :src="getPluginLogo(pluginData)!"
-                  class="size-10 rounded-[8px] object-contain"
-                  alt="插件图标"
-                  draggable="false"
-                />
-                <ZIconBox v-else size="lg">
-                  <ZIcon name="plugin" :size="20" />
-                </ZIconBox>
-              </div>
-            </template>
-
-            <template #badge>
-              <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
-              <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
-              <ZBadge v-if="pluginData.isDevelopment" tone="warning" size="xs" shape="tag">
-                DEV
-              </ZBadge>
-            </template>
-
-            <ZProgressCircleButton
-              v-if="canDownloadPlugin(pluginData)"
-              class="shrink-0"
-              title="从官方市场下载安装"
-              :active-title="
-                getDownloadState(pluginData.pluginName)?.status === 'installing'
-                  ? '安装中'
-                  : '取消下载'
-              "
-              :active="!!getDownloadState(pluginData.pluginName)"
-              :progress="getDownloadState(pluginData.pluginName)?.progress ?? null"
-              :disabled="
-                getDownloadState(pluginData.pluginName)?.status === 'installing' ||
-                (!!installingPlugin &&
-                  installingPlugin !== pluginData.pluginName &&
-                  getDownloadState(pluginData.pluginName)?.status !== 'downloading')
-              "
-              @click.stop="downloadPlugin(pluginData)"
-            >
-              <ZIcon name="download" :size="16" />
-            </ZProgressCircleButton>
-          </ZSettingRow>
-        </ZSettingGroup>
-      </ZPageShell>
-    </Transition>
-
-    <!-- 二级页面：文档列表（外层负责一级↔二级推拉，内层负责二级↔三级同帧推拉并保留文档列表滚动位置） -->
-    <Transition name="z-nav-next">
+    <ZPageShell title="数据管理" description="管理插件存储的文档与附件">
       <div
-        v-if="currentLevel !== 'main'"
-        class="absolute inset-0 z-10"
-        :inert="currentLevel !== 'docList'"
+        v-if="!isLoaded"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
       >
-        <Transition name="z-nav-prev">
-          <DetailPanel
-            v-show="currentLevel === 'docList'"
-            :title="currentPluginDetailTitle"
-            :subtitle="`共 ${docKeys.length} 项记录`"
-            @back="closeDocListModal"
-          >
-            <template v-if="currentPluginData?.pluginName !== 'ZTOOLS'" #header-right>
-              <ZButton variant="danger" size="xs" @click="handleClearData">
-                <ZIcon name="trash" :size="13" />
-                <span>清空所有数据</span>
-              </ZButton>
-            </template>
-
-            <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-3.5">
-              <ZEmpty
-                v-if="docKeys.length === 0"
-                :icon="FileText"
-                title="暂无文档"
-                framed
-                class="min-h-[260px] flex-1"
-              />
-
-              <ZSettingGroup v-else>
-                <ZSettingRow
-                  v-for="docItem in docKeys"
-                  :key="docItem.key"
-                  clickable
-                  chevron
-                  :label="docItem.key"
-                  label-class="font-mono text-[12.5px] font-normal truncate"
-                  :class="selectedDocKey === docItem.key && 'bg-[var(--z-selection-bg)]'"
-                  @click="viewDocContent(docItem.key)"
-                >
-                  <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
-                    {{ docItem.type === 'document' ? '文档' : '附件' }}
-                  </ZBadge>
-                  <ZTooltip content="导出文档" side="top">
-                    <ZButton
-                      variant="icon"
-                      aria-label="导出文档"
-                      @click.stop="exportDocContent(docItem)"
-                    >
-                      <ZIcon name="download" :size="15" />
-                    </ZButton>
-                  </ZTooltip>
-                  <ZTooltip content="删除文档" side="top">
-                    <ZButton
-                      variant="danger-icon"
-                      aria-label="删除文档"
-                      @click.stop="deleteDocContent(docItem)"
-                    >
-                      <ZIcon name="trash" :size="15" />
-                    </ZButton>
-                  </ZTooltip>
-                </ZSettingRow>
-              </ZSettingGroup>
-            </div>
-          </DetailPanel>
-        </Transition>
+        <ZSpinner size="md" label="正在加载数据..." class="flex-col gap-3" />
       </div>
-    </Transition>
+
+      <ZEmpty
+        v-else-if="filteredPluginDataList.length === 0"
+        :icon="Database"
+        title="暂无插件数据"
+        description="插件保存文档或附件后将展示在此列表中"
+        framed
+        class="min-h-[300px] flex-1"
+      />
+
+      <ZSettingGroup v-else>
+        <ZSettingRow
+          v-for="pluginData in filteredPluginDataList"
+          :key="getPluginDataKey(pluginData)"
+          clickable
+          chevron
+          :label="getDisplayName(pluginData)"
+          :label-class="pluginData.pluginName === 'ZTOOLS' ? 'truncate font-semibold' : 'truncate'"
+          :description="`${pluginData.docCount} 个文档 / ${pluginData.attachmentCount} 个附件`"
+          @click="viewPluginDocs(pluginData)"
+        >
+          <template #leading>
+            <!-- 图标区域 -->
+            <div class="relative size-10 shrink-0">
+              <!-- 主程序特殊图标 -->
+              <ZIconBox v-if="pluginData.pluginName === 'ZTOOLS'" size="lg" tone="accent">
+                <ZIcon name="database" :size="20" />
+              </ZIconBox>
+              <!-- 插件图标 -->
+              <ZAdaptiveIcon
+                v-else-if="getPluginLogo(pluginData)"
+                :src="getPluginLogo(pluginData)!"
+                class="size-10 rounded-[8px] object-contain"
+                alt="插件图标"
+                draggable="false"
+              />
+              <ZIconBox v-else size="lg">
+                <ZIcon name="plugin" :size="20" />
+              </ZIconBox>
+            </div>
+          </template>
+
+          <template #badge>
+            <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
+            <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
+            <ZBadge v-if="pluginData.isDevelopment" tone="warning" size="xs" shape="tag">
+              DEV
+            </ZBadge>
+          </template>
+
+          <ZProgressCircleButton
+            v-if="canDownloadPlugin(pluginData)"
+            class="shrink-0"
+            title="从官方市场下载安装"
+            :active-title="
+              getDownloadState(pluginData.pluginName)?.status === 'installing'
+                ? '安装中'
+                : '取消下载'
+            "
+            :active="!!getDownloadState(pluginData.pluginName)"
+            :progress="getDownloadState(pluginData.pluginName)?.progress ?? null"
+            :disabled="
+              getDownloadState(pluginData.pluginName)?.status === 'installing' ||
+              (!!installingPlugin &&
+                installingPlugin !== pluginData.pluginName &&
+                getDownloadState(pluginData.pluginName)?.status !== 'downloading')
+            "
+            @click.stop="downloadPlugin(pluginData)"
+          >
+            <ZIcon name="download" :size="16" />
+          </ZProgressCircleButton>
+        </ZSettingRow>
+      </ZSettingGroup>
+    </ZPageShell>
+
+    <!-- 二级页面：文档列表 -->
+    <template #level1="{ visible }">
+      <DetailPanel
+        v-show="visible"
+        :title="currentPluginDetailTitle"
+        :subtitle="`共 ${docKeys.length} 项记录`"
+        @back="closeDocListModal"
+      >
+        <template v-if="currentPluginData?.pluginName !== 'ZTOOLS'" #header-right>
+          <ZButton variant="danger" size="xs" @click="handleClearData">
+            <ZIcon name="trash" :size="13" />
+            <span>清空所有数据</span>
+          </ZButton>
+        </template>
+
+        <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-3.5">
+          <ZEmpty
+            v-if="docKeys.length === 0"
+            :icon="FileText"
+            title="暂无文档"
+            framed
+            class="min-h-[260px] flex-1"
+          />
+
+          <ZSettingGroup v-else>
+            <ZSettingRow
+              v-for="docItem in docKeys"
+              :key="docItem.key"
+              clickable
+              chevron
+              :label="docItem.key"
+              label-class="font-mono text-[12.5px] font-normal truncate"
+              :class="selectedDocKey === docItem.key && 'bg-[var(--z-selection-bg)]'"
+              @click="viewDocContent(docItem.key)"
+            >
+              <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
+                {{ docItem.type === 'document' ? '文档' : '附件' }}
+              </ZBadge>
+              <ZTooltip content="导出文档" side="top">
+                <ZButton
+                  variant="icon"
+                  aria-label="导出文档"
+                  @click.stop="exportDocContent(docItem)"
+                >
+                  <ZIcon name="download" :size="15" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="删除文档" side="top">
+                <ZButton
+                  variant="danger-icon"
+                  aria-label="删除文档"
+                  @click.stop="deleteDocContent(docItem)"
+                >
+                  <ZIcon name="trash" :size="15" />
+                </ZButton>
+              </ZTooltip>
+            </ZSettingRow>
+          </ZSettingGroup>
+        </div>
+      </DetailPanel>
+    </template>
 
     <!-- 三级页面：文档详情 -->
-    <Transition name="z-nav-next">
+    <template #detail>
       <DetailPanel
         v-if="currentLevel === 'docDetail'"
         title="文档详情"
@@ -654,6 +640,6 @@ onUnmounted(() => {
           </ZSettingGroup>
         </div>
       </DetailPanel>
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { vImgFade, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSettingGroup, ZSkeleton } from '@ui'
+import {
+  vImgFade,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZNavigationStack,
+  ZPageShell,
+  ZSkeleton
+} from '@ui'
 import { Search, Store } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
@@ -114,11 +123,6 @@ const activeCommentId = ref<number | null>(null)
 // 分类详情面板状态
 const isCategoryDetailVisible = ref(false)
 const selectedCategory = ref<CategoryInfo | null>(null)
-
-// 是否显示主滚动内容（任一覆盖面板打开时隐藏）
-const showScrollableContent = computed(
-  () => !isDetailVisible.value && !isCategoryDetailVisible.value
-)
 
 /**
  * 在插件列表就绪后打开通知或跳转请求指定的插件详情。
@@ -544,17 +548,24 @@ onMounted(() => {
 })
 </script>
 <template>
-  <div class="plugin-market relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
-    <!-- 可滚动内容区 -->
-    <Transition name="z-nav-prev">
+  <!-- 保持 .plugin-market 作为本组件根节点，以兼容 E2E 通过 __vueParentComponent 读取状态及 > .detail-panel 直系子选择器 -->
+  <div class="plugin-market relative h-full overflow-hidden bg-[var(--z-canvas)]">
+    <ZNavigationStack
+      bare
+      root-class="scrollable-content"
+      level1-class="category-panel-container"
+      :depth="isDetailVisible ? 2 : isCategoryDetailVisible ? 1 : 0"
+      :has-level1="isCategoryDetailVisible && Boolean(selectedCategory)"
+      @detail-before-enter="detailEntered = false"
+      @detail-after-enter="detailEntered = true"
+    >
+      <!-- 可滚动内容区 -->
       <ZPageShell
-        v-show="showScrollableContent"
         max-width="xl"
         title="插件市场"
         :description="
           isSearchMode ? `找到 ${filteredPlugins.length} 个插件` : '发现并安装社区与官方插件'
         "
-        class="scrollable-content absolute inset-0"
         :aria-busy="isLoading"
       >
         <template #actions>
@@ -596,29 +607,33 @@ onMounted(() => {
               </ZCard>
             </div>
           </section>
-          <ZSettingGroup class="storefront-section" aria-hidden="true">
-            <template v-if="!isSearchMode" #header>
+          <section class="storefront-section flex flex-col gap-2" aria-hidden="true">
+            <div v-if="!isSearchMode" class="px-1">
               <ZSkeleton rounded="sm" class="h-3.5 w-[5em]" />
-            </template>
-            <div
-              v-for="n in 6"
-              :key="n"
-              class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
-            >
-              <ZSkeleton
-                rounded="lg"
-                class="skeleton-icon aspect-square w-10 shrink-0 rounded-[9px]"
-              />
-              <div class="grid min-w-0 flex-1 gap-[7px]">
-                <ZSkeleton rounded="sm" class="h-3 w-[28%]" />
-                <ZSkeleton rounded="sm" class="h-2.5 w-[58%]" />
-              </div>
-              <ZSkeleton rounded="full" class="size-7 shrink-0" />
             </div>
-          </ZSettingGroup>
+            <div class="grid grid-cols-2 gap-2.5">
+              <ZCard
+                v-for="n in 6"
+                :key="n"
+                padding="none"
+                :hoverable="false"
+                class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
+              >
+                <ZSkeleton
+                  rounded="lg"
+                  class="skeleton-icon aspect-square w-11 shrink-0 rounded-[10px]"
+                />
+                <div class="grid min-w-0 flex-1 gap-[7px]">
+                  <ZSkeleton rounded="sm" class="h-3 w-[60%]" />
+                  <ZSkeleton rounded="sm" class="h-2.5 w-[88%]" />
+                </div>
+                <ZSkeleton rounded="md" class="h-[22px] w-8 shrink-0 rounded-[6px]" />
+              </ZCard>
+            </div>
+          </section>
         </div>
 
-        <!-- 搜索模式：单列分组列表 -->
+        <!-- 搜索模式：双列呼吸卡片网格 -->
         <template v-else-if="isSearchMode">
           <ZEmpty
             v-if="filteredPlugins.length === 0"
@@ -628,7 +643,7 @@ onMounted(() => {
             description="尝试使用其他关键词搜索"
             class="min-h-[300px] flex-1"
           />
-          <ZSettingGroup v-else>
+          <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard
               v-for="plugin in filteredPlugins"
               :key="plugin.name"
@@ -641,7 +656,7 @@ onMounted(() => {
               @download="downloadPlugin(plugin)"
               @upgrade="handleUpgradePlugin(plugin)"
             />
-          </ZSettingGroup>
+          </div>
         </template>
 
         <!-- 首页模式：storefront 布局 -->
@@ -715,27 +730,40 @@ onMounted(() => {
               </section>
 
               <!-- Fixed / Random 区块 -->
-              <ZSettingGroup
+              <section
                 v-else-if="section.type === 'fixed' || section.type === 'random'"
-                :title="section.title"
-                class="storefront-section"
+                class="storefront-section flex flex-col gap-2"
               >
-                <template v-if="section.type === 'random'" #action>
-                  <RefreshButton @click="shuffleRandomSection(section)" />
-                </template>
-                <PluginCard
-                  v-for="plugin in section.plugins"
-                  :key="plugin.name"
-                  :plugin="plugin"
-                  :installing-plugin="installingPlugin"
-                  :download-state="downloadStates[plugin.name]"
-                  :can-upgrade="canUpgrade(plugin)"
-                  @click="openPluginDetail(plugin)"
-                  @open="handleOpenPlugin(plugin)"
-                  @download="downloadPlugin(plugin)"
-                  @upgrade="handleUpgradePlugin(plugin)"
-                />
-              </ZSettingGroup>
+                <div
+                  v-if="section.title || section.type === 'random'"
+                  class="flex items-center justify-between px-1"
+                >
+                  <h3
+                    v-if="section.title"
+                    class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                  >
+                    {{ section.title }}
+                  </h3>
+                  <RefreshButton
+                    v-if="section.type === 'random'"
+                    @click="shuffleRandomSection(section)"
+                  />
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <PluginCard
+                    v-for="plugin in section.plugins"
+                    :key="plugin.name"
+                    :plugin="plugin"
+                    :installing-plugin="installingPlugin"
+                    :download-state="downloadStates[plugin.name]"
+                    :can-upgrade="canUpgrade(plugin)"
+                    @click="openPluginDetail(plugin)"
+                    @open="handleOpenPlugin(plugin)"
+                    @download="downloadPlugin(plugin)"
+                    @upgrade="handleUpgradePlugin(plugin)"
+                  />
+                </div>
+              </section>
             </template>
           </div>
         </template>
@@ -750,7 +778,7 @@ onMounted(() => {
             description="稍后刷新再试"
             class="min-h-[300px] flex-1"
           />
-          <ZSettingGroup v-else>
+          <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard
               v-for="plugin in plugins"
               :key="plugin.name"
@@ -763,64 +791,53 @@ onMounted(() => {
               @download="downloadPlugin(plugin)"
               @upgrade="handleUpgradePlugin(plugin)"
             />
-          </ZSettingGroup>
+          </div>
         </template>
       </ZPageShell>
-    </Transition>
 
-    <!-- 外层负责首页与分类的切换，内层与插件详情同帧滑动并保留分类滚动位置。 -->
-    <Transition name="z-nav-next">
-      <div
-        v-if="isCategoryDetailVisible && selectedCategory"
-        class="category-panel-container absolute inset-0 z-10"
-        :inert="isDetailVisible"
-      >
-        <Transition name="z-nav-prev">
-          <CategoryDetail
-            v-show="!isDetailVisible"
-            :category="selectedCategory"
-            :layout="getCategoryLayout(selectedCategory.key)"
-            :installing-plugin="installingPlugin"
-            :download-states="downloadStates"
-            :plugin-map="pluginMap"
-            :can-upgrade="canUpgrade"
-            @back="closeCategoryDetail"
-            @click-plugin="openPluginDetail"
-            @open-plugin="handleOpenPlugin"
-            @download-plugin="downloadPlugin"
-            @upgrade-plugin="handleUpgradePlugin"
-          />
-        </Transition>
-      </div>
-    </Transition>
+      <!-- 二级页面：分类详情 -->
+      <template #level1="{ visible }">
+        <CategoryDetail
+          v-if="selectedCategory"
+          v-show="visible"
+          :category="selectedCategory"
+          :layout="getCategoryLayout(selectedCategory.key)"
+          :installing-plugin="installingPlugin"
+          :download-states="downloadStates"
+          :plugin-map="pluginMap"
+          :can-upgrade="canUpgrade"
+          @back="closeCategoryDetail"
+          @click-plugin="openPluginDetail"
+          @open-plugin="handleOpenPlugin"
+          @download-plugin="downloadPlugin"
+          @upgrade-plugin="handleUpgradePlugin"
+        />
+      </template>
 
-    <!-- 插件详情覆盖面板组件 -->
-    <Transition
-      name="z-nav-next"
-      @before-enter="detailEntered = false"
-      @after-enter="detailEntered = true"
-    >
-      <PluginDetail
-        v-if="isDetailVisible && selectedPlugin"
-        :plugin="selectedPlugin"
-        :defer-readme="!detailEntered"
-        :is-loading="installingPlugin === selectedPlugin.name"
-        :download-state="downloadStates[selectedPlugin.name]"
-        :initial-tab="activeDetailTab"
-        :target-comment-id="activeCommentId"
-        @back="closePluginDetail"
-        @open="handleOpenPlugin(selectedPlugin)"
-        @open-folder="handleOpenFolder(selectedPlugin)"
-        @download="downloadPlugin(selectedPlugin)"
-        @upgrade="handleUpgradePlugin(selectedPlugin)"
-        @uninstall="handleUninstallPlugin(selectedPlugin, $event)"
-      />
-    </Transition>
+      <!-- 三级页面：插件详情覆盖面板组件 -->
+      <template #detail>
+        <PluginDetail
+          v-if="isDetailVisible && selectedPlugin"
+          :plugin="selectedPlugin"
+          :defer-readme="!detailEntered"
+          :is-loading="installingPlugin === selectedPlugin.name"
+          :download-state="downloadStates[selectedPlugin.name]"
+          :initial-tab="activeDetailTab"
+          :target-comment-id="activeCommentId"
+          @back="closePluginDetail"
+          @open="handleOpenPlugin(selectedPlugin)"
+          @open-folder="handleOpenFolder(selectedPlugin)"
+          @download="downloadPlugin(selectedPlugin)"
+          @upgrade="handleUpgradePlugin(selectedPlugin)"
+          @uninstall="handleUninstallPlugin(selectedPlugin, $event)"
+        />
+      </template>
+    </ZNavigationStack>
   </div>
 </template>
 
 <style scoped>
-/* Banner 舞台与轮播切换（页面推拉过渡 z-nav-prev / z-nav-next 统一由 global.css 提供） */
+/* Banner 舞台与轮播切换（页面推拉过渡 z-nav-prev / z-nav-next 统一由 tokens.css 提供） */
 .banner-stage {
   position: relative;
   aspect-ratio: 3.3 / 1;

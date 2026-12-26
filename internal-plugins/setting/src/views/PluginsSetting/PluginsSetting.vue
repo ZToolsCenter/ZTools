@@ -7,6 +7,7 @@ import {
   ZEmpty,
   ZIcon,
   ZIconBox,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -908,304 +909,296 @@ async function handleInstallFromNpm(data: {
 }
 </script>
 <template>
-  <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
+  <ZNavigationStack :depth="isDetailVisible ? 1 : 0" root-class="scrollable-content">
     <!-- 可滚动内容区 -->
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="!isDetailVisible"
-        title="已安装插件"
-        description="管理已安装插件与版本更新"
-        class="scrollable-content absolute inset-0"
-        :inert="isDetailVisible"
-      >
-        <template #actions>
-          <ZButton size="sm" :disabled="isImporting" @click="importPlugin">
-            <ZIcon name="folder" :size="14" />
-            <span>{{ isImporting ? '导入中...' : '导入插件' }}</span>
+    <ZPageShell title="已安装插件" description="管理已安装插件与版本更新">
+      <template #actions>
+        <ZButton size="sm" :disabled="isImporting" @click="importPlugin">
+          <ZIcon name="folder" :size="14" />
+          <span>{{ isImporting ? '导入中...' : '导入插件' }}</span>
+        </ZButton>
+
+        <ZDropdown
+          :items="moreMenuItems"
+          align="end"
+          :side-offset="6"
+          @select="handleMoreMenuSelect"
+          @update:open="showMoreMenu = $event"
+        >
+          <ZButton size="sm" class="btn-more">
+            <span>更多</span>
+            <ZIcon
+              name="chevron-down"
+              :size="14"
+              class="transition-transform duration-150"
+              :class="showMoreMenu && 'rotate-180'"
+            />
+          </ZButton>
+        </ZDropdown>
+      </template>
+
+      <template #toolbar>
+        <ZTabs
+          :model-value="filterStatus"
+          :items="filterTabItems"
+          aria-label="插件筛选"
+          @update:model-value="handleFilterStatusChange"
+        />
+
+        <div class="flex items-center gap-2">
+          <!-- 全部视图发现可更新插件时提供直达入口，无需反复切换核对。 -->
+          <ZButton
+            v-if="filterStatus === 'all' && upgradablePluginsCount > 0"
+            variant="soft"
+            size="sm"
+            class="rounded-full"
+            @click="filterStatus = 'upgradable'"
+          >
+            <span class="size-1.5 rounded-full bg-[var(--z-accent)]"></span>
+            <span class="tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
+            <ZIcon name="chevron-right" :size="12" />
           </ZButton>
 
-          <ZDropdown
-            :items="moreMenuItems"
-            align="end"
-            :side-offset="6"
-            @select="handleMoreMenuSelect"
-            @update:open="showMoreMenu = $event"
+          <!-- 更新视图直接暴露“全部更新”，避免藏在更多菜单里。 -->
+          <ZButton
+            v-if="filterStatus === 'upgradable' && upgradablePluginsCount > 0"
+            variant="solid"
+            size="sm"
+            :disabled="
+              isUpgradingAll ||
+              !!upgradingPluginPath ||
+              !!installingPlugin ||
+              isCheckingMarketUpdates
+            "
+            @click="handleUpgradeAllPlugins"
           >
-            <ZButton size="sm" class="btn-more">
-              <span>更多</span>
-              <ZIcon
-                name="chevron-down"
-                :size="14"
-                class="transition-transform duration-150"
-                :class="showMoreMenu && 'rotate-180'"
-              />
-            </ZButton>
-          </ZDropdown>
-        </template>
+            <ZIcon
+              name="refresh"
+              :size="13.5"
+              :class="isUpgradingAll && 'animate-spin motion-reduce:animate-none'"
+            />
+            <span>
+              {{
+                isUpgradingAll
+                  ? `更新中 ${upgradeProgressDone}/${upgradeProgressTotal}`
+                  : `全部更新 (${upgradablePluginsCount})`
+              }}
+            </span>
+          </ZButton>
 
-        <template #toolbar>
-          <ZTabs
-            :model-value="filterStatus"
-            :items="filterTabItems"
-            aria-label="插件筛选"
-            @update:model-value="handleFilterStatusChange"
-          />
+          <!-- 运行中视图直接提供“停止全部”快捷操作。 -->
+          <ZButton
+            v-if="filterStatus === 'running' && runningPluginsCount > 0"
+            variant="warning"
+            size="sm"
+            :disabled="isKillingAll"
+            @click="handleKillAllPlugins"
+          >
+            <ZIcon name="stop" :size="13" />
+            <span>{{ isKillingAll ? '停止中...' : '停止全部' }}</span>
+          </ZButton>
 
-          <div class="flex items-center gap-2">
-            <!-- 全部视图发现可更新插件时提供直达入口，无需反复切换核对。 -->
+          <ZTooltip content="检查市场更新" side="bottom">
             <ZButton
-              v-if="filterStatus === 'all' && upgradablePluginsCount > 0"
-              variant="soft"
-              size="sm"
-              class="rounded-full"
-              @click="filterStatus = 'upgradable'"
-            >
-              <span class="size-1.5 rounded-full bg-[var(--z-accent)]"></span>
-              <span class="tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
-              <ZIcon name="chevron-right" :size="12" />
-            </ZButton>
-
-            <!-- 更新视图直接暴露“全部更新”，避免藏在更多菜单里。 -->
-            <ZButton
-              v-if="filterStatus === 'upgradable' && upgradablePluginsCount > 0"
-              variant="solid"
-              size="sm"
-              :disabled="
-                isUpgradingAll ||
-                !!upgradingPluginPath ||
-                !!installingPlugin ||
-                isCheckingMarketUpdates
-              "
-              @click="handleUpgradeAllPlugins"
+              variant="icon"
+              aria-label="检查市场更新"
+              :disabled="isCheckingMarketUpdates || isUpgradingAll"
+              @click="handleRefreshMarketUpdates"
             >
               <ZIcon
                 name="refresh"
-                :size="13.5"
-                :class="isUpgradingAll && 'animate-spin motion-reduce:animate-none'"
+                :size="14"
+                :class="isCheckingMarketUpdates && 'animate-spin motion-reduce:animate-none'"
               />
-              <span>
-                {{
-                  isUpgradingAll
-                    ? `更新中 ${upgradeProgressDone}/${upgradeProgressTotal}`
-                    : `全部更新 (${upgradablePluginsCount})`
-                }}
-              </span>
             </ZButton>
-
-            <!-- 运行中视图直接提供“停止全部”快捷操作。 -->
-            <ZButton
-              v-if="filterStatus === 'running' && runningPluginsCount > 0"
-              variant="warning"
-              size="sm"
-              :disabled="isKillingAll"
-              @click="handleKillAllPlugins"
-            >
-              <ZIcon name="stop" :size="13" />
-              <span>{{ isKillingAll ? '停止中...' : '停止全部' }}</span>
-            </ZButton>
-
-            <ZTooltip content="检查市场更新" side="bottom">
-              <ZButton
-                variant="icon"
-                aria-label="检查市场更新"
-                :disabled="isCheckingMarketUpdates || isUpgradingAll"
-                @click="handleRefreshMarketUpdates"
-              >
-                <ZIcon
-                  name="refresh"
-                  :size="14"
-                  :class="isCheckingMarketUpdates && 'animate-spin motion-reduce:animate-none'"
-                />
-              </ZButton>
-            </ZTooltip>
-          </div>
-        </template>
-
-        <!-- 插件列表 -->
-        <div
-          v-if="isLoading && plugins.length === 0"
-          class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
-        >
-          <ZSpinner size="md" label="正在加载插件..." class="flex-col gap-3" />
+          </ZTooltip>
         </div>
+      </template>
 
-        <div v-else class="flex flex-1 flex-col gap-2">
-          <ZSettingGroup v-if="filteredPlugins.length > 0">
-            <ZSettingRow
-              v-for="plugin in filteredPlugins"
-              :key="plugin.path"
-              clickable
-              chevron
-              class="plugin-item"
-              :class="isPluginDisabled(plugin.path) && 'opacity-75'"
-              @click="openPluginDetail(plugin)"
-            >
-              <template #leading>
-                <div class="relative size-10 shrink-0">
-                  <ZAdaptiveIcon
-                    v-if="plugin.logo && !isPluginIconFailed(plugin.logo)"
-                    :src="plugin.logo"
-                    class="size-full rounded-[9px] object-contain"
-                    alt="插件图标"
-                    draggable="false"
-                    @error="markPluginIconFailed(plugin.logo)"
-                  />
-                  <ZIconBox v-else size="lg">
-                    <ZIcon name="plugin" :size="18" />
-                  </ZIconBox>
-                  <ZTooltip
-                    v-if="plugin.hasUpdate"
-                    :content="`有新版本 v${plugin.latestVersion}`"
-                    side="top"
-                  >
-                    <span
-                      class="plugin-update-dot absolute -top-[3px] -left-[3px] z-[1] size-[9px] rounded-full border-[1.5px] border-solid border-[var(--z-surface)] bg-[var(--z-accent)]"
-                    ></span>
-                  </ZTooltip>
-                </div>
-              </template>
+      <!-- 插件列表 -->
+      <div
+        v-if="isLoading && plugins.length === 0"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载插件..." class="flex-col gap-3" />
+      </div>
 
-              <template #title>
-                <div
-                  class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
-                >
-                  <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
-                  <ZBadge v-if="plugin.isDevelopment" tone="warning" size="xs" shape="tag">
-                    DEV
-                  </ZBadge>
-                  <ZBadge class="plugin-version tabular-nums">v{{ plugin.version }}</ZBadge>
-                  <ZBadge
-                    v-if="plugin.hasUpdate && plugin.latestVersion"
-                    tone="accent"
-                    class="tabular-nums"
-                  >
-                    → v{{ plugin.latestVersion }}
-                  </ZBadge>
-                  <ZTooltip v-if="isPluginPinned(plugin.path)" content="已置顶" side="top">
-                    <span class="inline-flex items-center text-[var(--z-accent)]">
-                      <ZIcon name="pin" :size="12" />
-                    </span>
-                  </ZTooltip>
-                  <ZBadge v-if="isPluginDisabled(plugin.path)" tone="warning">已禁用</ZBadge>
-                  <ZBadge v-if="isPluginRunning(plugin.path)" tone="success">
-                    <span
-                      class="status-dot z-status-pulse size-1.5 rounded-full bg-[var(--z-success)]"
-                    ></span>
-                    运行中
-                  </ZBadge>
-                </div>
-              </template>
-
-              <template #description>
-                <p class="m-0 truncate text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
-                  {{ plugin.description || '暂无描述' }}
-                </p>
-              </template>
-
-              <div class="flex shrink-0 items-center gap-1">
-                <PluginUpgradeButton
-                  v-if="filterStatus === 'upgradable'"
-                  class="upgrade-btn"
-                  :disabled="
-                    upgradingPluginPath === plugin.path
-                      ? isCancellingUpgrade
-                      : isUpgradingAll || !!upgradingPluginPath || !!installingPlugin
-                  "
-                  :version="plugin.latestVersion"
-                  :loading="upgradingPluginPath === plugin.path"
-                  :download-state="
-                    upgradingPluginPath === plugin.path ? downloadStates[plugin.name] : undefined
-                  "
-                  @click.stop="handleUpgradePlugin(plugin)"
+      <div v-else class="flex flex-1 flex-col gap-2">
+        <ZSettingGroup v-if="filteredPlugins.length > 0">
+          <ZSettingRow
+            v-for="plugin in filteredPlugins"
+            :key="plugin.path"
+            clickable
+            chevron
+            class="plugin-item"
+            :class="isPluginDisabled(plugin.path) && 'opacity-75'"
+            @click="openPluginDetail(plugin)"
+          >
+            <template #leading>
+              <div class="relative size-10 shrink-0">
+                <ZAdaptiveIcon
+                  v-if="plugin.logo && !isPluginIconFailed(plugin.logo)"
+                  :src="plugin.logo"
+                  class="size-full rounded-[9px] object-contain"
+                  alt="插件图标"
+                  draggable="false"
+                  @error="markPluginIconFailed(plugin.logo)"
                 />
+                <ZIconBox v-else size="lg">
+                  <ZIcon name="plugin" :size="18" />
+                </ZIconBox>
                 <ZTooltip
-                  :content="isPluginDisabled(plugin.path) ? '插件已禁用' : '打开插件'"
+                  v-if="plugin.hasUpdate"
+                  :content="`有新版本 v${plugin.latestVersion}`"
                   side="top"
-                  :wrap-trigger="isPluginDisabled(plugin.path)"
                 >
-                  <ZButton
-                    variant="icon"
-                    :disabled="isPluginDisabled(plugin.path)"
-                    aria-label="打开插件"
-                    @click.stop="handleOpenPlugin(plugin)"
-                  >
-                    <ZIcon name="play" :size="14" />
-                  </ZButton>
-                </ZTooltip>
-                <ZTooltip v-if="isPluginRunning(plugin.path)" content="终止运行" side="top">
-                  <ZButton
-                    variant="warning-icon"
-                    aria-label="终止运行"
-                    :disabled="isKilling"
-                    @click.stop="handleKillPlugin(plugin)"
-                  >
-                    <ZIcon name="stop" :size="14" />
-                  </ZButton>
-                </ZTooltip>
-                <ZTooltip content="打开插件目录" side="top">
-                  <ZButton
-                    variant="icon"
-                    aria-label="打开插件目录"
-                    @click.stop="handleOpenFolder(plugin)"
-                  >
-                    <ZIcon name="folder" :size="14" />
-                  </ZButton>
-                </ZTooltip>
-                <ZTooltip :content="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'" side="top">
-                  <ZButton
-                    variant="icon"
-                    :active="isPluginPinned(plugin.path)"
-                    :aria-label="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
-                    @click.stop="togglePin(plugin)"
-                  >
-                    <ZIcon name="pin" :size="14" />
-                  </ZButton>
+                  <span
+                    class="plugin-update-dot absolute -top-[3px] -left-[3px] z-[1] size-[9px] rounded-full border-[1.5px] border-solid border-[var(--z-surface)] bg-[var(--z-accent)]"
+                  ></span>
                 </ZTooltip>
               </div>
-            </ZSettingRow>
-          </ZSettingGroup>
+            </template>
 
-          <!-- 空状态 -->
-          <ZEmpty
-            v-if="!isLoading && plugins.length === 0"
-            :icon="Puzzle"
-            title="暂无插件"
-            description="点击右上角“导入插件”或前往插件市场安装你的第一个插件"
-            framed
-            class="min-h-[300px] flex-1"
-          />
+            <template #title>
+              <div
+                class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
+              >
+                <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
+                <ZBadge v-if="plugin.isDevelopment" tone="warning" size="xs" shape="tag">
+                  DEV
+                </ZBadge>
+                <ZBadge class="plugin-version tabular-nums">v{{ plugin.version }}</ZBadge>
+                <ZBadge
+                  v-if="plugin.hasUpdate && plugin.latestVersion"
+                  tone="accent"
+                  class="tabular-nums"
+                >
+                  → v{{ plugin.latestVersion }}
+                </ZBadge>
+                <ZTooltip v-if="isPluginPinned(plugin.path)" content="已置顶" side="top">
+                  <span class="inline-flex items-center text-[var(--z-accent)]">
+                    <ZIcon name="pin" :size="12" />
+                  </span>
+                </ZTooltip>
+                <ZBadge v-if="isPluginDisabled(plugin.path)" tone="warning">已禁用</ZBadge>
+                <ZBadge v-if="isPluginRunning(plugin.path)" tone="success">
+                  <span
+                    class="status-dot z-status-pulse size-1.5 rounded-full bg-[var(--z-success)]"
+                  ></span>
+                  运行中
+                </ZBadge>
+              </div>
+            </template>
 
-          <!-- 更新栏目为空 -->
-          <ZEmpty
-            v-else-if="
-              !isLoading &&
-              plugins.length > 0 &&
-              filteredPlugins.length === 0 &&
-              filterStatus === 'upgradable' &&
-              !searchQuery
-            "
-            :icon="Puzzle"
-            :title="isCheckingMarketUpdates ? '正在检测更新...' : '全部插件均为最新版本'"
-            :description="isCheckingMarketUpdates ? undefined : '有新版本的插件会出现在这里'"
-            framed
-            class="min-h-[300px] flex-1"
-          />
+            <template #description>
+              <p class="m-0 truncate text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
+                {{ plugin.description || '暂无描述' }}
+              </p>
+            </template>
 
-          <!-- 搜索无结果 -->
-          <ZEmpty
-            v-else-if="!isLoading && plugins.length > 0 && filteredPlugins.length === 0"
-            :icon="Search"
-            title="未找到匹配的插件"
-            description="尝试使用其他关键词搜索"
-            framed
-            class="min-h-[300px] flex-1"
-          />
-        </div>
-      </ZPageShell>
-    </Transition>
+            <div class="flex shrink-0 items-center gap-1">
+              <PluginUpgradeButton
+                v-if="filterStatus === 'upgradable'"
+                class="upgrade-btn"
+                :disabled="
+                  upgradingPluginPath === plugin.path
+                    ? isCancellingUpgrade
+                    : isUpgradingAll || !!upgradingPluginPath || !!installingPlugin
+                "
+                :version="plugin.latestVersion"
+                :loading="upgradingPluginPath === plugin.path"
+                :download-state="
+                  upgradingPluginPath === plugin.path ? downloadStates[plugin.name] : undefined
+                "
+                @click.stop="handleUpgradePlugin(plugin)"
+              />
+              <ZTooltip
+                :content="isPluginDisabled(plugin.path) ? '插件已禁用' : '打开插件'"
+                side="top"
+                :wrap-trigger="isPluginDisabled(plugin.path)"
+              >
+                <ZButton
+                  variant="icon"
+                  :disabled="isPluginDisabled(plugin.path)"
+                  aria-label="打开插件"
+                  @click.stop="handleOpenPlugin(plugin)"
+                >
+                  <ZIcon name="play" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip v-if="isPluginRunning(plugin.path)" content="终止运行" side="top">
+                <ZButton
+                  variant="warning-icon"
+                  aria-label="终止运行"
+                  :disabled="isKilling"
+                  @click.stop="handleKillPlugin(plugin)"
+                >
+                  <ZIcon name="stop" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="打开插件目录" side="top">
+                <ZButton
+                  variant="icon"
+                  aria-label="打开插件目录"
+                  @click.stop="handleOpenFolder(plugin)"
+                >
+                  <ZIcon name="folder" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip :content="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'" side="top">
+                <ZButton
+                  variant="icon"
+                  :active="isPluginPinned(plugin.path)"
+                  :aria-label="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
+                  @click.stop="togglePin(plugin)"
+                >
+                  <ZIcon name="pin" :size="14" />
+                </ZButton>
+              </ZTooltip>
+            </div>
+          </ZSettingRow>
+        </ZSettingGroup>
 
-    <!-- 插件详情覆盖面板组件 -->
-    <Transition name="z-nav-next">
+        <!-- 空状态 -->
+        <ZEmpty
+          v-if="!isLoading && plugins.length === 0"
+          :icon="Puzzle"
+          title="暂无插件"
+          description="点击右上角“导入插件”或前往插件市场安装你的第一个插件"
+          framed
+          class="min-h-[300px] flex-1"
+        />
+
+        <!-- 更新栏目为空 -->
+        <ZEmpty
+          v-else-if="
+            !isLoading &&
+            plugins.length > 0 &&
+            filteredPlugins.length === 0 &&
+            filterStatus === 'upgradable' &&
+            !searchQuery
+          "
+          :icon="Puzzle"
+          :title="isCheckingMarketUpdates ? '正在检测更新...' : '全部插件均为最新版本'"
+          :description="isCheckingMarketUpdates ? undefined : '有新版本的插件会出现在这里'"
+          framed
+          class="min-h-[300px] flex-1"
+        />
+
+        <!-- 搜索无结果 -->
+        <ZEmpty
+          v-else-if="!isLoading && plugins.length > 0 && filteredPlugins.length === 0"
+          :icon="Search"
+          title="未找到匹配的插件"
+          description="尝试使用其他关键词搜索"
+          framed
+          class="min-h-[300px] flex-1"
+        />
+      </div>
+    </ZPageShell>
+
+    <template #detail>
+      <!-- 插件详情覆盖面板组件 -->
       <PluginDetail
         v-if="isDetailVisible && selectedPlugin && !showNpmPanel"
         :plugin="selectedPlugin"
@@ -1222,17 +1215,15 @@ async function handleInstallFromNpm(data: {
         @toggle-pin="togglePin(selectedPlugin)"
         @toggle-disabled="handleTogglePluginDisabled(selectedPlugin, $event)"
       />
-    </Transition>
 
-    <!-- npm 安装面板 -->
-    <Transition name="z-nav-next">
+      <!-- npm 安装面板 -->
       <NpmInstallPanel
-        v-if="isDetailVisible && showNpmPanel"
+        v-else-if="isDetailVisible && showNpmPanel"
         ref="npmInstallPanelRef"
         :visible="showNpmPanel"
         @back="closeNpmPanel"
         @install="handleInstallFromNpm"
       />
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

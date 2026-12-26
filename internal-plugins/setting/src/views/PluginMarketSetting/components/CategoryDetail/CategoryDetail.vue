@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ZEmpty, ZSettingGroup } from '@ui'
+import { ZEmpty } from '@ui'
 import { DetailPanel } from '@/components'
 import { shuffleArray } from '@/utils'
 import { PluginCard } from '../PluginCard'
@@ -113,23 +113,34 @@ function shuffleSection(): void {
         class="min-h-[280px] flex-1"
       />
 
-      <ZSettingGroup v-for="section in resolvedSections" :key="section.key" :title="section.title">
-        <template v-if="section.type === 'random'" #action>
-          <RefreshButton @click="shuffleSection()" />
-        </template>
-        <PluginCard
-          v-for="plugin in section.plugins"
-          :key="plugin.name"
-          :plugin="plugin"
-          :installing-plugin="installingPlugin"
-          :download-state="downloadStates[plugin.name]"
-          :can-upgrade="canUpgrade(plugin)"
-          @click="$emit('click-plugin', plugin)"
-          @open="$emit('open-plugin', plugin)"
-          @download="$emit('download-plugin', plugin)"
-          @upgrade="$emit('upgrade-plugin', plugin)"
-        />
-      </ZSettingGroup>
+      <div v-for="section in resolvedSections" :key="section.key" class="flex flex-col gap-2">
+        <div
+          v-if="section.title || section.type === 'random'"
+          class="flex items-center justify-between px-1"
+        >
+          <span
+            v-if="section.title"
+            class="text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+          >
+            {{ section.title }}
+          </span>
+          <RefreshButton v-if="section.type === 'random'" @click="shuffleSection()" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <PluginCard
+            v-for="plugin in section.plugins"
+            :key="plugin.name"
+            :plugin="plugin"
+            :installing-plugin="installingPlugin"
+            :download-state="downloadStates[plugin.name]"
+            :can-upgrade="canUpgrade(plugin)"
+            @click="$emit('click-plugin', plugin)"
+            @open="$emit('open-plugin', plugin)"
+            @download="$emit('download-plugin', plugin)"
+            @upgrade="$emit('upgrade-plugin', plugin)"
+          />
+        </div>
+      </div>
     </div>
   </DetailPanel>
 </template>

@@ -8,6 +8,7 @@ import {
   ZIcon,
   ZIconBox,
   ZJsonViewer,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -202,162 +203,153 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="!selectedTool"
-        title="MCP 服务"
-        :description="`通过端口 ${MCP_PORT} 暴露插件 MCP 工具`"
-        class="absolute inset-0"
-      >
-        <template #actions>
-          <HeaderServiceToggle
-            id="mcp-service-toggle"
-            v-model="enabled"
-            label="MCP 服务"
-            :status-tone="enabled && running ? 'success' : enabled ? 'warning' : 'idle'"
-            @change="handleServiceToggle"
-          />
-        </template>
-
-        <template v-if="enabled">
-          <ZSettingGroup title="服务配置">
-            <ZSettingRow label="服务地址" vertical>
-              <template #badge>
-                <ZBadge :tone="running ? 'success' : 'neutral'">
-                  <span
-                    class="size-1.5 rounded-full"
-                    :class="running ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
-                  />
-                  {{ running ? '运行中' : '未启动' }}
-                </ZBadge>
-              </template>
-              <div class="flex w-full items-center gap-2">
-                <code
-                  class="flex min-h-[32px] min-w-0 flex-1 items-center break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1 font-mono text-[12.5px] tabular-nums text-[var(--z-fg)] select-text"
-                >
-                  {{ mcpEndpoint }}
-                </code>
-                <ZButton @click="copyText(mcpEndpointWithKey, '带密钥地址已复制')"> 复制 </ZButton>
-              </div>
-            </ZSettingRow>
-          </ZSettingGroup>
-
-          <section class="flex flex-1 flex-col gap-2">
-            <div class="flex items-end justify-between gap-3 px-1">
-              <div>
-                <div class="flex items-center gap-2">
-                  <h3
-                    class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
-                  >
-                    支持 MCP 的插件
-                  </h3>
-                  <ZBadge tone="neutral" class="tabular-nums">
-                    {{ pluginGroups.length }}
-                  </ZBadge>
-                </div>
-                <p class="mt-0.5 mb-0 text-[11.5px] leading-relaxed text-[var(--z-fg-muted)]">
-                  关闭某个插件后，它的所有 MCP 工具都会从服务端隐藏。
-                </p>
-              </div>
-            </div>
-
-            <ZAccordion v-if="pluginAccordionItems.length" :items="pluginAccordionItems">
-              <template #trigger="{ data: plugin, open }">
-                <div class="flex min-w-0 items-center gap-2.5">
-                  <ZIcon
-                    name="chevron-down"
-                    :size="12"
-                    class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
-                    :class="open ? 'rotate-0' : '-rotate-90'"
-                  />
-                  <img
-                    v-if="plugin.pluginLogo"
-                    :src="plugin.pluginLogo"
-                    :alt="plugin.pluginName"
-                    class="size-7 shrink-0 rounded-[6px] object-contain"
-                  />
-                  <ZIconBox v-else size="xs" class="text-[12.5px] font-semibold">
-                    {{ plugin.pluginName.slice(0, 1) }}
-                  </ZIconBox>
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
-                      {{ plugin.pluginName }}
-                    </span>
-                    <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
-                      {{ plugin.tools.length }} 个工具 ·
-                      {{ plugin.enabled ? '已暴露' : '已禁用' }}
-                    </span>
-                  </div>
-                </div>
-              </template>
-
-              <template #trigger-aside="{ data: plugin }">
-                <ZSwitch
-                  size="sm"
-                  :model-value="plugin.enabled"
-                  :disabled="savingPluginPath === plugin.pluginPath"
-                  :aria-label="plugin.pluginName"
-                  @change="togglePlugin(plugin, $event)"
-                />
-              </template>
-
-              <template #content="{ data: plugin }">
-                <div
-                  class="flex flex-col gap-2 border-t border-solid border-[var(--z-divider)] px-4 pt-3 pb-3.5"
-                >
-                  <div
-                    v-for="tool in plugin.tools"
-                    :key="tool.mcpName"
-                    class="rounded-[7px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2.5"
-                  >
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="flex min-w-0 flex-wrap items-center gap-2">
-                        <code
-                          class="font-mono text-[12px] font-medium text-[var(--z-fg)] select-text"
-                        >
-                          {{ tool.mcpName }}
-                        </code>
-                        <code
-                          class="font-mono text-[11.5px] text-[var(--z-fg-secondary)] select-text"
-                        >
-                          {{ tool.toolName }}
-                        </code>
-                      </div>
-                      <ZButton size="sm" @click="openToolDetail(tool)">详情</ZButton>
-                    </div>
-                    <p
-                      class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
-                    >
-                      {{ tool.description }}
-                    </p>
-                  </div>
-                </div>
-              </template>
-            </ZAccordion>
-
-            <ZEmpty
-              v-else
-              framed
-              title="暂无 MCP 工具"
-              description="当前没有插件声明 MCP 工具"
-              class="min-h-[240px] flex-1"
-            />
-          </section>
-        </template>
-
-        <ZEmpty
-          v-else
-          framed
-          :icon="Server"
-          title="MCP 服务未开启"
-          description="开启右上角「MCP 服务」开关后，外部 MCP 客户端可连接并调用插件工具"
-          class="min-h-[300px] flex-1"
+  <ZNavigationStack :depth="selectedTool ? 1 : 0">
+    <ZPageShell title="MCP 服务" :description="`通过端口 ${MCP_PORT} 暴露插件 MCP 工具`">
+      <template #actions>
+        <HeaderServiceToggle
+          id="mcp-service-toggle"
+          v-model="enabled"
+          label="MCP 服务"
+          :status-tone="enabled && running ? 'success' : enabled ? 'warning' : 'idle'"
+          @change="handleServiceToggle"
         />
-      </ZPageShell>
-    </Transition>
+      </template>
 
-    <Transition name="z-nav-next">
+      <template v-if="enabled">
+        <ZSettingGroup title="服务配置">
+          <ZSettingRow label="服务地址" vertical>
+            <template #badge>
+              <ZBadge :tone="running ? 'success' : 'neutral'">
+                <span
+                  class="size-1.5 rounded-full"
+                  :class="running ? 'bg-[var(--z-success)]' : 'bg-[var(--z-fg-muted)]'"
+                />
+                {{ running ? '运行中' : '未启动' }}
+              </ZBadge>
+            </template>
+            <div class="flex w-full items-center gap-2">
+              <code
+                class="flex min-h-[32px] min-w-0 flex-1 items-center break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1 font-mono text-[12.5px] tabular-nums text-[var(--z-fg)] select-text"
+              >
+                {{ mcpEndpoint }}
+              </code>
+              <ZButton @click="copyText(mcpEndpointWithKey, '带密钥地址已复制')"> 复制 </ZButton>
+            </div>
+          </ZSettingRow>
+        </ZSettingGroup>
+
+        <section class="flex flex-1 flex-col gap-2">
+          <div class="flex items-end justify-between gap-3 px-1">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3
+                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                >
+                  支持 MCP 的插件
+                </h3>
+                <ZBadge tone="neutral" class="tabular-nums">
+                  {{ pluginGroups.length }}
+                </ZBadge>
+              </div>
+              <p class="mt-0.5 mb-0 text-[11.5px] leading-relaxed text-[var(--z-fg-muted)]">
+                关闭某个插件后，它的所有 MCP 工具都会从服务端隐藏。
+              </p>
+            </div>
+          </div>
+
+          <ZAccordion v-if="pluginAccordionItems.length" :items="pluginAccordionItems">
+            <template #trigger="{ data: plugin, open }">
+              <div class="flex min-w-0 items-center gap-2.5">
+                <ZIcon
+                  name="chevron-down"
+                  :size="12"
+                  class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
+                  :class="open ? 'rotate-0' : '-rotate-90'"
+                />
+                <img
+                  v-if="plugin.pluginLogo"
+                  :src="plugin.pluginLogo"
+                  :alt="plugin.pluginName"
+                  class="size-7 shrink-0 rounded-[6px] object-contain"
+                />
+                <ZIconBox v-else size="xs" class="text-[12.5px] font-semibold">
+                  {{ plugin.pluginName.slice(0, 1) }}
+                </ZIconBox>
+                <div class="flex min-w-0 flex-col gap-0.5">
+                  <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                    {{ plugin.pluginName }}
+                  </span>
+                  <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                    {{ plugin.tools.length }} 个工具 ·
+                    {{ plugin.enabled ? '已暴露' : '已禁用' }}
+                  </span>
+                </div>
+              </div>
+            </template>
+
+            <template #trigger-aside="{ data: plugin }">
+              <ZSwitch
+                size="sm"
+                :model-value="plugin.enabled"
+                :disabled="savingPluginPath === plugin.pluginPath"
+                :aria-label="plugin.pluginName"
+                @change="togglePlugin(plugin, $event)"
+              />
+            </template>
+
+            <template #content="{ data: plugin }">
+              <div
+                class="flex flex-col gap-2 border-t border-solid border-[var(--z-divider)] px-4 pt-3 pb-3.5"
+              >
+                <div
+                  v-for="tool in plugin.tools"
+                  :key="tool.mcpName"
+                  class="rounded-[7px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2.5"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <code
+                        class="font-mono text-[12px] font-medium text-[var(--z-fg)] select-text"
+                      >
+                        {{ tool.mcpName }}
+                      </code>
+                      <code
+                        class="font-mono text-[11.5px] text-[var(--z-fg-secondary)] select-text"
+                      >
+                        {{ tool.toolName }}
+                      </code>
+                    </div>
+                    <ZButton size="sm" @click="openToolDetail(tool)">详情</ZButton>
+                  </div>
+                  <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+                    {{ tool.description }}
+                  </p>
+                </div>
+              </div>
+            </template>
+          </ZAccordion>
+
+          <ZEmpty
+            v-else
+            framed
+            title="暂无 MCP 工具"
+            description="当前没有插件声明 MCP 工具"
+            class="min-h-[240px] flex-1"
+          />
+        </section>
+      </template>
+
+      <ZEmpty
+        v-else
+        framed
+        :icon="Server"
+        title="MCP 服务未开启"
+        description="开启右上角「MCP 服务」开关后，外部 MCP 客户端可连接并调用插件工具"
+        class="min-h-[300px] flex-1"
+      />
+    </ZPageShell>
+
+    <template #detail>
       <DetailPanel
         v-if="selectedTool"
         :title="selectedTool.toolName"
@@ -370,6 +362,6 @@ onMounted(() => {
           </div>
         </div>
       </DetailPanel>
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>

@@ -11,7 +11,7 @@
 - **高权重焦点环变体（`@custom-variant focus-ring`）**：定义为 `(&&:focus-visible)`，以 `(0,3,0)` 特异性稳定覆盖 `(0,2,0)` 的 `data-[state=*]`、`aria-*` 与 `dark:` 组合选择器，无需滥用 `!important`。
 - **交互原语（`@ui`）**：统一使用 **Reka UI** 封装在 [src/ui/index.ts](../src/ui/index.ts) 中的设计系统组件：
   - 表单与触发：`ZButton`、`ZBackButton`、`ZInput`、`ZNumberInput`、`ZTextarea`、`ZSelect`、`ZMultiSelect`、`ZColorPicker`、`ZDateTimePicker`、`ZTimePicker`、`ZSwitch`、`ZCheckbox`、`ZRadioGroup`、`ZToggleGroup`、`ZSlider`
-  - 承载与结构：`ZPageShell`、`ZNavItem`、`ZCard`、`ZSettingGroup`、`ZSettingRow`、`ZAccordion`、`ZCollapsible`、`ZTabs`、`ZSeparator`
+  - 承载与结构：`ZPageShell`、`ZNavigationStack`、`ZNavItem`、`ZCard`、`ZSettingGroup`、`ZSettingRow`、`ZAccordion`、`ZCollapsible`、`ZTabs`、`ZSeparator`
   - 浮层与反馈：`ZDialog`、`ZConfirmDialog`、`ZDropdown`、`ZTooltip`、`ZTooltipProvider`、`ZToaster`、`ZAlert`、`ZEmpty`、`ZSpinner`、`ZSkeleton`、`ZProgress`、`ZProgressCircleButton`
   - 视觉与标识：`ZIcon`、`ZIconBox`、`ZAdaptiveIcon`、`ZBadge`、`ZKbd`、`ZJsonViewer`
 - **Tooltip 嵌套约束**：使用 `ZTooltip` 包裹自带 `data-state` 状态属性的 Reka UI 交互组件（如 `ZSwitch`、`ZDropdown`、`ZRadioGroup` 色块项）或动态禁用按钮时，必须按需传入 `wrap-trigger`，避免 `TooltipTrigger as-child` 覆盖子元素状态或丢失禁用态悬停。
@@ -111,11 +111,12 @@ ZTools 全局界面遵循 **90% 中性原生毛玻璃表面 + 5% 克制主题强
   - `ZToaster` 的 `info` 图标基座独立消费 `--z-info-soft` + `--z-info`，不随用户主题色漂移。
 - **`ZCard`**：默认 **`hoverable: false`**（静态承载卡片悬停不变色）；交互卡片显式传 `clickable`，组件内部自动补齐 `role="button"`、`tabindex="0"`、`focus-ring` 以及跳过嵌套子按钮/输入框的 `Enter` / `Space` 键盘激活（保持根节点为 `<div>`，避免 `button` 嵌套 `button` 非法 DOM）。
 - **`ZSettingGroup` + `ZSettingRow`**：分组眉标为 `11.5px`–`12px font-semibold text-[var(--z-fg-secondary)]`；`ZSettingRow` 统一内边距 **`px-4 py-3`（`min-h-[46px]`、`min-w-0`）**，支持 `label` / `labelClass`、`#leading`、`#title`、`#badge`、`#description`、`#default` 插槽以及 `vertical`、`clickable` 与 `chevron`（内嵌 `inset 0 0 0 2px var(--z-accent)` 焦点环，完美贴合分组卡片 `overflow-hidden` 圆角）。同组内自定义复合设置行必须同样遵守 `px-4 py-3`。
-  - **单列进入子页面统一范式**：全站所有单列「点击进入子页面 / 详情面板 / 跨页设置入口」的列表与入口（覆盖插件市场插件列表含首页推荐/随机区块、分类详情、搜索结果、降级列表与对应骨架屏、已安装插件列表、我的数据 / 数据管理 1/2 级列表、数据同步冲突入口与列表、消息中心列表、个人中心「我的插件」、通用设置跳转行等）统一使用 **`ZSettingGroup` + `ZSettingRow[clickable, chevron]`**，呈现一致的 L1 分组容器、`1px` `--z-divider` 分割线、整行 `--z-hover` / `--z-active` 反馈与右侧 `ChevronRight` 指示箭头；行内附属操作按钮须阻止冒泡（`@click.stop`）。
-  - **多列入口网格与适用边界**：多列入口网格（插件市场分类 2 列、关于页 4 列外链卡片）使用带 `gap-2.5` 呼吸间距的独立 **`ZCard[clickable]`**（进入子页类卡片如插件分类保留右侧统一风格 `ChevronRight` 指示箭头）；非进入子页面的操作行（如我的插件多选历史、本地启动、快捷键、定时任务）及独立空状态（`ZEmpty framed`）保持各自语义容器，不强行套用 `chevron`。
+  - **单列进入子页面统一范式**：全站所有单列「点击进入子页面 / 详情面板 / 跨页设置入口」的列表与入口（覆盖已安装插件列表、我的数据 / 数据管理 1/2 级列表、数据同步冲突入口与列表、消息中心列表、个人中心「我的插件」、通用设置跳转行等）统一使用 **`ZSettingGroup` + `ZSettingRow[clickable, chevron]`**，呈现一致的 L1 分组容器、`1px` `--z-divider` 分割线、整行 `--z-hover` / `--z-active` 反馈与右侧 `ChevronRight` 指示箭头；行内附属操作按钮须阻止冒泡（`@click.stop`）。
+  - **多列卡片网格与适用边界**：多列商店与入口网格（插件市场 2 列 `CategoryCard` / `PluginCard` 网格、关于页 4 列外链卡片）使用带 `gap-2.5` 呼吸间距的独立 **`ZCard[clickable]`**（不合并成无间隙表格，分类入口卡片保留右侧统一风格 `ChevronRight` 指示箭头）；非进入子页面的操作行（如我的插件多选历史、本地启动、快捷键、定时任务）及独立空状态（`ZEmpty framed`）保持各自语义容器，不强行套用 `chevron`。
 - **`ZPageShell` 头部槽位分工**：
   - `#actions`：仅放置**页面级操作按钮**（统一 `size="sm"`，同一页面最多 1 个 `variant="solid"` 主按钮）或**统一的服务主开关胶囊（`.header-toggle`）**。5 个带服务/全局开关的设置页（`AboutSetting`、`DebugSetting`、`SyncSetting`、`HttpServiceSetting`、`McpServiceSetting`）统一在 `#actions` 使用 `min-h-[32px]` L1 胶囊承载状态圆点 + 标题 + `ZSwitch size="sm"`。
   - `#toolbar`：放置页面级 `<ZTabs>`（默认 `size="md"`）及筛选辅助控件，严禁把主视图 `<ZTabs>` 塞入 `#actions`。
+- **`ZNavigationStack`**：共享 2/3 级子页面推拉导航容器原语（配套过渡类名 `z-nav-prev` / `z-nav-next` 统一收口于 [tokens.css](../src/ui/styles/tokens.css)）。通过 `depth: 0 | 1 | 2`、`hasLevel1`（3 级栈专用）、`rootClass` / `level1Class` / `class` 及可选 `bare`（省略外层容器直接挂载到调用方单根节点）统一管理主视图 `v-show` 保活与 `:inert` 隔离；提供 `#default`（Level 0）、`#level1="{ visible }"`（Level 1）、`#detail`（Level 2 / 详情或子编辑器，直接挂载于容器下以满足 `> .detail-panel` 与 `transitionstart` 契约）与 `#extra`（弹窗、Teleport 宿等非滑动浮层）插槽，并透出 `level1BeforeEnter` / `level1AfterEnter` / `detailBeforeEnter` / `detailAfterEnter` 事件。设置插件内全部支持子页面的视图必须统一接入 `ZNavigationStack`，禁止重复手写双层 `<Transition name="z-nav-*">` + `v-show` + `:inert` 壳样板。
 - **`ZDialog` 与 `ZConfirmDialog`**：`ZDialog` 默认居中模态（标准宽 `420px`、紧凑 `380px`），并支持 **`placement="bottom"`** 底部抽屉面板（顶边 `rounded-t-[12px]` + `z-dialog-bottom-in/out` 滑入滑出，如插件详情安全卸载抽屉）。确认框默认按钮文案统一为「取消 / 确认」（`size="md"`）。
 - **加载与空状态（`ZSpinner` / `ZSkeleton` / `ZEmpty`）**：
   - 加载态统一使用 `<ZSpinner>`（含 `role="status"` 无障碍语义）或 `<ZSkeleton>`（`.z-skeleton` 流光动画，自动响应 `prefers-reduced-motion`），禁止手写裸 `animate-pulse` 占位块、裸 `Loader2` 或纯文本 `"加载中…"` 卡片。
@@ -129,9 +130,9 @@ ZTools 全局界面遵循 **90% 中性原生毛玻璃表面 + 5% 克制主题强
   - 纵向卡片列表间距：统一 **`gap-2`（`8px`）**
   - 多列卡片网格间距：统一 **`gap-2.5`（`10px`）**
   - 行内次级操作按钮：统一 **`size="sm"`（`28px`）**
-- **三级页面切换过渡体系**（统一收口于 [global.css](../internal-plugins/setting/src/assets/styles/css/global.css)）：
+- **三级页面切换过渡体系**（`z-route-fade` 收口于 [global.css](../internal-plugins/setting/src/assets/styles/css/global.css)，`z-nav-prev` / `z-nav-next` 下沉至 [tokens.css](../src/ui/styles/tokens.css) 并由 `ZNavigationStack` 统一驱动）：
   - **一级侧边栏路由切换（`z-route-fade`）**：`SettingHone.vue` 的 `<router-view>` 使用 `100ms ease-out` **仅入场**微淡入（`opacity: 0 → 1`），不设置离场过渡，旧页立即卸载不重叠，确保透明毛玻璃画布（`--z-canvas: transparent`）下零双层重影；所有一级路由视图必须保持单一根节点。
-  - **1→2→3 级子页面推拉（`z-nav-prev` / `z-nav-next`）**：所有设置页一级列表与二级/三级 `DetailPanel` 统一使用唯一语义对 **`z-nav-prev`**（`translateX(-100%)`）与 **`z-nav-next`**（`translateX(100%)`），采用单一 **`200ms cubic-bezier(0.22, 1, 0.36, 1)`** 同帧位移 `100%` 视口宽度（附带 `will-change: transform` 与离场 `pointer-events: none`），保持两页边缘紧贴、上级列表滚动位置保留且零重影。
+  - **1→2→3 级子页面推拉（`ZNavigationStack` + `z-nav-prev` / `z-nav-next`）**：所有设置页一级列表与二级/三级 `DetailPanel` / 子编辑器统一由 `ZNavigationStack` 承载，使用唯一语义对 **`z-nav-prev`**（`translateX(-100%)`）与 **`z-nav-next`**（`translateX(100%)`），采用单一 **`200ms cubic-bezier(0.22, 1, 0.36, 1)`** 同帧位移 `100%` 视口宽度（附带 `will-change: transform` 与离场 `pointer-events: none`），保持两页边缘紧贴、上级列表滚动位置保留且零重影。
   - **同页内分段切换（`ZTabs`）**：保持瞬切无整页位移动画，维持高频筛选与标签切换的即时响应。
 - **`DetailPanel` 返回按钮零延迟同帧规范**：`DetailPanel` 内置 `ZBackButton` 默认 `backAppearDelay = 0` 并绑定 `:animate="backAppearDelay > 0"`，随详情面板整页同帧进入，彻底消除标题在入场后二次右移的跳动；仅在显式传入正数延迟时启用渐显动画。
 

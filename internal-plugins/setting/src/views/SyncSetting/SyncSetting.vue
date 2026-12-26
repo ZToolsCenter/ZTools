@@ -7,6 +7,7 @@ import {
   ZCard,
   ZEmpty,
   ZInput,
+  ZNavigationStack,
   ZPageShell,
   ZSettingGroup,
   ZSettingRow,
@@ -774,325 +775,309 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="z-nav-prev">
-      <ZPageShell
-        v-show="currentLevel === 'main'"
-        title="数据同步"
-        description="跨设备同步插件数据与配置"
-        class="absolute inset-0"
-        :inert="currentLevel !== 'main'"
-      >
-        <template #actions>
-          <HeaderServiceToggle
-            id="sync-master-toggle"
-            v-model="syncEnabled"
-            label="数据同步"
-            aria-label="开启同步"
-            :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
-            :status-color="syncEnabled ? stateColor : 'var(--z-fg-muted)'"
-            @change="handleSyncToggle"
-          />
-        </template>
+  <ZNavigationStack
+    :depth="currentLevel === 'conflictDetail' ? 2 : currentLevel === 'conflictList' ? 1 : 0"
+    :has-level1="currentLevel !== 'main'"
+  >
+    <ZPageShell title="数据同步" description="跨设备同步插件数据与配置">
+      <template #actions>
+        <HeaderServiceToggle
+          id="sync-master-toggle"
+          v-model="syncEnabled"
+          label="数据同步"
+          aria-label="开启同步"
+          :disabled="!loggedIn || deploymentSwitching || privateLogoutLoading"
+          :status-color="syncEnabled ? stateColor : 'var(--z-fg-muted)'"
+          @change="handleSyncToggle"
+        />
+      </template>
 
-        <!-- 服务模式分段控制（受控 ZTabs，保留确认弹窗拦截与 data-testid） -->
-        <template #toolbar>
-          <ZTabs
-            :model-value="deploymentMode"
-            :items="deploymentModeTabs"
-            aria-label="同步服务"
-            @update:model-value="handleDeploymentTabChange"
-          />
-        </template>
+      <!-- 服务模式分段控制（受控 ZTabs，保留确认弹窗拦截与 data-testid） -->
+      <template #toolbar>
+        <ZTabs
+          :model-value="deploymentMode"
+          :items="deploymentModeTabs"
+          aria-label="同步服务"
+          @update:model-value="handleDeploymentTabChange"
+        />
+      </template>
 
-        <ZCard padding="lg" :hoverable="false" data-testid="sync-service-settings">
-          <div v-if="!isPrivateMode" class="flex flex-col gap-3">
-            <div class="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-              <span class="font-medium text-[var(--z-fg)]">使用 ZTools 官方同步服务</span>
-              <span class="text-[12px] text-[var(--z-fg-secondary)]">
-                {{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}
+      <ZCard padding="lg" :hoverable="false" data-testid="sync-service-settings">
+        <div v-if="!isPrivateMode" class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+            <span class="font-medium text-[var(--z-fg)]">使用 ZTools 官方同步服务</span>
+            <span class="text-[12px] text-[var(--z-fg-secondary)]">
+              {{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}
+            </span>
+          </div>
+          <ZAlert tone="info" compact>
+            <p class="m-0">
+              官方同步将于
+              <time datetime="2027-01-01" class="font-medium whitespace-nowrap text-[var(--z-fg)]"
+                >2027 年 1 月 1 日</time
+              >起收费，标准月费为
+              <strong class="font-medium whitespace-nowrap text-[var(--z-fg)]"
+                >20 Z 币（约 2 元）</strong
+              >。
+            </p>
+            <p class="m-0">随着服务器开销增加，免费服务已难以持续。感谢你的理解与支持。</p>
+          </ZAlert>
+          <OfficialSyncSubscription :key="loggedUser" :uid="loggedIn ? loggedUser : ''" />
+        </div>
+
+        <div
+          v-else-if="privateSessionLoggedIn"
+          class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
+          data-testid="private-sync-session"
+        >
+          <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-10">
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">同步服务器</span>
+              <span
+                class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
+                data-testid="private-sync-current-server"
+              >
+                {{ savedPrivateServerUrl }}
               </span>
             </div>
-            <ZAlert tone="info" compact>
-              <p class="m-0">
-                官方同步将于
-                <time datetime="2027-01-01" class="font-medium whitespace-nowrap text-[var(--z-fg)]"
-                  >2027 年 1 月 1 日</time
-                >起收费，标准月费为
-                <strong class="font-medium whitespace-nowrap text-[var(--z-fg)]"
-                  >20 Z 币（约 2 元）</strong
-                >。
-              </p>
-              <p class="m-0">随着服务器开销增加，免费服务已难以持续。感谢你的理解与支持。</p>
-            </ZAlert>
-            <OfficialSyncSubscription :key="loggedUser" :uid="loggedIn ? loggedUser : ''" />
-          </div>
-
-          <div
-            v-else-if="privateSessionLoggedIn"
-            class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center"
-            data-testid="private-sync-session"
-          >
-            <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-10">
-              <div class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="text-[11.5px] text-[var(--z-fg-secondary)]">同步服务器</span>
-                <span
-                  class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
-                  data-testid="private-sync-current-server"
-                >
-                  {{ savedPrivateServerUrl }}
-                </span>
-              </div>
-              <div class="flex min-w-0 flex-col gap-1">
-                <span class="text-[11.5px] text-[var(--z-fg-secondary)]">当前登录用户</span>
-                <span
-                  class="break-all text-[13px] leading-snug text-[var(--z-fg)]"
-                  data-testid="private-sync-current-user"
-                >
-                  {{ savedPrivateUsername }}
-                </span>
-              </div>
+            <div class="flex min-w-0 flex-col gap-1">
+              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">当前登录用户</span>
+              <span
+                class="break-all text-[13px] leading-snug text-[var(--z-fg)]"
+                data-testid="private-sync-current-user"
+              >
+                {{ savedPrivateUsername }}
+              </span>
             </div>
-            <ZButton
-              variant="danger"
-              size="sm"
-              type="button"
-              data-testid="private-sync-logout"
-              class="shrink-0 self-end sm:self-center"
-              :disabled="privateLogoutLoading"
-              @click="handlePrivateLogout"
+          </div>
+          <ZButton
+            variant="danger"
+            size="sm"
+            type="button"
+            data-testid="private-sync-logout"
+            class="shrink-0 self-end sm:self-center"
+            :disabled="privateLogoutLoading"
+            @click="handlePrivateLogout"
+          >
+            {{ privateLogoutLoading ? '注销中...' : '注销登录' }}
+          </ZButton>
+        </div>
+
+        <form
+          v-else
+          class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2"
+          @submit.prevent="handlePrivateLogin"
+        >
+          <div class="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+            <label
+              for="private-sync-server"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
             >
-              {{ privateLogoutLoading ? '注销中...' : '注销登录' }}
+              服务器地址
+            </label>
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <ZInput
+                id="private-sync-server"
+                v-model.trim="privateServerUrl"
+                data-testid="private-sync-server"
+                inputmode="url"
+                autocomplete="url"
+                class="box-border font-mono text-[12.5px]"
+                type="url"
+                placeholder="https://sync.example.com"
+                @input="markPrivateFormDirty"
+              />
+              <ZButton
+                type="button"
+                :disabled="privateConnectionTesting || !privateServerUrl"
+                @click="handlePrivateConnectionTest"
+              >
+                {{ privateConnectionTesting ? '测试中...' : '测试连接' }}
+              </ZButton>
+            </div>
+          </div>
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label
+              for="private-sync-username"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+            >
+              用户名
+            </label>
+            <ZInput
+              id="private-sync-username"
+              v-model.trim="privateUsername"
+              data-testid="private-sync-username"
+              autocomplete="username"
+              class="box-border"
+              type="text"
+              placeholder="同步服务器账号"
+              @input="markPrivateFormDirty"
+            />
+          </div>
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label
+              for="private-sync-password"
+              class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
+            >
+              密码
+            </label>
+            <ZInput
+              id="private-sync-password"
+              v-model="privatePassword"
+              data-testid="private-sync-password"
+              autocomplete="current-password"
+              class="box-border"
+              type="password"
+              placeholder="输入密码"
+              @input="markPrivateFormDirty"
+            />
+          </div>
+          <div class="flex min-h-[30px] items-center justify-end gap-3 sm:col-span-2">
+            <span
+              v-if="privateConnectionMessage"
+              class="flex-1 text-[12px]"
+              :class="
+                privateConnectionSucceeded ? 'text-[var(--z-success)]' : 'text-[var(--z-danger)]'
+              "
+            >
+              {{ privateConnectionMessage }}
+            </span>
+            <ZButton
+              variant="solid"
+              size="sm"
+              type="submit"
+              data-testid="private-sync-login"
+              :disabled="privateLoginLoading"
+            >
+              {{ privateLoginLoading ? '登录中...' : '登录服务器' }}
             </ZButton>
           </div>
+        </form>
+      </ZCard>
 
-          <form
-            v-else
-            class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2"
-            @submit.prevent="handlePrivateLogin"
-          >
-            <div class="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
-              <label
-                for="private-sync-server"
-                class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
-              >
-                服务器地址
-              </label>
-              <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                <ZInput
-                  id="private-sync-server"
-                  v-model.trim="privateServerUrl"
-                  data-testid="private-sync-server"
-                  inputmode="url"
-                  autocomplete="url"
-                  class="box-border font-mono text-[12.5px]"
-                  type="url"
-                  placeholder="https://sync.example.com"
-                  @input="markPrivateFormDirty"
-                />
-                <ZButton
-                  type="button"
-                  :disabled="privateConnectionTesting || !privateServerUrl"
-                  @click="handlePrivateConnectionTest"
-                >
-                  {{ privateConnectionTesting ? '测试中...' : '测试连接' }}
-                </ZButton>
-              </div>
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <label
-                for="private-sync-username"
-                class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
-              >
-                用户名
-              </label>
-              <ZInput
-                id="private-sync-username"
-                v-model.trim="privateUsername"
-                data-testid="private-sync-username"
-                autocomplete="username"
-                class="box-border"
-                type="text"
-                placeholder="同步服务器账号"
-                @input="markPrivateFormDirty"
-              />
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <label
-                for="private-sync-password"
-                class="text-[12px] font-medium text-[var(--z-fg-secondary)]"
-              >
-                密码
-              </label>
-              <ZInput
-                id="private-sync-password"
-                v-model="privatePassword"
-                data-testid="private-sync-password"
-                autocomplete="current-password"
-                class="box-border"
-                type="password"
-                placeholder="输入密码"
-                @input="markPrivateFormDirty"
-              />
-            </div>
-            <div class="flex min-h-[30px] items-center justify-end gap-3 sm:col-span-2">
-              <span
-                v-if="privateConnectionMessage"
-                class="flex-1 text-[12px]"
-                :class="
-                  privateConnectionSucceeded ? 'text-[var(--z-success)]' : 'text-[var(--z-danger)]'
-                "
-              >
-                {{ privateConnectionMessage }}
+      <!-- ==================== 同步状态与维护 ==================== -->
+      <ZSettingGroup title="同步状态与操作">
+        <template v-if="syncEnabled">
+          <ZSettingRow label="同步状态">
+            <template #badge>
+              <span class="inline-flex items-center gap-1.5 text-[12px]">
+                <span class="size-2 shrink-0 rounded-full" :style="{ background: stateColor }" />
+                <span :style="{ color: stateColor }">{{ stateLabel }}</span>
               </span>
-              <ZButton
-                variant="solid"
-                size="sm"
-                type="submit"
-                data-testid="private-sync-login"
-                :disabled="privateLoginLoading"
-              >
-                {{ privateLoginLoading ? '登录中...' : '登录服务器' }}
-              </ZButton>
-            </div>
-          </form>
-        </ZCard>
-
-        <!-- ==================== 同步状态与维护 ==================== -->
-        <ZSettingGroup title="同步状态与操作">
-          <template v-if="syncEnabled">
-            <ZSettingRow label="同步状态">
-              <template #badge>
-                <span class="inline-flex items-center gap-1.5 text-[12px]">
-                  <span class="size-2 shrink-0 rounded-full" :style="{ background: stateColor }" />
-                  <span :style="{ color: stateColor }">{{ stateLabel }}</span>
-                </span>
-                <ZBadge v-if="unsyncedCount > 0" tone="warning" class="tabular-nums">
-                  {{ unsyncedCount }} 待同步
-                </ZBadge>
-                <ZBadge v-if="conflictCount > 0" tone="danger" class="tabular-nums">
-                  {{ conflictCount }} 冲突
-                </ZBadge>
-              </template>
-              <ZButton
-                :variant="subscriptionRequired ? 'default' : 'solid'"
-                size="sm"
-                :disabled="!isConnected && !subscriptionRequired"
-                @click="syncNow"
-              >
-                {{ subscriptionRequired ? '重新连接' : '立即同步' }}
-              </ZButton>
-            </ZSettingRow>
-
-            <ZSettingRow label="最后同步">
-              <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
-                {{ lastSyncTime }}
-              </span>
-            </ZSettingRow>
-
-            <ZSettingRow label="待同步文档">
-              <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
-                {{ unsyncedCount }} 个
-              </span>
-            </ZSettingRow>
-
-            <ZSettingRow label="弱网重试" :description="retrySummary">
-              <ZButton
-                size="sm"
-                :disabled="retryPendingTotal === 0 || subscriptionRequired"
-                @click="retryNow"
-              >
-                立即重试
-              </ZButton>
-            </ZSettingRow>
-
-            <ZSettingRow
-              clickable
-              chevron
-              label="冲突文档"
-              description="查看当前保留的冲突文档与 revisions"
-              @click="openConflictList"
-            >
-              <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
-                {{ conflictCount }} 个
-              </span>
-            </ZSettingRow>
-
-            <ZSettingRow
-              v-if="unsyncedCount > 0"
-              label="全量推送"
-              description="将本地所有数据强制推送到云端（首次同步或数据不一致时使用）"
-            >
-              <ZButton size="sm" :disabled="!isConnected || forcePushing" @click="forcePushAll">
-                {{ forcePushing ? '推送中...' : '强制推送' }}
-              </ZButton>
-            </ZSettingRow>
-          </template>
-
-          <ZSettingRow
-            label="重置同步状态"
-            description="重置当前服务的本机进度，保留本地数据和其他服务的同步进度"
-          >
+              <ZBadge v-if="unsyncedCount > 0" tone="warning" class="tabular-nums">
+                {{ unsyncedCount }} 待同步
+              </ZBadge>
+              <ZBadge v-if="conflictCount > 0" tone="danger" class="tabular-nums">
+                {{ conflictCount }} 冲突
+              </ZBadge>
+            </template>
             <ZButton
-              variant="warning"
+              :variant="subscriptionRequired ? 'default' : 'solid'"
               size="sm"
-              :disabled="!loggedIn || resettingSyncState"
-              @click="resetLocalSyncState"
+              :disabled="!isConnected && !subscriptionRequired"
+              @click="syncNow"
             >
-              {{ resettingSyncState ? '重置中...' : '重置进度' }}
+              {{ subscriptionRequired ? '重新连接' : '立即同步' }}
             </ZButton>
           </ZSettingRow>
-        </ZSettingGroup>
-      </ZPageShell>
-    </Transition>
 
-    <!-- 外层负责一级↔二级推拉，内层负责二级↔三级同帧推拉并保留冲突列表滚动位置 -->
-    <Transition name="z-nav-next">
-      <div
-        v-if="currentLevel !== 'main'"
-        class="absolute inset-0 z-10"
-        :inert="currentLevel !== 'conflictList'"
-      >
-        <Transition name="z-nav-prev">
-          <DetailPanel
-            v-show="currentLevel === 'conflictList'"
-            title="冲突文档"
-            @back="closeConflictList"
+          <ZSettingRow label="最后同步">
+            <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ lastSyncTime }}
+            </span>
+          </ZSettingRow>
+
+          <ZSettingRow label="待同步文档">
+            <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ unsyncedCount }} 个
+            </span>
+          </ZSettingRow>
+
+          <ZSettingRow label="弱网重试" :description="retrySummary">
+            <ZButton
+              size="sm"
+              :disabled="retryPendingTotal === 0 || subscriptionRequired"
+              @click="retryNow"
+            >
+              立即重试
+            </ZButton>
+          </ZSettingRow>
+
+          <ZSettingRow
+            clickable
+            chevron
+            label="冲突文档"
+            description="查看当前保留的冲突文档与 revisions"
+            @click="openConflictList"
           >
-            <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col px-5 py-4">
-              <ZEmpty
-                v-if="conflictItems.length === 0"
-                title="当前没有冲突文档"
-                description="所有设备数据版本保持一致"
-                framed
-                class="min-h-[280px] flex-1"
-              />
-              <ZSettingGroup v-else>
-                <ZSettingRow
-                  v-for="item in conflictItems"
-                  :key="item.docId"
-                  clickable
-                  chevron
-                  :label="item.docId"
-                  label-class="font-mono text-[13px] font-semibold truncate"
-                  @click="openConflictDetail(item.docId)"
-                >
-                  <template #description>
-                    <div class="flex flex-wrap items-center gap-2.5 text-[12px]">
-                      <span class="font-mono">当前 winner: {{ item.winningRev || '未知' }}</span>
-                      <span class="tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
-                      <ZBadge v-if="item.deleted" tone="danger">已删除</ZBadge>
-                    </div>
-                  </template>
-                </ZSettingRow>
-              </ZSettingGroup>
-            </div>
-          </DetailPanel>
-        </Transition>
-      </div>
-    </Transition>
+            <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ conflictCount }} 个
+            </span>
+          </ZSettingRow>
 
-    <Transition name="z-nav-next">
+          <ZSettingRow
+            v-if="unsyncedCount > 0"
+            label="全量推送"
+            description="将本地所有数据强制推送到云端（首次同步或数据不一致时使用）"
+          >
+            <ZButton size="sm" :disabled="!isConnected || forcePushing" @click="forcePushAll">
+              {{ forcePushing ? '推送中...' : '强制推送' }}
+            </ZButton>
+          </ZSettingRow>
+        </template>
+
+        <ZSettingRow
+          label="重置同步状态"
+          description="重置当前服务的本机进度，保留本地数据和其他服务的同步进度"
+        >
+          <ZButton
+            variant="warning"
+            size="sm"
+            :disabled="!loggedIn || resettingSyncState"
+            @click="resetLocalSyncState"
+          >
+            {{ resettingSyncState ? '重置中...' : '重置进度' }}
+          </ZButton>
+        </ZSettingRow>
+      </ZSettingGroup>
+    </ZPageShell>
+
+    <!-- 二级页面：冲突文档列表 -->
+    <template #level1="{ visible }">
+      <DetailPanel v-show="visible" title="冲突文档" @back="closeConflictList">
+        <div class="mx-auto flex min-h-full w-full max-w-[840px] flex-col px-5 py-4">
+          <ZEmpty
+            v-if="conflictItems.length === 0"
+            title="当前没有冲突文档"
+            description="所有设备数据版本保持一致"
+            framed
+            class="min-h-[280px] flex-1"
+          />
+          <ZSettingGroup v-else>
+            <ZSettingRow
+              v-for="item in conflictItems"
+              :key="item.docId"
+              clickable
+              chevron
+              :label="item.docId"
+              label-class="font-mono text-[13px] font-semibold truncate"
+              @click="openConflictDetail(item.docId)"
+            >
+              <template #description>
+                <div class="flex flex-wrap items-center gap-2.5 text-[12px]">
+                  <span class="font-mono">当前 winner: {{ item.winningRev || '未知' }}</span>
+                  <span class="tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
+                  <ZBadge v-if="item.deleted" tone="danger">已删除</ZBadge>
+                </div>
+              </template>
+            </ZSettingRow>
+          </ZSettingGroup>
+        </div>
+      </DetailPanel>
+    </template>
+
+    <!-- 三级页面：冲突详情 -->
+    <template #detail>
       <DetailPanel
         v-if="currentLevel === 'conflictDetail'"
         :title="selectedConflictDocId || '冲突详情'"
@@ -1155,6 +1140,6 @@ onUnmounted(() => {
           </div>
         </div>
       </DetailPanel>
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>
