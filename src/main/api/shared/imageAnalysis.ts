@@ -7,6 +7,8 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const analysisCache = new LRUCache<string, ImageAnalysisResult>({ max: 512 })
+const fileAnalysisCache = new LRUCache<string, FileAnalysisEntry>({ max: 512 })
+const analysisInFlight = new Map<string, Promise<ImageAnalysisResult>>()
 
 interface ImageAnalysisResult {
   isSimpleIcon: boolean // 是否是简单图标
@@ -15,213 +17,254 @@ interface ImageAnalysisResult {
   needsAdaptation: boolean // 是否需要自适应
 }
 
+interface FileAnalysisEntry {
+  mtimeMs: number
+  ctimeMs: number
+  size: number
+  dev: number
+  ino: number
+  result: ImageAnalysisResult
+}
+
 /**
- * 按图片内容分析主色，并缓存最近使用的结果。
+ * 生成无需反色适配的默认结果。
+ * @returns 默认图片分析结果。
+ */
+function defaultAnalysis(): ImageAnalysisResult {
+  return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
+}
+
+/**
+ * 将文件 URL 和应用资源路径转换为统一的本地路径。
+ * @param source 本地图片路径或文件 URL。
+ * @returns 规范化的图片路径。
+ * @throws 文件 URL 无法转换为本地路径时抛出错误。
+ */
+async function resolveImagePath(source: string): Promise<string> {
+  const filePath = source.startsWith('file:') ? fileURLToPath(source) : source
+
+  // Windows 会把 /src/ 判为绝对路径，先按 Vite 开发资源解析。
+  if (filePath.startsWith('/src/')) {
+    return path.join(app.getAppPath(), 'src', 'renderer', filePath.substring(1))
+  }
+  if (filePath.startsWith('./assets/') || filePath.startsWith('assets/')) {
+    const appPath = app.getAppPath()
+    const assetPath = filePath.replace(/^\.\//, '')
+    const distPath = path.join(appPath, 'out', 'renderer', assetPath)
+
+    // 开发模式优先使用已有的构建资源，缺失时回落到源码目录。
+    if (is.dev) {
+      try {
+        await fs.access(distPath)
+      } catch {
+        return path.join(appPath, 'src', 'renderer', assetPath)
+      }
+    }
+    return distPath
+  }
+  // 绝对路径保留原样交给文件系统解析，避免 path.normalize 在符号链接解析前错误折叠 `..`。
+  return path.isAbsolute(filePath) ? filePath : path.join(app.getAppPath(), filePath)
+}
+
+/**
+ * 用真实文件身份与元数据跳过未变化图片的读取、内容散列和像素分析。
+ * @param filePath 本地图片路径（保留原始路径以维持符号链接解析语义）。
+ * @returns 图片分析结果。
+ * @throws 文件读取或图片处理失败时抛出错误。
+ */
+async function analyzeFile(filePath: string): Promise<ImageAnalysisResult> {
+  const [stat, cacheKey] = await Promise.all([
+    fs.stat(filePath).catch(() => undefined),
+    typeof fs.realpath === 'function'
+      ? fs.realpath(filePath).catch(() => filePath)
+      : Promise.resolve(filePath)
+  ])
+  const cached = fileAnalysisCache.get(cacheKey)
+  // 校验 mtimeMs/ctimeMs/size/dev/ino，避免保留修改时间的文件替换或符号链接切换命中旧结果。
+  if (
+    stat &&
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.ctimeMs === stat.ctimeMs &&
+    cached.size === stat.size &&
+    cached.dev === stat.dev &&
+    cached.ino === stat.ino
+  ) {
+    return cached.result
+  }
+
+  // 元数据不可用时仍尝试读取图片，只有成功获取文件版本才写入前置缓存。
+  const result = analyzeBuffer(await fs.readFile(filePath))
+  if (stat) {
+    fileAnalysisCache.set(cacheKey, {
+      mtimeMs: stat.mtimeMs,
+      ctimeMs: stat.ctimeMs,
+      size: stat.size,
+      dev: stat.dev,
+      ino: stat.ino,
+      result
+    })
+  }
+  return result
+}
+
+/**
+ * 按图片内容分析像素，并复用相同图片内容的结果。
+ * @param imageBuffer 原始图片内容。
+ * @returns 图片颜色和自适应结果。
+ */
+function analyzeBuffer(imageBuffer: Buffer): ImageAnalysisResult {
+  // 内容相同的不同来源共享分析结果。
+  const bufferHash = crypto.createHash('md5').update(imageBuffer).digest('hex')
+  const cached = analysisCache.get(bufferHash)
+  if (cached) return cached
+
+  const image = nativeImage.createFromBuffer(imageBuffer)
+  if (image.isEmpty()) {
+    const result = defaultAnalysis()
+    analysisCache.set(bufferHash, result)
+    return result
+  }
+
+  // 直接读取原始像素均匀采样，避免缩放插值产生杂色。
+  const size = image.getSize()
+  const data = image.toBitmap()
+  const totalPixels = size.width * size.height
+  const targetSamples = 1600 // 相当于分析一张 40x40 的图片
+  const step = Math.max(1, Math.floor(totalPixels / targetSamples))
+
+  const colorMap = new Map<string, number>()
+  let opaquePixels = 0
+  let totalSampled = 0
+  let mainColor = ''
+  let maxCount = 0
+
+  // 按 BGRA 格式采样，忽略极低透明度像素对主色的干扰。
+  for (let i = 0; i < data.length; i += 4 * step) {
+    if (i + 3 >= data.length) break
+
+    const a = data[i + 3]
+    totalSampled++
+
+    if (a > 20) {
+      opaquePixels++
+      const b = data[i]
+      const g = data[i + 1]
+      const r = data[i + 2]
+
+      const key = `${r},${g},${b}`
+      const count = (colorMap.get(key) || 0) + 1
+      colorMap.set(key, count)
+
+      if (count > maxCount) {
+        maxCount = count
+        mainColor = key
+      }
+    }
+  }
+
+  if (opaquePixels === 0) {
+    const result = defaultAnalysis()
+    analysisCache.set(bufferHash, result)
+    return result
+  }
+
+  const [mainR, mainG, mainB] = mainColor.split(',').map(Number)
+  const colorThreshold = 30
+  let similarPixels = 0
+
+  // 再次读取采样点即可统计与主色相近的像素，避免为采样结果分配对象。
+  for (let i = 0; i < data.length; i += 4 * step) {
+    if (i + 3 >= data.length) break
+
+    const a = data[i + 3]
+
+    if (a > 20) {
+      const b = data[i]
+      const g = data[i + 1]
+      const r = data[i + 2]
+
+      const distance = Math.sqrt(
+        Math.pow(r - mainR, 2) + Math.pow(g - mainG, 2) + Math.pow(b - mainB, 2)
+      )
+
+      if (distance < colorThreshold) {
+        similarPixels++
+      }
+    }
+  }
+
+  // 要求主色相似度超过 85%，并保留透明度和有效采样数要求以排除满铺图片。
+  const transparencyRatio = (totalSampled - opaquePixels) / totalSampled
+  const similarityRatio = similarPixels / opaquePixels
+  const isPureColorIcon = similarityRatio > 0.85 && transparencyRatio > 0.1 && opaquePixels > 20
+
+  if (!isPureColorIcon) {
+    const result = defaultAnalysis()
+    analysisCache.set(bufferHash, result)
+    return result
+  }
+
+  const [r, g, b] = mainColor.split(',').map(Number)
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  const hexColor = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
+  const result = {
+    isSimpleIcon: true,
+    mainColor: hexColor,
+    isDark: luminance < 0.5,
+    needsAdaptation: true
+  }
+  analysisCache.set(bufferHash, result)
+  return result
+}
+
+/**
+ * 分析图片主色，合并同一来源正在进行的分析。
  * @param imagePath 本地图片路径、文件 URL 或 Data URL。
  * @returns 图片颜色和自适应结果。不支持或处理失败时返回默认结果。
  */
 export async function analyzeImage(imagePath: string): Promise<ImageAnalysisResult> {
   try {
-    // 1. 处理不同格式的图片输入
-    let imageBuffer: Buffer
-    if (imagePath.startsWith('ztools-icon://')) {
-      // 动态生成的应用图标，不做颜色分析，直接返回默认值
-      // 避免尝试作为文件读取导致 ENOENT 错误
-      return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-    } else if (imagePath.startsWith('data:image/')) {
-      // Base64 格式
-      const base64Data = imagePath.split(',')[1]
-      imageBuffer = Buffer.from(base64Data, 'base64')
-    } else if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      // URL 格式 - 暂不支持
-      return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-    } else {
-      // 文件路径格式
-      let filePath = imagePath
-
-      // 处理 file:// 协议
-      if (filePath.startsWith('file:')) {
-        try {
-          // 使用 fileURLToPath 安全地将 file:// URL 转换为文件路径
-          filePath = fileURLToPath(filePath)
-        } catch (error) {
-          console.error('[ImageAnalysis] 无效的 file:// URL:', filePath, error)
-          return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-        }
-      }
-
-      // 处理相对路径
-      const appPath = app.getAppPath()
-
-      // 在 Windows 上，以 / 开头的路径会被 path.isAbsolute 认为是绝对路径
-      // 但对于 Vite 资源路径（如 /src/assets/...），我们需要特殊处理
-      if (filePath.startsWith('/src/')) {
-        // 开发模式：资源在 src/renderer/src/ 目录下
-        const relativePath = filePath.substring(1) // 去掉开头的 /
-        filePath = path.join(appPath, 'src', 'renderer', relativePath)
-      } else if (filePath.startsWith('./assets/') || filePath.startsWith('assets/')) {
-        // 生产模式：Vite 打包后的资源路径（如 ./assets/default-xxx.png）
-        // 资源通常在 out/renderer/assets/ 目录下
-        const assetPath = filePath.replace(/^\.\//, '') // 移除开头的 ./
-        if (is.dev) {
-          // 开发模式：先尝试 dist 目录（如果存在）
-          const distPath = path.join(appPath, 'out', 'renderer', assetPath)
-          try {
-            await fs.access(distPath)
-            filePath = distPath
-          } catch {
-            // 如果 dist 不存在，尝试 src 目录
-            filePath = path.join(appPath, 'src', 'renderer', assetPath)
-          }
-        } else {
-          // 生产模式：资源在 out/renderer/ 目录下（asar 包内或外）
-          filePath = path.join(appPath, 'out', 'renderer', assetPath)
-        }
-      } else if (!path.isAbsolute(filePath)) {
-        // 其他相对路径
-        filePath = path.join(appPath, filePath)
-      }
-
-      imageBuffer = await fs.readFile(filePath)
+    // 动态应用图标和远程图片不参与颜色分析。
+    if (
+      imagePath.startsWith('ztools-icon://') ||
+      imagePath.startsWith('http://') ||
+      imagePath.startsWith('https://')
+    ) {
+      return defaultAnalysis()
     }
 
-    // 计算哈希并检查缓存
-    const bufferHash = crypto.createHash('md5').update(imageBuffer).digest('hex')
-    const cached = analysisCache.get(bufferHash)
-    if (cached) return cached
+    // 在查询进行中的任务前统一文件 URL 与本地路径，合并同文件的不同写法。
+    const isDataUrl = imagePath.startsWith('data:image/')
+    const source = isDataUrl ? imagePath : await resolveImagePath(imagePath)
+    const pending = analysisInFlight.get(source)
+    if (pending) return pending
 
-    // 2. 使用 Electron nativeImage 加载图片
-    const image = nativeImage.createFromBuffer(imageBuffer)
-    if (image.isEmpty()) {
-      const result = { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-      analysisCache.set(bufferHash, result)
-      return result
-    }
-
-    // 3. 获取原始像素数据（不缩放，避免插值产生的杂色）
-    const size = image.getSize()
-    // 强制转换为 Buffer 以避免 TypeScript 错误
-    const data = image.toBitmap()
-
-    // 4. 像素抽样分析
-    // 为了性能，我们不需要遍历几百万个像素，只需要均匀抽样约 1000-2000 个点即可
-    // 这相当于"最近邻插值"的物理版，完全通过跳过像素来实现，保证不修改颜色值
-    const totalPixels = size.width * size.height
-    const targetSamples = 1600 // 相当于分析一张 40x40 的图片
-    const step = Math.max(1, Math.floor(totalPixels / targetSamples)) // 步长
-
-    const colorMap = new Map<string, number>()
-    let opaquePixels = 0 // 抽样到的不透明像素数
-    let totalSampled = 0 // 总抽样数
-    let mainColor = ''
-    let maxCount = 0
-
-    // BGRA 格式遍历
-    for (let i = 0; i < data.length; i += 4 * step) {
-      // 边界检查
-      if (i + 3 >= data.length) break
-
-      const a = data[i + 3]
-      totalSampled++
-
-      // 阈值设为 20，忽略极低透明度的噪点，但保留大部分半透明可能
-      if (a > 20) {
-        opaquePixels++
-        const b = data[i]
-        const g = data[i + 1]
-        const r = data[i + 2]
-
-        const key = `${r},${g},${b}`
-        const count = (colorMap.get(key) || 0) + 1
-        colorMap.set(key, count)
-
-        if (count > maxCount) {
-          maxCount = count
-          mainColor = key
-        }
-      }
-    }
-
-    // 如果没有任何不透明像素
-    if (opaquePixels === 0) {
-      const result = { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-      analysisCache.set(bufferHash, result)
-      return result
-    }
-
-    // 5. 检测颜色相似度
-    const [mainR, mainG, mainB] = mainColor.split(',').map(Number)
-    const colorThreshold = 30
-    let similarPixels = 0
-
-    // 再次遍历采样点计算相似度
-    // 为了性能，如果不重新遍历，可以在第一次遍历时存下来？
-    // 但 sampling 只有 1600 个点，再次遍历 Buffer (按步长) 也是极快的。
-    // 重新遍历 Buffer 比分配新数组存对象更省内存。
-    for (let i = 0; i < data.length; i += 4 * step) {
-      if (i + 3 >= data.length) break
-
-      const a = data[i + 3]
-
-      if (a > 20) {
-        const b = data[i]
-        const g = data[i + 1]
-        const r = data[i + 2]
-
-        const distance = Math.sqrt(
-          Math.pow(r - mainR, 2) + Math.pow(g - mainG, 2) + Math.pow(b - mainB, 2)
-        )
-
-        if (distance < colorThreshold) {
-          similarPixels++
-        }
-      }
-    }
-
-    // 6. 判断是否是纯色图标
-    // 由于是直接采样，没有杂色，数据非常纯净，我们可以恢复严格的判定标准
-    const transparencyRatio = (totalSampled - opaquePixels) / totalSampled
-    const similarityRatio = similarPixels / opaquePixels // 相似像素占比
-
-    // 恢复严格标准：
-    // 1. 相似度 > 85% (因为没有缩放杂色，纯色图标通常能达到 95%+)
-    // 2. 透明度 > 10% (排除满铺的图片)
-    const isPureColorIcon = similarityRatio > 0.85 && transparencyRatio > 0.1 && opaquePixels > 20
-
-    // 7. 计算主色调的亮度
-    const [r, g, b] = mainColor.split(',').map(Number)
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-    const isDark = luminance < 0.5
-    const hexColor = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`
-
-    if (!isPureColorIcon) {
-      const result = { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-      analysisCache.set(bufferHash, result)
-      return result
-    }
-
-    const result = {
-      isSimpleIcon: true,
-      mainColor: hexColor,
-      isDark,
-      needsAdaptation: true
-    }
-    analysisCache.set(bufferHash, result)
-    return result
+    const task = Promise.resolve()
+      .then(() => {
+        if (!isDataUrl) return analyzeFile(source)
+        return analyzeBuffer(Buffer.from(source.split(',')[1], 'base64'))
+      })
+      .catch((error: unknown) => {
+        console.error('[ImageAnalysis] 图片分析失败:', error)
+        return defaultAnalysis()
+      })
+      .finally(() => {
+        // 完成或失败后释放来源，允许文件版本变化或瞬时故障恢复。
+        analysisInFlight.delete(source)
+      })
+    analysisInFlight.set(source, task)
+    return task
   } catch (error) {
     console.error('[ImageAnalysis] 图片分析失败:', error)
-    return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
+    return defaultAnalysis()
   }
 }
 
-// 注册IPC处理器
+/**
+ * 注册图片分析 IPC 处理器。
+ * @returns 无返回值。
+ */
 export function setupImageAnalysisAPI(): void {
-  ipcMain.handle('analyze-image', async (_event, imagePath: string) => {
-    try {
-      return await analyzeImage(imagePath)
-    } catch (error) {
-      console.error('[ImageAnalysis] 图片分析失败:', error)
-      return { isSimpleIcon: false, mainColor: null, isDark: false, needsAdaptation: false }
-    }
-  })
+  ipcMain.handle('analyze-image', (_event, imagePath: string) => analyzeImage(imagePath))
 }

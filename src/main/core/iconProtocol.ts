@@ -1,4 +1,5 @@
-import { protocol } from 'electron'
+import { app, protocol, shell } from 'electron'
+import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'fs'
 import { LRUCache } from 'lru-cache'
 import path from 'path'
@@ -10,17 +11,139 @@ import {
   WINDOWS_SETTING_ICON_PREFIX
 } from './systemSettings/windowsSettingsTargets'
 
-const iconMemoryCache = new LRUCache<string, Buffer>({ max: 128 })
+const ICON_CACHE_VERSION = 2
+const DISK_CACHE_FILE_LIMIT = 1024
+const DISK_CACHE_CLEANUP_INTERVAL = 64
+// 仅回收超过 5 分钟仍未发布的遗留临时文件，避免误删并发写入中的文件。
+const STALE_TEMP_FILE_AGE_MS = 5 * 60 * 1000
+const PNG_IEND_CHUNK = Buffer.from([
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
+])
+const iconMemoryCache = new LRUCache<string, Buffer>({
+  max: 512,
+  maxSize: 32 * 1024 * 1024,
+  /**
+   * 按 PNG 内容大小计算内存中的占用。
+   * @param buffer 已提取的图标。
+   * @returns 至少为 1 的字节数。
+   */
+  sizeCalculation: (buffer) => Math.max(1, buffer.byteLength)
+})
+const failedIcons = new LRUCache<string, true>({ max: 256, ttl: 30_000 })
+
+const iconCacheStats = {
+  memoryHits: 0,
+  diskHits: 0,
+  nativeExtractions: 0,
+  coalescedRequests: 0,
+  negativeHits: 0,
+  queueWaitMs: 0,
+  extractionMs: 0
+}
+
+interface IconPriority {
+  foreground: boolean
+}
+
+interface QueuedIconTask {
+  priority: IconPriority
+  run: () => Promise<void>
+}
+
+interface InFlightIcon extends IconPriority {
+  promise: Promise<Buffer>
+}
+
+const inFlightIcons = new Map<string, InFlightIcon>()
+let settingsFallback: Promise<Buffer> | undefined
+let diskCleanupScheduled = false
+let writesUntilDiskCleanup = 0
+
+class IconQueue {
+  private readonly queued: QueuedIconTask[] = []
+  private running = 0
+
+  /**
+   * 创建带有独立并发上限的图标队列。
+   * @param concurrency 可以同时执行的任务数。
+   * @returns 无返回值。
+   */
+  constructor(private readonly concurrency: number) {}
+
+  /**
+   * 将图标操作加入队列，并统计排队和执行时间。
+   * @param priority 可被前景请求提升的共享优先级。
+   * @param operation 等待队列许可后执行的异步操作。
+   * @returns 以操作结果完成的 Promise。
+   */
+  run<T>(priority: IconPriority, operation: () => Promise<T>): Promise<T> {
+    const enqueuedAt = performance.now()
+    return new Promise((resolve, reject) => {
+      this.queued.push({
+        priority,
+        /**
+         * 开始一个已获得队列许可的图标任务。
+         * @returns 队列统计更新后结束的 Promise。
+         */
+        async run() {
+          const startedAt = performance.now()
+          iconCacheStats.queueWaitMs += startedAt - enqueuedAt
+          try {
+            resolve(await operation())
+          } catch (error) {
+            reject(error)
+          } finally {
+            iconCacheStats.extractionMs += performance.now() - startedAt
+          }
+        }
+      })
+      this.dispatch()
+    })
+  }
+
+  /**
+   * 有空闲位时先运行前景任务，同一优先级按入队顺序执行。
+   * @returns 无返回值。
+   */
+  private dispatch(): void {
+    if (this.running >= this.concurrency || this.queued.length === 0) return
+
+    // 取任务时读取优先级，允许前景请求提升已有的预热任务。
+    const foreground = this.queued.findIndex((task) => task.priority.foreground)
+    const [task] = this.queued.splice(Math.max(0, foreground), 1)
+    this.running++
+    void task.run().finally(() => {
+      // 成功或失败都释放许可，避免后续请求一直排队。
+      this.running--
+      this.dispatch()
+    })
+  }
+}
 
 /**
- * 判断文件内容是否具有 PNG 文件签名。
+ * 计算平台允许的原生提取并发度。
+ * @returns AppKit 串行，其他平台使用 1 至 4 路并发。
+ */
+function getNativeConcurrency(): number {
+  // AppKit 高并发可能返回空图标，环境变量也不能覆盖串行限制。
+  if (process.platform === 'darwin') return 1
+  const configured = Number(process.env.ZTOOLS_WIN_ICON_CONCURRENCY || 2)
+  return Number.isFinite(configured) ? Math.max(1, Math.min(4, Math.trunc(configured))) : 2
+}
+
+const pngQueue = new IconQueue(8)
+const windowsSettingQueue = new IconQueue(2)
+const nativeQueue = new IconQueue(getNativeConcurrency())
+
+/**
+ * 校验内容是否具备完整的 PNG 头部签名、合法块边界、IHDR、非空 IDAT 与结尾 IEND 块，避免截断或无图像数据的损坏文件污染磁盘缓存。
  *
  * @param buffer 待校验的文件内容。
- * @returns 是否为 PNG 图片数据。
+ * @returns 是否为结构完整的 PNG 图片数据。
  */
 function isPngBuffer(buffer: Buffer): boolean {
-  return (
-    buffer.length >= 8 &&
+  if (buffer.length < 45) return false
+  const hasSignature =
     buffer[0] === 0x89 &&
     buffer[1] === 0x50 &&
     buffer[2] === 0x4e &&
@@ -29,7 +152,33 @@ function isPngBuffer(buffer: Buffer): boolean {
     buffer[5] === 0x0a &&
     buffer[6] === 0x1a &&
     buffer[7] === 0x0a
-  )
+  if (!hasSignature) return false
+
+  // 逐块遍历校验块长度与边界：首块必须为 13 字节 IHDR，至少含一个非空 IDAT，末块必须为标准 12 字节 IEND。
+  let offset = 8
+  let chunkIndex = 0
+  let hasIdat = false
+  while (offset + 12 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset)
+    const nextOffset = offset + 12 + length
+    if (nextOffset > buffer.length) return false
+    const type = buffer.toString('ascii', offset + 4, offset + 8)
+    if (chunkIndex === 0) {
+      if (type !== 'IHDR' || length !== 13) return false
+    } else if (type === 'IDAT' && length > 0) {
+      hasIdat = true
+    } else if (type === 'IEND') {
+      return (
+        hasIdat &&
+        length === 0 &&
+        nextOffset === buffer.length &&
+        buffer.subarray(offset, nextOffset).equals(PNG_IEND_CHUNK)
+      )
+    }
+    offset = nextOffset
+    chunkIndex++
+  }
+  return false
 }
 
 /**
@@ -58,66 +207,394 @@ function getWindowsSettingIconSource(raw: string): string | undefined {
 }
 
 /**
- * 根据图标源类型读取原图或提取系统图标，并统一返回 PNG Buffer。
- *
- * @param iconPath 图片、快捷方式或可执行文件路径。
- * @returns PNG 格式的图标内容。
- * @throws 图片读取及原生图标提取都失败时抛出。
+ * 获取当前 Electron 实例的磁盘图标缓存目录。
+ * @returns 缓存目录，Electron 路径不可用或采用隔离 E2E 模式时返回 undefined。
  */
-async function extractIcon(iconPath: string): Promise<Buffer> {
-  if (iconPath.startsWith(WINDOWS_SETTING_ICON_PREFIX)) {
-    const source = getWindowsSettingIconSource(iconPath.slice(WINDOWS_SETTING_ICON_PREFIX.length))
-    if (source) {
-      try {
-        const image = await WindowsSettingsNative.getIcon(source)
-        if (image && isPngBuffer(image)) return image
-      } catch {
-        // 原生图标不可用时，仍为当前条目提供内置图标。
-      }
-    }
-    return fs.readFile(settingsFallbackIcon)
+function getDiskCacheDirectory(): string | undefined {
+  if (process.env.ZTOOLS_E2E === '1') return undefined
+  try {
+    const userData = app?.getPath('userData')
+    return userData ? path.join(userData, 'icon-cache') : undefined
+  } catch {
+    return undefined
   }
-  if (path.extname(iconPath).toLowerCase() === '.png') {
-    try {
-      // UWP 的 manifest 图标是图片本身，直接读取可避免得到“PNG 文件类型”通用图标。
-      const imageBuffer = await fs.readFile(iconPath)
-      if (isPngBuffer(imageBuffer)) {
-        return imageBuffer
+}
+
+/**
+ * 收集 macOS `.app` 包内实际图标资源文件的版本指纹；无法可靠识别图标资源时返回 undefined 以跳过磁盘缓存。
+ * @param appPath `.app` 包路径。
+ * @returns 图标资源指纹数组，或无法确定时返回 undefined。
+ */
+async function getMacAppIconFingerprint(
+  appPath: string
+): Promise<Array<string | number> | undefined> {
+  const plistPath = path.join(appPath, 'Contents', 'Info.plist')
+  const resourcesDir = path.join(appPath, 'Contents', 'Resources')
+  const [plistStat, resourcesStat] = await Promise.all([fs.stat(plistPath), fs.stat(resourcesDir)])
+  const parts: Array<string | number> = [
+    plistStat.mtimeMs,
+    plistStat.ctimeMs,
+    plistStat.size,
+    resourcesStat.mtimeMs,
+    resourcesStat.ctimeMs
+  ]
+
+  // 优先解析 XML Info.plist 指定的 CFBundleIconFile，直接纳入该图标文件版本。
+  const plistBuffer = await fs.readFile(plistPath).catch(() => undefined)
+  if (plistBuffer && !plistBuffer.subarray(0, 6).equals(Buffer.from('bplist'))) {
+    const xml = plistBuffer.toString('utf8')
+    const match = /<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/.exec(xml)
+    if (match?.[1]) {
+      const rawName = match[1].trim()
+      const candidates = rawName.endsWith('.icns') ? [rawName] : [`${rawName}.icns`, rawName]
+      let matchedIcon = false
+      for (const candidate of candidates) {
+        const candidatePath = path.join(resourcesDir, candidate)
+        const stat = await fs.stat(candidatePath).catch(() => undefined)
+        if (stat?.isFile()) {
+          parts.push(candidate, stat.mtimeMs, stat.ctimeMs, stat.size)
+          matchedIcon = true
+          break
+        }
       }
-    } catch {
-      // 文件不可读时继续尝试 Shell 图标提取，保留现有容错行为。
+      if (!matchedIcon) return undefined
+      // 同时声明 CFBundleIconFile 与 Asset Catalog 时，若存在 Assets.car 也必须纳入版本指纹。
+      const assetsCar = await fs.stat(path.join(resourcesDir, 'Assets.car')).catch(() => undefined)
+      if (assetsCar?.isFile()) {
+        parts.push('Assets.car', assetsCar.mtimeMs, assetsCar.ctimeMs, assetsCar.size)
+      }
+      return parts
     }
   }
 
-  // 可执行文件、快捷方式和非 PNG 文件继续交给平台原生图标提取器。
-  const iconBuffer = await IconExtractor.getFileIcon(iconPath)
-  if (!iconBuffer) {
+  // 二进制 plist 或使用 Asset Catalog 时，枚举 Resources 下全部 .icns 与 Assets.car 的文件元数据。
+  const entries = await fs.readdir(resourcesDir, { withFileTypes: true }).catch(() => undefined)
+  if (!entries) return undefined
+  const iconNames = entries
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        (entry.name.toLowerCase().endsWith('.icns') || entry.name === 'Assets.car')
+    )
+    .map((entry) => entry.name)
+    .sort()
+  if (iconNames.length === 0) return undefined
+  for (const name of iconNames) {
+    const stat = await fs.stat(path.join(resourcesDir, name)).catch(() => undefined)
+    if (!stat) return undefined
+    parts.push(name, stat.mtimeMs, stat.ctimeMs, stat.size)
+  }
+  return parts
+}
+
+/**
+ * 收集 Windows `.lnk` 快捷方式实际指向图标来源（icon 或 target）的版本指纹；无法可靠解析时返回 undefined。
+ * @param lnkPath `.lnk` 快捷方式路径。
+ * @returns 实际图标来源路径、图标索引与文件元数据指纹，解析失败返回 undefined。
+ */
+async function getWindowsShortcutIconFingerprint(
+  lnkPath: string
+): Promise<Array<string | number> | undefined> {
+  if (typeof shell?.readShortcutLink !== 'function') return undefined
+  let details: Electron.ShortcutDetails
+  try {
+    details = shell.readShortcutLink(lnkPath)
+  } catch {
+    return undefined
+  }
+  // 快捷方式优先使用显式 icon 字段，否则回退至目标可执行文件 target。
+  const rawIconSource = details.icon?.trim() || details.target?.trim()
+  if (!rawIconSource) return undefined
+  const iconStat = await fs.stat(rawIconSource).catch(() => undefined)
+  if (!iconStat) return undefined
+  return [
+    path.win32.normalize(rawIconSource),
+    details.iconIndex ?? 0,
+    iconStat.mtimeMs,
+    iconStat.ctimeMs,
+    iconStat.size
+  ]
+}
+
+/**
+ * 根据原生图标来源及其文件版本计算缓存文件名。
+ * @param directory 磁盘缓存目录。
+ * @param source 可执行文件、快捷方式、应用包或受校验的系统模块资源。
+ * @param isSetting 是否为 Windows 设置资源。
+ * @returns 该版本的缓存文件路径，缺少可靠文件元数据时返回 undefined。
+ */
+async function getDiskCachePath(
+  directory: string,
+  source: string,
+  isSetting: boolean
+): Promise<string | undefined> {
+  // Shell 虚拟项没有可核对的文件版本，模块资源则以模块文件元数据为准。
+  if (isSetting && source.startsWith('shell:')) return undefined
+  const sourceFile = isSetting ? source.replace(/,-?\d+$/, '') : source
+  try {
+    const { mtimeMs, ctimeMs, size } = await fs.stat(sourceFile)
+    const fingerprint: Array<string | number> = [mtimeMs, ctimeMs, size]
+    const ext = path.extname(sourceFile).toLowerCase()
+    if (!isSetting && process.platform === 'win32' && ext === '.lnk') {
+      // 快捷方式本身不变时目标 EXE 或外部图标文件仍可能更新，必须纳入实际图标来源指纹。
+      const shortcutFingerprint = await getWindowsShortcutIconFingerprint(sourceFile)
+      if (!shortcutFingerprint) return undefined
+      fingerprint.push(...shortcutFingerprint)
+    } else if (!isSetting && process.platform === 'darwin' && ext === '.app') {
+      // 仅替换 Contents/Resources 图标文件时包根目录时间可能不变，必须纳入实际图标资源指纹。
+      const appFingerprint = await getMacAppIconFingerprint(sourceFile)
+      if (!appFingerprint) return undefined
+      fingerprint.push(...appFingerprint)
+    }
+    const normalizedPath = isSetting ? path.win32.normalize(source) : path.resolve(source)
+    const key = createHash('sha1')
+      .update(JSON.stringify([ICON_CACHE_VERSION, isSetting, normalizedPath, fingerprint]))
+      .digest('hex')
+    return path.join(directory, `${key}.png`)
+  } catch {
+    // 扩展名、已移除的文件或缺失可靠图标来源元数据的条目跳过磁盘缓存，仍走原生提取。
+    return undefined
+  }
+}
+
+/**
+ * 读取并检查可能来自本地源文件或磁盘缓存的 PNG。
+ * @param filePath 待读取的 PNG 路径。
+ * @returns 具有 PNG 签名的内容，读取或校验失败时返回 undefined。
+ */
+async function readPng(filePath: string): Promise<Buffer | undefined> {
+  try {
+    const buffer = await fs.readFile(filePath)
+    return isPngBuffer(buffer) ? buffer : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 在后台清理超出文件数上限的旧图标缓存，以及异常退出遗留的过期临时文件。
+ * @param directory 磁盘缓存目录。
+ * @returns 清理结束后完成的 Promise。
+ */
+async function pruneDiskCache(directory: string): Promise<void> {
+  try {
+    // 只清理当前缓存命名规则下的 PNG 和过期临时文件，逐个 stat 避免占满文件 I/O 队列。
+    const entries = await fs.readdir(directory, { withFileTypes: true })
+    const now = Date.now()
+    for (const entry of entries) {
+      if (!entry.isFile() || !/^[0-9a-f]{40}\.png\.[0-9a-f-]{36}\.tmp$/i.test(entry.name)) continue
+      const tempPath = path.join(directory, entry.name)
+      const stat = await fs.stat(tempPath).catch(() => undefined)
+      if (stat && now - stat.mtimeMs > STALE_TEMP_FILE_AGE_MS) {
+        await fs.unlink(tempPath).catch(() => undefined)
+      }
+    }
+
+    const pngs = entries.filter((entry) => entry.isFile() && /^[0-9a-f]{40}\.png$/.test(entry.name))
+    if (pngs.length <= DISK_CACHE_FILE_LIMIT) return
+    const files: { filePath: string; mtimeMs: number }[] = []
+    for (const entry of pngs) {
+      const filePath = path.join(directory, entry.name)
+      const stat = await fs.stat(filePath).catch(() => undefined)
+      if (stat) files.push({ filePath, mtimeMs: stat.mtimeMs })
+    }
+    files.sort((a, b) => a.mtimeMs - b.mtimeMs)
+    for (const file of files.slice(0, Math.max(0, files.length - DISK_CACHE_FILE_LIMIT))) {
+      await fs.unlink(file.filePath).catch(() => undefined)
+    }
+  } catch {
+    // 首次启动时目录可能尚未创建，清理失败也不影响图标请求。
+  }
+}
+
+/**
+ * 在首次使用缓存及其后批量写入时安排后台清理。
+ * @param directory 磁盘缓存目录。
+ * @returns 无返回值。
+ */
+function scheduleDiskCleanup(directory: string): void {
+  if (diskCleanupScheduled || writesUntilDiskCleanup > 0) return
+  diskCleanupScheduled = true
+  writesUntilDiskCleanup = DISK_CACHE_CLEANUP_INTERVAL
+  // 推迟目录扫描，并让应用关闭时无需等待未开始的清理。
+  setTimeout(() => {
+    void pruneDiskCache(directory).finally(() => {
+      diskCleanupScheduled = false
+      scheduleDiskCleanup(directory)
+    })
+  }, 1000).unref()
+}
+
+/**
+ * 原子发布经校验的 PNG，并清理写入失败留下的临时文件。
+ * @param cachePath 目标缓存文件路径。
+ * @param source 原生图标来源。
+ * @param isSetting 是否为 Windows 设置资源。
+ * @param buffer 原生提取的 PNG 内容。
+ * @returns 写入结束后完成的 Promise，失败时静默降级。
+ */
+async function writeDiskIcon(
+  cachePath: string,
+  source: string,
+  isSetting: boolean,
+  buffer: Buffer
+): Promise<void> {
+  if (!isPngBuffer(buffer)) return
+  const directory = path.dirname(cachePath)
+  const temporary = `${cachePath}.${randomUUID()}.tmp`
+  let created = false
+  let published = false
+  try {
+    await fs.mkdir(directory, { recursive: true })
+    const file = await fs.open(temporary, 'wx')
+    created = true
+    try {
+      await file.writeFile(buffer)
+    } finally {
+      // Windows 在文件句柄关闭后才能可靠地重命名或清理临时文件。
+      await file.close()
+    }
+    // 提取期间源文件可能已经更新，旧版本文件名下不能发布新版本的图标。
+    if ((await getDiskCachePath(directory, source, isSetting)) !== cachePath) return
+    await fs.rename(temporary, cachePath)
+    published = true
+    writesUntilDiskCleanup--
+    scheduleDiskCleanup(directory)
+  } catch {
+    // 缓存目录不可写或文件正在使用时，内存结果仍可正常返回。
+  } finally {
+    if (created && !published) await fs.unlink(temporary).catch(() => undefined)
+  }
+}
+
+/**
+ * 从各自的队列读取源 PNG 或提取原生图标，并复用有效的磁盘结果。
+ * @param iconPath 图片、文件、扩展名或 Windows 设置资源。
+ * @param priority 当前请求的共享调度优先级。
+ * @returns 可返回给调用方的 PNG 内容。
+ * @throws 原生提取或内置兜底无法提供有效 PNG 时抛出错误。
+ */
+async function loadIcon(iconPath: string, priority: IconPriority): Promise<Buffer> {
+  const isSetting = iconPath.startsWith(WINDOWS_SETTING_ICON_PREFIX)
+  if (!isSetting && path.extname(iconPath).toLowerCase() === '.png') {
+    // UWP 图标直接读取源文件，缺失或损坏时交给文件图标提取器。
+    const png = await pngQueue.run(priority, () => readPng(iconPath))
+    if (png) return png
+  }
+
+  const source = isSetting
+    ? getWindowsSettingIconSource(iconPath.slice(WINDOWS_SETTING_ICON_PREFIX.length))
+    : iconPath
+  const directory = source ? getDiskCacheDirectory() : undefined
+  let cachePath: string | undefined
+  let buffer: Buffer | null | undefined
+  if (directory && source) {
+    scheduleDiskCleanup(directory)
+    cachePath = await getDiskCachePath(directory, source, isSetting)
+    if (cachePath) {
+      buffer = await readPng(cachePath)
+      if (buffer) {
+        iconCacheStats.diskHits++
+        return buffer
+      }
+    }
+  }
+
+  // Windows 设置资源使用独立的队列，原生入口继续负责平台兼容性。
+  if (source) {
+    const queue = isSetting ? windowsSettingQueue : nativeQueue
+    buffer = await queue
+      .run(priority, async () => {
+        iconCacheStats.nativeExtractions++
+        return isSetting ? WindowsSettingsNative.getIcon(source) : IconExtractor.getFileIcon(source)
+      })
+      .catch((error: unknown) => {
+        if (!isSetting) throw error
+        return undefined
+      })
+  }
+  if (buffer && isPngBuffer(buffer)) {
+    // 不等待磁盘发布，已提取的 PNG 立即交给前景调用方。
+    if (cachePath && source) void writeDiskIcon(cachePath, source, isSetting, buffer)
+    return buffer
+  }
+
+  if (isSetting) {
+    // 兜底图标在整个进程中共享，读取失败时允许后续请求重试。
+    settingsFallback ??= fs.readFile(settingsFallbackIcon).catch((error: unknown) => {
+      settingsFallback = undefined
+      throw error
+    })
+    return settingsFallback
+  }
+  throw new Error('Failed to extract icon')
+}
+
+/**
+ * 通过内存、负缓存及共享中的任务获取一个图标。
+ * @param iconPath 原始图标来源。
+ * @param foreground 是否由可见图标或调用方主动请求。
+ * @returns 图标 PNG 内容。
+ * @throws 提取失败或来源仍处于负缓存期间时拒绝 Promise。
+ */
+async function getIcon(iconPath: string, foreground: boolean): Promise<Buffer> {
+  const cached = iconMemoryCache.get(iconPath)
+  if (cached) {
+    iconCacheStats.memoryHits++
+    return cached
+  }
+  if (failedIcons.has(iconPath)) {
+    iconCacheStats.negativeHits++
     throw new Error('Failed to extract icon')
   }
-  return iconBuffer
+
+  const pending = inFlightIcons.get(iconPath)
+  if (pending) {
+    iconCacheStats.coalescedRequests++
+    if (foreground) pending.foreground = true
+    return pending.promise
+  }
+
+  // 先登记共享任务，再执行 I/O，使同时到达的协议请求与主动调用复用同一结果。
+  const task: InFlightIcon = {
+    foreground,
+    promise: Promise.resolve().then(() => loadIcon(iconPath, task))
+  }
+  inFlightIcons.set(iconPath, task)
+  try {
+    const buffer = await task.promise
+    iconMemoryCache.set(iconPath, buffer)
+    return buffer
+  } catch (error) {
+    failedIcons.set(iconPath, true)
+    throw error
+  } finally {
+    inFlightIcons.delete(iconPath)
+  }
 }
 
 /**
- * 串行图标提取队列
- * macOS AppKit 图标 API 在高并发下可能返回 null，使用 promise 链确保每次只有一个提取任务在执行
+ * 低优先级预热启动器首屏的前 16 个不同图标。
+ * @param iconPaths 已按显示顺序排列的原始图标来源。
+ * @returns 所有预热请求结束后完成的 Promise。
  */
-let extractionQueue: Promise<void> = Promise.resolve()
-
-/**
- * 通过串行队列提取图标，确保原生调用不并发执行
- */
-function extractIconQueued(iconPath: string): Promise<Buffer> {
-  const task = extractionQueue.then(() => extractIcon(iconPath))
-  // 更新队列尾部，忽略错误不阻塞后续任务
-  extractionQueue = task.then(
-    () => undefined,
-    () => undefined
-  )
-  return task
+export async function warmupIcons(iconPaths: string[]): Promise<void> {
+  const firstIcons = [...new Set(iconPaths)].slice(0, 16)
+  await Promise.allSettled(firstIcons.map((iconPath) => getIcon(iconPath, false)))
 }
 
 /**
- * 创建图标 Response
+ * 读取图标管线累计统计，供测试与性能诊断使用。
+ * @returns 统计快照，耗时以毫秒计。
+ */
+export function getIconCacheStats(): Readonly<typeof iconCacheStats> {
+  return { ...iconCacheStats }
+}
+
+/**
+ * 创建协议的成功响应。
+ * @param buffer PNG 图标内容。
+ * @returns 包含图片类型及长度的响应。
  */
 function createIconResponse(buffer: Buffer): Response {
   return new Response(new Uint8Array(buffer), {
@@ -131,8 +608,8 @@ function createIconResponse(buffer: Buffer): Response {
 }
 
 /**
- * 注册 ztools-icon:// 为特权协议
- * 必须在 app.ready 之前调用
+ * 在 app.ready 之前注册 ztools-icon:// 特权协议。
+ * @returns 无返回值。
  */
 export function registerIconScheme(): void {
   protocol.registerSchemesAsPrivileged([
@@ -158,18 +635,23 @@ export function registerIconScheme(): void {
  * @throws 无法提取图标时抛出错误。
  */
 export async function getFileIconAsBase64(filePath: string): Promise<string> {
-  // 命中内存缓存（刷新 LRU 顺序）
-  const cached = iconMemoryCache.get(filePath)
-  if (cached) {
-    return `data:image/png;base64,${cached.toString('base64')}`
-  }
-
-  const buffer = await extractIconQueued(filePath)
-
-  // 写入内存缓存
-  iconMemoryCache.set(filePath, buffer)
-
+  const buffer = await getIcon(filePath, true)
   return `data:image/png;base64,${buffer.toString('base64')}`
+}
+
+/**
+ * 处理会话内的图标协议请求。
+ * @param request Chromium 转交的图标请求。
+ * @returns PNG 响应，来源不可用时返回禁止浏览器缓存的 404。
+ */
+async function handleIconRequest(request: Request): Promise<Response> {
+  try {
+    const iconPath = decodeURIComponent(request.url.slice('ztools-icon://'.length))
+    return createIconResponse(await getIcon(iconPath, true))
+  } catch {
+    // Blink 必须能够在主进程的负缓存过期后重新请求瞬时失败的来源。
+    return new Response('Icon Error', { status: 404, headers: { 'cache-control': 'no-store' } })
+  }
 }
 
 /**
@@ -183,27 +665,5 @@ export function registerIconProtocolForSession(targetSession: Electron.Session):
     return
   }
 
-  targetSession.protocol.handle('ztools-icon', async (request) => {
-    try {
-      const urlPath = request.url.replace('ztools-icon://', '')
-      const iconPath = decodeURIComponent(urlPath)
-
-      // 命中内存缓存：刷新 LRU 并返回
-      const cached = iconMemoryCache.get(iconPath)
-      if (cached) {
-        return createIconResponse(cached)
-      }
-
-      // 未命中：通过串行队列提取图标
-      const buffer = await extractIconQueued(iconPath)
-
-      // 写入内存缓存
-      iconMemoryCache.set(iconPath, buffer)
-
-      return createIconResponse(buffer)
-    } catch (error) {
-      console.error('[Main] 图标提取失败:', error)
-      return new Response('Icon Error', { status: 404 })
-    }
-  })
+  targetSession.protocol.handle('ztools-icon', handleIconRequest)
 }

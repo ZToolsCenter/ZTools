@@ -20,11 +20,12 @@
         >
           <div class="flex w-full flex-col items-center px-1.5 pt-2 pb-1.5">
             <div class="app-icon-wrap relative mb-2">
-              <!-- 图片图标 (base64) -->
+              <!-- 首行直接加载图片，后续行进入视口附近再加载。 -->
               <ZAdaptiveIcon
                 v-if="app.icon && !hasIconError(app)"
                 :src="app.icon"
-                loading="lazy"
+                :loading="index < 8 ? 'eager' : 'lazy'"
+                decoding="async"
                 class="app-icon size-9 shrink-0 rounded-[8px]"
                 draggable="false"
                 @error="(e) => onIconError(e, app)"

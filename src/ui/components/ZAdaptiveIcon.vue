@@ -48,7 +48,7 @@ function resolveAnalyzeImageBridge(): AnalyzeImageFn | undefined {
 const { isDark } = useColorScheme()
 const imgRef = ref<HTMLImageElement | null>(null)
 const analysisResult = ref<ImageAnalysisResult | null>(null)
-const isAnalyzing = ref(false)
+let pendingAnalysis: { src: string } | undefined
 const isVisible = ref(false)
 const shouldLoad = ref(props.loading !== 'lazy')
 const isLoaded = ref(false)
@@ -63,19 +63,25 @@ const renderedSrc = computed(() => (shouldLoad.value ? props.src : undefined))
  * @returns 分析流程完成后结束的 Promise。
  */
 async function analyzeImage(): Promise<void> {
-  // 强制反色、无有效源、未触发加载或分析进行中时直接跳过。
-  if (props.forceAdaptive || isAnalyzing.value || !props.src || !shouldLoad.value) return
+  // 与主进程保持一致，动态应用图标和远程图片无需反色分析。
+  const { src } = props
+  if (props.forceAdaptive || !src || !shouldLoad.value || pendingAnalysis?.src === src) return
+  if (src.startsWith('ztools-icon://') || src.startsWith('http://') || src.startsWith('https://')) {
+    return
+  }
   const bridge = resolveAnalyzeImageBridge()
   if (!bridge) return
 
-  isAnalyzing.value = true
+  // 图源切换时新分析可以直接发起，旧结果只在仍对应当前图源时生效。
+  const request = { src }
+  pendingAnalysis = request
   try {
-    const result = await bridge(props.src)
-    analysisResult.value = result
+    const result = await bridge(src)
+    if (pendingAnalysis === request && props.src === src) analysisResult.value = result
   } catch {
-    analysisResult.value = null
+    if (pendingAnalysis === request && props.src === src) analysisResult.value = null
   } finally {
-    isAnalyzing.value = false
+    if (pendingAnalysis === request) pendingAnalysis = undefined
   }
 }
 

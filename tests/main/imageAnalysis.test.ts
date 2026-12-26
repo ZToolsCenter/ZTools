@@ -1,9 +1,19 @@
-import { describe, expect, it, vi } from 'vitest'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const createFromBuffer = vi.hoisted(() => vi.fn(() => ({ isEmpty: () => true })))
+const { createFromBuffer, readFile, stat, realpath } = vi.hoisted(() => ({
+  createFromBuffer: vi.fn<
+    () => { isEmpty: () => boolean; getSize?: () => object; toBitmap?: () => Buffer }
+  >(() => ({ isEmpty: () => true })),
+  readFile: vi.fn(),
+  stat: vi.fn(),
+  realpath: vi.fn(async (p: string) => p)
+}))
 
 vi.mock('electron', () => ({ app: {}, ipcMain: {}, nativeImage: { createFromBuffer } }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
+vi.mock('fs/promises', () => ({ default: { readFile, stat, realpath } }))
 
 import { analyzeImage } from '../../src/main/api/shared/imageAnalysis'
 
@@ -17,6 +27,10 @@ function image(index: number): string {
 }
 
 describe('image analysis cache', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
   it('evicts the least recently used result when the cache reaches 512 entries', async () => {
     for (let index = 0; index < 512; index++) await analyzeImage(image(index))
     expect(createFromBuffer).toHaveBeenCalledTimes(512)
@@ -28,5 +42,80 @@ describe('image analysis cache', () => {
 
     await analyzeImage(image(1))
     expect(createFromBuffer).toHaveBeenCalledTimes(514)
+  })
+
+  it('skips repeat reads across local path aliases and invalidates on mtime, size, or inode changes', async () => {
+    const filePath = path.resolve('metadata-icon.png')
+    stat.mockResolvedValueOnce({ mtimeMs: 20, ctimeMs: 20, size: 4, dev: 1, ino: 100 })
+    stat.mockResolvedValueOnce({ mtimeMs: 20, ctimeMs: 20, size: 4, dev: 1, ino: 100 })
+    stat.mockResolvedValueOnce({ mtimeMs: 21, ctimeMs: 21, size: 4, dev: 1, ino: 100 })
+    stat.mockResolvedValueOnce({ mtimeMs: 21, ctimeMs: 21, size: 5, dev: 1, ino: 100 })
+    // 同 mtime 与 size 但文件已被替换为新 inode 时，仍必须重新读取分析。
+    stat.mockResolvedValueOnce({ mtimeMs: 21, ctimeMs: 21, size: 5, dev: 1, ino: 101 })
+    readFile.mockResolvedValueOnce(Buffer.from('icon'))
+    readFile.mockResolvedValueOnce(Buffer.from('next'))
+    readFile.mockResolvedValueOnce(Buffer.from('extra'))
+    readFile.mockResolvedValueOnce(Buffer.from('repla'))
+
+    const initial = await analyzeImage(filePath)
+    expect(await analyzeImage(pathToFileURL(filePath).href)).toBe(initial)
+    expect(readFile).toHaveBeenCalledExactlyOnceWith(filePath)
+    expect(createFromBuffer).toHaveBeenCalledTimes(1)
+
+    // 分别改变时间、长度与 inode，验证任一文件身份属性变化都会触发重新读取。
+    expect(await analyzeImage(filePath)).not.toBe(initial)
+    expect(readFile).toHaveBeenCalledTimes(2)
+    await analyzeImage(filePath)
+    expect(readFile).toHaveBeenCalledTimes(3)
+    await analyzeImage(filePath)
+    expect(readFile).toHaveBeenCalledTimes(4)
+    expect(createFromBuffer).toHaveBeenCalledTimes(4)
+  })
+
+  it('shares one file read and bitmap conversion across parallel requests for the same source', async () => {
+    const filePath = path.resolve('concurrent-icon.png')
+    const read = Promise.withResolvers<Buffer>()
+    const toBitmap = vi.fn(() => Buffer.alloc(4))
+    stat.mockResolvedValueOnce({ mtimeMs: 30, size: 8 })
+    readFile.mockReturnValueOnce(read.promise)
+    createFromBuffer.mockReturnValueOnce({
+      isEmpty: () => false,
+      getSize: () => ({ width: 1, height: 1 }),
+      toBitmap
+    })
+
+    const results = Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        analyzeImage(index % 2 ? filePath : pathToFileURL(filePath).href)
+      )
+    )
+    try {
+      await vi.waitFor(() => expect(readFile).toHaveBeenCalledExactlyOnceWith(filePath))
+      expect(stat).toHaveBeenCalledExactlyOnceWith(filePath)
+    } finally {
+      read.resolve(Buffer.from('parallel'))
+      await results
+    }
+    expect(toBitmap).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves raw symlink traversal path for fs calls and shares cache across realpath aliases', async () => {
+    const symlinkPath = path.join(path.resolve('root'), 'link', '..', 'icon.png')
+    const rawSymlinkPath = `${path.resolve('root')}${path.sep}link${path.sep}..${path.sep}icon.png`
+    const realTarget = path.resolve('real-target', 'icon.png')
+    // 确认测试输入保留了未折叠的 link/.. 结构。
+    expect(rawSymlinkPath).not.toBe(symlinkPath)
+    realpath.mockResolvedValue(realTarget)
+    stat.mockResolvedValue({ mtimeMs: 50, ctimeMs: 50, size: 6, dev: 2, ino: 202 })
+    readFile.mockResolvedValueOnce(Buffer.from('target'))
+
+    const first = await analyzeImage(rawSymlinkPath)
+    // fs.readFile 与 fs.stat 必须收到原始未折叠路径，不破坏符号链接 + .. 的文件系统解析语义。
+    expect(readFile).toHaveBeenCalledExactlyOnceWith(rawSymlinkPath)
+    expect(stat).toHaveBeenCalledWith(rawSymlinkPath)
+
+    // 通过真实路径再次访问时，命中同一 realpath 缓存且不再重复读盘。
+    expect(await analyzeImage(realTarget)).toBe(first)
+    expect(readFile).toHaveBeenCalledTimes(1)
   })
 })
