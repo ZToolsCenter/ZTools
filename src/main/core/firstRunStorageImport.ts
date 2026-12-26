@@ -7,7 +7,7 @@ import {
 } from '../utils/windowMaterial'
 import { isWindows11 } from '../utils/windowUtils'
 import { WindowManager as NativeWindowManager } from './native/index.js'
-import appIcon from '../../../resources/icons/icon-ztools.png?asset'
+import appIcon from '../../renderer/src/assets/image/default.png?asset'
 import { legacyImportService, type LegacyImportMode } from './storage/legacyImportService'
 import { storageManager } from './storage/storageManager'
 

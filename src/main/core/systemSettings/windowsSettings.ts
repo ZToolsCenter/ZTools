@@ -168,31 +168,6 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
     category: '系统'
   },
   {
-    name: 'Windows Terminal',
-    uri: 'wt.exe',
-    category: '系统'
-  },
-  {
-    name: '记事本',
-    uri: 'notepad.exe',
-    category: '应用'
-  },
-  {
-    name: '计算器',
-    uri: 'calc.exe',
-    category: '应用'
-  },
-  {
-    name: '画图',
-    uri: 'mspaint.exe',
-    category: '应用'
-  },
-  {
-    name: '截图工具',
-    uri: 'snippingtool.exe',
-    category: '应用'
-  },
-  {
     name: '放大镜工具',
     uri: 'magnify.exe',
     category: '辅助'

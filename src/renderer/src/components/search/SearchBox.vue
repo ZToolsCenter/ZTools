@@ -272,11 +272,23 @@
             ]"
             draggable="false"
           />
-          <ZSpinner
+          <svg
             v-if="isPluginLoading"
-            class="avatar-spinner pointer-events-none absolute -inset-1"
-            icon-class="size-full stroke-[1.5]"
-          />
+            class="avatar-loading-ring pointer-events-none absolute -inset-[2px] size-[42px]"
+            viewBox="0 0 42 42"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle class="avatar-loading-track" cx="21" cy="21" r="19.5" stroke-width="1.75" />
+            <circle
+              class="avatar-loading-arc"
+              cx="21"
+              cy="21"
+              r="19.5"
+              stroke-width="1.75"
+              stroke-linecap="round"
+            />
+          </svg>
         </div>
       </div>
     </div>
@@ -290,7 +302,6 @@ import ZButton from '@ui/components/ZButton.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
 import ZKbd from '@ui/components/ZKbd.vue'
 import ZSeparator from '@ui/components/ZSeparator.vue'
-import ZSpinner from '@ui/components/ZSpinner.vue'
 import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import { resolveMainWindowHeaderHeight } from '@shared/mainWindowLayout'
 import type { NavDirectionKey } from '@renderer/utils/convertKeyboardEvent'
@@ -803,7 +814,29 @@ defineExpose({
 }
 
 .avatar-wrapper.loading .search-btn {
-  opacity: 0.9;
+  transform: scale(0.92);
+  opacity: 0.8;
+}
+
+/* 简洁轻量的插件加载轨道环：细描边主题色弧线平稳旋转，为 38px 头像留出 2px 呼吸间隙 */
+.avatar-loading-ring {
+  animation: avatar-ring-spin 0.85s linear infinite;
+}
+
+.avatar-loading-track {
+  stroke: color-mix(in srgb, var(--z-accent) 18%, transparent);
+}
+
+.avatar-loading-arc {
+  stroke: var(--z-accent);
+  stroke-dasharray: 34 89;
+  transform-origin: center;
+}
+
+@keyframes avatar-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .action-indicator {
@@ -824,7 +857,8 @@ defineExpose({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drag-overlay {
+  .drag-overlay,
+  .avatar-loading-ring {
     animation: none;
   }
 

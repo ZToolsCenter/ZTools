@@ -204,12 +204,21 @@ describe('Windows 设置索引', () => {
         systemRoot
       )
 
-      // 静态表内部不再包含重复的「日期和时间」或独立「系统属性」。
+      // 静态表内部不再包含重复的「日期和时间」、独立「系统属性」以及已归属系统应用的 Win11 UWP 应用。
       expect(settings.filter((item) => item.name === '日期和时间')).toHaveLength(1)
       expect(settings.find((item) => item.name === '系统属性')).toBeUndefined()
       expect(settings.find((item) => item.name === '编辑系统环境变量')?.keywords).toContain(
         '系统属性'
       )
+      for (const appName of ['画图', '截图工具', '计算器', '记事本', 'Windows Terminal']) {
+        expect(settings.find((item) => item.name === appName)).toBeUndefined()
+      }
+      // 非 System32 根目录的系统工具应命中真实可执行文件图标而非回落白齿轮。
+      expect(settings.find((item) => item.name === '注册表编辑器')?.icon).toContain(
+        encodeURIComponent('windows-setting:')
+      )
+      expect(settings.find((item) => item.name === '注册表编辑器')?.icon).toContain('regedit.exe')
+      expect(settings.find((item) => item.name === 'PowerShell')?.icon).toContain('powershell.exe')
 
       // 1. 夜间模式仅保留一条，维持更精确的静态子页 URI 并吸收动态关键词。
       const nightlightItems = settings.filter((item) => item.name === '夜间模式')

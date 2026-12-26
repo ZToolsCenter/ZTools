@@ -85,21 +85,51 @@ function resolveProcessIconSource(
 }
 
 /**
+ * 在常见 Windows 系统目录中定位静态工具的实际可执行文件，避免非 System32 根目录工具（如 regedit.exe、powershell.exe）提取图标失败。
+ *
+ * @param leaf 目标模块路径（默认位于 System32 下）。
+ * @param root 本机 Windows 安装目录。
+ * @returns 实际存在的模块路径；均不存在时回落至控制面板默认图标标识。
+ */
+async function resolveExistingProcessIconSource(leaf: string, root: string): Promise<string> {
+  const baseName = path.basename(leaf)
+  if (GENERIC_SYSTEM_HOST_FILES.has(baseName.toLowerCase())) {
+    return WINDOWS_CONTROL_PANEL_ICON
+  }
+  const candidates = [
+    leaf,
+    path.join(root, baseName),
+    path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', baseName)
+  ]
+  for (const candidate of candidates) {
+    try {
+      await access(candidate)
+      return candidate
+    } catch {
+      // 当前目录不存在该系统工具时继续探测下一个常见系统目录。
+    }
+  }
+  return WINDOWS_CONTROL_PANEL_ICON
+}
+
+/**
  * 给本机静态入口补充可按需加载的系统资源，保持持久化身份。
  * @param root Windows 系统目录。
- * @returns 补充图标后的静态目录。
+ * @returns 补充图标后的静态目录 Promise。
  */
-function staticCatalog(root: string): SystemSetting[] {
-  return WINDOWS_SETTINGS.map((setting) => {
-    if (setting.icon) return { ...setting }
-    const target = resolveWindowsSettingTarget(setting.uri, root)
-    const source = setting.uri.startsWith('ms-settings:')
-      ? WINDOWS_SETTINGS_APP_ICON
-      : target?.kind === 'process'
-        ? resolveProcessIconSource(target)
-        : undefined
-    return source ? { ...setting, icon: windowsSettingIconUrl(source) } : { ...setting }
-  })
+async function staticCatalog(root: string): Promise<SystemSetting[]> {
+  return Promise.all(
+    WINDOWS_SETTINGS.map(async (setting) => {
+      if (setting.icon) return { ...setting }
+      const target = resolveWindowsSettingTarget(setting.uri, root)
+      const source = setting.uri.startsWith('ms-settings:')
+        ? WINDOWS_SETTINGS_APP_ICON
+        : target?.kind === 'process'
+          ? await resolveExistingProcessIconSource(target.requires.at(-1)!, root)
+          : undefined
+      return source ? { ...setting, icon: windowsSettingIconUrl(source) } : { ...setting }
+    })
+  )
 }
 
 /**
@@ -165,7 +195,7 @@ export async function buildWindowsSettingsCatalog(
   applicable: ReadonlySet<string>,
   root: string
 ): Promise<WindowsSettingsCatalog> {
-  const settings = staticCatalog(root)
+  const settings = await staticCatalog(root)
   const targets = new Map<string, WindowsSettingTarget>()
   const seen = new Map<string, SystemSetting>()
   const staticByName = new Map<string, SystemSetting>()
