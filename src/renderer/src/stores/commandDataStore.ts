@@ -83,11 +83,16 @@ export const useCommandDataStore = defineStore('commandData', () => {
   /**
    * 刷新历史与固定显示。
    * @returns 刷新完成的 Promise
+   * @throws 主页 IPC 读取失败时拒绝 Promise。
    */
   async function reloadUserData(): Promise<void> {
     const version = ++homeVersion
     const home = await window.ztools.commands.getHome()
-    if (version === homeVersion) applyHome(home)
+    // 只应用最新请求，IPC 失败后保留重试入口。
+    if (version === homeVersion) {
+      applyHome(home)
+      isInitialized.value = true
+    }
   }
 
   /**
@@ -162,18 +167,21 @@ export const useCommandDataStore = defineStore('commandData', () => {
   /**
    * 初始化主页快照与跨窗口失效通知。
    * @returns 初始化完成的 Promise
+   * @throws 主页 IPC 读取失败时拒绝 Promise。
    */
   async function initializeData(): Promise<void> {
-    if (isInitialized.value) return
-    isInitialized.value = true
+    if (isInitialized.value || loading.value) return
     loading.value = true
-    listeners.push(window.ztools.commands.onSearchUpdate(applyUpdate))
-    listeners.push(
-      window.ztools.commands.onStateChanged(() => {
-        stateVersion.value++
-        void reloadUserData().catch((error) => console.error('[Commands] 状态刷新失败:', error))
-      })
-    )
+    // 首次读取失败时保留监听，重试只重新请求数据。
+    if (!listeners.length) {
+      listeners.push(window.ztools.commands.onSearchUpdate(applyUpdate))
+      listeners.push(
+        window.ztools.commands.onStateChanged(() => {
+          stateVersion.value++
+          void reloadUserData().catch((error) => console.error('[Commands] 状态刷新失败:', error))
+        })
+      )
+    }
     try {
       await reloadUserData()
     } finally {
@@ -215,10 +223,28 @@ export const useCommandDataStore = defineStore('commandData', () => {
   }
 
   /**
-   * 页面离开时取消正在运行的查询。
+   * 同步重置展示与执行上下文为空主页状态（不发送额外取消 IPC），避免插件退出重挂载后残留旧搜索或粘贴上下文。
+   * @param input 当前空主页输入快照。
+   * @returns 无返回值。
+   */
+  function resetQueryContext(input: CommandContext): void {
+    context = JSON.parse(JSON.stringify(input))
+    pendingGroups.clear()
+    searchPending.value = false
+    display.value = {
+      result: emptyCommandSearchResult({ sessionId, requestId: requestId.value }),
+      context
+    }
+  }
+
+  /**
+   * 取消正在运行的查询，回到空主页时同步执行上下文。
+   * @param input 回到主页后的输入快照，页面离开时可省略。
    * @returns 无返回值
    */
-  function cancelQuery(): void {
+  function cancelQuery(input?: CommandContext): void {
+    // 首页点击使用本地输入快照，不复用被清空的剪贴板内容。
+    if (input) context = JSON.parse(JSON.stringify(input))
     window.ztools.commands.cancel(sessionId, ++requestId.value)
     pendingGroups.clear()
     searchPending.value = false
@@ -432,6 +458,7 @@ export const useCommandDataStore = defineStore('commandData', () => {
     reloadPluginAvailabilityData: reloadUserData,
     query,
     cancelQuery,
+    resetQueryContext,
     execute,
     getRecentCommands,
     getPinnedCommands,

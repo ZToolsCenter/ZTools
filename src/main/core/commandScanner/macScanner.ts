@@ -216,7 +216,11 @@ async function readStringsFile(filePath: string): Promise<Record<string, string>
   }
 }
 
-// 从 .lproj 目录读取本地化应用名称
+/**
+ * 按系统语言顺序读取应用包中的 InfoPlist.strings。
+ * @param appPath 应用包路径。
+ * @returns 首个可用的本地化名称和别名。
+ */
 async function getLocalizedMetadataFromLproj(
   appPath: string
 ): Promise<LocalizedAppMetadata | null> {
@@ -231,7 +235,8 @@ async function getLocalizedMetadataFromLproj(
       'InfoPlist.strings'
     )
     try {
-      if (!fsSync.existsSync(stringsPath)) continue
+      // 跳过缺失的语言文件，避免重复进入 plist 和文本解析的回退路径。
+      await fs.access(stringsPath)
 
       const data = await readStringsFile(stringsPath)
       const name = data?.CFBundleDisplayName || data?.CFBundleName
@@ -249,14 +254,17 @@ async function getLocalizedMetadataFromLproj(
   return null
 }
 
-// 从 InfoPlist.loctable 读取本地化应用名称（新版 macOS 系统应用使用此格式）
+/**
+ * 从新版系统应用的 InfoPlist.loctable 中读取本地化名称和别名。
+ * @param appPath 应用包路径。
+ * @returns 首个匹配的系统语言条目，读取失败时返回 null。
+ */
 async function getLocalizedMetadataFromLoctable(
   appPath: string
 ): Promise<LocalizedAppMetadata | null> {
   const loctablePath = path.join(appPath, 'Contents', 'Resources', 'InfoPlist.loctable')
-  if (!fsSync.existsSync(loctablePath)) return null
-
   try {
+    // 直接异步读取 plist；缺失文件沿用其他读取失败的回退逻辑。
     const data: any = await new Promise((resolve, reject) => {
       plist.readFile(loctablePath, (err: any, result: any) => {
         if (err) reject(err)

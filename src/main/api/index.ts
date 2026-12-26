@@ -64,6 +64,7 @@ import {
 import { startScheduledTasks, stopScheduledTasks } from '../core/scheduledTasks/runtime'
 import { COMMAND_ALIASES_KEY } from '../../shared/commandShared'
 import { ENABLED_MAIN_PUSH_PLUGINS_KEY, normalizeConfigList } from '../../shared/pluginSettings'
+import type { CommandCatalogInput } from '../../shared/commandService'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -204,25 +205,34 @@ class APIManager {
       console.error('[API] MCP 服务初始化失败:', error)
     })
 
+    /**
+     * 采集完整目录与轻量主页共用的已安装指令和配置。
+     * @param apps 当前运行时或持久化的应用列表。
+     * @returns 目录来源快照。
+     */
+    const collectCommandSources = async (apps: any[]): Promise<CommandCatalogInput> => ({
+      apps,
+      plugins: await pluginsAPI.getAllPlugins(),
+      // 插件和系统设置来自现有注册表快照，索引构建由 Worker 单独处理。
+      settings: systemSettingsAPI.getSystemSettings(),
+      localAppSearchEnabled: databaseAPI.dbGet('settings-general')?.localAppSearch !== false,
+      localShortcuts: databaseAPI.dbGet('local-shortcuts') || [],
+      aliases: databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {},
+      disabledPlugins: normalizeConfigList(databaseAPI.dbGet('disabled-plugins')),
+      disabledCommands: normalizeConfigList(databaseAPI.dbGet('disable-commands')),
+      enabledMainPushPlugins: normalizeConfigList(databaseAPI.dbGet(ENABLED_MAIN_PUSH_PLUGINS_KEY))
+    })
+
     // 统一目录由主进程采集，名称索引及第三方正则在隔离 Worker 中执行。
     const commandService = initializeCommandService(
       {
-        sources: async () => ({
-          apps:
+        sources: async () =>
+          collectCommandSources(
             databaseAPI.dbGet('settings-general')?.localAppSearch === false
               ? databaseAPI.dbGet('cached-commands') || []
-              : await appsAPI.getApps(),
-          localAppSearchEnabled: databaseAPI.dbGet('settings-general')?.localAppSearch !== false,
-          plugins: await pluginsAPI.getAllPlugins(),
-          settings: await systemSettingsAPI.getSystemSettings(),
-          localShortcuts: databaseAPI.dbGet('local-shortcuts') || [],
-          aliases: databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {},
-          disabledPlugins: normalizeConfigList(databaseAPI.dbGet('disabled-plugins')),
-          disabledCommands: normalizeConfigList(databaseAPI.dbGet('disable-commands')),
-          enabledMainPushPlugins: normalizeConfigList(
-            databaseAPI.dbGet(ENABLED_MAIN_PUSH_PLUGINS_KEY)
-          )
-        }),
+              : await appsAPI.getApps()
+          ),
+        homeSources: () => collectCommandSources(appsAPI.readPersistedApps() ?? []),
         read: (key) => databaseAPI.dbGet(key),
         write: (key, value) => {
           const result = databaseAPI.dbPut(key, value)

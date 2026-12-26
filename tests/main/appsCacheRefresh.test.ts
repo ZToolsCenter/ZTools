@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs/promises'
+import { randomUUID } from 'node:crypto'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import plist from 'simple-plist'
 
 const mocks = vi.hoisted(() => {
   const store = new Map<string, unknown>()
@@ -20,6 +23,7 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('electron', () => ({
+  app: { getPreferredSystemLanguages: () => ['en-US'] },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   shell: {}
 }))
@@ -334,6 +338,104 @@ describe('AppsAPI 应用缓存刷新', () => {
     expect(mocks.store.get('cached-commands')).toEqual(oldApps)
   })
 
+  it('较早启动的完整扫描晚返回时只保留较新扫描的落盘结果', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const early = Promise.withResolvers<{ apps: unknown[]; complete: boolean; errors: string[] }>()
+    const stale = { name: 'Stale', path: '/Applications/Stale.app' }
+    const fresh = { name: 'Fresh', path: '/Applications/Fresh.app' }
+    mocks.scanApplications
+      .mockReturnValueOnce(early.promise)
+      .mockResolvedValueOnce({ apps: [fresh], complete: true, errors: [] })
+
+    const api = new AppsAPI()
+    const invalidate = vi.fn()
+    api.setCatalogProvider(vi.fn(), invalidate)
+    const first = api.getApps()
+    await api.refreshAppsCache()
+    early.resolve({ apps: [stale], complete: true, errors: [] })
+
+    await expect(first).resolves.toEqual([fresh])
+    expect(mocks.store.get('cached-commands')).toEqual([fresh])
+    expect(mocks.dbPut.mock.calls.filter(([key]) => key === 'cached-commands')).toEqual([
+      ['cached-commands', [fresh]]
+    ])
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it('Windows 缓存立即返回，后台仅在 UWP 内容变化时写入应用列表', async () => {
+    const appId = 'Publisher.Example'
+    const icon = path.join(tmpdir(), `ztools-missing-${randomUUID()}.png`)
+    const cached = {
+      name: 'Old title',
+      path: `uwp:${appId}`,
+      icon: `ztools-icon://${encodeURIComponent(icon)}`
+    }
+    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands', [cached])
+    mocks.store.set('cached-uwp-package-snapshot', ['Example_1'])
+    // 图标失效单独触发修复，即便包注册快照未变化。
+    mocks.getPackageSnapshot.mockReturnValue(['Example_1'])
+    mocks.getUwpApps.mockReturnValue([{ appId, name: 'New title', icon }])
+
+    const api = new AppsAPI()
+    await expect(Promise.all([api.getApps(), api.getApps()])).resolves.toEqual([[cached], [cached]])
+    expect(mocks.getPackageSnapshot).not.toHaveBeenCalled()
+    expect(mocks.getUwpApps).not.toHaveBeenCalled()
+    await expect
+      .poll(() => mocks.store.get('cached-commands'))
+      .toEqual([{ ...cached, name: 'New title' }])
+    expect(mocks.getUwpApps).toHaveBeenCalledOnce()
+
+    // 持续缺失的图标不会因目录读取或监听补偿而再次枚举和写库。
+    await api.getApps()
+    await api.getApps()
+    await api.refreshAppsCacheIfUwpPackagesChanged()
+    await nextTurn()
+    expect(mocks.getUwpApps).toHaveBeenCalledOnce()
+    expect(mocks.dbPut.mock.calls.filter(([key]) => key === 'cached-commands')).toHaveLength(1)
+
+    // 新包快照可以落盘，即使重新枚举得到的应用内容相同。
+    mocks.getPackageSnapshot.mockReturnValue(['Example_3'])
+    await api.refreshAppsCacheIfUwpPackagesChanged()
+    expect(mocks.getUwpApps).toHaveBeenCalledTimes(2)
+    expect(mocks.store.get('cached-uwp-package-snapshot')).toEqual(['Example_3'])
+    expect(mocks.dbPut.mock.calls.filter(([key]) => key === 'cached-commands')).toHaveLength(1)
+    expect(mocks.scanApplications).not.toHaveBeenCalled()
+  })
+
+  it('macOS 异步读取本地化名称，保持 strings 优先级及 loctable 回退', async () => {
+    const root = await fs.mkdtemp(path.join(tmpdir(), 'ztools-app-language-'))
+    const preferred = path.join(root, 'Preferred.app', 'Contents', 'Resources')
+    const fallback = path.join(root, 'Fallback.app', 'Contents', 'Resources')
+    const lproj = path.join(preferred, 'en.lproj')
+    try {
+      await fs.mkdir(lproj, { recursive: true })
+      await fs.mkdir(fallback, { recursive: true })
+      await fs.writeFile(
+        path.join(lproj, 'InfoPlist.strings'),
+        'CFBundleDisplayName = "Localized";\nAPP_NAME_SYNONYM_1 = "Another name";'
+      )
+      plist.writeFileSync(path.join(preferred, 'InfoPlist.loctable'), {
+        en: { CFBundleName: 'Unused' }
+      })
+      plist.writeFileSync(path.join(fallback, 'InfoPlist.loctable'), {
+        en: { CFBundleName: 'From table' }
+      })
+      mocks.getMacApplicationPaths.mockReturnValueOnce([root])
+
+      const result = await scanMacApplications()
+      expect(result.complete).toBe(true)
+      expect(result.apps).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'Localized', aliases: ['Preferred', 'Another name'] }),
+          expect.objectContaining({ name: 'From table', aliases: ['Fallback'] })
+        ])
+      )
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('独立 UWP 刷新保留 Win32 条目且不调用快捷方式扫描器', async () => {
     mocks.store.set('cached-commands-version', 6)
     mocks.store.set('cached-commands', [
@@ -360,5 +462,144 @@ describe('AppsAPI 应用缓存刷新', () => {
     expect(mocks.store.get('cached-uwp-package-snapshot')).toEqual([
       'Publisher.NewStoreApp_2.0.0.0_x64'
     ])
+  })
+
+  it('轻量首页期间拖动固定栏子集时，保留尚未加载的持久化固定项', () => {
+    const pluginA = { name: 'A', path: '/plugins/a', type: 'plugin', featureCode: 'a' }
+    const appB = { name: 'B', path: '/Applications/B.app', type: 'direct', subType: 'app' }
+    const pluginC = { name: 'C', path: '/plugins/c', type: 'plugin', featureCode: 'c' }
+    mocks.store.set('pinned-commands', [pluginA, appB, pluginC])
+
+    const api = new AppsAPI() as unknown as { updatePinnedOrder: (items: unknown[]) => void }
+    // 轻量快照仅展示插件 A 和 C，用户将 C 拖到 A 前面，持久化列表不得丢失 B。
+    api.updatePinnedOrder([pluginC, pluginA])
+
+    expect(mocks.store.get('pinned-commands')).toEqual([
+      expect.objectContaining({ name: 'C', path: '/plugins/c', featureCode: 'c' }),
+      expect.objectContaining({ name: 'B', path: '/Applications/B.app', subType: 'app' }),
+      expect.objectContaining({ name: 'A', path: '/plugins/a', featureCode: 'a' })
+    ])
+  })
+
+  it('Windows 完整扫描期间后台 UWP 刷新先落盘，完整扫描 UWP 枚举失败时不会用旧快照回滚 UWP 数据', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const oldWin32 = { name: 'OldWin32', path: 'C:\\OldWin32.lnk' }
+    const newWin32 = { name: 'NewWin32', path: 'C:\\NewWin32.lnk' }
+    const oldUwp = { name: 'OldUwp', path: 'uwp:Publisher.Old' }
+    const freshUwp = {
+      name: 'FreshUwp',
+      path: 'uwp:Publisher.Fresh',
+      icon: 'ztools-icon://Fresh.png'
+    }
+    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands', [oldWin32, oldUwp])
+
+    let resolveWin32Scan!: (value: unknown) => void
+    mocks.scanApplications.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveWin32Scan = resolve
+      }) as never
+    )
+    mocks.getUwpApps.mockImplementationOnce(() => {
+      throw new Error('UWP enumeration transient failure')
+    })
+
+    const api = new AppsAPI()
+    const fullScanPromise = api.refreshAppsCache()
+    // 模拟 Win32 扫描耗时期间，后台 UWP 复核写入了新版 UWP 应用和包快照。
+    mocks.store.set('cached-commands', [oldWin32, freshUwp])
+    mocks.store.set('cached-uwp-package-snapshot', ['Publisher.Fresh_2.0_x64'])
+
+    resolveWin32Scan({ apps: [newWin32], complete: true, errors: [] })
+    await fullScanPromise
+
+    expect(mocks.store.get('cached-commands')).toEqual([newWin32, freshUwp])
+  })
+
+  it('Windows 关闭再开启本地应用搜索后重新复核 UWP 包变化，且空缓存仅触发一次后台修复扫描', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands', [{ name: 'Win32 App', path: 'C:\\Win32App.lnk' }])
+    mocks.store.set('cached-uwp-package-snapshot', ['Publisher.V1_1.0_x64'])
+    mocks.getPackageSnapshot
+      .mockReturnValueOnce(['Publisher.V1_1.0_x64'])
+      .mockReturnValueOnce(['Publisher.V2_2.0_x64'])
+    mocks.getUwpApps.mockReturnValue([
+      { name: 'V2 App', appId: 'Publisher.V2', icon: 'C:\\V2.png' }
+    ])
+
+    const api = new AppsAPI()
+    await api.getApps()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.getPackageSnapshot).toHaveBeenCalledTimes(1)
+
+    // 关闭再开启本地应用搜索后，下一次 getApps() 应重新复核 UWP 包快照并补回关闭期间新装的包。
+    api.setLocalAppSearch(false)
+    api.setLocalAppSearch(true)
+    await api.getApps()
+    await vi.waitFor(() => {
+      expect(mocks.store.get('cached-commands')).toEqual(
+        expect.arrayContaining([expect.objectContaining({ path: 'uwp:Publisher.V2' })])
+      )
+    })
+
+    // 持续空缓存（Win32 与 UWP 均为空）时，本进程仅安排一次后台修复性扫描，不会反复循环。
+    mocks.store.set('cached-commands', [])
+    mocks.getUwpApps.mockReturnValue([])
+    mocks.scanApplications.mockResolvedValue({ apps: [], complete: true, errors: [] })
+    const apiEmpty = new AppsAPI()
+    await apiEmpty.getApps()
+    await vi.waitFor(() => expect(mocks.scanApplications).toHaveBeenCalledTimes(1))
+    expect(mocks.store.get('cached-commands')).toEqual([])
+    await apiEmpty.getApps()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.scanApplications).toHaveBeenCalledTimes(1)
+  })
+
+  it('跨平台空缓存后台修复遇到部分目录失败时，仍发布可用运行时列表且不覆盖持久化空缓存', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    const discoveredApp = { name: 'Firefox', path: '/usr/share/applications/firefox.desktop' }
+    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands', [])
+    mocks.scanApplications.mockResolvedValueOnce({
+      apps: [discoveredApp],
+      complete: false,
+      errors: ['/restricted: EACCES']
+    })
+
+    const api = new AppsAPI()
+    const invalidate = vi.fn()
+    api.setCatalogProvider(vi.fn(), invalidate)
+
+    await expect(api.getApps()).resolves.toEqual([])
+    await vi.waitFor(() => expect(invalidate).toHaveBeenCalledOnce())
+    await expect(api.getApps()).resolves.toEqual([discoveredApp])
+    expect(mocks.store.get('cached-commands')).toEqual([])
+  })
+
+  it('Windows 并发 UWP 复核期间重新开启或到达实时包事件时，所有等待者均等待补跑结束', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands', [{ name: 'Win32 App', path: 'C:\\Win32App.lnk' }])
+    mocks.store.set('cached-uwp-package-snapshot', ['Publisher.V1_1.0_x64'])
+    mocks.getPackageSnapshot
+      .mockReturnValueOnce(['Publisher.V1_1.0_x64'])
+      .mockReturnValueOnce(['Publisher.V2_2.0_x64'])
+    mocks.getUwpApps.mockReturnValue([
+      { name: 'V2 App', appId: 'Publisher.V2', icon: 'C:\\V2.png' }
+    ])
+
+    const api = new AppsAPI()
+    // 先启动一轮启动复核，在它尚未执行完的同一事件循环内并发触发两个事件/监听等待者。
+    await api.getApps()
+    const [waiterA, waiterB] = await Promise.all([
+      api.refreshUwpAppsCache().then(() => mocks.store.get('cached-commands')),
+      api.refreshAppsCacheIfUwpPackagesChanged().then(() => mocks.store.get('cached-commands'))
+    ])
+
+    expect(waiterA).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'uwp:Publisher.V2' })])
+    )
+    expect(waiterB).toEqual(waiterA)
   })
 })

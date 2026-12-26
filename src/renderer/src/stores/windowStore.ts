@@ -329,12 +329,10 @@ export const useWindowStore = defineStore('window', () => {
     if (!fileState?.exists || fileState.isDirectory) return false
 
     // 再验证图片内容，损坏或不受支持的格式统一降级到主题背景。
-    return await new Promise<boolean>((resolve) => {
-      const image = new Image()
-      image.onload = (): void => resolve(true)
-      image.onerror = (): void => resolve(false)
-      image.src = wallpaper.url
-    })
+    const image = new Image()
+    image.src = wallpaper.url
+    await image.decode()
+    return true
   }
 
   /**
@@ -518,6 +516,7 @@ export const useWindowStore = defineStore('window', () => {
    * @returns 设置加载和应用完成后结束的 Promise
    */
   async function loadSettings(): Promise<void> {
+    const wallpaperVersion = searchWallpaperValidationId
     try {
       const data = await window.ztools.dbGet('settings-general')
       if (data) {
@@ -552,7 +551,10 @@ export const useWindowStore = defineStore('window', () => {
           // 旧配置缺少主题色时使用当前产品默认的绿色。
           updatePrimaryColor('green')
         }
-        await updateSearchWallpaper(data.searchWallpaper)
+        // 保留读取期间收到的新壁纸事件，当前图片解码完成后再补齐背景。
+        if (wallpaperVersion === searchWallpaperValidationId) {
+          void updateSearchWallpaper(data.searchWallpaper)
+        }
         if (data.showRecentInSearch !== undefined) {
           showRecentInSearch.value = data.showRecentInSearch
         }

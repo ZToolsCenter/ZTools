@@ -23,6 +23,14 @@ export type CatalogReadInput = CatalogReadOperations[keyof CatalogReadOperations
 export type CatalogReadResult<T extends CatalogReadInput> =
   CatalogReadOperations[T['type']]['output']
 
+interface CatalogLookupIndex {
+  home: Map<string, FeatureCmd>
+  disabledSettings: Set<string>
+  resolve?: Map<string, FeatureCmd>
+}
+
+const lookupIndexes = new WeakMap<FeatureCatalog, CatalogLookupIndex>()
+
 /**
  * 按主进程需要的范围读取 Worker 内已发布的目录。
  * @param catalog 当前已建立索引的目录
@@ -33,6 +41,12 @@ export function readCommandCatalog<T extends CatalogReadInput>(
   catalog: FeatureCatalog,
   operation: T
 ): CatalogReadOperations[T['type']]['output']
+/**
+ * 派发已发布目录的读取操作，主页和执行解析复用查找表。
+ * @param catalog 当前目录。
+ * @param operation 请求的视图或查找条件。
+ * @returns 对应视图或命中的指令。
+ */
 export function readCommandCatalog(
   catalog: FeatureCatalog,
   operation: CatalogReadInput
@@ -48,20 +62,24 @@ export function readCommandCatalog(
     }
     case 'resolve': {
       const { selected, allowFeatureFallback } = operation
-      const available = availableCommands(catalog)
+      const index = getLookupIndex(catalog)
+      const available = (index.resolve ??= buildResolveIndex(catalog))
+      const feature = [selected.path, selected.featureCode || '']
       // 旧面板可能将缺省功能代码保存为空字符串，匹配时使用同一身份。
-      const exact = available.find((item) =>
-        selected.ruleId
-          ? item.name === selected.name && item.ruleId === selected.ruleId
-          : sameFeature(item, selected) && item.name === selected.name
+      const exact = available.get(
+        JSON.stringify(
+          selected.ruleId
+            ? ['rule-name', selected.ruleId, selected.name]
+            : ['feature-name', ...feature, selected.name]
+        )
       )
       return (
         exact ||
         (selected.ruleId
-          ? available.find((item) => sameFeature(item, selected) && item.ruleId === selected.ruleId)
+          ? available.get(JSON.stringify(['feature-rule', ...feature, selected.ruleId]))
           : undefined) ||
-        (allowFeatureFallback && !isDisabledSetting(catalog, selected)
-          ? available.find((item) => sameFeature(item, selected))
+        (allowFeatureFallback && !isDisabledSetting(index, selected)
+          ? available.get(JSON.stringify(['feature', ...feature]))
           : undefined)
       )?.expand()
     }
@@ -93,30 +111,81 @@ function availableCommands(catalog: FeatureCatalog): FeatureCmd[] {
 }
 
 /**
- * 比较路径及功能代码，兼容旧面板的空功能代码。
- * @param item 当前目录指令
- * @param selected 用户选择或持久化指令
- * @returns 是否指向同一功能
+ * 按原始遍历顺序保留每个身份的首个候选。
+ * @param map 查找表。
+ * @param identity 匹配方式和对应字段。
+ * @param item 当前候选。
+ * @returns 无返回值。
  */
-function sameFeature(item: Command, selected: Command): boolean {
-  return item.path === selected.path && (item.featureCode || '') === (selected.featureCode || '')
+function rememberFirst(map: Map<string, FeatureCmd>, identity: unknown[], item: FeatureCmd): void {
+  const key = JSON.stringify(identity)
+  if (!map.has(key)) map.set(key, item)
+}
+
+/**
+ * 为当前目录建立路径、插件名、功能码和展示名的主页查找表。
+ * @param catalog 当前目录。
+ * @returns 该目录生命周期内可复用的索引。
+ */
+function getLookupIndex(catalog: FeatureCatalog): CatalogLookupIndex {
+  let index = lookupIndexes.get(catalog)
+  if (index) return index
+
+  const home = new Map<string, FeatureCmd>()
+  const disabledSettings = new Set<string>()
+  for (const item of availableCommands(catalog)) {
+    // 主页恢复区分缺省功能码和空字符串，沿用持久化记录的精确比较。
+    const code = [item.featureCode === undefined, item.featureCode]
+    const identities = [
+      ['path', item.path],
+      ['feature-path', item.path, ...code]
+    ]
+    if (item.pluginName) identities.push(['plugin', item.pluginName, ...code])
+    for (const identity of identities) {
+      rememberFirst(home, identity, item)
+      rememberFirst(home, [...identity, item.name], item)
+    }
+  }
+  for (const item of catalog.canonical) {
+    if (!item.disabled || item.subType !== 'system-setting') continue
+    disabledSettings.add(JSON.stringify(['rule', item.path, item.ruleId]))
+    disabledSettings.add(JSON.stringify(['name', item.path, item.name]))
+  }
+  index = { home, disabledSettings }
+  lookupIndexes.set(catalog, index)
+  return index
+}
+
+/**
+ * 按执行解析优先级索引规则和功能身份，避免在主页读取时序列化每条规则。
+ * @param catalog 当前目录。
+ * @returns 执行解析的候选查找表。
+ */
+function buildResolveIndex(catalog: FeatureCatalog): Map<string, FeatureCmd> {
+  const index = new Map<string, FeatureCmd>()
+  for (const item of availableCommands(catalog)) {
+    const feature = [item.path, item.featureCode || '']
+    const ruleId = item.ruleId
+    rememberFirst(index, ['rule-name', ruleId, item.name], item)
+    rememberFirst(index, ['feature-name', ...feature, item.name], item)
+    rememberFirst(index, ['feature-rule', ...feature, ruleId], item)
+    rememberFirst(index, ['feature', ...feature], item)
+  }
+  return index
 }
 
 /**
  * 从原始目录识别已禁用的设置任务，兼容未保存子类型或规则身份的旧记录。
- * @param catalog 当前目录快照
+ * @param index 当前目录的禁用任务索引
  * @param selected 用户选择或持久化记录
  * @returns 是否应禁止按同路径回退到其他设置
  */
-function isDisabledSetting(catalog: FeatureCatalog, selected: Command): boolean {
+function isDisabledSetting(index: CatalogLookupIndex, selected: Command): boolean {
   if (selected.type !== 'direct') return false
-  return catalog.canonical.some(
-    (item) =>
-      item.disabled &&
-      item.subType === 'system-setting' &&
-      item.path === selected.path &&
-      (selected.ruleId ? item.ruleId === selected.ruleId : item.name === selected.name)
-  )
+  const identity = selected.ruleId
+    ? ['rule', selected.path, selected.ruleId]
+    : ['name', selected.path, selected.name]
+  return index.disabledSettings.has(JSON.stringify(identity))
 }
 
 /**
@@ -126,7 +195,7 @@ function isDisabledSetting(catalog: FeatureCatalog, selected: Command): boolean 
  * @returns 可显示的历史、固定指令和超级面板快照
  */
 function restoreHomeCommands(catalog: FeatureCatalog, records: HomeCommands): HomeCommands {
-  const available = availableCommands(catalog)
+  const index = getLookupIndex(catalog)
   /**
    * 将一组旧记录解析为当前目录项，保留上次匹配与文件指令。
    * @param items 持久化指令记录
@@ -136,21 +205,22 @@ function restoreHomeCommands(catalog: FeatureCatalog, records: HomeCommands): Ho
     return items.flatMap<Command>((record) => {
       if (record.path === 'special:last-match') return [{ ...record, type: 'builtin' }]
       if (record.type === 'file') return [record]
-      const same = (item: Command): boolean =>
+      const code = [record.featureCode === undefined, record.featureCode]
+      const identity =
         record.type === 'plugin'
-          ? (record.pluginName
-              ? item.pluginName === record.pluginName
-              : item.path === record.path) && item.featureCode === record.featureCode
-          : item.path === record.path
+          ? record.pluginName
+            ? ['plugin', record.pluginName, ...code]
+            : ['feature-path', record.path, ...code]
+          : ['path', record.path]
       // 禁用任务不替换成同页其他指令；旧应用名或插件名仍允许迁移。
       const command =
-        available.find((item) => same(item) && item.name === record.name) ||
-        (!isDisabledSetting(catalog, record) && available.find(same))
+        index.home.get(JSON.stringify([...identity, record.name])) ||
+        (!isDisabledSetting(index, record) && index.home.get(JSON.stringify(identity)))
       return command ? [{ ...command.expand(), persistedName: record.name }] : []
     })
   }
 
-  // 同一批历史和面板条目复用一份可用候选，空或单项目文件夹沿用展开行为。
+  // 空或单项目文件夹沿用展开行为。
   return {
     history: restore(records.history),
     pinned: restore(records.pinned),

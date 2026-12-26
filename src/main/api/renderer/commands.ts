@@ -3,12 +3,14 @@ import { ipcMain, shell } from 'electron'
 import { execFile } from 'child_process'
 import type { PluginManager } from '../../managers/pluginManager'
 import { promises as fs } from 'fs'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import path from 'path'
 import { normalizeIconPath, toZToolsIconUrl } from '../../common/iconUtils'
 import { launchApp, type ConfirmDialogOptions } from '../../core/commandLauncher'
 import { scanApplications } from '../../core/commandScanner'
 import {
-  hasStaleUwpIconCache,
+  hasStaleUwpIconCacheAsync,
   hasUwpPackageSnapshotChanged
 } from '../../core/commandScanner/uwpCache'
 import { UwpManager } from '../../core/native'
@@ -45,6 +47,15 @@ interface UwpAppsScanResult {
 }
 
 /**
+ * 判断缓存项是否来源于 Windows 包注册。
+ * @param app 持久化应用项。
+ * @returns 是否为 UWP 应用。
+ */
+function isUwpApp(app: { path?: unknown } | null): boolean {
+  return typeof app?.path === 'string' && app.path.toLowerCase().startsWith('uwp:')
+}
+
+/**
  * 应用管理API - 主程序专用
  */
 export class AppsAPI extends MainWindowClient {
@@ -75,8 +86,15 @@ export class AppsAPI extends MainWindowClient {
   private lastMatchState: LastMatchState | null = null
   private isLocalAppSearchEnabled = true
   private partialApps?: any[]
-  // 递增扫描代次，避免并发扫描逆序完成时用过期结果覆盖更新后的运行时列表。
+  // 扫描代次同时保护持久化缓存和运行时部分结果。
   private appScanGeneration = 0
+  private uwpStartupCheckScheduled = false
+  private uwpCheck?: Promise<void>
+  // 复核进行中收到的包变化、监听补偿或重新开启启动复核原因，当前复核结束后立即补跑一次。
+  private uwpPendingReason: 'startup' | 'watcher' | 'event' | null = null
+  private failedUwpIconSnapshot?: string
+  // 进程内对空应用缓存最多触发一次后台修复性扫描，避免跨启动一直停留在空列表又不会无限循环。
+  private emptyCacheRepairScheduled = false
   private afterFirstAppsReadyCallback: (() => void) | null = null
   private hasNotifiedFirstAppsReady = false
   /** 由外部注入，用于在多屏场景下正确显示窗口（跟随光标所在屏幕） */
@@ -210,10 +228,17 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 设置本地应用搜索开启状态
+   * 设置本地应用搜索开启状态；从关闭重新开启时复位 UWP 启动复核状态，避免漏掉关闭期间的包变化。
+   * @param enabled 是否开启本地应用搜索。
+   * @returns 无返回值。
    */
   public setLocalAppSearch(enabled: boolean): void {
+    const wasEnabled = this.isLocalAppSearchEnabled
     this.isLocalAppSearchEnabled = enabled
+    if (!wasEnabled && enabled) {
+      // 关闭期间忽略了包变化事件，重新启用后允许下一次读取缓存时补做一次后台 UWP 复核。
+      this.uwpStartupCheckScheduled = false
+    }
     this.invalidateCommandsCache(true)
     console.log('[Commands] 本地应用搜索已' + (enabled ? '开启' : '关闭'))
   }
@@ -261,81 +286,30 @@ export class AppsAPI extends MainWindowClient {
     }
 
     if (this.partialApps) {
+      // 存在部分扫描结果时，关闭再开启本地搜索仍需补做一次后台 UWP 复核。
+      if (process.platform === 'win32' && !this.uwpStartupCheckScheduled) {
+        this.uwpStartupCheckScheduled = true
+        void this.refreshUwpCache('startup')
+      }
       this.notifyFirstAppsReady()
       return this.partialApps
     }
 
-    let currentUwpPackageSnapshot: string[] | undefined
-
     // 尝试从数据库缓存读取
     try {
-      const cachedApps = databaseAPI.dbGet('cached-commands')
-      const cacheVersion = databaseAPI.dbGet(AppsAPI.APP_CACHE_VERSION_KEY)
-      if (cachedApps && Array.isArray(cachedApps) && cachedApps.length > 0) {
-        // 检查缓存的图标格式是否为新协议
-        // 只要有一个应用使用了旧的文件路径格式（且不是 .png 结尾的静态资源），就视为旧缓存
-        const hasOldFormat = cachedApps.some(
-          (app) =>
-            app.icon &&
-            !app.icon.startsWith('ztools-icon://') &&
-            !app.icon.startsWith('data:') &&
-            !app.icon.startsWith('http') &&
-            // Linux 扫描器直接输出 file:// 图标，是当前版本的有效格式，
-            // 否则每次读取缓存都会判定为旧格式并触发全量重扫。
-            !(process.platform === 'linux' && app.icon.startsWith('file://')) &&
-            // Windows 上的静态 png 资源除外（通常是手动转换的）
-            !(
-              process.platform === 'win32' &&
-              app.icon.startsWith('file:') &&
-              app.icon.endsWith('.png')
-            ) &&
-            // Linux 图标本就是 XDG 图标主题里的 file:// 静态资源，不豁免会导致每次启动全量重扫
-            !(
-              process.platform === 'linux' &&
-              app.icon.startsWith('file:') &&
-              /\.(png|svg|xpm)$/i.test(app.icon)
-            )
-        )
-        const hasStaleUwpIcons = process.platform === 'win32' && hasStaleUwpIconCache(cachedApps)
-        let hasUwpPackageChanges = false
-        if (process.platform === 'win32') {
-          try {
-            // 轻量比较包注册快照，补偿 ZTools 未运行期间错过的安装、更新和卸载事件。
-            currentUwpPackageSnapshot = UwpManager.getPackageSnapshot()
-            const cachedUwpPackageSnapshot = databaseAPI.dbGet(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY)
-            hasUwpPackageChanges = hasUwpPackageSnapshotChanged(
-              cachedUwpPackageSnapshot,
-              currentUwpPackageSnapshot
-            )
-          } catch (error) {
-            // 快照不可用时继续使用图标路径校验，不阻断应用列表加载。
-            console.error('[Commands] 校验 UWP 包注册快照失败:', error)
-          }
+      const cachedApps = this.readPersistedApps()
+      if (cachedApps) {
+        if (cachedApps.length === 0 && !this.emptyCacheRepairScheduled) {
+          // 空缓存可能是旧会话异常结果，当前进程安排一次后台修复扫描以找回关闭期间新装的应用。
+          this.emptyCacheRepairScheduled = true
+          void nextTurn().then(() => this.refreshAppsCache())
+        } else if (process.platform === 'win32' && !this.uwpStartupCheckScheduled) {
+          // 启动复核在缓存返回后运行；后续包变化继续由 AppWatcher 处理。
+          this.uwpStartupCheckScheduled = true
+          void this.refreshUwpCache('startup')
         }
-
-        if (cacheVersion !== AppsAPI.APP_CACHE_VERSION) {
-          console.log('[Commands] 检测到旧版应用缓存，将重新扫描以刷新本地化名称索引...')
-        } else if (hasOldFormat) {
-          console.log('[Commands] 检测到旧格式图标缓存，将重新扫描并更新为 ztools-icon 协议...')
-        } else if (hasStaleUwpIcons || hasUwpPackageChanges) {
-          try {
-            // Win32 缓存仍然有效时只替换 UWP 条目，避免包变化触发快捷方式全量扫描。
-            const reason = hasStaleUwpIcons ? '失效的 UWP 图标缓存' : 'UWP 包注册变化'
-            console.log(`[Commands] 检测到${reason}，仅刷新 UWP 应用...`)
-            const apps = this.replaceCachedUwpApps(cachedApps, currentUwpPackageSnapshot)
-            this.notifyFirstAppsReady()
-            return apps
-          } catch (error) {
-            // UWP 刷新失败时继续使用旧缓存，下次启动或包事件会再次尝试。
-            console.error('[Commands] 刷新启动阶段 UWP 应用失败，继续使用旧缓存:', error)
-            this.notifyFirstAppsReady()
-            return cachedApps
-          }
-        } else {
-          console.log(`从缓存读取到 ${cachedApps.length} 个应用`)
-          this.notifyFirstAppsReady()
-          return cachedApps
-        }
+        this.notifyFirstAppsReady()
+        return cachedApps
       }
     } catch (error) {
       console.log('[Commands] 读取应用缓存失败，将进行扫描:', error)
@@ -343,9 +317,42 @@ export class AppsAPI extends MainWindowClient {
 
     // 缓存缺失、版本过旧或图标格式失效时执行一次修复性扫描。
     console.log('[Commands] 应用缓存不可用，开始扫描应用...')
-    const { result } = await this.runTrackedAppScan(currentUwpPackageSnapshot)
+    const { result, isLatest } = await this.runTrackedAppScan()
+    // 让存储失效事件在来源交给 Worker 之前送达，使旧代次跳过发布。
+    if (result.cacheUpdated) await nextTurn()
     this.notifyFirstAppsReady()
-    return result.apps
+    return isLatest && !result.cacheUpdated
+      ? result.apps
+      : (this.getRuntimeCachedApps() ?? result.apps)
+  }
+
+  /**
+   * 读取当前格式的持久化应用，不执行平台扫描或图标文件探测。
+   * @returns 可直接显示的应用缓存；无有效缓存时返回 null。
+   * @throws 存储读取失败时抛出。
+   */
+  public readPersistedApps(): any[] | null {
+    const apps = databaseAPI.dbGet('cached-commands')
+    if (
+      !Array.isArray(apps) ||
+      databaseAPI.dbGet(AppsAPI.APP_CACHE_VERSION_KEY) !== AppsAPI.APP_CACHE_VERSION
+    ) {
+      return null
+    }
+
+    // Linux 主题图标和 Windows 既有 PNG 资源仍是有效的本地 URL。
+    const hasOldFormat = apps.some(
+      ({ icon }) =>
+        icon &&
+        (typeof icon !== 'string' ||
+          (!/^(ztools-icon:\/\/|data:|http)/.test(icon) &&
+            !(
+              process.platform === 'linux' &&
+              (/^file:\/\//.test(icon) || /^file:.*\.(png|svg|xpm)$/i.test(icon))
+            ) &&
+            !(process.platform === 'win32' && icon.startsWith('file:') && icon.endsWith('.png'))))
+    )
+    return hasOldFormat ? null : apps
   }
 
   /**
@@ -404,26 +411,42 @@ export class AppsAPI extends MainWindowClient {
    *
    * @param cachedApps 已确认版本有效的应用缓存。
    * @param knownUwpPackageSnapshot 调用方已经读取的包注册快照。
-   * @returns 替换 UWP 条目后的完整应用列表。
+   * @returns 替换后仍需要检查图标的 UWP 条目。
    * @throws UWP 枚举或数据库写入失败时抛出。
    */
   private replaceCachedUwpApps(cachedApps: any[], knownUwpPackageSnapshot?: string[]): any[] {
     const uwpScan = this.scanUwpApps(knownUwpPackageSnapshot)
 
-    // 保留全部非 UWP 命令，只替换 path 带 uwp: 前缀的缓存条目。
-    const apps = [
-      ...cachedApps.filter(
-        (app) => typeof app?.path !== 'string' || !app.path.toLowerCase().startsWith('uwp:')
-      ),
-      ...uwpScan.apps
-    ]
+    // 只比较 UWP 内容，原生枚举顺序的变化不应触发目录重建。
+    const oldUwpApps = cachedApps.filter(isUwpApp)
+    const previous = new Map(oldUwpApps.map((app) => [app.path, app]))
+    const changed =
+      previous.size !== oldUwpApps.length ||
+      previous.size !== uwpScan.apps.length ||
+      uwpScan.apps.some((app) => !isDeepStrictEqual(previous.get(app.path), app))
+    if (changed) {
+      this.writeAppCacheEntry('cached-commands', [
+        ...cachedApps.filter((app) => !isUwpApp(app)),
+        ...uwpScan.apps
+      ])
+      if (this.partialApps) {
+        this.partialApps = [...this.partialApps.filter((app) => !isUwpApp(app)), ...uwpScan.apps]
+      }
+      // 统一目录由 LMDB 变更驱动，旧设置页继续接收兼容通知。
+      this.notifyRenderer('apps-changed')
+    }
+
     // 应用列表写入成功后才推进用于检测包变化的快照。
-    this.writeAppCacheEntry('cached-commands', apps)
-    if (uwpScan.packageSnapshot) {
+    if (
+      uwpScan.packageSnapshot &&
+      hasUwpPackageSnapshotChanged(
+        databaseAPI.dbGet(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY),
+        uwpScan.packageSnapshot
+      )
+    ) {
       this.writeAppCacheEntry(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY, uwpScan.packageSnapshot)
     }
-    console.log(`[Commands] UWP 应用缓存已独立刷新，共 ${apps.length} 个应用`)
-    return apps
+    return uwpScan.apps
   }
 
   /**
@@ -439,11 +462,11 @@ export class AppsAPI extends MainWindowClient {
   /**
    * 完整扫描时更新数据库，部分目录失败时合并运行时列表。
    *
-   * @param knownUwpPackageSnapshot 启动校验阶段已经读取的 UWP 包快照。
+   * @param generation 本次应用扫描的代次。
    * @returns 扫描结果和持久化缓存是否发生更新。
    */
   private async scanAndCacheApps(
-    knownUwpPackageSnapshot?: string[]
+    generation = this.appScanGeneration
   ): Promise<AppsCacheRefreshResult> {
     let fallbackApps: any[] = []
     if (this.partialApps !== undefined) {
@@ -491,25 +514,30 @@ export class AppsAPI extends MainWindowClient {
         return { apps: [...byPath.values()], cacheUpdated: false, partial: true }
       }
 
-      // 首次启动没有旧缓存时允许临时展示成功来源，但保持数据库为空以便下次重试。
+      // 首次启动或空缓存修复且部分目录成功时，允许发布运行时列表并保持数据库不写脏，待完整扫描再持久化。
       if (process.platform === 'win32') {
         try {
-          const uwpScan = this.scanUwpApps(knownUwpPackageSnapshot)
+          const uwpScan = this.scanUwpApps()
           apps.push(...uwpScan.apps)
         } catch (error) {
           console.error('[Commands] 部分扫描后获取 UWP 应用失败:', error)
         }
       }
-      return { apps, cacheUpdated: false }
+      return apps.length > 0
+        ? { apps, cacheUpdated: false, partial: true }
+        : { apps, cacheUpdated: false }
     }
 
-    let uwpPackageSnapshot = knownUwpPackageSnapshot
+    // 过时扫描不能枚举并覆盖较新代次已经发布的应用缓存。
+    if (generation !== this.appScanGeneration) return { apps, cacheUpdated: false }
+
+    let uwpPackageSnapshot: string[] | undefined
     let uwpScanSucceeded = false
 
     // Windows 平台：获取 UWP 应用并合并
     if (process.platform === 'win32') {
       try {
-        const uwpScan = this.scanUwpApps(knownUwpPackageSnapshot)
+        const uwpScan = this.scanUwpApps()
         apps.push(...uwpScan.apps)
         uwpPackageSnapshot = uwpScan.packageSnapshot
         console.log(`合并 UWP 后共 ${apps.length} 个应用`)
@@ -517,12 +545,15 @@ export class AppsAPI extends MainWindowClient {
       } catch (error) {
         console.error('[Commands] 获取 UWP 应用失败:', error)
 
-        // 新的 Win32 扫描仍可落盘，同时保留上一份 UWP 条目避免暂时消失。
-        apps.push(
-          ...fallbackApps.filter(
-            (app) => typeof app?.path === 'string' && app.path.toLowerCase().startsWith('uwp:')
-          )
-        )
+        // 优先重新读取数据库最新的 UWP 列表，避免覆盖 Win32 扫描期间已落盘的新版 UWP 缓存。
+        let latestUwpFallback = fallbackApps
+        try {
+          const latestCached = databaseAPI.dbGet('cached-commands')
+          if (Array.isArray(latestCached)) latestUwpFallback = latestCached
+        } catch {
+          // 数据库读取失败时沿用扫描开始前的回退列表。
+        }
+        apps.push(...latestUwpFallback.filter(isUwpApp))
       }
     }
 
@@ -546,14 +577,14 @@ export class AppsAPI extends MainWindowClient {
 
   /**
    * 分配扫描代次并执行应用扫描，仅当结果仍为最新代次时才发布运行时列表，防止并发扫描逆序覆盖。
-   * @param knownUwpPackageSnapshot 启动校验阶段已经读取的 UWP 包快照。
    * @returns 扫描结果及本次扫描是否仍为最新代次。
    */
-  private async runTrackedAppScan(
-    knownUwpPackageSnapshot?: string[]
-  ): Promise<{ result: AppsCacheRefreshResult; isLatest: boolean }> {
+  private async runTrackedAppScan(): Promise<{
+    result: AppsCacheRefreshResult
+    isLatest: boolean
+  }> {
     const generation = ++this.appScanGeneration
-    const result = await this.scanAndCacheApps(knownUwpPackageSnapshot)
+    const result = await this.scanAndCacheApps(generation)
     const isLatest = generation === this.appScanGeneration
     if (isLatest) {
       if (result.cacheUpdated) {
@@ -582,7 +613,8 @@ export class AppsAPI extends MainWindowClient {
       const { result, isLatest } = await this.runTrackedAppScan()
       if (!isLatest) return
       if (result.cacheUpdated) {
-        this.invalidateCommandsCache(true)
+        // 完整结果已通过 LMDB 通知统一目录，仅补发兼容事件。
+        this.notifyRenderer('apps-changed')
         console.log('[Commands] 应用缓存刷新成功')
       } else if (result.partial) {
         this.invalidateCommandsCache(true)
@@ -600,26 +632,7 @@ export class AppsAPI extends MainWindowClient {
    * @returns 刷新完成后的 Promise；缓存不可用或刷新失败时保留原缓存。
    */
   public async refreshUwpAppsCache(): Promise<void> {
-    if (process.platform !== 'win32' || !this.isLocalAppSearchEnabled) return
-
-    try {
-      const cachedApps = databaseAPI.dbGet('cached-commands')
-      const cacheVersion = databaseAPI.dbGet(AppsAPI.APP_CACHE_VERSION_KEY)
-      if (!Array.isArray(cachedApps) || cachedApps.length === 0) {
-        console.log('[Commands] 尚无完整应用缓存，跳过独立 UWP 刷新并等待首次扫描')
-        return
-      }
-      if (cacheVersion !== AppsAPI.APP_CACHE_VERSION) {
-        console.log('[Commands] 应用缓存版本过旧，跳过独立 UWP 刷新并等待修复性扫描')
-        return
-      }
-
-      this.replaceCachedUwpApps(cachedApps)
-      this.invalidateCommandsCache(true)
-    } catch (error) {
-      // 保持旧快照或旧缓存版本，让下一次事件或启动校验继续重试。
-      console.error('[Commands] 独立刷新 UWP 应用失败，将在后续重试:', error)
-    }
+    await this.refreshUwpCache('event')
   }
 
   /**
@@ -628,20 +641,103 @@ export class AppsAPI extends MainWindowClient {
    * @returns 检查及必要刷新完成后的 Promise。
    */
   public async refreshAppsCacheIfUwpPackagesChanged(): Promise<void> {
-    if (process.platform !== 'win32' || !this.isLocalAppSearchEnabled) return
+    await this.refreshUwpCache('watcher')
+  }
 
-    try {
-      // 仅枚举包完整名；没有变化时不执行应用和图标全量扫描。
-      const cachedSnapshot = databaseAPI.dbGet(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY)
-      const currentSnapshot = UwpManager.getPackageSnapshot()
-      if (hasUwpPackageSnapshotChanged(cachedSnapshot, currentSnapshot)) {
-        console.log('[Commands] PackageCatalog 建立后检测到包注册变化，开始补偿刷新...')
-        await this.refreshUwpAppsCache()
-      }
-    } catch (error) {
-      // 复核失败不影响实时监听和下次启动校验。
-      console.error('[Commands] PackageCatalog 建立后的包快照复核失败:', error)
+  /**
+   * 合并更高优先级的待补跑 UWP 复核原因（event > watcher > startup）。
+   * @param next 新到达的复核原因。
+   * @returns 无返回值。
+   */
+  private enqueuePendingUwpReason(next: 'startup' | 'watcher' | 'event'): void {
+    const rank: Record<'startup' | 'watcher' | 'event', number> = {
+      startup: 1,
+      watcher: 2,
+      event: 3
     }
+    if (!this.uwpPendingReason || rank[next] > rank[this.uwpPendingReason]) {
+      this.uwpPendingReason = next
+    }
+  }
+
+  /**
+   * 在缓存响应之后核对 UWP 注册快照，按触发来源决定是否修复图标或重扫应用。
+   * @param reason 启动缓存命中、监听注册后的补偿检查或实时包变化。
+   * @returns 本次后台复核（含排队中的后续复核）全部完成后结束的 Promise。
+   */
+  private async refreshUwpCache(reason: 'startup' | 'watcher' | 'event'): Promise<void> {
+    if (process.platform !== 'win32' || !this.isLocalAppSearchEnabled) return
+    if (this.uwpCheck) {
+      // 复核期间到达新的包事件、监听补偿或重新启用启动复核，记入待补跑队列并等待整条链完成。
+      this.enqueuePendingUwpReason(reason)
+      while (this.uwpCheck) {
+        await this.uwpCheck
+      }
+      return
+    }
+
+    // 单一串行循环消费当前原因及期间排队的新原因，确保所有并发等待者都等到最后一次补跑结束才返回。
+    let currentReason: 'startup' | 'watcher' | 'event' | null = reason
+    this.uwpCheck = (async () => {
+      while (currentReason) {
+        const activeReason = currentReason
+        currentReason = null
+        await nextTurn()
+        // 延后读取缓存，避免用任务排队前的数据覆盖期间完成的扫描结果。
+        if (!this.isLocalAppSearchEnabled) break
+        const cachedApps = this.readPersistedApps()
+        if (cachedApps) {
+          const generation = this.appScanGeneration
+
+          let currentSnapshot: string[] | undefined
+          try {
+            currentSnapshot = UwpManager.getPackageSnapshot()
+          } catch (error) {
+            console.error('[Commands] 校验 UWP 包注册快照失败:', error)
+          }
+          const changed =
+            currentSnapshot &&
+            hasUwpPackageSnapshotChanged(
+              databaseAPI.dbGet(AppsAPI.UWP_PACKAGE_SNAPSHOT_KEY),
+              currentSnapshot
+            )
+          const snapshotKey = currentSnapshot && JSON.stringify([...currentSnapshot].sort())
+          const shouldCheckIcons =
+            activeReason === 'startup' &&
+            (!snapshotKey || this.failedUwpIconSnapshot !== snapshotKey)
+          if (
+            activeReason === 'event' ||
+            changed ||
+            (shouldCheckIcons && (await hasStaleUwpIconCacheAsync(cachedApps)))
+          ) {
+            // 异步探测期间可能有完整扫描开始或落盘，过期结果不能覆盖当前列表。
+            if (
+              generation === this.appScanGeneration &&
+              this.isLocalAppSearchEnabled &&
+              isDeepStrictEqual(this.readPersistedApps(), cachedApps)
+            ) {
+              // 无法修复的图标在同一包版本内跳过；包变化后允许重新尝试。
+              const uwpApps = this.replaceCachedUwpApps(cachedApps, currentSnapshot)
+              this.failedUwpIconSnapshot =
+                snapshotKey && (await hasStaleUwpIconCacheAsync(uwpApps)) ? snapshotKey : undefined
+            }
+          }
+        }
+
+        if (this.uwpPendingReason && this.isLocalAppSearchEnabled) {
+          currentReason = this.uwpPendingReason
+          this.uwpPendingReason = null
+        }
+      }
+    })()
+      .catch((error) => {
+        console.error('[Commands] 后台刷新 UWP 应用失败:', error)
+      })
+      .finally(() => {
+        this.uwpPendingReason = null
+        this.uwpCheck = undefined
+      })
+    return this.uwpCheck
   }
 
   /**
@@ -1377,7 +1473,9 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 更新固定列表顺序
+   * 更新固定列表顺序；当客户端仅展示轻量快照子集时，按身份合并保留尚未校准的持久化固定项，避免拖动丢数据。
+   * @param newOrder 前端提交的新顺序列表。
+   * @returns 无返回值。
    */
   private updatePinnedOrder(newOrder: any[]): void {
     try {
@@ -1401,7 +1499,42 @@ export class AppsAPI extends MainWindowClient {
         }
       })
 
-      databaseAPI.dbPut('pinned-commands', cleanData)
+      // 合并持久化列表中尚未出现在当前子集里的固定项（例如轻量快照期间尚未扫描完的应用），防止排序误删。
+      const existing: any[] = Array.isArray(databaseAPI.dbGet('pinned-commands'))
+        ? databaseAPI.dbGet('pinned-commands')
+        : []
+      let mergedData = cleanData
+      if (existing.length > 0) {
+        const matchedCleanIndices = new Set<number>()
+        const existingSlotHasMatch = existing.map((item) => {
+          const matchType = item.type === 'direct' && item.subType === 'app' ? 'app' : item.type
+          const idx = findCommandIndex(
+            cleanData,
+            item.path,
+            matchType,
+            item.featureCode,
+            item.pluginName || item.name
+          )
+          if (idx >= 0) {
+            matchedCleanIndices.add(idx)
+            return true
+          }
+          return false
+        })
+
+        // 仅当持久化列表包含未出现在本次提交中的条目时执行保序槽位合并。
+        if (existingSlotHasMatch.some((matched) => !matched)) {
+          const orderedSubmitted = cleanData.filter((_, index) => matchedCleanIndices.has(index))
+          const extraSubmitted = cleanData.filter((_, index) => !matchedCleanIndices.has(index))
+          let cursor = 0
+          mergedData = existing.map((item, slotIndex) =>
+            existingSlotHasMatch[slotIndex] ? orderedSubmitted[cursor++] : item
+          )
+          if (extraSubmitted.length > 0) mergedData.push(...extraSubmitted)
+        }
+      }
+
+      databaseAPI.dbPut('pinned-commands', mergedData)
       console.log('[Commands] 固定列表顺序已更新')
 
       // 通知前端重新加载固定列表

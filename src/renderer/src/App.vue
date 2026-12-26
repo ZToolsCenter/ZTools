@@ -552,6 +552,10 @@ function handleSubInputFocusout(event: FocusEvent): void {
 }
 
 // 初始化
+/**
+ * 注册主搜索宿主事件，恢复休眠输入并独立加载主页内容。
+ * @returns 宿主就绪后完成的 Promise。
+ */
 onMounted(async () => {
   // 同步注册插件视图与返回搜索 IPC 监听，避免冷启动异步初始化期间丢弃先到达的插件切换事件。
   console.log('监听返回搜索页面事件')
@@ -649,28 +653,6 @@ onMounted(async () => {
     pastedTextData.value = null
   })
 
-  // 在首次同步空输入前取回休眠快照，沿用原有的自动清空时间判断；若已切入插件视图则跳过覆盖。
-  const snapshot = await window.ztools.takeSleepingSearch()
-  if (snapshot && currentView.value === ViewMode.Search) {
-    searchQuery.value = snapshot.searchQuery
-    pastedImageData.value = snapshot.pastedImage
-    pastedTextData.value = snapshot.pastedText
-    pastedFilesData.value = snapshot.pastedFiles
-    windowStore.lastShowTime = snapshot.lastShownAt
-  }
-  syncLaunchContext()
-
-  // 从 store 加载设置和应用数据
-  await Promise.all([
-    windowStore.loadSettings(),
-    commandDataStore.initializeData() // 初始化应用历史记录和固定列表
-  ])
-
-  // 初始调整窗口高度
-  updateWindowHeight()
-
-  console.log('监听聚焦事件')
-
   /**
    * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
    * @param windowInfo 唤出前的活动窗口信息。
@@ -686,6 +668,11 @@ onMounted(async () => {
     if (currentView.value === ViewMode.Plugin) {
       return
     }
+
+    // 若首次主页读取失败，下一次唤出可以重试，同时继续恢复焦点。
+    void commandDataStore
+      .initializeData()
+      .catch((error) => console.error('[Commands] 主页加载失败:', error))
 
     // 根据自动清空配置决定是否清空搜索框（会自动记录时间）
     const shouldClear = windowStore.shouldClearSearch()
@@ -987,7 +974,32 @@ onMounted(async () => {
   // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
   window.addEventListener('blur', modifierForwarder.clear)
   window.addEventListener('focusout', handleSubInputFocusout)
+
+  // 焦点和启动监听已注册，先恢复休眠输入与自动清空设置，再允许宿主处理唤出。
+  const [sleepingSearch] = await Promise.allSettled([
+    window.ztools.takeSleepingSearch(),
+    windowStore.loadSettings()
+  ])
+  if (
+    sleepingSearch.status === 'fulfilled' &&
+    sleepingSearch.value &&
+    currentView.value === ViewMode.Search
+  ) {
+    const snapshot = sleepingSearch.value
+    searchQuery.value = snapshot.searchQuery
+    pastedImageData.value = snapshot.pastedImage
+    pastedTextData.value = snapshot.pastedText
+    pastedFilesData.value = snapshot.pastedFiles
+    windowStore.lastShowTime = snapshot.lastShownAt
+  }
+  syncLaunchContext()
+  void updateWindowHeight()
+
+  // 主页目录加载独立于唤出回执，失败时仍可输入或在下次唤出时重试。
   window.ztools.mainSearchReady()
+  void commandDataStore
+    .initializeData()
+    .catch((error) => console.error('[Commands] 主页加载失败:', error))
 })
 
 // 清理

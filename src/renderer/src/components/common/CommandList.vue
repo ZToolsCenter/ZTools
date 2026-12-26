@@ -225,8 +225,8 @@ const iconErrors = ref<Set<string>>(new Set())
  * @returns 无返回值。
  */
 function onIconError(_event: Event, app: Command): void {
-  // 图标加载失败，标记该应用
-  const key = `${app.path}-${app.featureCode || ''}-${app.name}`
+  // 图标键纳入 icon URL，确保后台修复并更新图标路径后能够立即重新加载新图标。
+  const key = `${app.path}-${app.featureCode || ''}-${app.name}-${app.icon || ''}`
   iconErrors.value.add(key)
 }
 
@@ -237,7 +237,7 @@ function onIconError(_event: Event, app: Command): void {
  * @returns 图标加载失败时返回 true，否则返回 false。
  */
 function hasIconError(app: Command): boolean {
-  const key = `${app.path}-${app.featureCode || ''}-${app.name}`
+  const key = `${app.path}-${app.featureCode || ''}-${app.name}-${app.icon || ''}`
   return iconErrors.value.has(key)
 }
 
