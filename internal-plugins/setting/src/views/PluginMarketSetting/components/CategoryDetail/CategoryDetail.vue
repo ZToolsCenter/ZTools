@@ -98,7 +98,7 @@ function shuffleSection(): void {
       <img
         :src="category.icon"
         alt=""
-        class="size-5 shrink-0 rounded-[4px] object-cover"
+        class="size-5 shrink-0 rounded-[4px] object-contain"
         draggable="false"
       />
     </template>

@@ -734,7 +734,7 @@ onUnmounted(() => {
               <ZAdaptiveIcon
                 v-if="grant.logo"
                 :src="grant.logo"
-                class="size-7 shrink-0 rounded-[6px] object-cover"
+                class="size-7 shrink-0 rounded-[6px] object-contain"
                 :alt="grant.pluginName"
               />
               <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">

@@ -40,18 +40,18 @@ watch(
       v-bind="$attrs"
       @click="$emit('click')"
     >
-      <ZIconBox size="lg" flush class="size-11 rounded-[10px]">
-        <ZAdaptiveIcon
-          v-if="plugin.logo && !iconError"
-          :src="plugin.logo"
-          class="size-full object-cover"
-          alt="icon"
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          @error="iconError = true"
-        />
-        <ZIcon v-else name="plugin" :size="20" />
+      <ZAdaptiveIcon
+        v-if="plugin.logo && !iconError"
+        :src="plugin.logo"
+        class="size-11 shrink-0 rounded-[10px] object-contain"
+        alt="icon"
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        @error="iconError = true"
+      />
+      <ZIconBox v-else size="lg" class="size-11 rounded-[10px]">
+        <ZIcon name="plugin" :size="20" />
       </ZIconBox>
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
         <div

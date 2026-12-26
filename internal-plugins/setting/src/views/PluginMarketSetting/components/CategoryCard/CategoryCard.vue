@@ -26,7 +26,7 @@ defineEmits<{
         v-if="icon"
         :src="icon"
         alt=""
-        class="size-9 shrink-0 rounded-[8px] object-cover"
+        class="size-9 shrink-0 rounded-[8px] object-contain"
         draggable="false"
       />
       <span class="flex min-w-0 flex-col gap-0.5">

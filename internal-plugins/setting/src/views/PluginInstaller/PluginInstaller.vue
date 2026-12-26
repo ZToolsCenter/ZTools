@@ -41,6 +41,7 @@ const { success, error: showError } = useToast()
 const loading = ref(true)
 const errorMsg = ref('')
 const pluginInfo = ref<PluginInfo | null>(null)
+const logoError = ref(false)
 const installing = ref(false)
 const installed = ref(false)
 const installedPlugin = ref<any | null>(null)
@@ -63,6 +64,8 @@ async function loadPluginInfo(filePath?: string): Promise<void> {
   try {
     const result = await window.ztools.internal.readPluginInfoFromZpx(filePath)
     if (result.success && result.pluginInfo) {
+      // 载入新插件信息时复位图标错误状态，避免沿用旧安装包的失败标记。
+      logoError.value = false
       pluginInfo.value = result.pluginInfo
       installFilePath.value = filePath
     } else {
@@ -220,11 +223,12 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
     <div v-else-if="pluginInfo" class="mx-auto flex w-full max-w-[500px] flex-col gap-4">
       <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
         <img
-          v-if="pluginInfo.logo"
+          v-if="pluginInfo.logo && !logoError"
           :src="pluginInfo.logo"
-          class="size-16 shrink-0 rounded-[12px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] object-cover"
+          class="size-16 shrink-0 rounded-[12px] object-contain"
           alt="插件图标"
           draggable="false"
+          @error="logoError = true"
         />
         <div
           v-else

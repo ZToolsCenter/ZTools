@@ -509,7 +509,7 @@ onUnmounted(() => {
               <ZAdaptiveIcon
                 v-else-if="getPluginLogo(pluginData)"
                 :src="getPluginLogo(pluginData)!"
-                class="size-10 rounded-[8px] object-cover"
+                class="size-10 rounded-[8px] object-contain"
                 alt="插件图标"
                 draggable="false"
               />

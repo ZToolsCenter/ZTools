@@ -45,6 +45,32 @@ let disposed = false
 let loadVersion = 0
 let catalogRequest: ReturnType<typeof api.fetchPluginMarket> | undefined
 const failures = ref<Record<string, string>>({})
+// 记录加载失败的插件图标地址，便于回退到默认图标占位盒。
+const failedLogos = ref<Set<string>>(new Set())
+
+/**
+ * 判断指定历史记录图标是否已加载失败。
+ *
+ * @param src 插件图标地址。
+ * @returns 已记录为失败时返回 true，否则返回 false。
+ */
+function isLogoFailed(src?: string): boolean {
+  return Boolean(src && failedLogos.value.has(src))
+}
+
+/**
+ * 记录加载失败的插件图标地址并触发回退占位展示。
+ *
+ * @param src 加载失败的插件图标地址。
+ * @returns 无返回值。
+ */
+function markLogoFailed(src?: string): void {
+  if (!src || failedLogos.value.has(src)) return
+  // 替换 Set 实例确保 Vue 响应式检测到更新。
+  const next = new Set(failedLogos.value)
+  next.add(src)
+  failedLogos.value = next
+}
 const removable = computed(() => rows.value.filter((row) => !row.path))
 const downloadable = computed(() => removable.value.filter((row) => row.market))
 const selectedDownloadable = computed(() =>
@@ -409,21 +435,24 @@ onUnmounted(() => {
               @click="openMarketDetail(row)"
             >
               <span
-                class="logo grid size-9 shrink-0 place-items-center overflow-hidden rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)]"
+                v-if="row.logo && !isLogoFailed(row.logo)"
+                class="logo inline-flex size-9 shrink-0 items-center justify-center"
                 aria-hidden="true"
               >
-                <ZIcon
-                  name="plugin"
-                  :size="18"
-                  class="col-start-1 row-start-1 text-[var(--z-fg-secondary)]"
-                />
                 <ZAdaptiveIcon
-                  v-if="row.logo"
                   :src="row.logo"
                   loading="lazy"
-                  class="col-start-1 row-start-1 size-full bg-[var(--z-surface)] object-contain"
-                  @error="($event.target as HTMLImageElement).hidden = true"
+                  class="size-full rounded-[8px] object-contain"
+                  draggable="false"
+                  @error="markLogoFailed(row.logo)"
                 />
+              </span>
+              <span
+                v-else
+                class="logo inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+                aria-hidden="true"
+              >
+                <ZIcon name="plugin" :size="18" />
               </span>
               <span class="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
                 <span class="flex flex-wrap items-center gap-1.5">

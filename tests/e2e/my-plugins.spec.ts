@@ -159,7 +159,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     const actions = `Array.from(document.querySelectorAll('.history .download-btn, .history .open-btn'), b => b.getAttribute('aria-label')).sort()`
     expect(await settings(app, actions)).toEqual(['下载', '下载', '打开'])
     // 勾选框独立操作；点击同一行的插件图标才进入对应的市场详情。
-    await settings(app, 'document.querySelector(".history li input").click()')
+    await settings(app, 'document.querySelector(".history li [role=checkbox]").click()')
     const batchInstallButton = 'document.querySelector(".install-selected-button")'
     expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await settings(app, 'document.querySelector(".history li .logo").click()')
@@ -184,7 +184,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
         )
       )
       .toBe(3)
-    await settings(app, 'document.querySelector(".toolbar input").click()')
+    await settings(app, 'document.querySelector(".toolbar [role=checkbox]").click()')
     await expect.poll(() => settings(app!, batchInstallButton + '.innerText')).toContain('2')
     const screenshot = await app.evaluate(async ({ webContents }) => {
       const view = webContents
@@ -397,13 +397,16 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     await settings(app, confirmButton + '.click()')
     await expect.poll(() => settings(app!, 'Boolean(' + deleteSingle + ')')).toBe(false)
 
-    await settings(app, 'document.querySelector(".toolbar input").click()')
+    await settings(app, 'document.querySelector(".toolbar [role=checkbox]").click()')
     const batchDeleteButton = 'document.querySelector(".delete-selected-button")'
     await expect.poll(() => settings(app!, batchDeleteButton + '.innerText')).toContain('2')
     expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await expect
       .poll(() =>
-        settings(app!, 'Boolean(document.querySelector("[role=alertdialog], [role=dialog], .toast-content"))')
+        settings(
+          app!,
+          'Boolean(document.querySelector("[role=alertdialog], [role=dialog], .toast-content"))'
+        )
       )
       .toBe(false)
     const deletionScreenshot = await app.evaluate(async ({ webContents }) => {

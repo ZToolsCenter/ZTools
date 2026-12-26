@@ -77,6 +77,32 @@ const renamingKey = ref<string | null>(null)
 const renameDraft = ref('')
 // 标记本次编辑已结束，阻止退出编辑态后触发的 blur 再次提交。
 let renameSettled = false
+// 记录加载失败的指令图标地址，失败时统一回退到默认图标占位盒。
+const failedIcons = ref<Set<string>>(new Set())
+
+/**
+ * 判断指定指令图标是否已加载失败。
+ *
+ * @param src 指令图标地址。
+ * @returns 已记录为失败时返回 true，否则返回 false。
+ */
+function isIconFailed(src?: string): boolean {
+  return Boolean(src && failedIcons.value.has(src))
+}
+
+/**
+ * 记录加载失败的指令图标地址以切换至兜底占位图标。
+ *
+ * @param src 加载失败的指令图标地址。
+ * @returns 无返回值。
+ */
+function markIconFailed(src?: string): void {
+  if (!src || failedIcons.value.has(src)) return
+  // 替换 Set 引用以触发响应式刷新。
+  const next = new Set(failedIcons.value)
+  next.add(src)
+  failedIcons.value = next
+}
 
 /**
  * 判断面板项目是否为文件夹。
@@ -1168,15 +1194,16 @@ defineExpose({ loadPanelItems })
                   <ZIcon name="grip-vertical" :size="14" />
                 </div>
 
-                <ZIconBox size="sm" flush>
-                  <ZAdaptiveIcon
-                    v-if="child.icon"
-                    :src="child.icon"
-                    class="size-full object-contain"
-                    alt="指令图标"
-                    draggable="false"
-                  />
-                  <ZIcon v-else name="command" :size="14" />
+                <ZAdaptiveIcon
+                  v-if="child.icon && !isIconFailed(child.icon)"
+                  :src="child.icon"
+                  class="size-8 shrink-0 rounded-[8px] object-contain"
+                  alt="指令图标"
+                  draggable="false"
+                  @error="markIconFailed(child.icon)"
+                />
+                <ZIconBox v-else size="sm">
+                  <ZIcon name="command" :size="14" />
                 </ZIconBox>
 
                 <div class="min-w-0 flex-1">
@@ -1225,15 +1252,16 @@ defineExpose({ loadPanelItems })
               <ZIcon name="grip-vertical" :size="14" />
             </div>
 
-            <ZIconBox size="md" flush>
-              <ZAdaptiveIcon
-                v-if="item.icon"
-                :src="item.icon"
-                class="size-full object-contain"
-                alt="指令图标"
-                draggable="false"
-              />
-              <ZIcon v-else name="command" :size="15" />
+            <ZAdaptiveIcon
+              v-if="item.icon && !isIconFailed(item.icon)"
+              :src="item.icon"
+              class="size-9 shrink-0 rounded-[8px] object-contain"
+              alt="指令图标"
+              draggable="false"
+              @error="markIconFailed(item.icon)"
+            />
+            <ZIconBox v-else size="md">
+              <ZIcon name="command" :size="15" />
             </ZIconBox>
 
             <div class="min-w-0 flex-1">

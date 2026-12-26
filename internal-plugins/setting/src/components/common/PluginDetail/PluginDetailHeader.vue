@@ -23,6 +23,15 @@ const emit = defineEmits<{
 // 本插件提供的 provider 能力标签（翻译 / OCR）。
 // 仅对已安装插件展示，从主进程聚合后的 provider 列表中按 pluginName 过滤。
 const providerTypes = ref<Array<'translation' | 'ocr'>>([])
+const iconError = ref(false)
+
+watch(
+  () => props.plugin.logo,
+  () => {
+    // 切换插件详情或图标更新时重置失败状态，避免误用上一个图标的错误标记。
+    iconError.value = false
+  }
+)
 
 async function loadProviderTypes(): Promise<void> {
   if (!props.plugin.installed || !props.plugin.name) {
@@ -101,11 +110,12 @@ function openRepository(): void {
         <!-- 左侧：图标 + 信息 -->
         <div class="flex min-w-0 flex-1 items-start gap-4">
           <img
-            v-if="plugin.logo"
+            v-if="plugin.logo && !iconError"
             :src="plugin.logo"
-            class="size-16 shrink-0 rounded-[12px] object-cover"
+            class="size-16 shrink-0 rounded-[12px] object-contain"
             alt="插件图标"
             draggable="false"
+            @error="iconError = true"
           />
           <div
             v-else

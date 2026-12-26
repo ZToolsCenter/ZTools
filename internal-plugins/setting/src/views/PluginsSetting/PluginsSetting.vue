@@ -71,6 +71,32 @@ const showMoreMenu = ref(false)
 const isDetailVisible = ref(false)
 const selectedPlugin = ref<any | null>(null)
 const npmInstallPanelRef = ref<InstanceType<typeof NpmInstallPanel>>()
+// 记录加载失败的插件图标地址，便于回退到默认图标占位盒。
+const failedPluginIcons = ref<Set<string>>(new Set())
+
+/**
+ * 判断指定插件图标是否已加载失败。
+ *
+ * @param src 插件图标地址。
+ * @returns 已记录为加载失败时返回 true，否则返回 false。
+ */
+function isPluginIconFailed(src?: string): boolean {
+  return Boolean(src && failedPluginIcons.value.has(src))
+}
+
+/**
+ * 将加载失败的插件图标地址加入失败集合，触发回退占位展示。
+ *
+ * @param src 加载失败的插件图标地址。
+ * @returns 无返回值。
+ */
+function markPluginIconFailed(src?: string): void {
+  if (!src || failedPluginIcons.value.has(src)) return
+  // 通过替换 Set 实例触发 Vue 响应式更新，避免原地 mutate 漏刷视图。
+  const next = new Set(failedPluginIcons.value)
+  next.add(src)
+  failedPluginIcons.value = next
+}
 
 // 过滤状态
 const filterStatus = ref<'all' | 'running' | 'upgradable'>('all')
@@ -1009,15 +1035,16 @@ async function handleInstallFromNpm(data: {
             @click="openPluginDetail(plugin)"
           >
             <div class="relative size-10 shrink-0">
-              <ZIconBox size="lg" flush>
-                <ZAdaptiveIcon
-                  v-if="plugin.logo"
-                  :src="plugin.logo"
-                  class="size-full object-cover"
-                  alt="插件图标"
-                  draggable="false"
-                />
-                <ZIcon v-else name="plugin" :size="18" />
+              <ZAdaptiveIcon
+                v-if="plugin.logo && !isPluginIconFailed(plugin.logo)"
+                :src="plugin.logo"
+                class="size-full rounded-[9px] object-contain"
+                alt="插件图标"
+                draggable="false"
+                @error="markPluginIconFailed(plugin.logo)"
+              />
+              <ZIconBox v-else size="lg">
+                <ZIcon name="plugin" :size="18" />
               </ZIconBox>
               <span
                 v-if="plugin.isDevelopment"

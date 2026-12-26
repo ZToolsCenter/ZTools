@@ -409,7 +409,7 @@ onMounted(() => {
             <ZAdaptiveIcon
               v-if="shortcut.icon"
               :src="shortcut.icon"
-              class="size-9 shrink-0 rounded-[8px] object-cover"
+              class="size-9 shrink-0 rounded-[8px] object-contain"
               alt="文件图标"
               draggable="false"
             />

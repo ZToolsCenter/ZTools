@@ -71,8 +71,23 @@ watch(
 
 // 预览图标优先使用 alias 自定义图标，未设置时回退到目标指令图标
 const displayIcon = computed(() => icon.value || target.value?.icon)
+const displayIconError = ref(false)
+const targetIconError = ref(false)
 const dialogTitle = computed(() => (mode.value === 'edit' ? '编辑指令别名' : '添加指令别名'))
 const canSave = computed(() => Boolean(alias.value.trim() && target.value && !props.saving))
+
+watch(displayIcon, () => {
+  // 切换或重新上传别名图标后复位失败状态，允许新图标正常展示。
+  displayIconError.value = false
+})
+
+watch(
+  () => target.value?.icon,
+  () => {
+    // 切换触发目标后复位目标图标失败状态。
+    targetIconError.value = false
+  }
+)
 
 function handleCancel(): void {
   emit('cancel')
@@ -199,15 +214,16 @@ defineExpose({
       <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
         <label class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">别名图标</label>
         <div class="flex items-center gap-3">
-          <ZIconBox size="lg" flush>
-            <ZAdaptiveIcon
-              v-if="displayIcon"
-              :src="displayIcon"
-              class="size-full object-contain"
-              alt="别名图标"
-              draggable="false"
-            />
-            <ZIcon v-else name="command" :size="20" />
+          <ZAdaptiveIcon
+            v-if="displayIcon && !displayIconError"
+            :src="displayIcon"
+            class="size-10 shrink-0 rounded-[9px] object-contain"
+            alt="别名图标"
+            draggable="false"
+            @error="displayIconError = true"
+          />
+          <ZIconBox v-else size="lg">
+            <ZIcon name="command" :size="20" />
           </ZIconBox>
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-1.5">
@@ -245,15 +261,16 @@ defineExpose({
           v-if="target"
           class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
         >
-          <ZIconBox size="sm" tone="accent" flush>
-            <ZAdaptiveIcon
-              v-if="target.icon"
-              :src="target.icon"
-              class="size-full object-contain"
-              alt="目标图标"
-              draggable="false"
-            />
-            <ZIcon v-else name="command" :size="15" />
+          <ZAdaptiveIcon
+            v-if="target.icon && !targetIconError"
+            :src="target.icon"
+            class="size-8 shrink-0 rounded-[8px] object-contain"
+            alt="目标图标"
+            draggable="false"
+            @error="targetIconError = true"
+          />
+          <ZIconBox v-else size="sm" tone="accent">
+            <ZIcon name="command" :size="15" />
           </ZIconBox>
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">

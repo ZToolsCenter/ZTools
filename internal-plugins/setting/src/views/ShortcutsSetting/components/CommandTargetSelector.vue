@@ -35,6 +35,32 @@ const emit = defineEmits<{
 
 const selectorQuery = ref('')
 const selectedPluginName = ref<string | null>(null)
+// 记录加载失败的分组/指令图标地址，失败时回退至默认图标盒。
+const failedIcons = ref<Set<string>>(new Set())
+
+/**
+ * 判断指定目标图标是否已加载失败。
+ *
+ * @param src 图标地址。
+ * @returns 已记录为失败时返回 true，否则返回 false。
+ */
+function isIconFailed(src?: string): boolean {
+  return Boolean(src && failedIcons.value.has(src))
+}
+
+/**
+ * 记录加载失败的图标地址，触发回退占位展示。
+ *
+ * @param src 加载失败的图标地址。
+ * @returns 无返回值。
+ */
+function markIconFailed(src?: string): void {
+  if (!src || failedIcons.value.has(src)) return
+  // 替换 Set 引用以触发响应式重渲染。
+  const next = new Set(failedIcons.value)
+  next.add(src)
+  failedIcons.value = next
+}
 
 const currentTarget = computed(
   () =>
@@ -191,15 +217,16 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
       :hoverable="false"
       class="target-card flex shrink-0 items-center gap-2.5 px-3 py-2.5"
     >
-      <ZIconBox size="sm" tone="accent" flush>
-        <ZAdaptiveIcon
-          v-if="currentTarget.icon"
-          :src="currentTarget.icon"
-          class="size-full object-contain"
-          alt="目标图标"
-          draggable="false"
-        />
-        <ZIcon v-else name="command" :size="15" />
+      <ZAdaptiveIcon
+        v-if="currentTarget.icon && !isIconFailed(currentTarget.icon)"
+        :src="currentTarget.icon"
+        class="size-8 shrink-0 rounded-[8px] object-contain"
+        alt="目标图标"
+        draggable="false"
+        @error="markIconFailed(currentTarget.icon)"
+      />
+      <ZIconBox v-else size="sm" tone="accent">
+        <ZIcon name="command" :size="15" />
       </ZIconBox>
       <div class="min-w-0 flex-1">
         <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
@@ -230,17 +257,14 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
             @click="handleBackToPlugins"
           />
         </Transition>
-        <div
-          v-if="selectedPlugin?.icon"
-          class="flex size-[18px] shrink-0 items-center justify-center overflow-hidden rounded-[4px]"
-        >
-          <ZAdaptiveIcon
-            :src="selectedPlugin.icon"
-            class="size-full object-contain"
-            alt=""
-            draggable="false"
-          />
-        </div>
+        <ZAdaptiveIcon
+          v-if="selectedPlugin?.icon && !isIconFailed(selectedPlugin.icon)"
+          :src="selectedPlugin.icon"
+          class="size-[18px] shrink-0 rounded-[4px] object-contain"
+          alt=""
+          draggable="false"
+          @error="markIconFailed(selectedPlugin.icon)"
+        />
         <div
           class="selector-title min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--z-fg)]"
         >
@@ -274,19 +298,20 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
             "
             @click="handleSelectTarget(item)"
           >
+            <ZAdaptiveIcon
+              v-if="item.icon && !isIconFailed(item.icon)"
+              :src="item.icon"
+              class="size-8 shrink-0 rounded-[8px] object-contain"
+              alt="指令图标"
+              draggable="false"
+              @error="markIconFailed(item.icon)"
+            />
             <ZIconBox
+              v-else
               size="sm"
               :tone="selectedCommandId === item.commandId ? 'accent' : 'default'"
-              flush
             >
-              <ZAdaptiveIcon
-                v-if="item.icon"
-                :src="item.icon"
-                class="size-full object-contain"
-                alt="指令图标"
-                draggable="false"
-              />
-              <ZIcon v-else name="command" :size="14" />
+              <ZIcon name="command" :size="14" />
             </ZIconBox>
             <div class="min-w-0 flex-1">
               <div
@@ -324,19 +349,20 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
             class="plugin-selector-item group flex h-auto w-full shrink-0 items-center justify-start gap-2.5 rounded-[8px] py-2 pr-2 pl-2.5 text-left font-normal whitespace-normal text-[var(--z-fg)] hover:enabled:bg-[var(--z-hover)] active:enabled:scale-100"
             @click="handleSelectPlugin(plugin.pluginName)"
           >
+            <ZAdaptiveIcon
+              v-if="plugin.icon && !isIconFailed(plugin.icon)"
+              :src="plugin.icon"
+              class="size-8 shrink-0 rounded-[8px] object-contain"
+              alt="分组图标"
+              draggable="false"
+              @error="markIconFailed(plugin.icon)"
+            />
             <ZIconBox
+              v-else
               size="sm"
               :tone="currentTarget?.pluginName === plugin.pluginName ? 'accent' : 'default'"
-              flush
             >
-              <ZAdaptiveIcon
-                v-if="plugin.icon"
-                :src="plugin.icon"
-                class="size-full object-contain"
-                alt="分组图标"
-                draggable="false"
-              />
-              <ZIcon v-else name="command" :size="14" />
+              <ZIcon name="command" :size="14" />
             </ZIconBox>
             <div class="min-w-0 flex-1">
               <div class="truncate text-[13px] leading-[1.35] font-medium text-[var(--z-fg)]">

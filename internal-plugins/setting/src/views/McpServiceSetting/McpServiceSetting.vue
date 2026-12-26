@@ -300,7 +300,7 @@ onMounted(() => {
                       v-if="plugin.pluginLogo"
                       :src="plugin.pluginLogo"
                       :alt="plugin.pluginName"
-                      class="size-7 shrink-0 rounded-[6px] object-cover"
+                      class="size-7 shrink-0 rounded-[6px] object-contain"
                     />
                     <div
                       v-else

@@ -49,15 +49,16 @@
           v-if="currentTarget"
           class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
         >
-          <ZIconBox size="sm" tone="accent" flush>
-            <ZAdaptiveIcon
-              v-if="currentTarget.icon"
-              :src="currentTarget.icon"
-              class="size-full object-contain"
-              alt="目标图标"
-              draggable="false"
-            />
-            <ZIcon v-else name="command" :size="15" />
+          <ZAdaptiveIcon
+            v-if="currentTarget.icon && !targetIconError"
+            :src="currentTarget.icon"
+            class="size-8 shrink-0 rounded-[8px] object-contain"
+            alt="目标图标"
+            draggable="false"
+            @error="targetIconError = true"
+          />
+          <ZIconBox v-else size="sm" tone="accent">
+            <ZIcon name="command" :size="15" />
           </ZIconBox>
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
@@ -169,6 +170,15 @@ const targetCommand = ref('')
 const preScreenshotOptimization = ref(false)
 
 const currentTarget = computed(() => resolveShortcutTargetOption(targetCommand.value))
+const targetIconError = ref(false)
+
+watch(
+  () => currentTarget.value?.icon,
+  () => {
+    // 切换目标指令后重置图标失败标记，确保新目标图标重新尝试渲染。
+    targetIconError.value = false
+  }
+)
 
 // 初始化编辑数据
 watch(
