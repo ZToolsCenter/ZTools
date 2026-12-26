@@ -3,7 +3,6 @@ import {
   ZAdaptiveIcon,
   ZBadge,
   ZButton,
-  ZCard,
   ZEmpty,
   ZIcon,
   ZIconBox,
@@ -488,54 +487,47 @@ onUnmounted(() => {
           class="min-h-[300px] flex-1"
         />
 
-        <div v-else class="flex flex-col gap-2">
-          <ZCard
+        <ZSettingGroup v-else>
+          <ZSettingRow
             v-for="pluginData in filteredPluginDataList"
             :key="getPluginDataKey(pluginData)"
-            padding="none"
             clickable
-            class="flex items-center gap-3.5 px-4 py-3"
+            chevron
+            :label="getDisplayName(pluginData)"
+            :label-class="
+              pluginData.pluginName === 'ZTOOLS' ? 'truncate font-semibold' : 'truncate'
+            "
+            :description="`${pluginData.docCount} 个文档 / ${pluginData.attachmentCount} 个附件`"
             @click="viewPluginDocs(pluginData)"
           >
-            <!-- 图标区域 -->
-            <div class="relative size-10 shrink-0">
-              <!-- 主程序特殊图标 -->
-              <ZIconBox
-                v-if="pluginData.pluginName === 'ZTOOLS'"
-                size="lg"
-                class="bg-[var(--z-selection-bg)] text-[var(--z-accent)]"
-              >
-                <ZIcon name="database" :size="20" />
-              </ZIconBox>
-              <!-- 插件图标 -->
-              <ZAdaptiveIcon
-                v-else-if="getPluginLogo(pluginData)"
-                :src="getPluginLogo(pluginData)!"
-                class="size-10 rounded-[8px] object-contain"
-                alt="插件图标"
-                draggable="false"
-              />
-              <ZIconBox v-else size="lg">
-                <ZIcon name="plugin" :size="20" />
-              </ZIconBox>
-            </div>
+            <template #leading>
+              <!-- 图标区域 -->
+              <div class="relative size-10 shrink-0">
+                <!-- 主程序特殊图标 -->
+                <ZIconBox v-if="pluginData.pluginName === 'ZTOOLS'" size="lg" tone="accent">
+                  <ZIcon name="database" :size="20" />
+                </ZIconBox>
+                <!-- 插件图标 -->
+                <ZAdaptiveIcon
+                  v-else-if="getPluginLogo(pluginData)"
+                  :src="getPluginLogo(pluginData)!"
+                  class="size-10 rounded-[8px] object-contain"
+                  alt="插件图标"
+                  draggable="false"
+                />
+                <ZIconBox v-else size="lg">
+                  <ZIcon name="plugin" :size="20" />
+                </ZIconBox>
+              </div>
+            </template>
 
-            <div class="min-w-0 flex-1">
-              <h3
-                class="m-0 flex items-center gap-2 text-[13.5px] leading-snug text-[var(--z-fg)]"
-                :class="pluginData.pluginName === 'ZTOOLS' ? 'font-semibold' : 'font-medium'"
-              >
-                <span class="truncate">{{ getDisplayName(pluginData) }}</span>
-                <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
-                <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
-                <ZBadge v-if="pluginData.isDevelopment" tone="warning" size="xs" shape="tag">
-                  DEV
-                </ZBadge>
-              </h3>
-              <span class="mt-0.5 block text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
-                {{ pluginData.docCount }} 个文档 / {{ pluginData.attachmentCount }} 个附件
-              </span>
-            </div>
+            <template #badge>
+              <ZBadge v-if="pluginData.pluginName === 'ZTOOLS'" tone="accent">内置</ZBadge>
+              <ZBadge v-else-if="!isPluginInstalled(pluginData)" tone="warning">未安装</ZBadge>
+              <ZBadge v-if="pluginData.isDevelopment" tone="warning" size="xs" shape="tag">
+                DEV
+              </ZBadge>
+            </template>
 
             <ZProgressCircleButton
               v-if="canDownloadPlugin(pluginData)"
@@ -558,13 +550,8 @@ onUnmounted(() => {
             >
               <ZIcon name="download" :size="16" />
             </ZProgressCircleButton>
-            <ZTooltip content="查看文档" side="top">
-              <ZButton variant="icon" aria-label="查看文档">
-                <ZIcon name="search" :size="16" />
-              </ZButton>
-            </ZTooltip>
-          </ZCard>
-        </div>
+          </ZSettingRow>
+        </ZSettingGroup>
       </ZPageShell>
     </Transition>
 
@@ -598,22 +585,17 @@ onUnmounted(() => {
                 class="min-h-[260px] flex-1"
               />
 
-              <div v-else class="flex flex-col gap-2">
-                <ZCard
+              <ZSettingGroup v-else>
+                <ZSettingRow
                   v-for="docItem in docKeys"
                   :key="docItem.key"
-                  padding="none"
                   clickable
-                  class="flex items-center gap-2 px-4 py-3"
-                  :class="
-                    selectedDocKey === docItem.key &&
-                    'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
-                  "
+                  chevron
+                  :label="docItem.key"
+                  label-class="font-mono text-[12.5px] font-normal truncate"
+                  :class="selectedDocKey === docItem.key && 'bg-[var(--z-selection-bg)]'"
                   @click="viewDocContent(docItem.key)"
                 >
-                  <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--z-fg)]">
-                    {{ docItem.key }}
-                  </span>
                   <ZBadge :tone="docItem.type === 'document' ? 'accent' : 'purple'">
                     {{ docItem.type === 'document' ? '文档' : '附件' }}
                   </ZBadge>
@@ -635,8 +617,8 @@ onUnmounted(() => {
                       <ZIcon name="trash" :size="15" />
                     </ZButton>
                   </ZTooltip>
-                </ZCard>
-              </div>
+                </ZSettingRow>
+              </ZSettingGroup>
             </div>
           </DetailPanel>
         </Transition>

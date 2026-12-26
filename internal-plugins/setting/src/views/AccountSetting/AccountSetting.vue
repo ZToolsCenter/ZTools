@@ -12,7 +12,6 @@ import {
   ZSkeleton,
   ZTooltip
 } from '@ui'
-import zCoinIcon from '@/assets/icons/zcoin.svg'
 import defaultAvatar from '@/assets/image/default.png'
 import { BaseDialog, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
@@ -557,14 +556,11 @@ function formatBytes(value?: number): string {
           </ZTooltip>
         </template>
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <span class="inline-flex items-center gap-1.5">
-            <img :src="zCoinIcon" width="18" height="18" class="shrink-0" alt="" />
-            <span
-              class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
-              data-testid="zcoin-balance"
-            >
-              {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
-            </span>
+          <span
+            class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]"
+            data-testid="zcoin-balance"
+          >
+            {{ accountProfile.zCoinBalance?.toLocaleString() ?? '—' }}
           </span>
           <ZButton variant="link" size="sm" @click="rechargeUid = username">充值</ZButton>
           <ZButton

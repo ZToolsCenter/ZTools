@@ -5,7 +5,8 @@ import { cn } from '../utils/cn'
 
 const props = withDefaults(
   defineProps<{
-    label: string
+    label?: string
+    labelClass?: HTMLAttributes['class']
     description?: string
     vertical?: boolean
     clickable?: boolean
@@ -89,17 +90,35 @@ function handleKeydown(event: KeyboardEvent): void {
     "
     @keydown="handleKeydown"
   >
-    <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-2">
-        <span class="text-[13px] font-medium text-[var(--z-fg)] leading-snug">{{ label }}</span>
-        <slot name="badge" />
+    <div :class="cn('min-w-0 flex-1', $slots.leading && 'flex items-center gap-3')">
+      <div v-if="$slots.leading" class="shrink-0">
+        <slot name="leading" />
       </div>
-      <p
-        v-if="description"
-        class="m-0 text-[11.5px] text-[var(--z-fg-secondary)] mt-0.5 leading-[1.4]"
-      >
-        {{ description }}
-      </p>
+      <div class="min-w-0 flex-1">
+        <div v-if="$slots.title || label || $slots.badge" class="flex items-center gap-2">
+          <slot name="title">
+            <span
+              v-if="label"
+              :class="cn('text-[13px] font-medium text-[var(--z-fg)] leading-snug', labelClass)"
+            >
+              {{ label }}
+            </span>
+          </slot>
+          <slot name="badge" />
+        </div>
+        <div
+          v-if="$slots.description"
+          class="mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
+        >
+          <slot name="description" />
+        </div>
+        <p
+          v-else-if="description"
+          class="m-0 text-[11.5px] text-[var(--z-fg-secondary)] mt-0.5 leading-[1.4]"
+        >
+          {{ description }}
+        </p>
+      </div>
     </div>
     <div
       v-if="$slots.default || chevron"

@@ -6,7 +6,6 @@ import {
   ZButton,
   ZCard,
   ZEmpty,
-  ZIcon,
   ZInput,
   ZPageShell,
   ZSettingGroup,
@@ -1009,14 +1008,14 @@ onUnmounted(() => {
 
             <ZSettingRow
               clickable
+              chevron
               label="冲突文档"
               description="查看当前保留的冲突文档与 revisions"
               @click="openConflictList"
             >
-              <div class="flex items-center gap-1.5 text-[var(--z-fg-secondary)]">
-                <span class="text-[13px] tabular-nums">{{ conflictCount }} 个</span>
-                <ZIcon name="chevron-right" :size="14" />
-              </div>
+              <span class="text-[13px] tabular-nums text-[var(--z-fg-secondary)]">
+                {{ conflictCount }} 个
+              </span>
             </ZSettingRow>
 
             <ZSettingRow
@@ -1068,29 +1067,25 @@ onUnmounted(() => {
                 framed
                 class="min-h-[280px] flex-1"
               />
-              <div v-else class="flex flex-col gap-2">
-                <ZCard
+              <ZSettingGroup v-else>
+                <ZSettingRow
                   v-for="item in conflictItems"
                   :key="item.docId"
                   clickable
-                  padding="none"
-                  class="px-4 py-3"
+                  chevron
+                  :label="item.docId"
+                  label-class="font-mono text-[13px] font-semibold truncate"
                   @click="openConflictDetail(item.docId)"
                 >
-                  <div class="flex flex-col gap-1.5">
-                    <div class="font-mono text-[13.5px] font-semibold text-[var(--z-fg)]">
-                      {{ item.docId }}
-                    </div>
-                    <div
-                      class="flex flex-wrap items-center gap-2.5 text-[12px] text-[var(--z-fg-secondary)]"
-                    >
+                  <template #description>
+                    <div class="flex flex-wrap items-center gap-2.5 text-[12px]">
                       <span class="font-mono">当前 winner: {{ item.winningRev || '未知' }}</span>
                       <span class="tabular-nums">冲突 leaf: {{ item.conflictCount }}</span>
                       <ZBadge v-if="item.deleted" tone="danger">已删除</ZBadge>
                     </div>
-                  </div>
-                </ZCard>
-              </div>
+                  </template>
+                </ZSettingRow>
+              </ZSettingGroup>
             </div>
           </DetailPanel>
         </Transition>

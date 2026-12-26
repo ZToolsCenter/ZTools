@@ -165,7 +165,8 @@
   --z-dialog-bg: rgb(
     from color-mix(in srgb, var(--window-background-light, #f5f5f7) 30%, #ffffff) r g b / 1
   );
-  --z-dialog-overlay: rgba(0, 0, 0, 0.14);
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-overlay: rgba(0, 0, 0, 0.18);
   --z-dialog-border: rgba(0, 0, 0, 0.1);
 
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
@@ -211,6 +212,14 @@
   --z-divider: rgba(0, 0, 0, 0.065);
   --z-hover: rgba(0, 0, 0, 0.045);
   --z-active: rgba(0, 0, 0, 0.08);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 24%, #ffffff) r g b / 0.87
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
   --z-selection-bg: rgba(0, 0, 0, 0.08);
   --z-selection-border: rgba(0, 0, 0, 0.11);
 }
@@ -231,6 +240,14 @@
   --z-divider: rgba(0, 0, 0, 0.07);
   --z-hover: rgba(0, 0, 0, 0.045);
   --z-active: rgba(0, 0, 0, 0.08);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 24%, #ffffff) r g b / 0.88
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
   --z-selection-bg: rgba(0, 0, 0, 0.08);
   --z-selection-border: rgba(0, 0, 0, 0.11);
 }
@@ -251,6 +268,14 @@
   --z-hover: rgba(0, 0, 0, 0.04);
   --z-active: rgba(0, 0, 0, 0.075);
   --z-divider: rgba(0, 0, 0, 0.06);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 22%, #ffffff) r g b / 0.9
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
   --z-selection-bg: rgba(0, 0, 0, 0.075);
   --z-selection-border: rgba(0, 0, 0, 0.1);
 }
@@ -271,6 +296,14 @@
   --z-hover: rgba(0, 0, 0, 0.045);
   --z-active: rgba(0, 0, 0, 0.08);
   --z-divider: rgba(0, 0, 0, 0.07);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 24%, #ffffff) r g b / 0.88
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
   --z-selection-bg: rgba(0, 0, 0, 0.08);
   --z-selection-border: rgba(0, 0, 0, 0.11);
 }
@@ -295,7 +328,11 @@
   --z-dialog-bg: rgb(
     from color-mix(in srgb, var(--window-background-light, #f4f4f4) 22%, #ffffff) r g b / 1
   );
+  --z-dialog-backdrop-filter: none;
   --z-dialog-border: rgba(0, 0, 0, 0.11);
+  --z-shadow-dialog:
+    0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
   --z-hover: rgba(0, 0, 0, 0.04);
   --z-active: rgba(0, 0, 0, 0.075);
   --z-selection-bg: rgba(0, 0, 0, 0.075);
@@ -399,7 +436,8 @@ body {
     --z-dialog-bg: rgb(
       from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 48%, #333437) r g b / 1
     );
-    --z-dialog-overlay: rgba(0, 0, 0, 0.34);
+    --z-dialog-backdrop-filter: none;
+    --z-dialog-overlay: rgba(0, 0, 0, 0.4);
     --z-dialog-border: rgba(255, 255, 255, 0.12);
     --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
     --z-shadow-popover:
@@ -438,6 +476,16 @@ body {
     --z-divider: rgba(255, 255, 255, 0.075);
     --z-hover: rgba(255, 255, 255, 0.06);
     --z-active: rgba(255, 255, 255, 0.12);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 0.85
+    );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
     --z-selection-bg: rgba(255, 255, 255, 0.12);
     --z-selection-border: rgba(255, 255, 255, 0.16);
   }
@@ -458,6 +506,16 @@ body {
     --z-divider: rgba(255, 255, 255, 0.07);
     --z-hover: rgba(255, 255, 255, 0.055);
     --z-active: rgba(255, 255, 255, 0.11);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 0.86
+    );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
     --z-selection-bg: rgba(255, 255, 255, 0.11);
     --z-selection-border: rgba(255, 255, 255, 0.15);
   }
@@ -478,6 +536,16 @@ body {
     --z-hover: rgba(255, 255, 255, 0.05);
     --z-active: rgba(255, 255, 255, 0.105);
     --z-divider: rgba(255, 255, 255, 0.075);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 0.88
+    );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
     --z-selection-bg: rgba(255, 255, 255, 0.105);
     --z-selection-border: rgba(255, 255, 255, 0.145);
   }
@@ -499,11 +567,20 @@ body {
     --z-active: rgba(255, 255, 255, 0.11);
     --z-divider: rgba(255, 255, 255, 0.07);
     --z-popover: rgb(
-      from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 50%, #272729) r g b / 1
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 56%, #222224)
+        r g b / 1
     );
     --z-dialog-bg: rgb(
-      from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 62%, #212123)
+        r g b / 0.84
     );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
     --z-selection-bg: rgba(255, 255, 255, 0.11);
     --z-selection-border: rgba(255, 255, 255, 0.15);
   }
@@ -528,7 +605,11 @@ body {
     --z-dialog-bg: rgb(
       from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
     );
+    --z-dialog-backdrop-filter: none;
     --z-dialog-border: rgba(255, 255, 255, 0.12);
+    --z-shadow-dialog:
+      0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.11);
     --z-hover: rgba(255, 255, 255, 0.055);
     --z-active: rgba(255, 255, 255, 0.11);
     --z-selection-bg: rgba(255, 255, 255, 0.11);
@@ -637,7 +718,8 @@ body {
   --z-dialog-bg: rgb(
     from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 48%, #333437) r g b / 1
   );
-  --z-dialog-overlay: rgba(0, 0, 0, 0.34);
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-overlay: rgba(0, 0, 0, 0.4);
   --z-dialog-border: rgba(255, 255, 255, 0.12);
   --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
   --z-shadow-popover:
@@ -675,6 +757,15 @@ body {
   --z-divider: rgba(255, 255, 255, 0.075);
   --z-hover: rgba(255, 255, 255, 0.06);
   --z-active: rgba(255, 255, 255, 0.12);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 0.85
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
   --z-selection-bg: rgba(255, 255, 255, 0.12);
   --z-selection-border: rgba(255, 255, 255, 0.16);
 }
@@ -694,6 +785,15 @@ body {
   --z-divider: rgba(255, 255, 255, 0.07);
   --z-hover: rgba(255, 255, 255, 0.055);
   --z-active: rgba(255, 255, 255, 0.11);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 0.86
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
   --z-selection-bg: rgba(255, 255, 255, 0.11);
   --z-selection-border: rgba(255, 255, 255, 0.15);
 }
@@ -713,6 +813,15 @@ body {
   --z-hover: rgba(255, 255, 255, 0.05);
   --z-active: rgba(255, 255, 255, 0.105);
   --z-divider: rgba(255, 255, 255, 0.075);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 0.88
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
   --z-selection-bg: rgba(255, 255, 255, 0.105);
   --z-selection-border: rgba(255, 255, 255, 0.145);
 }
@@ -733,11 +842,18 @@ body {
   --z-active: rgba(255, 255, 255, 0.11);
   --z-divider: rgba(255, 255, 255, 0.07);
   --z-popover: rgb(
-    from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 50%, #272729) r g b / 1
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 56%, #222224)
+      r g b / 1
   );
   --z-dialog-bg: rgb(
-    from color-mix(in srgb, var(--window-background-dark, #1c1c1e) 48%, #272729) r g b / 1
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 62%, #212123)
+      r g b / 0.84
   );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
   --z-selection-bg: rgba(255, 255, 255, 0.11);
   --z-selection-border: rgba(255, 255, 255, 0.15);
 }
@@ -761,7 +877,11 @@ body {
   --z-dialog-bg: rgb(
     from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
   );
+  --z-dialog-backdrop-filter: none;
   --z-dialog-border: rgba(255, 255, 255, 0.12);
+  --z-shadow-dialog:
+    0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
   --z-hover: rgba(255, 255, 255, 0.055);
   --z-active: rgba(255, 255, 255, 0.11);
   --z-selection-bg: rgba(255, 255, 255, 0.11);
@@ -1210,6 +1330,12 @@ body {
 }
 
 @layer components {
+  /* 模态弹窗微透毛玻璃滤波层：仅作用于弹窗卡片本体，由 --z-dialog-backdrop-filter 随材质自动切换，实色模式退化为 none。 */
+  .z-dialog-glass {
+    backdrop-filter: var(--z-dialog-backdrop-filter);
+    -webkit-backdrop-filter: var(--z-dialog-backdrop-filter);
+  }
+
   .z-status-pulse {
     animation: z-status-pulse 1.8s ease-in-out infinite;
   }

@@ -148,7 +148,7 @@ function handleOpenAutoFocus(event: Event): void {
         v-bind="!message ? { 'aria-describedby': undefined } : {}"
         :class="
           cn(
-            'fixed left-1/2 top-1/2 z-[30001] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] max-w-[420px] max-h-[85vh] overflow-y-auto grid gap-4 rounded-[12px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-dialog-bg)] p-6 font-sans text-[var(--z-fg)] shadow-[var(--z-shadow-dialog)] outline-none will-change-[opacity,transform] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
+            'fixed left-1/2 top-1/2 z-[30001] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] max-w-[420px] max-h-[85vh] overflow-y-auto grid gap-4 rounded-[12px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-dialog-bg)] z-dialog-glass p-6 font-sans text-[var(--z-fg)] shadow-[var(--z-shadow-dialog)] outline-none will-change-[opacity,transform] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
             props.class
           )
         "

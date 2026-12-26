@@ -154,9 +154,9 @@ function handleOpenAutoFocus(event: Event): void {
         :aria-label="title || undefined"
         :class="
           cn(
-            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform] motion-reduce:animate-none',
+            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform] motion-reduce:animate-none',
             placement === 'bottom'
-              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-card-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.42)] data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.44),inset_0_1px_0_rgba(255,255,255,0.14)] data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
               : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
             fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
             props.class

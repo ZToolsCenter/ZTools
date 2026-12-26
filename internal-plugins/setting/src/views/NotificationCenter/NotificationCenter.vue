@@ -8,6 +8,8 @@ import {
   ZEmpty,
   ZIcon,
   ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
   ZSpinner,
   ZTabs,
   type ZTabItem
@@ -312,50 +314,52 @@ function formatDetailTime(value: number): string {
           class="min-h-[300px] flex-1"
         />
 
-        <div v-else class="flex flex-col gap-2">
+        <div v-else class="flex flex-col gap-3">
           <ZAlert v-if="error" tone="danger" compact :description="error" />
-          <ZCard
-            v-for="item in items"
-            :key="item.id"
-            padding="none"
-            clickable
-            class="group flex items-start gap-3 px-4 py-3"
-            @click="openNotification(item)"
-          >
-            <div
-              class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
-              :class="
-                item.level === 'warning' || item.level === 'important'
-                  ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
-                  : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
-              "
+          <ZSettingGroup>
+            <ZSettingRow
+              v-for="item in items"
+              :key="item.id"
+              clickable
+              chevron
+              @click="openNotification(item)"
             >
-              <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
-            </div>
-
-            <div class="min-w-0 flex-1">
-              <div class="flex items-baseline justify-between gap-3">
-                <strong
-                  class="text-[13.5px] leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
-                  :class="!item.read ? 'font-semibold' : 'font-medium'"
+              <template #leading>
+                <div
+                  class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
+                  :class="
+                    item.level === 'warning' || item.level === 'important'
+                      ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
+                      : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+                  "
                 >
-                  {{ item.title }}
-                </strong>
-                <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
-                  {{ formatTime(item.createdAt) }}
-                </time>
-              </div>
-              <p
-                class="mt-1 mb-0 line-clamp-2 text-[12.5px] leading-[1.55] text-[var(--z-fg-secondary)]"
-              >
-                {{ item.content }}
-              </p>
-            </div>
+                  <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
+                </div>
+              </template>
 
-            <div class="flex shrink-0 items-center gap-1.5 self-center">
+              <template #title>
+                <div class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                  <strong
+                    class="text-[13px] leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
+                    :class="!item.read ? 'font-semibold' : 'font-medium'"
+                  >
+                    {{ item.title }}
+                  </strong>
+                  <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
+                    {{ formatTime(item.createdAt) }}
+                  </time>
+                </div>
+              </template>
+
+              <template #description>
+                <p class="m-0 line-clamp-2 text-[12px] leading-[1.5] text-[var(--z-fg-secondary)]">
+                  {{ item.content }}
+                </p>
+              </template>
+
               <span
                 v-if="!item.read"
-                class="size-2 rounded-full bg-[var(--z-accent)]"
+                class="size-2 shrink-0 rounded-full bg-[var(--z-accent)]"
                 aria-label="未读"
               />
               <ZTooltip content="归档">
@@ -369,13 +373,13 @@ function formatDetailTime(value: number): string {
                   <ZIcon name="trash" :size="15" />
                 </ZButton>
               </ZTooltip>
-            </div>
-          </ZCard>
+            </ZSettingRow>
+          </ZSettingGroup>
 
           <ZButton
             v-if="hasMore"
             size="sm"
-            class="mt-2 self-center"
+            class="self-center"
             :loading="loadingMore"
             :disabled="loadingMore"
             @click="loadMoreNotifications"
