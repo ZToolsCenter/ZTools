@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useAttrs, type HTMLAttributes } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
+import { zCardVariants } from '../styles/variants'
 import { cn } from '../utils/cn'
 
 const props = withDefaults(
@@ -11,12 +12,15 @@ const props = withDefaults(
     vertical?: boolean
     clickable?: boolean
     chevron?: boolean
+    /** 是否以独立 L1 玻璃卡片外观渲染（用于多列呼吸间距网格中的进入子页卡片，如插件市场分类与插件卡片）。 */
+    card?: boolean
     class?: HTMLAttributes['class']
   }>(),
   {
     vertical: false,
     clickable: false,
-    chevron: false
+    chevron: false,
+    card: false
   }
 )
 
@@ -79,12 +83,20 @@ function handleKeydown(event: KeyboardEvent): void {
     :tabindex="resolvedTabindex"
     :class="
       cn(
-        'setting-item min-w-0 px-4 py-3 min-h-[46px] transition-[background-color,box-shadow] duration-150',
+        card
+          ? cn(
+              zCardVariants({ padding: 'none', clickable }),
+              'setting-item min-w-0 px-4 py-3 min-h-[46px]',
+              clickable && 'group'
+            )
+          : cn(
+              'setting-item min-w-0 px-4 py-3 min-h-[46px] transition-[background-color,box-shadow] duration-150',
+              clickable &&
+                'group cursor-pointer select-none outline-none hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]'
+            ),
         vertical
           ? 'flex flex-col justify-center gap-2'
           : 'flex items-center justify-between gap-3.5',
-        clickable &&
-          'group cursor-pointer select-none outline-none hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]',
         props.class
       )
     "
