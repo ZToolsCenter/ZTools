@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { formatShortcutForDisplay, toElectronAccelerator } from '../../src/shared/shortcut'
+import {
+  formatShortcutForDisplay,
+  getDoubleTapModifier,
+  toElectronAccelerator
+} from '../../src/shared/shortcut'
+
+describe('getDoubleTapModifier', () => {
+  it.each(['Command', 'Ctrl', 'Alt', 'Option', 'Shift'])('识别双击 %s', (modifier) => {
+    expect(getDoubleTapModifier(`${modifier}+${modifier}`)).toBe(modifier)
+  })
+
+  it.each(['', 'Ctrl', 'Ctrl+Alt', 'Ctrl+Ctrl+Ctrl', 'A+A', 'Win+Win', 'Alt+Option'])(
+    '忽略无效的双击组合 %j',
+    (shortcut) => {
+      expect(getDoubleTapModifier(shortcut)).toBeNull()
+    }
+  )
+})
 
 describe('shortcut platform conversion', () => {
   it('将 Windows 键转换为 Electron 的 Super 修饰键', () => {

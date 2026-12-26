@@ -1,10 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useToast, AdaptiveIcon } from '@/components'
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZDropdown,
+  ZEmpty,
+  ZIcon,
+  ZIconBox,
+  ZNavigationStack,
+  ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSpinner,
+  ZTabs,
+  ZTooltip,
+  type ZDropdownItem,
+  type ZTabItem
+} from '@ui'
+import { Puzzle, Search } from 'lucide-vue-next'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useToast } from '@/components'
 import type { PluginUninstallOptions } from '@/components'
 import { PluginDetail, NpmInstallPanel } from './components'
 import { compareVersions, weightedSearch } from '@/utils'
-import { useJumpFunction, useZtoolsSubInput } from '@/composables'
+import { useEscapeHandler, useJumpFunction, useZtoolsSubInput } from '@/composables'
 import { jumpFunctionPluginMarketSetting } from '@/views/PluginMarketSetting/PluginMarketSetting'
 import { useRouter } from 'vue-router'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
@@ -54,6 +73,32 @@ const showMoreMenu = ref(false)
 const isDetailVisible = ref(false)
 const selectedPlugin = ref<any | null>(null)
 const npmInstallPanelRef = ref<InstanceType<typeof NpmInstallPanel>>()
+// 记录加载失败的插件图标地址，便于回退到默认图标占位盒。
+const failedPluginIcons = ref<Set<string>>(new Set())
+
+/**
+ * 判断指定插件图标是否已加载失败。
+ *
+ * @param src 插件图标地址。
+ * @returns 已记录为加载失败时返回 true，否则返回 false。
+ */
+function isPluginIconFailed(src?: string): boolean {
+  return Boolean(src && failedPluginIcons.value.has(src))
+}
+
+/**
+ * 将加载失败的插件图标地址加入失败集合，触发回退占位展示。
+ *
+ * @param src 加载失败的插件图标地址。
+ * @returns 无返回值。
+ */
+function markPluginIconFailed(src?: string): void {
+  if (!src || failedPluginIcons.value.has(src)) return
+  // 通过替换 Set 实例触发 Vue 响应式更新，避免原地 mutate 漏刷视图。
+  const next = new Set(failedPluginIcons.value)
+  next.add(src)
+  failedPluginIcons.value = next
+}
 
 // 过滤状态
 const filterStatus = ref<'all' | 'running' | 'upgradable'>('all')
@@ -102,6 +147,89 @@ const upgradableTabCount = computed(() => upgradableFilteredPlugins.value.length
 
 // 可升级插件数量（用于菜单显示与批量更新）
 const upgradablePluginsCount = computed(() => upgradablePlugins.value.length)
+
+const moreMenuItems = computed<ZDropdownItem[]>(() => [
+  {
+    key: 'import-local',
+    label: isImporting.value ? '导入中...' : '导入本地插件',
+    icon: 'folder',
+    disabled: isImporting.value
+  },
+  {
+    key: 'install-npm',
+    label: isImportingNpm.value ? '安装中...' : '从 npm 安装',
+    icon: 'package',
+    disabled: isImportingNpm.value
+  },
+  {
+    key: 'update-all',
+    label: isCheckingMarketUpdates.value
+      ? '检测更新中...'
+      : isUpgradingAll.value
+        ? `更新中... ${upgradeProgressDone.value}/${upgradeProgressTotal.value}`
+        : upgradablePluginsCount.value > 0
+          ? `全部更新 (${upgradablePluginsCount.value})`
+          : '暂无可更新',
+    icon: 'refresh',
+    disabled:
+      isUpgradingAll.value ||
+      Boolean(upgradingPluginPath.value || installingPlugin.value) ||
+      isCheckingMarketUpdates.value ||
+      upgradablePluginsCount.value === 0
+  },
+  {
+    key: 'export-all',
+    label: isExportingAll.value ? '导出中...' : '导出全部插件',
+    icon: 'upload',
+    disabled: isExportingAll.value
+  },
+  {
+    key: 'stop-all',
+    label: isKillingAll.value ? '停止中...' : '停止所有插件',
+    icon: 'stop',
+    disabled: isKillingAll.value || runningPluginsCount.value === 0,
+    separatorBefore: true,
+    danger: true
+  }
+])
+
+// 顶部筛选分段标签配置，复用 ZTabs 并保留 .tab-btn / .tab-count 契约。
+const filterTabItems = computed<ZTabItem[]>(() => [
+  { value: 'all', label: '全部', badge: allPluginsCount.value },
+  { value: 'running', label: '运行中', badge: runningPluginsCount.value },
+  {
+    value: 'upgradable',
+    label: '更新',
+    badge: upgradableTabCount.value,
+    badgeTone: upgradableTabCount.value > 0 ? 'accent' : 'default'
+  }
+])
+
+/**
+ * 切换已安装插件列表的筛选标签。
+ *
+ * @param value ZTabs 选中的筛选键值。
+ * @returns 无返回值。
+ */
+function handleFilterStatusChange(value: string): void {
+  // 收敛到受支持的筛选状态枚举，避免非法值落入状态。
+  if (value === 'running' || value === 'upgradable') {
+    filterStatus.value = value
+    return
+  }
+  filterStatus.value = 'all'
+}
+
+/**
+ * 手动刷新插件市场更新状态，正在检测或批量更新时忽略重复触发。
+ *
+ * @returns 更新检测完成后结束的 Promise。
+ */
+async function handleRefreshMarketUpdates(): Promise<void> {
+  // 避免与进行中的检测或批量更新流程并发。
+  if (isCheckingMarketUpdates.value || isUpgradingAll.value) return
+  await checkMarketUpdates()
+}
 
 // 最终显示的插件列表（根据状态过滤，置顶的排在最前）
 const filteredPlugins = computed(() => {
@@ -327,7 +455,6 @@ async function handleUpgradeAllPlugins(): Promise<void> {
   isUpgradingAll.value = true
   upgradeProgressDone.value = 0
   upgradeProgressTotal.value = targets.length
-  showMoreMenu.value = false
 
   let successCount = 0
   let failCount = 0
@@ -399,10 +526,14 @@ function isPluginRunning(pluginPath: string): boolean {
   return runningPlugins.value.includes(pluginPath)
 }
 
-// 导入本地插件（选择文件后跳转到预览页面）
+/**
+ * 选择本地插件文件并跳转到安装预览。
+ * @returns 文件选择和路由切换请求完成后的 Promise。
+ */
 async function importPlugin(): Promise<void> {
   if (isImporting.value) return
 
+  // 文件选择完成前保持导入入口禁用，避免重复打开对话框。
   isImporting.value = true
   try {
     // 仅选择文件，不直接安装
@@ -472,7 +603,10 @@ async function handleKillPlugin(plugin: any): Promise<void> {
   }
 }
 
-// 停止所有插件
+/**
+ * 经用户确认后逐个停止当前列表中的运行中插件。
+ * @returns 停止操作和运行状态刷新完成后的 Promise。
+ */
 async function handleKillAllPlugins(): Promise<void> {
   const pluginsToKill = runningFilteredPlugins.value
   if (isKillingAll.value || pluginsToKill.length === 0) return
@@ -512,9 +646,6 @@ async function handleKillAllPlugins(): Promise<void> {
 
     // 重新加载运行状态
     await loadRunningPlugins()
-
-    // 关闭更多菜单
-    showMoreMenu.value = false
 
     // 显示结果
     if (failCount === 0) {
@@ -584,7 +715,10 @@ async function handleTogglePluginDisabled(plugin: any, disabled: boolean): Promi
   }
 }
 
-// 导出全部插件到下载目录
+/**
+ * 经用户确认后导出所有已安装插件到下载目录。
+ * @returns 导出操作和结果通知完成后的 Promise。
+ */
 async function handleExportAllPlugins(): Promise<void> {
   if (isExportingAll.value) return
 
@@ -597,8 +731,8 @@ async function handleExportAllPlugins(): Promise<void> {
   })
   if (!confirmed) return
 
+  // 导出完成前保持入口禁用，避免重复提交。
   isExportingAll.value = true
-  showMoreMenu.value = false
 
   try {
     const result = await window.ztools.internal.exportAllPlugins()
@@ -615,32 +749,34 @@ async function handleExportAllPlugins(): Promise<void> {
   }
 }
 
-// 处理 ESC 按键
-function handleKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    if (showNpmPanel.value) {
-      e.stopPropagation()
-      closeNpmPanel()
-    } else if (showMoreMenu.value) {
-      e.stopPropagation()
-      showMoreMenu.value = false
-    } else if (isDetailVisible.value) {
-      e.stopPropagation()
-      closePluginDetail()
-    }
+/**
+ * 在「更多」菜单未打开时按层级收起 npm 安装面板或插件详情面板。
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已消费 ESC 返回 true，否则返回 false。
+ */
+function handleEscape(_event: KeyboardEvent): boolean {
+  // 优先关闭 npm 安装面板，其次关闭插件详情面板。
+  if (showNpmPanel.value) {
+    closeNpmPanel()
+    return true
   }
+  if (isDetailVisible.value) {
+    closePluginDetail()
+    return true
+  }
+  return false
 }
 
-// 处理点击外部关闭更多菜单
-function handleClickOutside(e: MouseEvent): void {
-  const target = e.target as HTMLElement
-  if (!target.closest('.more-menu-wrapper')) {
-    showMoreMenu.value = false
-  }
-}
+// 优先级低于弹窗（300）且高于 DetailPanel（50），确保嵌套确认框先于面板收起。
+useEscapeHandler(handleEscape, {
+  enabled: () => !showMoreMenu.value && (showNpmPanel.value || isDetailVisible.value),
+  priority: 100
+})
 
 /**
- * 初始化插件列表和页面交互监听。
+ * 初始化插件列表和置顶数据。
+ *
  * @returns 初始化完成后结束的 Promise。
  */
 onMounted(async () => {
@@ -651,9 +787,6 @@ onMounted(async () => {
     console.error('加载置顶列表失败:', e)
   }
   await loadPlugins()
-  // 如果有需要自动打开的插件，加载完成后打开详情
-  window.addEventListener('keydown', handleKeydown, true)
-  window.addEventListener('click', handleClickOutside)
 })
 
 // 处理对应 ztools code 进来的功能
@@ -662,15 +795,6 @@ useJumpFunction((state) => {
   if (state.payload) {
     void openPluginByPayload(state.payload)
   }
-})
-
-/**
- * 离开页面时释放键盘和点击监听。
- * @returns 无返回值。
- */
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown, true)
-  window.removeEventListener('click', handleClickOutside)
 })
 
 // 打开指定插件名称的详情
@@ -709,11 +833,38 @@ function closePluginDetail(): void {
   selectedPlugin.value = null
 }
 
-// 显示 npm 安装面板
+/**
+ * 打开详情区域内的 npm 安装面板。
+ * @returns 无返回值。
+ */
 function showNpmInstallPanel(): void {
+  // 同步激活面板和它所在的详情区域。
   showNpmPanel.value = true
   isDetailVisible.value = true
-  showMoreMenu.value = false
+}
+
+/**
+ * 执行插件页「更多」菜单选中的操作。
+ * @param key 被选中的菜单项键。
+ * @returns 操作处理完成后的 Promise。
+ */
+async function handleMoreMenuSelect(key: string): Promise<void> {
+  // 菜单打开后状态可能变化，执行前再次确认该操作可用。
+  const item = moreMenuItems.value.find((item) => item.key === key)
+  if (!item || item.disabled) return
+
+  switch (key) {
+    case 'import-local':
+      return importPlugin()
+    case 'install-npm':
+      return showNpmInstallPanel()
+    case 'update-all':
+      return handleUpgradeAllPlugins()
+    case 'export-all':
+      return handleExportAllPlugins()
+    case 'stop-all':
+      return handleKillAllPlugins()
+  }
 }
 
 // 关闭 npm 安装面板
@@ -722,20 +873,6 @@ function closeNpmPanel(): void {
   showNpmPanel.value = false
   isDetailVisible.value = false
   npmInstallPanelRef.value?.resetForm()
-}
-
-// 切换更多菜单
-function toggleMoreMenu(): void {
-  showMoreMenu.value = !showMoreMenu.value
-}
-
-// 关闭更多菜单
-function closeMoreMenu(event?: Event): void {
-  // 如果点击的是菜单项，不阻止事件
-  if (event && (event.target as HTMLElement).closest('.more-menu-item')) {
-    return
-  }
-  showMoreMenu.value = false
 }
 
 // 从 npm 安装插件
@@ -772,141 +909,194 @@ async function handleInstallFromNpm(data: {
 }
 </script>
 <template>
-  <div class="content-panel">
+  <ZNavigationStack :depth="isDetailVisible ? 1 : 0" root-class="scrollable-content">
     <!-- 可滚动内容区 -->
-    <Transition name="list-slide">
-      <div v-show="!isDetailVisible" class="scrollable-content">
-        <div class="panel-header">
-          <div class="tab-group">
-            <button
-              class="tab-btn"
-              :class="{ active: filterStatus === 'all' }"
-              @click="filterStatus = 'all'"
-            >
-              全部
-              <span class="tab-count">{{ allPluginsCount }}</span>
-            </button>
-            <button
-              class="tab-btn"
-              :class="{ active: filterStatus === 'running' }"
-              @click="filterStatus = 'running'"
-            >
-              运行中
-              <span class="tab-count">{{ runningPluginsCount }}</span>
-            </button>
-            <button
-              class="tab-btn"
-              :class="{ active: filterStatus === 'upgradable' }"
-              @click="filterStatus = 'upgradable'"
-            >
-              更新
-              <span class="tab-count" :class="{ 'tab-count-update': upgradableTabCount > 0 }">
-                {{ upgradableTabCount }}
-              </span>
-            </button>
-          </div>
-          <div class="button-group">
-            <div class="more-menu-wrapper">
-              <button class="btn btn-more" @click="toggleMoreMenu">
-                更多
-                <div class="i-z-chevron-down font-size-16px" />
-              </button>
-              <div v-if="showMoreMenu" class="more-menu" @click="closeMoreMenu">
-                <button class="more-menu-item" :disabled="isImporting" @click="importPlugin">
-                  <div class="i-z-folder font-size-16px" />
-                  {{ isImporting ? '导入中...' : '导入本地插件' }}
-                </button>
-                <button
-                  class="more-menu-item"
-                  :disabled="isImportingNpm"
-                  @click="showNpmInstallPanel"
-                >
-                  <div class="i-z-package font-size-16px" />
-                  {{ isImportingNpm ? '安装中...' : '从 npm 安装' }}
-                </button>
-                <button
-                  class="more-menu-item"
-                  :disabled="
-                    isUpgradingAll ||
-                    !!upgradingPluginPath ||
-                    !!installingPlugin ||
-                    isCheckingMarketUpdates ||
-                    upgradablePluginsCount === 0
-                  "
-                  @click="handleUpgradeAllPlugins"
-                >
-                  <div class="i-z-refresh font-size-16px" />
-                  {{
-                    isCheckingMarketUpdates
-                      ? '检测更新中...'
-                      : isUpgradingAll
-                        ? `更新中... ${upgradeProgressDone}/${upgradeProgressTotal}`
-                        : upgradablePluginsCount > 0
-                          ? `全部更新 (${upgradablePluginsCount})`
-                          : '暂无可更新'
-                  }}
-                </button>
-                <button
-                  class="more-menu-item"
-                  :disabled="isExportingAll"
-                  @click="handleExportAllPlugins"
-                >
-                  <div class="i-z-upload font-size-16px" />
-                  {{ isExportingAll ? '导出中...' : '导出全部插件' }}
-                </button>
-                <button
-                  class="more-menu-item kill-all-item"
-                  :disabled="isKillingAll || runningPluginsCount === 0"
-                  @click="handleKillAllPlugins"
-                >
-                  <div class="i-z-stop font-size-16px" />
-                  {{ isKillingAll ? '停止中...' : '停止所有插件' }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+    <ZPageShell title="已安装插件" description="管理已安装插件与版本更新">
+      <template #actions>
+        <ZButton size="sm" :disabled="isImporting" @click="importPlugin">
+          <ZIcon name="folder" :size="14" />
+          <span>{{ isImporting ? '导入中...' : '导入插件' }}</span>
+        </ZButton>
 
-        <!-- 插件列表 -->
-        <div class="plugin-list">
-          <div
+        <ZDropdown
+          :items="moreMenuItems"
+          align="end"
+          :side-offset="6"
+          @select="handleMoreMenuSelect"
+          @update:open="showMoreMenu = $event"
+        >
+          <ZButton size="sm" class="btn-more">
+            <span>更多</span>
+            <ZIcon
+              name="chevron-down"
+              :size="14"
+              class="transition-transform duration-150"
+              :class="showMoreMenu && 'rotate-180'"
+            />
+          </ZButton>
+        </ZDropdown>
+      </template>
+
+      <template #toolbar>
+        <ZTabs
+          :model-value="filterStatus"
+          :items="filterTabItems"
+          aria-label="插件筛选"
+          @update:model-value="handleFilterStatusChange"
+        />
+
+        <div class="flex items-center gap-2">
+          <!-- 全部视图发现可更新插件时提供直达入口，无需反复切换核对。 -->
+          <ZButton
+            v-if="filterStatus === 'all' && upgradablePluginsCount > 0"
+            variant="soft"
+            size="sm"
+            class="rounded-full"
+            @click="filterStatus = 'upgradable'"
+          >
+            <span class="size-1.5 rounded-full bg-[var(--z-accent)]"></span>
+            <span class="tabular-nums">{{ upgradablePluginsCount }} 个可更新</span>
+            <ZIcon name="chevron-right" :size="12" />
+          </ZButton>
+
+          <!-- 更新视图直接暴露“全部更新”，避免藏在更多菜单里。 -->
+          <ZButton
+            v-if="filterStatus === 'upgradable' && upgradablePluginsCount > 0"
+            variant="solid"
+            size="sm"
+            :disabled="
+              isUpgradingAll ||
+              !!upgradingPluginPath ||
+              !!installingPlugin ||
+              isCheckingMarketUpdates
+            "
+            @click="handleUpgradeAllPlugins"
+          >
+            <ZIcon
+              name="refresh"
+              :size="13.5"
+              :class="isUpgradingAll && 'animate-spin motion-reduce:animate-none'"
+            />
+            <span>
+              {{
+                isUpgradingAll
+                  ? `更新中 ${upgradeProgressDone}/${upgradeProgressTotal}`
+                  : `全部更新 (${upgradablePluginsCount})`
+              }}
+            </span>
+          </ZButton>
+
+          <!-- 运行中视图直接提供“停止全部”快捷操作。 -->
+          <ZButton
+            v-if="filterStatus === 'running' && runningPluginsCount > 0"
+            variant="warning"
+            size="sm"
+            :disabled="isKillingAll"
+            @click="handleKillAllPlugins"
+          >
+            <ZIcon name="stop" :size="13" />
+            <span>{{ isKillingAll ? '停止中...' : '停止全部' }}</span>
+          </ZButton>
+
+          <ZTooltip content="检查市场更新" side="bottom">
+            <ZButton
+              variant="icon"
+              aria-label="检查市场更新"
+              :disabled="isCheckingMarketUpdates || isUpgradingAll"
+              @click="handleRefreshMarketUpdates"
+            >
+              <ZIcon
+                name="refresh"
+                :size="14"
+                :class="isCheckingMarketUpdates && 'animate-spin motion-reduce:animate-none'"
+              />
+            </ZButton>
+          </ZTooltip>
+        </div>
+      </template>
+
+      <!-- 插件列表 -->
+      <div
+        v-if="isLoading && plugins.length === 0"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载插件..." class="flex-col gap-3" />
+      </div>
+
+      <div v-else class="flex flex-1 flex-col gap-2">
+        <ZSettingGroup v-if="filteredPlugins.length > 0">
+          <ZSettingRow
             v-for="plugin in filteredPlugins"
             :key="plugin.path"
-            class="card plugin-item"
-            :title="plugin.description"
+            clickable
+            chevron
+            class="plugin-item"
+            :class="isPluginDisabled(plugin.path) && 'opacity-75'"
             @click="openPluginDetail(plugin)"
           >
-            <div class="plugin-icon-wrapper">
-              <AdaptiveIcon
-                v-if="plugin.logo"
-                :src="plugin.logo"
-                class="plugin-icon"
-                alt="插件图标"
-                draggable="false"
-              />
-              <div v-else class="plugin-icon-placeholder">🧩</div>
-              <span v-if="plugin.isDevelopment" class="plugin-dev-badge">DEV</span>
-              <span
-                v-if="plugin.hasUpdate"
-                class="plugin-update-dot"
-                :title="`有新版本 v${plugin.latestVersion}`"
-              ></span>
-            </div>
-
-            <div class="plugin-info">
-              <div class="plugin-name">
-                {{ plugin.title || plugin.name }}
-                <span class="plugin-version">v{{ plugin.version }}</span>
-                <span v-if="isPluginDisabled(plugin.path)" class="disabled-badge">已禁用</span>
-                <span v-if="isPluginRunning(plugin.path)" class="running-badge">
-                  <span class="status-dot"></span>
-                  运行中
-                </span>
+            <template #leading>
+              <div class="relative size-10 shrink-0">
+                <ZAdaptiveIcon
+                  v-if="plugin.logo && !isPluginIconFailed(plugin.logo)"
+                  :src="plugin.logo"
+                  class="size-full rounded-[9px] object-contain"
+                  alt="插件图标"
+                  draggable="false"
+                  @error="markPluginIconFailed(plugin.logo)"
+                />
+                <ZIconBox v-else size="lg">
+                  <ZIcon name="plugin" :size="18" />
+                </ZIconBox>
+                <ZTooltip
+                  v-if="plugin.hasUpdate"
+                  :content="`有新版本 v${plugin.latestVersion}`"
+                  side="top"
+                >
+                  <span
+                    class="plugin-update-dot absolute -top-[3px] -left-[3px] z-[1] size-[9px] rounded-full border-[1.5px] border-solid border-[var(--z-surface)] bg-[var(--z-accent)]"
+                  ></span>
+                </ZTooltip>
               </div>
-              <div class="plugin-desc">{{ plugin.description || '暂无描述' }}</div>
-            </div>
+            </template>
 
-            <div class="plugin-meta">
+            <template #title>
+              <div
+                class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
+              >
+                <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
+                <ZBadge v-if="plugin.isDevelopment" tone="warning" size="xs" shape="tag">
+                  DEV
+                </ZBadge>
+                <ZBadge class="plugin-version tabular-nums">v{{ plugin.version }}</ZBadge>
+                <ZBadge
+                  v-if="plugin.hasUpdate && plugin.latestVersion"
+                  tone="accent"
+                  class="tabular-nums"
+                >
+                  → v{{ plugin.latestVersion }}
+                </ZBadge>
+                <ZTooltip v-if="isPluginPinned(plugin.path)" content="已置顶" side="top">
+                  <span class="inline-flex items-center text-[var(--z-accent)]">
+                    <ZIcon name="pin" :size="12" />
+                  </span>
+                </ZTooltip>
+                <ZBadge v-if="isPluginDisabled(plugin.path)" tone="warning">已禁用</ZBadge>
+                <ZBadge v-if="isPluginRunning(plugin.path)" tone="success">
+                  <span
+                    class="status-dot z-status-pulse size-1.5 rounded-full bg-[var(--z-success)]"
+                  ></span>
+                  运行中
+                </ZBadge>
+              </div>
+            </template>
+
+            <template #description>
+              <p class="m-0 truncate text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
+                {{ plugin.description || '暂无描述' }}
+              </p>
+            </template>
+
+            <div class="flex shrink-0 items-center gap-1">
               <PluginUpgradeButton
                 v-if="filterStatus === 'upgradable'"
                 class="upgrade-btn"
@@ -922,81 +1112,93 @@ async function handleInstallFromNpm(data: {
                 "
                 @click.stop="handleUpgradePlugin(plugin)"
               />
-              <button
-                class="icon-btn open-btn"
-                :disabled="isPluginDisabled(plugin.path)"
-                title="打开插件"
-                @click.stop="handleOpenPlugin(plugin)"
+              <ZTooltip
+                :content="isPluginDisabled(plugin.path) ? '插件已禁用' : '打开插件'"
+                side="top"
+                :wrap-trigger="isPluginDisabled(plugin.path)"
               >
-                <div class="i-z-play font-size-14px" />
-              </button>
-              <button
-                v-if="isPluginRunning(plugin.path)"
-                class="icon-btn kill-btn"
-                title="终止运行"
-                :disabled="isKilling"
-                @click.stop="handleKillPlugin(plugin)"
-              >
-                <div class="i-z-stop font-size-14px" />
-              </button>
-              <button
-                class="icon-btn folder-btn"
-                title="打开插件目录"
-                @click.stop="handleOpenFolder(plugin)"
-              >
-                <div class="i-z-folder font-size-14px" />
-              </button>
-              <button
-                class="icon-btn pin-btn"
-                :class="{ 'is-pinned': isPluginPinned(plugin.path) }"
-                :title="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
-                @click.stop="togglePin(plugin)"
-              >
-                <div class="i-z-pin font-size-14px" />
-              </button>
+                <ZButton
+                  variant="icon"
+                  :disabled="isPluginDisabled(plugin.path)"
+                  aria-label="打开插件"
+                  @click.stop="handleOpenPlugin(plugin)"
+                >
+                  <ZIcon name="play" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip v-if="isPluginRunning(plugin.path)" content="终止运行" side="top">
+                <ZButton
+                  variant="warning-icon"
+                  aria-label="终止运行"
+                  :disabled="isKilling"
+                  @click.stop="handleKillPlugin(plugin)"
+                >
+                  <ZIcon name="stop" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="打开插件目录" side="top">
+                <ZButton
+                  variant="icon"
+                  aria-label="打开插件目录"
+                  @click.stop="handleOpenFolder(plugin)"
+                >
+                  <ZIcon name="folder" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip :content="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'" side="top">
+                <ZButton
+                  variant="icon"
+                  :active="isPluginPinned(plugin.path)"
+                  :aria-label="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
+                  @click.stop="togglePin(plugin)"
+                >
+                  <ZIcon name="pin" :size="14" />
+                </ZButton>
+              </ZTooltip>
             </div>
-          </div>
+          </ZSettingRow>
+        </ZSettingGroup>
 
-          <!-- 空状态 -->
-          <div v-if="!isLoading && plugins.length === 0" class="empty-state">
-            <div class="i-z-plugin empty-icon font-size-64px" />
-            <div class="empty-text">暂无插件</div>
-            <div class="empty-hint">点击"导入本地插件"来安装你的第一个插件</div>
-          </div>
+        <!-- 空状态 -->
+        <ZEmpty
+          v-if="!isLoading && plugins.length === 0"
+          :icon="Puzzle"
+          title="暂无插件"
+          description="点击右上角“导入插件”或前往插件市场安装你的第一个插件"
+          framed
+          class="min-h-[300px] flex-1"
+        />
 
-          <!-- 更新栏目为空 -->
-          <div
-            v-else-if="
-              !isLoading &&
-              plugins.length > 0 &&
-              filteredPlugins.length === 0 &&
-              filterStatus === 'upgradable' &&
-              !searchQuery
-            "
-            class="empty-state"
-          >
-            <div class="i-z-plugin empty-icon font-size-64px" />
-            <div class="empty-text">
-              {{ isCheckingMarketUpdates ? '正在检测更新...' : '全部插件均为最新版本' }}
-            </div>
-            <div v-if="!isCheckingMarketUpdates" class="empty-hint">有新版本的插件会出现在这里</div>
-          </div>
+        <!-- 更新栏目为空 -->
+        <ZEmpty
+          v-else-if="
+            !isLoading &&
+            plugins.length > 0 &&
+            filteredPlugins.length === 0 &&
+            filterStatus === 'upgradable' &&
+            !searchQuery
+          "
+          :icon="Puzzle"
+          :title="isCheckingMarketUpdates ? '正在检测更新...' : '全部插件均为最新版本'"
+          :description="isCheckingMarketUpdates ? undefined : '有新版本的插件会出现在这里'"
+          framed
+          class="min-h-[300px] flex-1"
+        />
 
-          <!-- 搜索无结果 -->
-          <div
-            v-else-if="!isLoading && plugins.length > 0 && filteredPlugins.length === 0"
-            class="empty-state"
-          >
-            <div class="i-z-plugin empty-icon font-size-64px" />
-            <div class="empty-text">未找到匹配的插件</div>
-            <div class="empty-hint">尝试使用其他关键词搜索</div>
-          </div>
-        </div>
+        <!-- 搜索无结果 -->
+        <ZEmpty
+          v-else-if="!isLoading && plugins.length > 0 && filteredPlugins.length === 0"
+          :icon="Search"
+          title="未找到匹配的插件"
+          description="尝试使用其他关键词搜索"
+          framed
+          class="min-h-[300px] flex-1"
+        />
       </div>
-    </Transition>
+    </ZPageShell>
 
-    <!-- 插件详情覆盖面板组件 -->
-    <Transition name="slide">
+    <template #detail>
+      <!-- 插件详情覆盖面板组件 -->
       <PluginDetail
         v-if="isDetailVisible && selectedPlugin && !showNpmPanel"
         :plugin="selectedPlugin"
@@ -1013,448 +1215,15 @@ async function handleInstallFromNpm(data: {
         @toggle-pin="togglePin(selectedPlugin)"
         @toggle-disabled="handleTogglePluginDisabled(selectedPlugin, $event)"
       />
-    </Transition>
 
-    <!-- npm 安装面板 -->
-    <Transition name="slide">
+      <!-- npm 安装面板 -->
       <NpmInstallPanel
-        v-if="isDetailVisible && showNpmPanel"
+        v-else-if="isDetailVisible && showNpmPanel"
         ref="npmInstallPanelRef"
         :visible="showNpmPanel"
         @back="closeNpmPanel"
         @install="handleInstallFromNpm"
       />
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>
-
-<style scoped>
-.content-panel {
-  position: relative;
-  /* 使详情面板能够覆盖该区域 */
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  /* 防止滑动时出现滚动条 */
-}
-
-/* 可滚动内容区 */
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
-}
-
-/* 列表滑动动画 */
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.list-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-/* 插件中心样式 */
-.panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.tab-count {
-  font-size: 11px;
-  padding: 2px 6px;
-  background: var(--control-bg);
-  border-radius: 10px;
-  min-width: 18px;
-  text-align: center;
-}
-
-.tab-btn.active .tab-count {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.tab-count.tab-count-update,
-.tab-btn.active .tab-count.tab-count-update {
-  background: var(--danger-color, #ef4444);
-  color: #fff;
-}
-
-.button-group {
-  display: flex;
-  gap: 10px;
-}
-
-.plugin-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.plugin-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.plugin-item:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.plugin-icon,
-.plugin-icon-placeholder {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  flex-shrink: 0;
-}
-
-.plugin-icon {
-  object-fit: cover;
-}
-
-.plugin-icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--active-bg);
-  font-size: 24px;
-}
-
-.plugin-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.plugin-name {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 4px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.plugin-version {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  padding: 2px 6px;
-  background: var(--active-bg);
-  border-radius: 4px;
-}
-
-.dev-badge {
-  display: none;
-}
-
-.plugin-icon-wrapper {
-  position: relative;
-  flex-shrink: 0;
-  margin-right: 12px;
-  width: 40px;
-  height: 40px;
-}
-
-.plugin-dev-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: #389e0d;
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.plugin-update-dot {
-  position: absolute;
-  top: -3px;
-  left: -3px;
-  z-index: 1;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--danger-color, #ef4444);
-  border: 1.5px solid var(--bg-color);
-}
-
-.disabled-badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--warning-color);
-  background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--warning-color) 35%, transparent);
-}
-
-.running-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--success-color);
-  background: var(--success-light-bg);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--success-color);
-}
-
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-color);
-  animation: pulse-dot 2s infinite;
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.5;
-  }
-}
-
-.plugin-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plugin-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* 图标按钮颜色样式 */
-.open-btn {
-  color: var(--primary-color);
-}
-
-.open-btn:hover {
-  background: var(--primary-light-bg);
-}
-
-.kill-btn {
-  color: var(--warning-color);
-}
-
-.kill-btn:hover:not(:disabled) {
-  background: var(--warning-light-bg);
-}
-
-.folder-btn {
-  color: var(--primary-color);
-}
-
-.folder-btn:hover {
-  background: var(--primary-light-bg);
-}
-
-.pin-btn {
-  color: var(--text-secondary);
-}
-
-.pin-btn:hover {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.pin-btn.is-pinned {
-  color: var(--primary-color);
-}
-
-.pin-btn.is-pinned:hover {
-  background: var(--primary-light-bg);
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-}
-
-.empty-icon {
-  margin-bottom: 16px;
-  opacity: 0.3;
-  color: var(--text-secondary);
-}
-
-.empty-text {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-
-.empty-hint {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.empty-feature {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* 更多菜单样式 */
-.more-menu-wrapper {
-  position: relative;
-  z-index: 10000;
-}
-
-.more-menu-wrapper .btn-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.more-menu-wrapper .btn-more svg {
-  flex-shrink: 0;
-}
-
-.more-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  background: #ffffff;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  min-width: 180px;
-  padding: 4px;
-  z-index: 10001;
-}
-
-@media (prefers-color-scheme: dark) {
-  .more-menu {
-    background: #1e1e1e;
-  }
-}
-
-.more-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  border: none;
-  background: transparent;
-  color: var(--text-color);
-  font-size: 14px;
-  text-align: left;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.more-menu-item:hover:not(:disabled) {
-  background: var(--hover-bg);
-}
-
-.more-menu-item:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.more-menu-item svg {
-  flex-shrink: 0;
-}
-
-.more-menu-item.kill-all-item:not(:disabled) {
-  color: var(--warning-color);
-}
-
-.more-menu-item.kill-all-item:hover:not(:disabled) {
-  background: var(--warning-light-bg);
-}
-</style>

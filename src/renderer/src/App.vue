@@ -1,56 +1,63 @@
 <template>
-  <div class="window-blur-layer" aria-hidden="true"></div>
-  <div class="window-tint-layer" aria-hidden="true"></div>
-  <div
-    class="app-container"
-    :class="{
-      'app-container__plugin': currentView === ViewMode.Plugin,
-      'has-search-wallpaper': hasSearchWallpaper
-    }"
-  >
+  <ZTooltipProvider>
+    <div class="window-blur-layer" aria-hidden="true"></div>
+    <div class="window-tint-layer" aria-hidden="true"></div>
     <div
-      v-if="hasSearchWallpaper"
-      class="search-wallpaper-layer"
-      :style="searchWallpaperStyle"
-    ></div>
-    <div class="search-window">
-      <div :class="['search-box-wrapper', { 'with-divider': currentView === ViewMode.Plugin }]">
-        <SearchBox
-          ref="searchBoxRef"
-          v-model:pasted-image="pastedImageData"
-          v-model:pasted-files="pastedFilesData"
-          v-model:pasted-text="pastedTextData"
-          :model-value="searchQuery"
-          :current-view="currentView"
-          @update:model-value="handleSearchQueryChange"
-          @composing="handleComposing"
-          @arrow-keydown="handleArrowKeydown"
-          @close-plugin="handleClosePlugin"
+      class="app-container relative z-[2] flex w-full flex-col overflow-hidden outline-none"
+      :class="{
+        'app-container__plugin rounded-none': currentView === ViewMode.Plugin,
+        'rounded-[8px]': currentView !== ViewMode.Plugin,
+        'has-search-wallpaper': hasSearchWallpaper
+      }"
+    >
+      <div
+        v-if="hasSearchWallpaper"
+        class="search-wallpaper-layer pointer-events-none absolute z-0 bg-cover bg-center bg-no-repeat select-none"
+        :style="searchWallpaperStyle"
+      ></div>
+      <div class="search-window relative z-[1] flex size-full flex-col">
+        <div class="search-box-wrapper shrink-0">
+          <SearchBox
+            ref="searchBoxRef"
+            v-model:pasted-image="pastedImageData"
+            v-model:pasted-files="pastedFilesData"
+            v-model:pasted-text="pastedTextData"
+            :model-value="searchQuery"
+            :current-view="currentView"
+            @update:model-value="handleSearchQueryChange"
+            @composing="handleComposing"
+            @arrow-keydown="handleArrowKeydown"
+            @close-plugin="handleClosePlugin"
+          />
+        </div>
+
+        <!-- 搜索结果组件 -->
+        <SearchResults
+          v-if="currentView === ViewMode.Search"
+          ref="searchResultsRef"
+          :search-query="searchQuery"
+          :pasted-image="pastedImageData"
+          :pasted-files="pastedFilesData"
+          :pasted-text="pastedTextData"
+          @height-changed="updateWindowHeight"
+          @focus-input="handleFocusInput"
+          @restore-match="handleRestoreMatch"
         />
-      </div>
 
-      <!-- 搜索结果组件 -->
-      <SearchResults
-        v-if="currentView === ViewMode.Search"
-        ref="searchResultsRef"
-        :search-query="searchQuery"
-        :pasted-image="pastedImageData"
-        :pasted-files="pastedFilesData"
-        :pasted-text="pastedTextData"
-        @height-changed="updateWindowHeight"
-        @focus-input="handleFocusInput"
-        @restore-match="handleRestoreMatch"
-      />
-
-      <!-- 插件占位区域 -->
-      <div v-if="currentView === ViewMode.Plugin" class="plugin-placeholder">
-        <!-- 插件内容由 BrowserView 渲染，这里只是占位 -->
+        <!-- 插件占位区域 -->
+        <div
+          v-if="currentView === ViewMode.Plugin"
+          class="plugin-placeholder flex-1 bg-transparent select-none [-webkit-app-region:no-drag]"
+        >
+          <!-- 插件内容由 BrowserView 渲染，这里只是占位 -->
+        </div>
       </div>
     </div>
-  </div>
+  </ZTooltipProvider>
 </template>
 
 <script setup lang="ts">
+import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import SearchBox from './components/search/SearchBox.vue'
 import SearchResults from './components/search/SearchResults.vue'
@@ -540,107 +547,12 @@ function handleSubInputFocusout(event: FocusEvent): void {
 }
 
 // 初始化
+/**
+ * 注册主搜索宿主事件，恢复休眠输入并独立加载主页内容。
+ * @returns 宿主就绪后完成的 Promise。
+ */
 onMounted(async () => {
-  // 在首次同步空输入前取回休眠快照，沿用原有的自动清空时间判断。
-  const snapshot = await window.ztools.takeSleepingSearch()
-  if (snapshot) {
-    searchQuery.value = snapshot.searchQuery
-    pastedImageData.value = snapshot.pastedImage
-    pastedTextData.value = snapshot.pastedText
-    pastedFilesData.value = snapshot.pastedFiles
-    windowStore.lastShowTime = snapshot.lastShownAt
-  }
-  syncLaunchContext()
-
-  // 从 store 加载设置和应用数据
-  await Promise.all([
-    windowStore.loadSettings(),
-    commandDataStore.initializeData() // 初始化应用历史记录和固定列表
-  ])
-
-  // 初始调整窗口高度
-  updateWindowHeight()
-
-  console.log('监听聚焦事件')
-
-  /**
-   * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
-   * @param windowInfo 唤出前的活动窗口信息。
-   * @returns 本次搜索布局请求完成后结束的 Promise。
-   */
-  window.ztools.onFocusSearch(async (windowInfo) => {
-    console.log('窗口聚焦事件:', windowInfo)
-    // 更新窗口信息
-    if (windowInfo) {
-      windowStore.updateWindowInfo(windowInfo)
-    }
-
-    if (currentView.value === ViewMode.Plugin) {
-      return
-    }
-
-    // 根据自动清空配置决定是否清空搜索框（会自动记录时间）
-    const shouldClear = windowStore.shouldClearSearch()
-
-    if (shouldClear) {
-      searchQuery.value = ''
-      pastedImageData.value = null // 清除粘贴的图片
-      pastedFilesData.value = null // 清除粘贴的文件
-      pastedTextData.value = null // 清除粘贴的文本
-    }
-
-    searchResultsRef.value?.resetSelection()
-    // 重置所有列表的折叠状态
-    searchResultsRef.value?.resetCollapseState()
-
-    // 聚焦输入框
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-      // 如果没有清空搜索框，选中所有文本，方便用户直接输入覆盖
-      if (!shouldClear && searchQuery.value) {
-        searchBoxRef.value?.selectAll()
-      }
-    })
-
-    // 检查是否需要自动粘贴
-    const timeLimit = windowStore.getAutoPasteTimeLimit()
-    if (timeLimit > 0) {
-      try {
-        const copiedContent = await window.ztools.getLastCopiedContent(timeLimit)
-        // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
-        if ((currentView.value as ViewMode) === ViewMode.Plugin) {
-          return
-        }
-        if (copiedContent) {
-          if (copiedContent.type === 'image') {
-            // 自动粘贴图片
-            pastedImageData.value = copiedContent.data as string
-            console.log('自动粘贴图片')
-          } else if (copiedContent.type === 'text') {
-            // 自动粘贴文本到粘贴文本区域
-            pastedTextData.value = copiedContent.data as string
-            console.log('自动粘贴文本:', copiedContent.data)
-          } else if (copiedContent.type === 'file') {
-            // 自动粘贴文件
-            pastedFilesData.value = copiedContent.data as FileItem[]
-            console.log('自动粘贴文件:', copiedContent.data)
-          }
-        }
-      } catch (error) {
-        console.error('自动粘贴失败:', error)
-      }
-    }
-
-    // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
-    if ((currentView.value as ViewMode) === ViewMode.Plugin) {
-      return
-    }
-
-    // 唤出回执等测量和高度请求完成后，再给 Chromium 留出呈现画面的时间。
-    await updateWindowHeight()
-  })
-
-  // 监听插件按 ESC 返回搜索页面事件
+  // 同步注册插件视图与返回搜索 IPC 监听，避免冷启动异步初始化期间丢弃先到达的插件切换事件。
   console.log('监听返回搜索页面事件')
   window.ztools.onBackToSearch(() => {
     console.log('收到返回搜索页面事件')
@@ -721,14 +633,6 @@ onMounted(async () => {
     })
   })
 
-  // 监听 HTTP API 设置搜索文本事件
-  window.ztools.onSetSearchText((text: string) => {
-    searchQuery.value = text
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
-  })
-
   /**
    * 按主进程启动快照切换宿主模式，前台复用时恢复插件的搜索词。
    * @param state 唤起窗口前确定的启动状态
@@ -742,6 +646,96 @@ onMounted(async () => {
     pastedImageData.value = null
     pastedFilesData.value = null
     pastedTextData.value = null
+  })
+
+  /**
+   * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
+   * @param windowInfo 唤出前的活动窗口信息。
+   * @returns 本次搜索布局请求完成后结束的 Promise。
+   */
+  window.ztools.onFocusSearch(async (windowInfo) => {
+    console.log('窗口聚焦事件:', windowInfo)
+    // 更新窗口信息
+    if (windowInfo) {
+      windowStore.updateWindowInfo(windowInfo)
+    }
+
+    if (currentView.value === ViewMode.Plugin) {
+      return
+    }
+
+    // 若首次主页读取失败，下一次唤出可以重试，同时继续恢复焦点。
+    void commandDataStore
+      .initializeData()
+      .catch((error) => console.error('[Commands] 主页加载失败:', error))
+
+    // 根据自动清空配置决定是否清空搜索框（会自动记录时间）
+    const shouldClear = windowStore.shouldClearSearch()
+
+    if (shouldClear) {
+      searchQuery.value = ''
+      pastedImageData.value = null // 清除粘贴的图片
+      pastedFilesData.value = null // 清除粘贴的文件
+      pastedTextData.value = null // 清除粘贴的文本
+    }
+
+    searchResultsRef.value?.resetSelection()
+    // 重置所有列表的折叠状态
+    searchResultsRef.value?.resetCollapseState()
+
+    // 聚焦输入框
+    nextTick(() => {
+      searchBoxRef.value?.focus()
+      // 如果没有清空搜索框，选中所有文本，方便用户直接输入覆盖
+      if (!shouldClear && searchQuery.value) {
+        searchBoxRef.value?.selectAll()
+      }
+    })
+
+    // 检查是否需要自动粘贴
+    const timeLimit = windowStore.getAutoPasteTimeLimit()
+    if (timeLimit > 0) {
+      try {
+        const copiedContent = await window.ztools.getLastCopiedContent(timeLimit)
+        // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
+        if ((currentView.value as ViewMode) === ViewMode.Plugin) {
+          return
+        }
+        if (copiedContent) {
+          if (copiedContent.type === 'image') {
+            // 自动粘贴图片
+            pastedImageData.value = copiedContent.data as string
+            console.log('自动粘贴图片')
+          } else if (copiedContent.type === 'text') {
+            // 自动粘贴文本到粘贴文本区域
+            pastedTextData.value = copiedContent.data as string
+            console.log('自动粘贴文本:', copiedContent.data)
+          } else if (copiedContent.type === 'file') {
+            // 自动粘贴文件
+            pastedFilesData.value = copiedContent.data as FileItem[]
+            console.log('自动粘贴文件:', copiedContent.data)
+          }
+        }
+      } catch (error) {
+        console.error('自动粘贴失败:', error)
+      }
+    }
+
+    // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
+    if ((currentView.value as ViewMode) === ViewMode.Plugin) {
+      return
+    }
+
+    // 唤出回执等测量和高度请求完成后，再给 Chromium 留出呈现画面的时间。
+    await updateWindowHeight()
+  })
+
+  // 监听 HTTP API 设置搜索文本事件
+  window.ztools.onSetSearchText((text: string) => {
+    searchQuery.value = text
+    nextTick(() => {
+      searchBoxRef.value?.focus()
+    })
   })
 
   // 监听搜索框提示文字更新事件
@@ -975,7 +969,32 @@ onMounted(async () => {
   // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
   window.addEventListener('blur', modifierForwarder.clear)
   window.addEventListener('focusout', handleSubInputFocusout)
+
+  // 焦点和启动监听已注册，先恢复休眠输入与自动清空设置，再允许宿主处理唤出。
+  const [sleepingSearch] = await Promise.allSettled([
+    window.ztools.takeSleepingSearch(),
+    windowStore.loadSettings()
+  ])
+  if (
+    sleepingSearch.status === 'fulfilled' &&
+    sleepingSearch.value &&
+    currentView.value === ViewMode.Search
+  ) {
+    const snapshot = sleepingSearch.value
+    searchQuery.value = snapshot.searchQuery
+    pastedImageData.value = snapshot.pastedImage
+    pastedTextData.value = snapshot.pastedText
+    pastedFilesData.value = snapshot.pastedFiles
+    windowStore.lastShowTime = snapshot.lastShownAt
+  }
+  syncLaunchContext()
+  void updateWindowHeight()
+
+  // 主页目录加载独立于唤出回执，失败时仍可输入或在下次唤出时重试。
   window.ztools.mainSearchReady()
+  void commandDataStore
+    .initializeData()
+    .catch((error) => console.error('[Commands] 主页加载失败:', error))
 })
 
 // 清理
@@ -1029,60 +1048,18 @@ onUnmounted(() => {
   z-index: 1;
   inset: 0;
   display: none;
-  background-color: var(--bg-color);
+  background-color: var(--z-canvas);
 }
 
 .os-linux .window-tint-layer {
   display: block;
 }
 
-.app-container {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  outline: none;
-  overflow: hidden; /* 隐藏所有滚动条 */
-  border-radius: 8px; /* Windows 11 圆角 */
-}
-.app-container__plugin {
-  border-radius: 0;
-}
-.search-window {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  /* overflow: hidden; 隐藏所有滚动条 */
-  /* border-radius: 8px; Windows 11 圆角 */
-}
-
 .search-wallpaper-layer {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-  user-select: none;
-  background-position: center;
-  background-size: cover;
-  background-repeat: no-repeat;
   transform: translateZ(0);
   transition:
     opacity 0.2s ease,
     filter 0.2s ease;
   will-change: opacity, filter;
-}
-
-.search-box-wrapper {
-  flex-shrink: 0;
-}
-
-.plugin-placeholder {
-  flex: 1;
-  /* min-height: 500px; */
-  background: transparent; /* 透明背景，让下方的 BrowserView 和 Mica 材质显示 */
-  -webkit-app-region: no-drag; /* 禁止拖动窗口 */
-  user-select: none; /* 禁止选取文本 */
 }
 </style>

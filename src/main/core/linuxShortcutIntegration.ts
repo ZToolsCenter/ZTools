@@ -216,7 +216,7 @@ export function installGnomeShortcut(accelerator: string): {
 
     return {
       success: true,
-      message: `已把系统快捷键 ${binding} 绑定到 ZTools 的显示/隐藏。若未生效，请在「设置 → 键盘 → 自定义快捷键」中检查是否与其它快捷键冲突。`
+      message: `已将系统快捷键 ${binding} 绑定为显示/隐藏。若未生效，请在「设置 → 键盘 → 自定义快捷键」中检查是否与其他快捷键冲突。`
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)

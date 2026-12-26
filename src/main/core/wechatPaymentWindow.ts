@@ -39,13 +39,14 @@ export function showWeChatPaymentWindow(
       dataImages: true,
       styles: `
         .dialog-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .payment { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; padding-block: 8px; text-align: center; }
-        .amount { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .payment img { width: 176px; height: 176px; border-radius: 8px; image-rendering: pixelated; }
+        .payment { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; padding-block: 8px; text-align: center; }
+        .amount { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+        .qr-frame { display: inline-flex; padding: 8px; border-radius: 10px; background: #ffffff; border: 1px solid var(--border); box-shadow: var(--card-shadow); }
+        .qr-frame img { display: block; width: 176px; height: 176px; border-radius: 4px; image-rendering: pixelated; }
         .status { font-size: 12px; color: var(--text-secondary); }
       `,
       body: `<div class="payment"><p class="amount">¥${amount}</p>
-        <img src="${image}" alt="微信支付二维码">
+        <div class="qr-frame"><img src="${image}" alt="微信支付二维码"></div>
         <p class="status" role="status">请用微信扫码，正在等待支付确认</p></div>`,
       footer:
         '<button type="button" class="btn btn-secondary" data-payment-close autofocus>关闭</button>'

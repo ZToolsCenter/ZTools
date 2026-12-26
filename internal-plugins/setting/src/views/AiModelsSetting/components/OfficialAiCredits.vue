@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import { ZButton, ZSkeleton } from '@ui'
 import { useToast } from '@/components'
 import type { OfficialAiCheckinStatus, OfficialAiCreditAccount } from '@shared/aiProviderShared'
 import { computed, onMounted, ref } from 'vue'
@@ -24,11 +26,9 @@ function formatCreditAmount(value?: string): string {
 
 /**
  * 生成头部积分入口展示的余额文本。
- * @returns 加载状态或固定两位小数的积分余额
+ * @returns 固定保留两位小数的积分余额
  */
-const displayCreditBalance = computed(() =>
-  loadingCredits.value ? '加载中' : formatCreditAmount(credits.value?.balance)
-)
+const displayCreditBalance = computed(() => formatCreditAmount(credits.value?.balance))
 
 /**
  * 生成签到入口的紧凑展示文本。
@@ -122,40 +122,53 @@ async function performCheckin(): Promise<void> {
 </script>
 
 <template>
-  <div class="official-credit-actions">
-    <button
+  <div class="inline-flex items-center gap-2.5">
+    <ZTooltip
       v-if="checkin?.campaign && (checkin.available || checkin.checkedIn)"
-      type="button"
-      class="official-checkin-trigger"
-      :class="{ completed: checkin.status === 'credited' }"
-      :title="checkinTitle"
-      :disabled="checkingIn || checkin.checkedIn"
-      @click="performCheckin"
+      :content="checkinTitle"
+      :wrap-trigger="checkingIn || checkin.checkedIn"
     >
-      {{ checkinButtonText }}
-    </button>
-    <div class="official-credit-summary" aria-label="AI 积分余额">
-      <span>余额</span>
-      <span v-if="loadingCredits" class="official-credit-loading">加载中</span>
-      <button
-        v-else
+      <ZButton
+        variant="soft"
+        size="xs"
         type="button"
-        class="official-credit-trigger"
-        title="使用 Z 币兑换"
-        :aria-label="`AI 积分余额 ${displayCreditBalance}，使用 Z 币兑换`"
-        @click="showExchangeDialog = true"
+        class="rounded-full px-2.5 disabled:opacity-65"
+        :disabled="checkingIn || checkin.checkedIn"
+        @click="performCheckin"
       >
-        {{ displayCreditBalance }}
-      </button>
+        {{ checkinButtonText }}
+      </ZButton>
+    </ZTooltip>
+    <div
+      class="inline-flex items-center gap-1.5 text-[12px] whitespace-nowrap text-[var(--z-fg-secondary)]"
+      aria-label="AI 积分余额"
+    >
+      <span>余额</span>
+      <template v-if="loadingCredits">
+        <span class="sr-only" role="status">正在加载积分余额</span>
+        <ZSkeleton rounded="sm" class="h-4 w-11" />
+      </template>
+      <ZTooltip v-else content="使用 Z 币兑换">
+        <ZButton
+          variant="link"
+          type="button"
+          class="text-[13px] font-bold tabular-nums"
+          :aria-label="`AI 积分余额 ${displayCreditBalance}，使用 Z 币兑换`"
+          @click="showExchangeDialog = true"
+        >
+          {{ displayCreditBalance }}
+        </ZButton>
+      </ZTooltip>
       <span v-if="!loadingCredits">积分</span>
-      <button
+      <ZButton
+        variant="link"
+        size="sm"
         type="button"
-        class="official-recharge-text"
         aria-label="兑换 AI 积分"
         @click="showExchangeDialog = true"
       >
         兑换
-      </button>
+      </ZButton>
     </div>
   </div>
 
@@ -165,81 +178,3 @@ async function performCheckin(): Promise<void> {
     @credited="loadCredits"
   />
 </template>
-
-<style scoped>
-.official-credit-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.official-credit-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.official-checkin-trigger {
-  border: 1px solid color-mix(in srgb, var(--primary-color) 45%, var(--divider-color));
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: color-mix(in srgb, var(--primary-color) 8%, transparent);
-  color: var(--primary-color);
-  cursor: pointer;
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.official-checkin-trigger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-color) 15%, transparent);
-}
-
-.official-checkin-trigger.completed,
-.official-checkin-trigger:disabled {
-  cursor: default;
-  opacity: 0.68;
-}
-
-.official-credit-trigger,
-.official-credit-loading {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--primary-color);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.official-credit-trigger {
-  cursor: pointer;
-}
-
-.official-credit-trigger:hover,
-.official-credit-trigger:focus-visible {
-  outline: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.official-recharge-text {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.official-recharge-text:hover,
-.official-recharge-text:focus-visible {
-  outline: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-</style>

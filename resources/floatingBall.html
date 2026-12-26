@@ -1,13 +1,60 @@
 <!doctype html>
-<html>
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <style>
+      :root {
+        color-scheme: light;
+        --orb-accent: #059669;
+        /* 外环采用通透白边并搭配极细深色轮廓，兼顾浅色与深色壁纸下的边界辨识度 */
+        --orb-ring-bg: rgba(255, 255, 255, 0.84);
+        --orb-ring-hover-bg: rgba(255, 255, 255, 0.96);
+        --orb-disc-bg: #18181b;
+        --orb-disc-rim: rgba(15, 23, 42, 0.14);
+
+        /* 阴影数学约束：80px 画布包裹 48px 球体，四周余量 16px；所有阴影扩散严格 ≤ 12px，确保四边 alpha 为 0 */
+        --orb-shadow:
+          0 0 0 0.5px rgba(15, 23, 42, 0.15), 0 3px 8px -2px rgba(15, 23, 42, 0.24),
+          0 1px 3px 0 rgba(15, 23, 42, 0.12);
+        --orb-shadow-hover:
+          0 0 0 0.5px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.3),
+          0 1px 4px 0 rgba(15, 23, 42, 0.14);
+        --orb-shadow-press:
+          0 0 0 0.5px rgba(15, 23, 42, 0.18), 0 2px 5px -1px rgba(15, 23, 42, 0.22);
+        --orb-shadow-drop:
+          0 0 0 1px color-mix(in srgb, var(--orb-accent) 45%, transparent),
+          0 4px 10px -2px rgba(15, 23, 42, 0.26),
+          0 0 10px -1px color-mix(in srgb, var(--orb-accent) 55%, transparent);
+      }
+
+      html.dark {
+        color-scheme: dark;
+        --orb-accent: #34d399;
+        --orb-ring-bg: rgba(255, 255, 255, 0.56);
+        --orb-ring-hover-bg: rgba(255, 255, 255, 0.76);
+        --orb-disc-bg: #18181b;
+        --orb-disc-rim: rgba(0, 0, 0, 0.28);
+
+        --orb-shadow:
+          0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 3px 9px -2px rgba(0, 0, 0, 0.5),
+          0 1px 3px 0 rgba(0, 0, 0, 0.32);
+        --orb-shadow-hover:
+          0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 4px 10px -2px rgba(0, 0, 0, 0.56),
+          0 1px 4px 0 rgba(0, 0, 0, 0.36);
+        --orb-shadow-press:
+          0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 2px 5px -1px rgba(0, 0, 0, 0.46);
+        --orb-shadow-drop:
+          0 0 0 1px color-mix(in srgb, var(--orb-accent) 55%, transparent),
+          0 4px 10px -2px rgba(0, 0, 0, 0.5),
+          0 0 10px -1px color-mix(in srgb, var(--orb-accent) 60%, transparent);
+      }
+
       * {
         margin: 0;
         padding: 0;
         box-sizing: border-box;
       }
+
       html,
       body {
         width: 100%;
@@ -16,130 +63,157 @@
         background: transparent;
         user-select: none;
         -webkit-user-select: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
 
-      /* 外层容器：承载渐变边框 + 旋转动画 */
+      /* 悬浮球外层容器：48px 球体居中于 80×80 透明画布，3px 半透明白环与 42px 内圆无缝贴合 */
       .floating-ball {
         width: 48px;
         height: 48px;
         border-radius: 50%;
         position: relative;
         cursor: pointer;
-        transition: transform 0.15s ease;
-        /* 渐变边框通过伪元素实现 */
+        touch-action: none;
+        background: var(--orb-ring-bg);
+        box-shadow: var(--orb-shadow);
+        transition:
+          transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 0.15s ease,
+          background-color 0.16s ease-out,
+          box-shadow 0.18s ease-out;
+        will-change: transform;
       }
 
-      /* 渐变彩色边框（AI 风格） */
-      .floating-ball::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        padding: 3px; /* 边框宽度 */
-        background: conic-gradient(
-          from 0deg,
-          #f43f5e,
-          #ec4899,
-          #a855f7,
-          #6366f1,
-          #3b82f6,
-          #06b6d4,
-          #10b981,
-          #eab308,
-          #f97316,
-          #f43f5e
-        );
-        -webkit-mask:
-          linear-gradient(#fff 0 0) content-box,
-          linear-gradient(#fff 0 0);
-        -webkit-mask-composite: xor;
-        mask-composite: exclude;
-        transition: transform 0.15s ease;
-        /* 默认不旋转 */
-        animation: none;
+      /* 悬停态：外环轻度提亮并增强克制的悬浮阴影 */
+      .floating-ball:hover {
+        background: var(--orb-ring-hover-bg);
+        box-shadow: var(--orb-shadow-hover);
       }
 
-      /* hover 时边框旋转 */
-      .floating-ball:hover::before {
-        animation: border-spin 2s linear infinite;
-      }
-
-      @keyframes border-spin {
-        from {
-          transform: rotate(0deg);
-        }
-        to {
-          transform: rotate(360deg);
-        }
-      }
-
-      /* 内圆：半透明灰色背景 */
+      /* 42px 圆形内容区：展示用户头像或默认 ZTools 图标，自带深色底防止边缘透白 */
       .floating-ball-inner {
         position: absolute;
-        inset: 3px; /* 与边框宽度一致 */
+        inset: 3px;
         border-radius: 50%;
-        background: rgba(255, 255, 255, 0.1);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
+        overflow: hidden;
+        background: var(--orb-disc-bg);
         display: flex;
         align-items: center;
         justify-content: center;
       }
 
-      /* 字母 Z */
-      .floating-ball-letter {
-        font-family:
-          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        font-size: 28px;
-        font-weight: 700;
-        line-height: 1;
+      /* 内圆极细压边，避免浅色头像直接融入白色外环 */
+      .floating-ball-inner::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 0.5px var(--orb-disc-rim);
         pointer-events: none;
-        background: conic-gradient(
-          from 0deg,
-          #f43f5e,
-          #ec4899,
-          #a855f7,
-          #6366f1,
-          #3b82f6,
-          #06b6d4,
-          #10b981,
-          #eab308,
-          #f97316,
-          #f43f5e
-        );
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
       }
 
-      /* 按下缩小 */
-      .floating-ball.pressing {
-        transform: scale(0.92);
+      .floating-ball-image {
+        width: 100%;
+        height: 100%;
+        display: block;
+        border-radius: 50%;
+        object-fit: cover;
+        opacity: 0;
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-drag: none;
+        transition: opacity 0.14s ease-out;
       }
 
-      /* 拖拽中 */
-      .floating-ball.dragging {
+      .floating-ball-image.is-loaded {
+        opacity: 1;
+      }
+
+      /* 默认图标轻度放大 2% 以完全覆盖非整数缩放下的抗锯齿边缘 */
+      .floating-ball-image[data-mode='logo'] {
+        transform: scale(1.02);
+      }
+
+      /* 文件拖入指示遮罩：在任意头像上都提供清晰可辨的释放提示 */
+      .floating-ball-drop-overlay {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: color-mix(in srgb, var(--orb-accent) 62%, rgba(15, 23, 42, 0.36));
+        color: #ffffff;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease-out;
+      }
+
+      .floating-ball-drop-overlay svg {
+        width: 18px;
+        height: 18px;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
+      }
+
+      /* 按下态：干脆微缩反馈 */
+      .floating-ball.pressing,
+      .floating-ball.pressing:hover {
+        transform: scale(0.93);
+        transition-duration: 0.09s;
+        box-shadow: var(--orb-shadow-press);
+      }
+
+      /* 拖拽态：微透稳定跟随，关闭过渡以消除拖影 */
+      .floating-ball.dragging,
+      .floating-ball.dragging:hover {
+        cursor: grabbing;
         transform: scale(1);
-        opacity: 0.8;
+        opacity: 0.88;
         transition: none;
-      }
-      .floating-ball.dragging::before {
-        animation: border-spin 2s linear infinite;
+        background: var(--orb-ring-hover-bg);
+        box-shadow: var(--orb-shadow-hover);
       }
 
-      /* 文件拖入悬停效果 */
-      .floating-ball.file-hover::before {
-        animation: border-spin 1s linear infinite;
+      /* 文件拖入态：外环切换为主题强调色并轻度放大，内圆叠加清晰释放提示 */
+      .floating-ball.file-hover,
+      .floating-ball.file-hover:hover {
+        transform: scale(1.04);
+        background: var(--orb-accent);
+        box-shadow: var(--orb-shadow-drop);
       }
-      .floating-ball.file-hover .floating-ball-inner {
-        background: rgba(80, 130, 255, 0.55);
+
+      .floating-ball.file-hover .floating-ball-drop-overlay {
+        opacity: 1;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .floating-ball,
+        .floating-ball-image,
+        .floating-ball-drop-overlay {
+          transition: none;
+        }
       }
     </style>
   </head>
   <body>
     <div class="floating-ball" id="ball">
       <div class="floating-ball-inner">
-        <span class="floating-ball-letter">Z</span>
+        <img class="floating-ball-image" id="ball-image" alt="ZTools" draggable="false" />
+        <div class="floating-ball-drop-overlay" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 5v14" />
+            <path d="M5 12h14" />
+          </svg>
+        </div>
       </div>
     </div>
     <script>
@@ -147,70 +221,193 @@
       const path = require('path')
       const fs = require('fs')
       const ball = document.getElementById('ball')
+      const ballImage = document.getElementById('ball-image')
 
       // ==================== 悬浮球移动（点击 + 拖拽 + 双击） ====================
-      let isMouseDown = false
+      let activePointerId = null
       let isDragging = false
-      let startScreenX = 0
-      let startScreenY = 0
+      let startX = 0
+      let startY = 0
       const DRAG_THRESHOLD = 5
 
       // 双击检测
       let lastClickTime = 0
       const DOUBLE_CLICK_DELAY = 300 // 双击间隔 300ms
 
-      ball.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return
-        isMouseDown = true
-        isDragging = false
-        startScreenX = e.screenX
-        startScreenY = e.screenY
-        ball.classList.add('pressing')
-        ball.classList.remove('dragging')
-      })
+      // 文件拖入嵌套计数，避免指针经过子元素时触发 dragleave 闪烁
+      let fileDragDepth = 0
 
-      document.addEventListener('mousemove', (e) => {
-        if (!isMouseDown) return
-        const dx = e.screenX - startScreenX
-        const dy = e.screenY - startScreenY
-        if (!isDragging && Math.sqrt(dx * dx + dy * dy) >= DRAG_THRESHOLD) {
+      // 头像与默认图标加载状态：使用递增序号隔离异步图片预加载，避免旧请求晚到覆盖新状态
+      let defaultLogoUrl = ''
+      let avatarRequestSeq = 0
+
+      /**
+       * 将悬浮球内圆切换为默认 ZTools 图标，资源不可用时隐藏图像避免裂图图标。
+       * @returns {void} 无返回值。
+       */
+      function showDefaultLogo() {
+        if (!ballImage) return
+        if (!defaultLogoUrl) {
+          ballImage.removeAttribute('src')
+          ballImage.dataset.mode = 'logo'
+          ballImage.classList.remove('is-loaded')
+          return
+        }
+        ballImage.dataset.mode = 'logo'
+        if (ballImage.getAttribute('src') !== defaultLogoUrl) {
+          ballImage.src = defaultLogoUrl
+        }
+        ballImage.classList.add('is-loaded')
+      }
+
+      /**
+       * 根据主进程下发的账号头像与默认图标更新悬浮球显示，远程头像异常时无缝回退为默认图标。
+       * @param {{ avatarUrl?: string, defaultLogoUrl?: string }} payload 头像地址与默认图标资源。
+       * @returns {void} 无返回值。
+       */
+      function updateBallAvatar(payload) {
+        if (!ballImage) return
+        const nextDefaultLogo =
+          typeof payload?.defaultLogoUrl === 'string' ? payload.defaultLogoUrl.trim() : ''
+        if (nextDefaultLogo) {
+          defaultLogoUrl = nextDefaultLogo
+        }
+
+        const nextAvatarUrl = typeof payload?.avatarUrl === 'string' ? payload.avatarUrl.trim() : ''
+        const requestSeq = ++avatarRequestSeq
+
+        // 未登录或账号未配置头像时直接展示默认 ZTools 图标。
+        if (!nextAvatarUrl) {
+          showDefaultLogo()
+          return
+        }
+
+        // 已展示同一有效头像时不重复预加载。
+        if (
+          ballImage.dataset.mode === 'avatar' &&
+          ballImage.getAttribute('src') === nextAvatarUrl &&
+          ballImage.classList.contains('is-loaded')
+        ) {
+          return
+        }
+
+        // 首次加载远端头像期间先以默认图标兜底，避免悬浮球短暂空白。
+        if (!ballImage.classList.contains('is-loaded')) {
+          showDefaultLogo()
+        }
+
+        // 离屏预加载校验通过后再替换显示，彻底避免网络失败时的裂图闪烁。
+        const probe = new Image()
+        probe.onload = () => {
+          if (requestSeq !== avatarRequestSeq) return
+          ballImage.dataset.mode = 'avatar'
+          ballImage.src = nextAvatarUrl
+          ballImage.classList.add('is-loaded')
+        }
+        probe.onerror = () => {
+          if (requestSeq !== avatarRequestSeq) return
+          showDefaultLogo()
+        }
+        probe.src = nextAvatarUrl
+      }
+
+      if (ballImage) {
+        ballImage.addEventListener('error', () => {
+          if (ballImage.dataset.mode === 'avatar' && defaultLogoUrl) {
+            showDefaultLogo()
+            return
+          }
+          ballImage.classList.remove('is-loaded')
+        })
+      }
+
+      /**
+       * 捕获按下的指针，并让主进程在窗口移动前记录抓取位置。
+       * @param {PointerEvent} e 按下事件。
+       * @returns {void} 无返回值。
+       */
+      function startPointer(e) {
+        if (e.button !== 0 || activePointerId !== null) return
+
+        // 保持鼠标移出透明画布后的拖拽事件连续。
+        ball.setPointerCapture(e.pointerId)
+        activePointerId = e.pointerId
+        startX = e.clientX
+        startY = e.clientY
+        ball.classList.add('pressing')
+        ipcRenderer.send('floating-ball-drag-start')
+      }
+
+      /**
+       * 达到拖动阈值后，通知主进程按当前桌面指针位置移动窗口。
+       * @param {PointerEvent} e 移动事件。
+       * @returns {void} 无返回值。
+       */
+      function movePointer(e) {
+        if (e.pointerId !== activePointerId) return
+
+        // 窗口移动前只使用本地坐标区分点击与拖动。
+        if (!isDragging) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_THRESHOLD) return
           isDragging = true
+          lastClickTime = 0
           ball.classList.remove('pressing')
           ball.classList.add('dragging')
-          ipcRenderer.send('floating-ball-drag-start', {
-            mouseScreenX: e.screenX,
-            mouseScreenY: e.screenY
-          })
         }
-        if (isDragging) {
-          ipcRenderer.send('floating-ball-dragging', {
-            screenX: e.screenX,
-            screenY: e.screenY
-          })
-        }
-      })
+        ipcRenderer.send('floating-ball-dragging')
+      }
 
-      document.addEventListener('mouseup', () => {
-        if (!isMouseDown) return
-        isMouseDown = false
-        ball.classList.remove('pressing')
-        ball.classList.remove('dragging')
-        if (isDragging) {
-          isDragging = false
+      /**
+       * 释放捕获并保存拖动结果，正常松开时处理点击。
+       * @param {number | null} pointerId 正在结束的指针，失焦时取当前指针。
+       * @param {boolean} isRelease 是否正常松开指针。
+       * @returns {void} 无返回值。
+       */
+      function finishPointer(pointerId, isRelease) {
+        if (pointerId === null || pointerId !== activePointerId) return
+
+        // 先清理状态，避免释放捕获产生的事件再次完成手势。
+        const wasDragging = isDragging
+        activePointerId = null
+        isDragging = false
+        ball.classList.remove('pressing', 'dragging')
+        if (ball.hasPointerCapture(pointerId)) ball.releasePointerCapture(pointerId)
+
+        if (wasDragging) {
+          if (isRelease) ipcRenderer.send('floating-ball-dragging')
           ipcRenderer.send('floating-ball-drag-end')
-        } else {
-          // 检测双击
-          const now = Date.now()
-          if (now - lastClickTime < DOUBLE_CLICK_DELAY) {
-            // 双击
-            ipcRenderer.send('floating-ball-double-click')
-            lastClickTime = 0 // 重置时间，避免三击被识别为两次双击
-          } else {
-            // 单击
-            ipcRenderer.send('floating-ball-click')
-            lastClickTime = now
-          }
+          return
         }
+        if (!isRelease) return
+
+        // 重置双击时间，避免连点三次时触发两次双击。
+        const now = Date.now()
+        if (now - lastClickTime < DOUBLE_CLICK_DELAY) {
+          ipcRenderer.send('floating-ball-double-click')
+          lastClickTime = 0
+        } else {
+          ipcRenderer.send('floating-ball-click')
+          lastClickTime = now
+        }
+      }
+
+      /**
+       * 清理文件拖入悬停高亮状态。
+       * @returns {void} 无返回值。
+       */
+      function resetFileDropHover() {
+        fileDragDepth = 0
+        ball.classList.remove('file-hover')
+      }
+
+      ball.addEventListener('pointerdown', startPointer)
+      ball.addEventListener('pointermove', movePointer)
+      ball.addEventListener('pointerup', (e) => finishPointer(e.pointerId, true))
+      ball.addEventListener('pointercancel', (e) => finishPointer(e.pointerId, false))
+      ball.addEventListener('lostpointercapture', (e) => finishPointer(e.pointerId, false))
+      window.addEventListener('blur', () => {
+        finishPointer(activePointerId, false)
+        resetFileDropHover()
       })
 
       // 右键菜单
@@ -219,15 +416,54 @@
         ipcRenderer.send('floating-ball-contextmenu')
       })
 
-      // ==================== 接收文字配置 ====================
-      const letterEl = document.querySelector('.floating-ball-letter')
-      ipcRenderer.on('floating-ball-set-letter', (_event, letter) => {
-        if (letterEl) {
-          letterEl.textContent = letter || 'Z'
-        }
+      // ==================== 接收账号头像与默认图标 ====================
+      ipcRenderer.on('floating-ball-set-avatar', (_event, payload) => {
+        updateBallAvatar(payload)
       })
 
+      /**
+       * 将十六进制颜色字符串规范化为 6 位小写十六进制值，支持 3/4/6/8 位格式。
+       * @param {string} hex 十六进制颜色字符串。
+       * @returns {string | null} 解析成功返回标准 6 位十六进制颜色，非法格式返回 null。
+       */
+      function normalizeHexColor(hex) {
+        if (typeof hex !== 'string') return null
+        const trimmed = hex.trim()
+        const shortMatch = /^#([a-f\d])([a-f\d])([a-f\d])([a-f\d])?$/i.exec(trimmed)
+        const expanded = shortMatch
+          ? `#${shortMatch[1]}${shortMatch[1]}${shortMatch[2]}${shortMatch[2]}${shortMatch[3]}${shortMatch[3]}`
+          : trimmed
+        const match = /^#([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})(?:[a-f\d]{2})?$/i.exec(expanded)
+        if (!match) return null
+        return `#${match[1]}${match[2]}${match[3]}`.toLowerCase()
+      }
+
+      /**
+       * 应用当前明暗模式与主题强调色，保证外环对比度与文件拖入高亮跟随应用主题。
+       * @param {Electron.IpcRendererEvent} _event IPC 事件。
+       * @param {{ isDark: boolean, accentColor: string }} data 当前明暗模式与实际主题色。
+       * @returns {void} 无返回值。
+       */
+      function applyTheme(_event, { isDark, accentColor }) {
+        const root = document.documentElement
+        const dark = Boolean(isDark)
+        const fallbackHex = dark ? '#34d399' : '#059669'
+        const resolvedAccent = normalizeHexColor(accentColor) || fallbackHex
+
+        root.classList.toggle('dark', dark)
+        root.style.setProperty('--orb-accent', resolvedAccent)
+      }
+
+      ipcRenderer.on('floating-ball-set-theme', applyTheme)
+
       // ==================== 文件拖放（从 Finder / 资源管理器拖入文件） ====================
+      document.addEventListener('dragenter', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        fileDragDepth += 1
+        ball.classList.add('file-hover')
+      })
+
       document.addEventListener('dragover', (e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -240,13 +476,16 @@
       document.addEventListener('dragleave', (e) => {
         e.preventDefault()
         e.stopPropagation()
-        ball.classList.remove('file-hover')
+        fileDragDepth = Math.max(0, fileDragDepth - 1)
+        if (fileDragDepth === 0) {
+          ball.classList.remove('file-hover')
+        }
       })
 
       document.addEventListener('drop', (e) => {
         e.preventDefault()
         e.stopPropagation()
-        ball.classList.remove('file-hover')
+        resetFileDropHover()
 
         const files = e.dataTransfer && e.dataTransfer.files
         if (!files || files.length === 0) return

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { AdaptiveIcon, useToast } from '@/components'
+import { ZAdaptiveIcon, ZButton, ZCard, ZIcon, ZIconBox } from '@ui'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useToast } from '@/components'
 import CommandEditorLayout from './CommandEditorLayout.vue'
 import CommandTargetSelector from './CommandTargetSelector.vue'
 import type { ShortcutsSettingCommandTargetOptionBase } from '@/views/ShortcutsSetting/ShortcutsSetting'
@@ -55,7 +56,16 @@ const options = ref<PickerOption[]>([])
 // 选择器选项继承 HistoryState 索引签名，指令载荷按 commandId 单独保存。
 const commandMap = new Map<string, PinnedCommand>()
 const selected = ref<PickerOption | null>(null)
+const selectedIconError = ref(false)
 const targetContainerKey = ref<string | null>(props.initialContainerKey || null)
+
+watch(
+  () => selected.value?.icon,
+  () => {
+    // 切换待添加指令时重置图标加载失败状态，避免残留上一项的失败标记。
+    selectedIconError.value = false
+  }
+)
 
 const availableOptions = computed(() =>
   options.value.filter((option) => {
@@ -291,56 +301,94 @@ onMounted(() => {
 
 <template>
   <CommandEditorLayout title="添加面板内容" @back="emit('back')">
-    <div class="form-item">
-      <label class="form-label">放置位置</label>
-      <div class="container-choice">
-        <button
-          type="button"
-          class="btn btn-sm"
-          :class="{ active: !targetContainerKey }"
-          @click="targetContainerKey = null"
-        >
-          顶层
-        </button>
-        <button
-          v-for="folder in folders"
-          :key="folder.value"
-          type="button"
-          class="btn btn-sm"
-          :class="{ active: targetContainerKey === folder.value }"
-          @click="targetContainerKey = folder.value"
-        >
-          {{ folder.label }}
-        </button>
-      </div>
-      <span class="form-hint">面板已有文件夹时可直接选择放入位置，否则将追加到顶层</span>
-    </div>
+    <div class="flex flex-col gap-3">
+      <!-- 放置位置选择区块 -->
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
+        <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">放置位置</span>
+        <div class="flex flex-wrap gap-1.5">
+          <ZButton
+            size="sm"
+            type="button"
+            :active="!targetContainerKey"
+            @click="targetContainerKey = null"
+          >
+            顶层
+          </ZButton>
+          <ZButton
+            v-for="folder in folders"
+            :key="folder.value"
+            size="sm"
+            type="button"
+            :active="targetContainerKey === folder.value"
+            @click="targetContainerKey = folder.value"
+          >
+            {{ folder.label }}
+          </ZButton>
+        </div>
+        <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+          面板已有文件夹时可直接选择放入位置，否则将追加到顶层
+        </p>
+      </ZCard>
 
-    <div class="form-item">
-      <label class="form-label">待添加指令</label>
-      <div v-if="selected" class="picked-command">
-        <div class="picked-icon">
-          <AdaptiveIcon
-            v-if="selected.icon"
+      <!-- 待添加指令摘要区块 -->
+      <ZCard padding="md" :hoverable="false" class="flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">待添加指令</span>
+          <ZIcon
+            v-if="selected"
+            name="check-circle"
+            :size="14"
+            class="shrink-0 text-[var(--z-success)]"
+          />
+        </div>
+
+        <div
+          v-if="selected"
+          class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
+        >
+          <ZAdaptiveIcon
+            v-if="selected.icon && !selectedIconError"
             :src="selected.icon"
-            class="picked-icon-image"
+            class="size-8 shrink-0 rounded-[8px] object-contain"
             alt="指令图标"
             draggable="false"
+            @error="selectedIconError = true"
           />
-          <div v-else class="picked-icon-image picked-icon-placeholder">
-            <div class="i-z-command font-size-14px" />
+          <ZIconBox v-else size="sm" tone="accent">
+            <ZIcon name="command" :size="15" />
+          </ZIconBox>
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
+              {{ selected.cmdName }}
+            </div>
+            <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+              {{ selected.label }}
+            </div>
           </div>
         </div>
-        <div class="picked-texts">
-          <div class="picked-name">{{ selected.cmdName }}</div>
-          <div class="picked-label">{{ selected.label }}</div>
+
+        <div
+          v-else
+          class="flex items-center gap-2.5 rounded-[8px] border border-dashed border-[var(--z-control-border)] bg-[color-mix(in_srgb,var(--z-control)_55%,transparent)] px-2.5 py-2.5"
+        >
+          <ZIconBox size="sm" tone="subtle">
+            <ZIcon name="command" :size="14" />
+          </ZIconBox>
+          <div class="min-w-0 flex-1">
+            <div class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+              {{ loading ? '正在加载可用指令…' : '未选择待添加指令' }}
+            </div>
+            <div class="mt-0.5 text-[11.5px] text-[var(--z-fg-muted)]">
+              从右侧列表中选择一个指令后点击确定
+            </div>
+          </div>
         </div>
-      </div>
-      <span v-else class="form-hint">
-        {{ loading ? '正在加载可用指令…' : '从右侧列表中选择一个指令后点击确定' }}
-      </span>
+
+        <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+          {{ containerLabel }}
+        </p>
+      </ZCard>
     </div>
-    <span class="form-hint container-hint">{{ containerLabel }}</span>
 
     <template #target>
       <CommandTargetSelector
@@ -352,86 +400,10 @@ onMounted(() => {
     </template>
 
     <template #footer>
-      <button class="btn" @click="emit('back')">取消</button>
-      <button class="btn btn-primary" :disabled="!selected || saving" @click="confirmAdd">
+      <ZButton type="button" @click="emit('back')">取消</ZButton>
+      <ZButton variant="solid" type="button" :disabled="!selected || saving" @click="confirmAdd">
         {{ saving ? '添加中…' : '确定' }}
-      </button>
+      </ZButton>
     </template>
   </CommandEditorLayout>
 </template>
-
-<style lang="less" scoped>
-.container-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.container-choice .btn.active {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-
-.picked-command {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  background: var(--bg-color);
-}
-
-.picked-icon {
-  flex-shrink: 0;
-}
-
-.picked-icon-image {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-}
-
-.picked-icon-image[src] {
-  object-fit: contain;
-}
-
-.picked-icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--active-bg);
-  color: var(--text-secondary);
-}
-
-.picked-texts {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.picked-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.picked-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.container-hint {
-  display: block;
-  margin-top: 4px;
-}
-</style>

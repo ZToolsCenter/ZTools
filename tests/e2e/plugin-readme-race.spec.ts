@@ -99,12 +99,12 @@ test('同一详情组件切换插件时，迟到的旧 README 不会覆盖新插
     await settings.locator('.category-card').filter({ hasText: '工具' }).click()
     const category = settings.locator('.category-panel-container')
     const detail = settings.locator('.plugin-market > .detail-panel')
-    await expect(category).not.toHaveClass(/market-page-enter-active/)
+    await expect(category).not.toHaveClass(/z-nav-next-enter-active/)
 
     // 插件乙立即返回 README。放慢真实 CSS 过渡，使入场中途返回的断言不依赖机器帧率。
     const slowEnter = await settings.addStyleTag({
       content:
-        '.plugin-market :is(.market-page-enter-active, .market-list-leave-active) { transition-duration: 2s }'
+        '.plugin-market :is(.z-nav-next-enter-active, .z-nav-prev-leave-active) { transition-duration: 2s }'
     })
     await category.locator('.plugin-card').filter({ hasText: '竞态插件乙' }).click()
     await expect(detail.locator('.detail-title')).toContainText('竞态插件乙')

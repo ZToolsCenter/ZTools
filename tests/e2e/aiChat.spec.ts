@@ -342,7 +342,7 @@ async function startMockAiServer(): Promise<MockAiServer> {
 async function createTestPlugin(pluginRoot: string): Promise<string> {
   await fs.mkdir(pluginRoot, { recursive: true })
   await fs.copyFile(
-    path.join(projectRoot, 'resources/icons/icon.png'),
+    path.join(projectRoot, 'resources/icons/icon-ztools.png'),
     path.join(pluginRoot, 'logo.png')
   )
   await fs.writeFile(
@@ -434,7 +434,7 @@ window.startAiCase = (prompt) => {
 async function createIdleTestPlugin(pluginRoot: string): Promise<string> {
   await fs.mkdir(pluginRoot, { recursive: true })
   await fs.copyFile(
-    path.join(projectRoot, 'resources/icons/icon.png'),
+    path.join(projectRoot, 'resources/icons/icon-ztools.png'),
     path.join(pluginRoot, 'logo.png')
   )
   await fs.writeFile(
@@ -636,7 +636,7 @@ test('第三方插件通过宿主 aiChat 流式调用且自行管理工具循环
     await expect.poll(() => readSettingsText(electronApp!)).toContain('AI Chat E2E Provider')
     await executeInSettings(
       electronApp,
-      `document.querySelector('.provider-item .icon-btn[title="编辑供应商"]')?.click(); true`
+      `document.querySelector('.provider-item .icon-btn[aria-label="编辑供应商"]')?.click(); true`
     )
     await expect
       .poll(() =>
@@ -660,34 +660,110 @@ test('第三方插件通过宿主 aiChat 流式调用且自行管理工具循环
         parentOverflowY: 'auto'
       })
 
-    const defaultReasoningControl = await executeInSettings(
+    const defaultReasoningText = await executeInSettings(
       electronApp,
       `(() => {
         const labels = [...document.querySelectorAll('.reasoning-settings-grid label')]
         const label = labels.find((item) => item.querySelector('span')?.textContent?.trim() === '默认强度')
-        const select = label?.querySelector('select')
-        if (!select) throw new Error('未找到默认推理强度选择器')
-        return {
-          value: select.value,
-          options: [...select.options].map((option) => ({ value: option.value, label: option.textContent?.trim() }))
-        }
+        const combobox = label?.querySelector('[role="combobox"]')
+        if (!(combobox instanceof HTMLButtonElement)) throw new Error('未找到默认推理强度选择器')
+        combobox.click()
+        return combobox.textContent?.trim() || ''
       })()`
     )
-    expect(defaultReasoningControl).toEqual({
-      value: 'high',
-      options: [{ value: 'high', label: '高' }]
+    expect(defaultReasoningText).toBe('高')
+    await expect
+      .poll(
+        () =>
+          electronApp!.evaluate(async ({ BrowserWindow }) => {
+            const menuWin = BrowserWindow.getAllWindows().find(
+              (win) =>
+                !win.isDestroyed() &&
+                win.isVisible() &&
+                win.webContents.getURL().includes('floating-overlay.html')
+            )
+            if (!menuWin) return null
+            return menuWin.webContents.executeJavaScript(`(() => {
+              const menu = document.querySelector('.glass-context-menu')
+              if (!menu || menu.classList.contains('is-preparing')) return null
+              return [...menu.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim() || '')
+            })()`)
+          }),
+        { timeout: 5_000 }
+      )
+      .toEqual(['高'])
+    // 点击当前选项收起跨窗下拉菜单，再打开推理能力下拉框切回「供应商默认」。
+    await electronApp.evaluate(async ({ BrowserWindow }) => {
+      const menuWin = BrowserWindow.getAllWindows().find(
+        (win) =>
+          !win.isDestroyed() &&
+          win.isVisible() &&
+          win.webContents.getURL().includes('floating-overlay.html')
+      )
+      await menuWin?.webContents.executeJavaScript(
+        `document.querySelector('[role="option"]')?.click()`
+      )
     })
+    await expect
+      .poll(
+        () =>
+          electronApp!.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (win) =>
+                !win.isDestroyed() &&
+                win.isVisible() &&
+                win.webContents.getURL().includes('floating-overlay.html')
+            )
+          ),
+        { timeout: 5_000 }
+      )
+      .toBe(false)
 
     await executeInSettings(
       electronApp,
       `(() => {
-        const select = document.querySelector('.model-capability-grid select')
-        if (!select) throw new Error('未找到推理能力选择器')
-        select.value = 'provider-default'
-        select.dispatchEvent(new Event('change', { bubbles: true }))
-        document.querySelector('.editor-footer .btn-solid')?.click()
+        const combobox = document.querySelector('.model-capability-grid [role="combobox"]')
+        if (!(combobox instanceof HTMLButtonElement)) throw new Error('未找到推理能力选择器')
+        combobox.click()
         return true
       })()`
+    )
+    await expect
+      .poll(
+        () =>
+          electronApp!.evaluate(async ({ BrowserWindow }) => {
+            const menuWin = BrowserWindow.getAllWindows().find(
+              (win) =>
+                !win.isDestroyed() &&
+                win.isVisible() &&
+                win.webContents.getURL().includes('floating-overlay.html')
+            )
+            if (!menuWin) return false
+            return menuWin.webContents.executeJavaScript(`(() => {
+              const menu = document.querySelector('.glass-context-menu')
+              if (!menu || menu.classList.contains('is-preparing')) return false
+              const option = [...menu.querySelectorAll('[role="option"]')].find(
+                (node) => node.textContent?.trim() === '供应商默认'
+              )
+              if (!option) return false
+              option.click()
+              return true
+            })()`)
+          }),
+        { timeout: 5_000 }
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        executeInSettings(
+          electronApp!,
+          `document.querySelector('.model-capability-grid [role="combobox"]')?.textContent?.trim() || ''`
+        )
+      )
+      .toBe('供应商默认')
+    await executeInSettings(
+      electronApp,
+      `document.querySelector('.editor-footer .btn-solid')?.click(); true`
     )
     await expect.poll(() => readSettingsText(electronApp!)).toContain('供应商已更新')
     const savedProvider = (await executeInSettings(
@@ -697,16 +773,16 @@ test('第三方插件通过宿主 aiChat 流式调用且自行管理工具循环
     expect(savedProvider.data?.providers?.[0]?.selectedModels?.[0]).not.toHaveProperty('reasoning')
     await executeInSettings(
       electronApp,
-      `document.querySelector('.provider-item .icon-btn[title="编辑供应商"]')?.click(); true`
+      `document.querySelector('.provider-item .icon-btn[aria-label="编辑供应商"]')?.click(); true`
     )
     await expect
       .poll(() =>
         executeInSettings(
           electronApp!,
-          `document.querySelector('.model-capability-grid select')?.value || ''`
+          `document.querySelector('.model-capability-grid [role="combobox"]')?.textContent?.trim() || ''`
         )
       )
-      .toBe('provider-default')
+      .toBe('供应商默认')
     const restoredReasoning = await executeInSettings(
       electronApp,
       `(async () => {

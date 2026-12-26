@@ -1,9 +1,9 @@
 <template>
   <div
     ref="scrollContainerRef"
-    class="scrollable-content"
+    class="scrollable-content max-h-[541px] overflow-x-hidden overflow-y-auto rounded-none px-0 pt-0 select-none"
+    :class="navigationGrid.length > 0 ? 'pb-0.5' : 'pb-0'"
     @click="handleContainerClick"
-    @scroll="scrollPosition = ($event.target as HTMLElement).scrollTop"
   >
     <!-- 聚合模式 -->
     <AggregateView
@@ -43,14 +43,14 @@
     />
 
     <!-- 列表模式 -->
-    <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results">
+    <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
         :apps="allListModeResults"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
-        :scroll-top="scrollPosition"
+        :scroll-element="scrollContainerRef"
         @select="handleSelectApp"
-        @contextmenu="(app) => handleAppContextMenu(app, 'search')"
+        @contextmenu="(app, event) => handleAppContextMenu(app, 'search', event)"
       />
     </div>
   </div>
@@ -60,6 +60,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { normalizeConfigList } from '@shared/pluginSettings'
+import type { GlassContextMenuBridge, GlassContextMenuItem, ScreenPoint } from '@shared/contextMenu'
 import {
   useMainPushResults,
   type MainPushGroup,
@@ -134,8 +135,10 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 
 // 内部状态
 const scrollContainerRef = ref<HTMLElement>()
-const scrollPosition = ref(0)
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
+let contextMenuRequestId = 0
+const showGlassContextMenu = (window.ztools as Partial<GlassContextMenuBridge> | undefined)
+  ?.showGlassContextMenu
 
 // 展示设置插件详情页面对应小项的 payload
 type PluginPayload = { pluginName: string; path?: string }
@@ -315,6 +318,8 @@ watch(
 watch(
   () => commandDataStore.result.requestId,
   () => {
+    // 结果集变更时作废尚未返回的右键菜单请求，避免菜单命中过期项。
+    contextMenuRequestId++
     resetSelection()
     // 重置所有折叠状态
     isRecentExpanded.value = false
@@ -341,41 +346,24 @@ watch(
 )
 
 /**
- * 滚动到键盘选中项，虚拟列表使用行高定位未挂载的项目。
- * @returns 无返回值
+ * 滚动聚合/网格模式的键盘选中项至可视区域；列表模式交由 VerticalList 内部 post 监听统一处理。
+ *
+ * @returns 无返回值。
  */
 function scrollToSelectedItem(): void {
+  // 列表模式由 VerticalList 的 post 阶段 selectedIndex 监听触发 scrollToIndex，避免重复滚动。
+  if (searchMode.value === 'list') {
+    return
+  }
+
   const container = scrollContainerRef.value
   if (!container) {
     return
   }
-  if (searchMode.value === 'list') {
-    // 虚拟列表中目标可能尚未挂载，使用固定行高定位后再由页面渲染它。
-    const top = listModeSelectedIndex.value * 54
-    if (top < container.scrollTop) container.scrollTop = top
-    else if (top + 54 > container.scrollTop + container.clientHeight)
-      container.scrollTop = top + 54 - container.clientHeight
-    scrollPosition.value = container.scrollTop
-    return
-  }
 
   nextTick(() => {
-    let selectedElement: HTMLElement | null = null
-
-    // 列表模式：查找 .list-item.selected
-    if (searchMode.value === 'list') {
-      const listItems = container.querySelectorAll('.list-item.selected')
-      if (listItems && listItems.length > 0) {
-        selectedElement = listItems[0] as HTMLElement
-      }
-    } else {
-      // 聚合模式：查找 .app-item.selected
-      const appItems = container.querySelectorAll('.app-item.selected')
-      if (appItems && appItems.length > 0) {
-        selectedElement = appItems[0] as HTMLElement
-      }
-    }
-
+    // 聚合模式：查找 .app-item.selected
+    const selectedElement = container.querySelector<HTMLElement>('.app-item.selected')
     if (!selectedElement) {
       return
     }
@@ -407,8 +395,9 @@ function scrollToSelectedItem(): void {
   })
 }
 
-// 监听选中项变化，自动滚动
+// 监听选中项变化，仅在聚合/网格模式下自动滚动（列表模式由 VerticalList 内部监听负责）
 watch([selectedRow, selectedCol], () => {
+  if (searchMode.value === 'list') return
   scrollToSelectedItem()
 })
 
@@ -438,13 +427,82 @@ watch(
 )
 
 /**
- * 根据结果来源构建应用右键菜单。
- * @param app 触发菜单的指令
- * @param source 结果所在区域
- * @returns 菜单展示完成后结束的 Promise
+ * 在原始菜单树中按 ID 查找被选中的条目。
+ *
+ * @param items 当前层级的菜单项列表。
+ * @param id 菜单窗口返回的条目 ID。
+ * @returns 匹配的原始菜单项；未找到时返回 undefined。
  */
-async function handleAppContextMenu(app: any, source: ContextMenuSource = 'search'): Promise<void> {
-  const menuItems: any[] = []
+function findContextMenuItem(
+  items: GlassContextMenuItem[],
+  id: string
+): GlassContextMenuItem | undefined {
+  // 深度优先遍历根菜单与子菜单以匹配命令 ID。
+  for (const item of items) {
+    if (item.id === id) return item
+    const nested = item.submenu && findContextMenuItem(item.submenu, id)
+    if (nested) return nested
+  }
+  return undefined
+}
+
+/**
+ * 通过独立 Glass 窗口展示右键菜单，并丢弃已被新请求覆盖的过期结果。
+ *
+ * @param items 已构建好的右键菜单项列表。
+ * @param requestId 当前构建请求序号。
+ * @param screenPoint 右键点击时的屏幕坐标。
+ * @returns 菜单关闭并完成动作分发后结束的 Promise。
+ */
+async function openContextMenu(
+  items: GlassContextMenuItem[],
+  requestId: number,
+  screenPoint?: ScreenPoint
+): Promise<void> {
+  // 仅在 Electron 原生玻璃菜单桥接可用、请求未过期且存在菜单项时弹出。
+  if (!showGlassContextMenu || requestId !== contextMenuRequestId || items.length === 0) return
+
+  try {
+    const id = await showGlassContextMenu(items, screenPoint)
+    // 等待期间右键目标可能变化，仅允许当前请求执行原始命令。
+    if (id !== null && requestId === contextMenuRequestId) {
+      const item = findContextMenuItem(items, id)
+      if (item) handleContextMenuSelect(item)
+    }
+  } catch (error) {
+    console.error('[SearchResults] 打开右键菜单失败:', error)
+  }
+}
+
+/**
+ * 响应右键菜单选中项并交由统一命令处理器执行。
+ *
+ * @param item 被选中的菜单项。
+ * @returns 无返回值。
+ */
+function handleContextMenuSelect(item: GlassContextMenuItem): void {
+  // 无命令 ID 的占位项不执行动作。
+  if (!item.id) return
+  void handleContextMenuCommand(item.id)
+}
+
+/**
+ * 根据结果来源与点击坐标构建并展示应用右键菜单。
+ *
+ * @param app 触发菜单的指令。
+ * @param source 结果所在区域。
+ * @param event 触发右键菜单的鼠标事件。
+ * @returns 菜单展示完成后结束的 Promise。
+ */
+async function handleAppContextMenu(
+  app: any,
+  source: ContextMenuSource = 'search',
+  event?: MouseEvent
+): Promise<void> {
+  // 先记录屏幕坐标与请求序号，防止异步读取插件配置期间坐标丢失或竞态错位。
+  const requestId = ++contextMenuRequestId
+  const screenPoint = event ? { x: event.screenX, y: event.screenY } : undefined
+  const menuItems: GlassContextMenuItem[] = []
 
   // 只在历史记录中显示"从使用记录删除"
   if (source === 'history') {
@@ -460,7 +518,9 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
         featureCode: app.featureCode,
         name: historyMatchName
       })}`,
-      label: '从使用记录删除'
+      label: '从使用记录删除',
+      icon: 'trash',
+      danger: true
     })
   }
 
@@ -471,7 +531,8 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
   if (isLocalApp) {
     menuItems.push({
       id: `reveal-in-finder:${JSON.stringify({ path: app.path })}`,
-      label: '打开文件位置'
+      label: '打开文件位置',
+      icon: 'folder'
     })
   }
 
@@ -479,7 +540,8 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
   if (isLocalApp && window.ztools.getPlatform() === 'win32') {
     menuItems.push({
       id: `launch-as-admin:${JSON.stringify({ path: app.path, name: app.name })}`,
-      label: '以管理员身份运行'
+      label: '以管理员身份运行',
+      icon: 'shield'
     })
   }
 
@@ -495,7 +557,8 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
           pluginName: app.pluginName,
           type: app.type
         })}`,
-        label: '取消置顶'
+        label: '取消置顶',
+        icon: 'pin-off'
       })
       menuItems.push({
         id: `move-recommendation-to-front:${JSON.stringify({
@@ -506,6 +569,7 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
           type: app.type
         })}`,
         label: '排到最前',
+        icon: 'arrow-up',
         enabled: recommendationIndex > 0
       })
     } else {
@@ -517,12 +581,13 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
           pluginName: app.pluginName,
           type: app.type
         })}`,
-        label: '置顶'
+        label: '置顶',
+        icon: 'pin'
       })
     }
 
     // 匹配推荐使用专属菜单，不追加超级面板、插件设置和快捷键等通用操作。
-    await window.ztools.showContextMenu(menuItems)
+    await openContextMenu(menuItems, requestId, screenPoint)
     return
   } else {
     // 其他区域继续使用原有的主搜索框固定逻辑。
@@ -539,7 +604,9 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
           featureCode: app.featureCode,
           name: fixedMatchName
         })}`,
-        label: '从搜索框取消固定'
+        label: '从搜索框取消固定',
+        icon: 'pin-off',
+        separatorBefore: menuItems.length > 0
       })
     } else {
       menuItems.push({
@@ -561,7 +628,9 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
           originalName: app.originalName,
           persistedName: app.persistedName
         })}`,
-        label: '固定到搜索框'
+        label: '固定到搜索框',
+        icon: 'pin',
+        separatorBefore: menuItems.length > 0
       })
     }
   }
@@ -570,7 +639,8 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
   if (isPinnedToSuperPanel(app)) {
     menuItems.push({
       id: `unpin-super-panel:${JSON.stringify({ path: app.path, featureCode: app.featureCode })}`,
-      label: '从超级面板取消固定'
+      label: '从超级面板取消固定',
+      icon: 'pin-off'
     })
   } else {
     menuItems.push({
@@ -584,7 +654,8 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
         pluginExplain: app.pluginExplain,
         cmdType: app.cmdType
       })}`,
-      label: '固定到超级面板'
+      label: '固定到超级面板',
+      icon: 'layers'
     })
   }
 
@@ -608,13 +679,15 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
 
     menuItems.push({
       label: '插件设置',
+      icon: 'settings',
+      separatorBefore: true,
       submenu: [
         ...(mainPushState.supported
           ? [
               {
                 id: `toggle-main-push:${JSON.stringify(pluginPayload)}`,
                 label: '搜索栏推送',
-                type: 'checkbox',
+                type: 'checkbox' as const,
                 checked: mainPushState.enabled
               }
             ]
@@ -622,13 +695,13 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
         {
           id: `toggle-auto-kill:${JSON.stringify(pluginPayload)}`,
           label: '退出到后台立即结束运行',
-          type: 'checkbox',
+          type: 'checkbox' as const,
           checked: isAutoKill
         },
         {
           id: `toggle-auto-detach:${JSON.stringify(pluginPayload)}`,
           label: '自动分离为独立窗口',
-          type: 'checkbox',
+          type: 'checkbox' as const,
           checked: isAutoDetach
         }
       ]
@@ -636,22 +709,26 @@ async function handleAppContextMenu(app: any, source: ContextMenuSource = 'searc
 
     menuItems.push({
       id: `view-plugin-detail:${JSON.stringify(pluginPayload)}`,
-      label: '查看插件详情'
+      label: '查看插件详情',
+      icon: 'info'
     })
   }
 
   // 添加更多菜单
   menuItems.push({
     label: '更多',
+    icon: 'more',
+    separatorBefore: true,
     submenu: [
       {
         id: `add-global-shortcut:${JSON.stringify({ name: app.name, pluginTitle: app.pluginTitle || app.pluginName })}`,
-        label: '设置全局快捷键'
+        label: '设置全局快捷键',
+        icon: 'keyboard'
       }
     ]
   })
 
-  await window.ztools.showContextMenu(menuItems)
+  await openContextMenu(menuItems, requestId, screenPoint)
 }
 
 // 选择应用
@@ -1015,6 +1092,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  contextMenuRequestId++
   cleanupContextMenuListener?.()
   cleanupContextMenuListener = null
 })
@@ -1027,19 +1105,3 @@ defineExpose({
   resetCollapseState
 })
 </script>
-
-<style scoped>
-.scrollable-content {
-  max-height: 541px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  user-select: none;
-  padding: 0 0 2px 0;
-  border-radius: 0;
-}
-
-.list-mode-results {
-  display: flex;
-  flex-direction: column;
-}
-</style>

@@ -1,9 +1,16 @@
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, nativeTheme, session } from 'electron'
 import path from 'path'
 import { createWriteStream, promises as fs } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import ffmpegDownloadHtml from '../../../resources/ffmpeg.html?asset'
+import {
+  normalizePrimaryColor,
+  resolveContrastForeground,
+  resolvePrimaryColorHex,
+  type PrimaryColorName
+} from '../../shared/theme'
+import databaseAPI from '../api/shared/database'
 import { getExtendsPath } from './appData/appDataPaths'
 import { getFFmpegPackage, unpackFFmpegPackage } from './ffmpegPackage'
 import type { FFmpegWorkerInput } from './ffmpegWorker'
@@ -11,6 +18,18 @@ import createFFmpegWorker from './ffmpegWorker?nodeWorker'
 
 const DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 const UNPACK_TIMEOUT_MS = 5 * 60_000
+const ERROR_RETRY_WINDOW_MS = 3000
+
+interface FFmpegThemePayload {
+  isDark: boolean
+  accent: string
+  foreground: '#111827' | '#ffffff'
+}
+
+interface GeneralThemeSettings {
+  primaryColor?: unknown
+  customColor?: unknown
+}
 
 /**
  * 将 Windows 的校验和 XZ 解码交给一次性线程，退出后再允许发布或清理文件。
@@ -79,54 +98,54 @@ class FFmpegManager {
   }
 
   /**
-   * 从 npmmirror 下载、校验并安装当前平台的 FFmpeg。
+   * 从 npmmirror 下载、校验并安装当前平台的 FFmpeg，失败后支持在错误展示窗口内原地重试。
    * @returns 已可执行的 FFmpeg 路径。
    * @throws 用户取消、下载失败或安装验证失败时抛出错误。
    */
   private async downloadAndInstall(): Promise<string> {
     let stagingDir: string | undefined
-    let confirmed = false
     try {
       this.showDownloadWindow()
       await this.waitForUserConfirmation()
-      confirmed = true
 
-      const archive = getFFmpegPackage()
-      const ffmpegPath = this.resolveFFmpegPath()
-      const extendsPath = path.dirname(ffmpegPath)
-      await fs.mkdir(extendsPath, { recursive: true })
-      // 在目标目录所在文件系统中暂存，完成校验后一次性发布。
-      stagingDir = await fs.mkdtemp(path.join(extendsPath, '.ffmpeg-'))
-      const downloadPath = path.join(stagingDir, 'download')
-      this.updateProgressText('正在从 npmmirror 下载 FFmpeg…')
-      await this.streamDownload(archive.url, downloadPath)
+      while (true) {
+        try {
+          const archive = getFFmpegPackage()
+          const ffmpegPath = this.resolveFFmpegPath()
+          const extendsPath = path.dirname(ffmpegPath)
+          await fs.mkdir(extendsPath, { recursive: true })
+          // 在目标目录所在文件系统中暂存，完成校验后一次性发布。
+          stagingDir = await fs.mkdtemp(path.join(extendsPath, '.ffmpeg-'))
+          const downloadPath = path.join(stagingDir, 'download')
+          this.updateProgressText('正在从 npmmirror 下载 FFmpeg…')
+          await this.streamDownload(archive.url, downloadPath)
 
-      this.updateProgressText('正在校验并解包 FFmpeg…')
-      // Windows 的 WASM 解码会占用 CPU，macOS 沿用异步 gzip 流。
-      const executable = archive.entry
-        ? await unpackInWorker({ archive, archivePath: downloadPath, stagingDir })
-        : await unpackFFmpegPackage(archive, downloadPath, stagingDir)
+          this.updateProgressText('正在校验并解包 FFmpeg…')
+          // Windows 的 WASM 解码会占用 CPU，macOS 沿用异步 gzip 流。
+          const executable = archive.entry
+            ? await unpackInWorker({ archive, archivePath: downloadPath, stagingDir })
+            : await unpackFFmpegPackage(archive, downloadPath, stagingDir)
 
-      // 只有可实际运行的二进制才会替换正式文件。
-      if (process.platform !== 'win32') await fs.chmod(executable, 0o755)
-      await this.verifyFFmpegBinary(executable)
-      await fs.rename(executable, ffmpegPath)
-      return ffmpegPath
-    } catch (error) {
-      if (confirmed) {
-        this.showError(`FFmpeg 集成失败：${error instanceof Error ? error.message : '未知错误'}`)
-        // 等待用户看到错误信息（3秒或窗口关闭，取早者）
-        await Promise.race([
-          new Promise((r) => setTimeout(r, 3000)),
-          new Promise<void>((r) => {
-            if (!this.downloadWindow || this.downloadWindow.isDestroyed()) return r()
-            this.downloadWindow.once('closed', () => r())
-          })
-        ])
+          // 只有可实际运行的二进制才会替换正式文件。
+          if (process.platform !== 'win32') await fs.chmod(executable, 0o755)
+          await this.verifyFFmpegBinary(executable)
+          await fs.rename(executable, ffmpegPath)
+          return ffmpegPath
+        } catch (error) {
+          // 单次尝试失败后先清理暂存目录，保证重试或退出时目录干净。
+          if (stagingDir) {
+            await fs.rm(stagingDir, { recursive: true, force: true }).catch(console.error)
+            stagingDir = undefined
+          }
+          this.showError(`FFmpeg 集成失败：${error instanceof Error ? error.message : '未知错误'}`)
+          // 在错误提示期间允许用户点击“重试下载”原地重试；超时或关闭则结束本次安装。
+          const outcome = await this.waitForRetryOrDismiss(ERROR_RETRY_WINDOW_MS)
+          if (outcome === 'retry') continue
+          throw error
+        }
       }
-      throw error
     } finally {
-      // 中途失败时清理下载文件和未发布的二进制，确保可以重新尝试。
+      // 兜底清理暂存目录并关闭向导窗口，释放下载锁。
       if (stagingDir) await fs.rm(stagingDir, { recursive: true, force: true }).catch(console.error)
       this.closeDownloadWindow()
       this.downloadingPromise = null
@@ -134,28 +153,75 @@ class FFmpegManager {
   }
 
   /**
-   * 等待用户在下载窗口中点击确认按钮
+   * 等待用户在下载窗口中点击确认按钮。
    * 因为下载窗口启用了 sandbox + contextIsolation 且没有注入 preload，
    * 无法使用 ipcRenderer 通信，所以用 location.href 触发 will-navigate 事件作为替代。
+   * @returns 用户点击下载后结束的 Promise。
+   * @throws 下载窗口未创建或用户关闭窗口取消时抛出错误。
    */
   private waitForUserConfirmation(): Promise<void> {
     return new Promise((resolve, reject) => {
-      if (!this.downloadWindow) {
+      const win = this.downloadWindow
+      if (!win || win.isDestroyed()) {
         return reject(new Error('下载窗口未创建'))
       }
 
-      let confirmed = false
-
-      this.downloadWindow.webContents.on('will-navigate', (event) => {
+      const contents = win.webContents
+      const cleanup = (): void => {
+        if (!contents.isDestroyed()) contents.removeListener('will-navigate', onNavigate)
+        if (!win.isDestroyed()) win.removeListener('closed', onClosed)
+      }
+      const onNavigate = (event: Electron.Event): void => {
         event.preventDefault()
-        confirmed = true
+        cleanup()
         resolve()
-      })
+      }
+      const onClosed = (): void => {
+        cleanup()
+        reject(new Error('用户取消下载'))
+      }
 
-      this.downloadWindow.once('closed', () => {
-        this.downloadWindow = null
-        if (!confirmed) reject(new Error('用户取消下载'))
-      })
+      // 同时监听确认导航与窗口关闭，任一触发后立即解绑避免残留监听。
+      contents.on('will-navigate', onNavigate)
+      win.once('closed', onClosed)
+    })
+  }
+
+  /**
+   * 失败后在限定时间内等待用户原地重试、手动关闭窗口或展示超时。
+   * @param timeoutMs 错误信息展示超时时间（毫秒）。
+   * @returns 触发结束的原因：retry、closed 或 timeout。
+   */
+  private waitForRetryOrDismiss(timeoutMs: number): Promise<'retry' | 'closed' | 'timeout'> {
+    return new Promise((resolve) => {
+      const win = this.downloadWindow
+      if (!win || win.isDestroyed()) {
+        resolve('closed')
+        return
+      }
+
+      const contents = win.webContents
+      let settled = false
+      const settle = (outcome: 'retry' | 'closed' | 'timeout'): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (!contents.isDestroyed()) contents.removeListener('will-navigate', onNavigate)
+        if (!win.isDestroyed()) win.removeListener('closed', onClosed)
+        resolve(outcome)
+      }
+      const onNavigate = (event: Electron.Event): void => {
+        event.preventDefault()
+        settle('retry')
+      }
+      const onClosed = (): void => {
+        settle('closed')
+      }
+
+      // 竞态等待重试点击、关闭窗口与自动关闭超时。
+      const timer = setTimeout(() => settle('timeout'), timeoutMs)
+      contents.on('will-navigate', onNavigate)
+      win.once('closed', onClosed)
     })
   }
 
@@ -227,18 +293,69 @@ class FFmpegManager {
 
   // ── 下载窗口管理 ──
 
+  /**
+   * 读取当前系统明暗模式及用户主题色，解析可供向导窗口应用的主题令牌。
+   * @returns 明暗标识、主题色与 WCAG 高对比度前景色。
+   */
+  private resolveThemePayload(): FFmpegThemePayload {
+    const isDark = nativeTheme.shouldUseDarkColors
+    let primaryColor: PrimaryColorName = 'green'
+    let customColor: string | undefined
+
+    // 安全读取通用设置，避免存储尚未初始化时阻断向导打开。
+    try {
+      const settings = databaseAPI.dbGet('settings-general') as GeneralThemeSettings | null
+      primaryColor = normalizePrimaryColor(settings?.primaryColor)
+      if (typeof settings?.customColor === 'string') {
+        customColor = settings.customColor
+      }
+    } catch {
+      // 读取失败时回退默认翡翠绿主题。
+    }
+
+    const accent = resolvePrimaryColorHex(primaryColor, customColor, isDark)
+    return {
+      isDark,
+      accent,
+      foreground: resolveContrastForeground(accent)
+    }
+  }
+
+  /**
+   * 将当前系统明暗模式与用户主题色注入 FFmpeg 下载向导页面。
+   * @returns 无返回值。
+   */
+  private syncDownloadWindowTheme(): void {
+    const win = this.downloadWindow
+    if (!win || win.isDestroyed()) return
+
+    const theme = this.resolveThemePayload()
+    // 同步原生窗口底色与页面主题变量，避免明暗切换时出现边缘闪白。
+    win.setBackgroundColor(theme.isDark ? '#303133' : '#f4f4f4')
+    win.webContents
+      .executeJavaScript(`if (window.applyTheme) window.applyTheme(${JSON.stringify(theme)})`)
+      .catch(() => {})
+  }
+
+  /**
+   * 创建并展示 FFmpeg 下载向导窗口，同时挂载主题同步与导航拦截。
+   * @returns 无返回值。
+   */
   private showDownloadWindow(): void {
     if (this.downloadWindow && !this.downloadWindow.isDestroyed()) {
+      this.syncDownloadWindowTheme()
       return
     }
 
-    this.downloadWindow = new BrowserWindow({
+    const win = new BrowserWindow({
       width: 500,
       height: 300,
       center: true,
       resizable: false,
       frame: false,
+      show: false,
       alwaysOnTop: true,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#303133' : '#f4f4f4',
       type: process.platform === 'darwin' ? 'panel' : 'toolbar',
       webPreferences: {
         sandbox: true,
@@ -246,11 +363,35 @@ class FFmpegManager {
         nodeIntegration: false
       }
     })
+    this.downloadWindow = win
 
-    this.downloadWindow.loadFile(ffmpegDownloadHtml)
+    // 阻止页面发生真实导航，仅将 ztools:// 协议跳转用作用户动作信号。
+    win.webContents.on('will-navigate', (event) => {
+      event.preventDefault()
+    })
+    win.webContents.on('dom-ready', () => {
+      this.syncDownloadWindowTheme()
+    })
 
-    this.downloadWindow.once('ready-to-show', () => {
-      this.downloadWindow?.show()
+    // 监听原生主题变化并在窗口关闭时注销，防止监听器泄漏。
+    const handleThemeUpdated = (): void => {
+      this.syncDownloadWindowTheme()
+    }
+    nativeTheme.on('updated', handleThemeUpdated)
+    win.once('closed', () => {
+      nativeTheme.removeListener('updated', handleThemeUpdated)
+      if (this.downloadWindow === win) {
+        this.downloadWindow = null
+      }
+    })
+
+    void win.loadFile(ffmpegDownloadHtml)
+
+    win.once('ready-to-show', () => {
+      if (!win.isDestroyed()) {
+        this.syncDownloadWindowTheme()
+        win.show()
+      }
     })
   }
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { toRef } from 'vue'
+import { Cpu } from 'lucide-vue-next'
+import { ZBadge } from '@ui'
 import { DetailPanel } from '@/components'
 import PluginDetailHeader from './PluginDetailHeader.vue'
 import PluginDetailTabs from './PluginDetailTabs.vue'
@@ -58,13 +60,11 @@ const isRunningRef = toRef(props, 'isRunning')
 
 const {
   // 设置状态
-  showSettingsDropdown,
   isAutoKill,
   isAutoDetach,
   isAutoStart,
   isMainPushEnabled,
   pluginHasMainPush,
-  toggleSettingsDropdown,
   toggleAutoKill,
   toggleAutoDetach,
   toggleAutoStart,
@@ -123,7 +123,6 @@ function onSwitchTab(tabId: TabId): void {
         :show-pin-button="showPinButton"
         :show-disable-toggle="showDisableToggle"
         :show-market-button="showMarketButton"
-        :show-settings-dropdown="showSettingsDropdown"
         :is-auto-kill="isAutoKill"
         :is-auto-detach="isAutoDetach"
         :is-auto-start="isAutoStart"
@@ -136,7 +135,6 @@ function onSwitchTab(tabId: TabId): void {
         @uninstall="handleUninstall((options) => emit('uninstall', options))"
         @toggle-pin="emit('toggle-pin')"
         @toggle-disabled="emit('toggle-disabled', $event)"
-        @toggle-settings-dropdown="toggleSettingsDropdown"
         @toggle-auto-kill="toggleAutoKill"
         @toggle-auto-detach="toggleAutoDetach"
         @toggle-auto-start="toggleAutoStart"
@@ -156,52 +154,24 @@ function onSwitchTab(tabId: TabId): void {
       @upgrade="emit('upgrade')"
     >
       <template #title-badge>
-        <span v-if="isDisabled" class="detail-disabled-badge">已禁用</span>
+        <ZBadge v-if="isDisabled" tone="warning">已禁用</ZBadge>
       </template>
       <template #meta-extra>
         <template v-if="plugin.installed && isRunning">
-          <div class="meta-divider"></div>
-          <div class="meta-item">
-            <div class="meta-label">内存</div>
-            <div class="meta-icon">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <rect
-                  x="2"
-                  y="5"
-                  width="20"
-                  height="14"
-                  rx="2"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-                <path d="M7 9L7 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                <path
-                  d="M12 9L12 15"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-                <path
-                  d="M17 9L17 15"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-              </svg>
+          <div class="h-8 w-px shrink-0 bg-[var(--z-divider)]"></div>
+          <div class="flex flex-1 flex-col items-center gap-1 text-center">
+            <div class="text-[11px] font-medium text-[var(--z-fg-secondary)]">内存</div>
+            <div class="flex items-center justify-center text-[var(--z-fg-secondary)]">
+              <Cpu :size="15" aria-hidden="true" />
             </div>
-            <div v-if="memoryLoading" class="meta-value">
-              <span class="memory-loading">...</span>
+            <div v-if="memoryLoading" class="text-[14px] text-[var(--z-fg-secondary)]">...</div>
+            <div
+              v-else-if="memoryInfo"
+              class="text-[14px] font-medium tabular-nums text-[var(--z-fg)]"
+            >
+              {{ memoryInfo.total }} MB
             </div>
-            <div v-else-if="memoryInfo" class="meta-value">{{ memoryInfo.total }} MB</div>
-            <div v-else class="meta-value">-</div>
+            <div v-else class="text-[14px] font-medium text-[var(--z-fg)]">-</div>
           </div>
         </template>
       </template>
@@ -232,57 +202,3 @@ function onSwitchTab(tabId: TabId): void {
     </PluginDetailTabs>
   </DetailPanel>
 </template>
-
-<style scoped>
-.detail-disabled-badge {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--warning-color);
-  background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, var(--warning-color) 35%, transparent);
-}
-
-.meta-divider {
-  width: 1px;
-  height: 32px;
-  background: var(--divider-color);
-  flex-shrink: 0;
-}
-
-.meta-item {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-}
-
-.meta-icon {
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.meta-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.meta-value {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.memory-loading {
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZButton, ZInput } from '@ui'
 import { BaseDialog, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
 import type { ZCoinExchange } from '@shared/zCoin'
@@ -107,98 +108,88 @@ function completeExchange(result: ZCoinExchange): void {
     subtitle="10 Z 币 = 1 AI 积分，折合 1 元"
     :close-on-overlay="!submitting"
     :close-on-escape="!submitting"
+    :show-close="!submitting"
     @close="emit('close')"
   >
-    <div class="exchange-content">
-      <p>可用余额 {{ profile.zCoinBalance?.toLocaleString() ?? '—' }} Z 币</p>
-      <form v-if="!exchange" id="zcoin-exchange-form" @submit.prevent="submitExchange">
-        <label for="zcoin-exchange-amount">使用数量</label>
-        <input
+    <div class="grid gap-3.5 text-[13px] text-[var(--z-fg)]">
+      <div
+        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
+      >
+        <span class="text-[var(--z-fg-secondary)]">可用余额</span>
+        <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
+          {{ profile.zCoinBalance?.toLocaleString() ?? '—' }} Z 币
+        </strong>
+      </div>
+      <form
+        v-if="!exchange"
+        id="zcoin-exchange-form"
+        class="grid gap-2"
+        @submit.prevent="submitExchange"
+      >
+        <label
+          for="zcoin-exchange-amount"
+          class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]"
+        >
+          使用数量
+        </label>
+        <ZInput
           id="zcoin-exchange-amount"
           v-model.trim="input"
           inputmode="numeric"
           maxlength="6"
+          class="box-border tabular-nums"
           :disabled="submitting"
         />
-        <p v-if="valid">获得 {{ quantity / 10 }} AI 积分</p>
-        <p v-else>请输入 1 至 100,000 的整数</p>
+        <p v-if="valid" class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]">
+          获得
+          <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
+            {{ quantity / 10 }}
+          </strong>
+          AI 积分
+        </p>
+        <p v-else class="m-0 text-[12px] text-[var(--z-fg-secondary)]">
+          请输入 1 至 100,000 的整数
+        </p>
         <p
           v-if="valid && profile.zCoinBalance != null && quantity > profile.zCoinBalance"
-          class="exchange-error"
+          class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]"
         >
-          Z 币余额不足，可在<RouterLink :to="{ name: 'Account' }">个人中心</RouterLink>充值。
+          Z 币余额不足，可在
+          <RouterLink
+            :to="{ name: 'Account' }"
+            class="text-[var(--z-accent)] underline underline-offset-2"
+            @click="emit('close')"
+            >个人中心</RouterLink
+          >
+          充值。
         </p>
       </form>
-      <p v-else role="status">
-        已扣除 {{ exchange.zCoinAmount }} Z 币，正在发放 {{ exchange.creditAmount }} AI 积分
+      <p v-else class="m-0 text-[13px] leading-relaxed text-[var(--z-fg)]" role="status">
+        已扣除 <span class="tabular-nums">{{ exchange.zCoinAmount }}</span> Z 币，正在发放
+        <span class="tabular-nums">{{ exchange.creditAmount }}</span> AI 积分
       </p>
-      <p v-if="formError" class="exchange-error" role="alert">{{ formError }}</p>
+      <p
+        v-if="formError"
+        class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]"
+        role="alert"
+      >
+        {{ formError }}
+      </p>
     </div>
     <template #footer>
-      <button type="button" class="exchange-button" :disabled="submitting" @click="emit('close')">
+      <ZButton variant="default" type="button" :disabled="submitting" @click="emit('close')">
         关闭
-      </button>
-      <button
+      </ZButton>
+      <ZButton
         v-if="!exchange"
+        variant="solid"
         type="submit"
         form="zcoin-exchange-form"
-        class="exchange-button primary"
-        :disabled="submitting || !canSubmit"
+        :loading="submitting"
+        :disabled="!canSubmit"
       >
         {{ submitting ? '提交中…' : '确认兑换' }}
-      </button>
+      </ZButton>
     </template>
   </BaseDialog>
 </template>
-
-<style scoped>
-.exchange-content,
-.exchange-content form {
-  display: grid;
-  gap: 10px;
-}
-
-.exchange-content p {
-  margin: 0;
-  font-size: 13px;
-}
-
-.exchange-content input {
-  min-width: 0;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  padding: 8px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font: inherit;
-}
-
-.exchange-button {
-  border: 0;
-  border-radius: 6px;
-  padding: 8px 14px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  cursor: pointer;
-}
-
-.exchange-button.primary {
-  background: var(--primary-color);
-  color: var(--text-on-primary);
-}
-
-.exchange-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.exchange-error {
-  color: var(--danger-color, #bd3333);
-}
-
-.exchange-error a {
-  color: var(--primary-color);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-</style>

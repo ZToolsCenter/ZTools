@@ -6,7 +6,7 @@ describe('setting account profile store', () => {
     vi.unstubAllGlobals()
   })
 
-  it('replaces the device cache with the remote profile for every consumer', async () => {
+  it('reads the device cache and applies remote profile updates to every consumer', async () => {
     let resolveRemote: ((value: unknown) => void) | null = null
     const dbPut = vi.fn().mockResolvedValue(undefined)
     const internal = {
@@ -18,6 +18,7 @@ describe('setting account profile store', () => {
         uid: 'zing',
         nickname: '旧昵称',
         avatarUrl: 'https://example.com/old.png',
+        linuxDoUsername: 'cached-forum-user',
         updatedAt: 1
       }),
       dbPut,
@@ -37,6 +38,7 @@ describe('setting account profile store', () => {
     const refreshing = leftMenu.refresh()
 
     await vi.waitFor(() => expect(leftMenu.state.nickname).toBe('旧昵称'))
+    expect(leftMenu.state.linuxDoUsername).toBe('cached-forum-user')
     resolveRemote?.({
       success: true,
       profile: {
@@ -49,14 +51,11 @@ describe('setting account profile store', () => {
 
     expect(leftMenu.state.nickname).toBe('新昵称')
     expect(accountPage.state.avatarUrl).toBe('https://example.com/new.png')
-    expect(dbPut).toHaveBeenCalledWith(
-      'account-profile-cache:zing',
-      expect.objectContaining({
-        uid: 'zing',
-        nickname: '新昵称',
-        avatarUrl: 'https://example.com/new.png'
-      })
-    )
+    expect(internal.dbGet).toHaveBeenCalledWith('account-profile-cache:zing')
+    await accountPage.update({ nickname: '已保存昵称', linuxDoUsername: 'forum-user' }, 'zing')
+    expect(leftMenu.state.nickname).toBe('已保存昵称')
+    expect(leftMenu.state.linuxDoUsername).toBe('forum-user')
+    expect(dbPut).not.toHaveBeenCalled()
   })
 
   it('ignores an older refresh that finishes after a forced plugin re-entry refresh', async () => {

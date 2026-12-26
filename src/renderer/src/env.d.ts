@@ -1,12 +1,14 @@
-/// <reference types="vite-svg-loader" />
-
 // Ambient type declarations for renderer, so TS knows window.ztools
 
 import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEvent'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
+import type { GlassContextMenuBridge } from '@shared/contextMenu'
+
+type FloatingOverlayBridge = FloatingPopoverBridge & GlassContextMenuBridge
 
 /**
  * 上次匹配状态接口
@@ -73,7 +75,7 @@ declare global {
         on: (channel: string, callback: (...args: any[]) => void) => () => void
       }
     }
-    ztools: {
+    ztools: FloatingOverlayBridge & {
       commands: import('@shared/commandService').CommandServiceClient
       mutateSuperPanelPinned: (
         operation: import('@shared/commandService').PanelMutation
@@ -247,15 +249,11 @@ declare global {
       ) => Promise<{ success: boolean; error?: string }>
       // 快捷键录制（临时注册，触发后自动注销）
       startHotkeyRecording: () => Promise<{ success: boolean; error?: string }>
-      onHotkeyRecorded: (callback: (shortcut: string) => void) => void
+      onHotkeyRecorded: (callback: (shortcut: string) => void) => () => void
       // 数据库相关
       dbPut: (key: string, data: any) => Promise<any>
       dbGet: (key: string) => Promise<any>
-      dbRemove: (bucket: string, doc: any) => Promise<any>
-      dbBulkDocs: (bucket: string, docs: any[]) => Promise<any>
-      dbAllDocs: (bucket: string, key: string | string[]) => Promise<any>
       // 窗口相关
-      windowPaste: () => Promise<{ success: boolean; error?: string }>
       onWindowInfoChanged: (
         callback: (windowInfo: {
           app: string
@@ -277,6 +275,11 @@ declare global {
         data: string | Array<{ isFile: boolean; isDirectory: boolean; name: string; path: string }>
         timestamp: number
       } | null>
+      // 悬浮球
+      floatingBall: {
+        setEnabled: (enabled: boolean) => Promise<{ success: boolean }>
+        getEnabled: () => Promise<boolean>
+      }
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       setSubInputValue: (text: string) => Promise<boolean>
@@ -309,7 +312,7 @@ declare global {
       onUpdateSearchMode: (callback: (mode: string) => void) => void
       onUpdatePrimaryColor: (
         callback: (data: { primaryColor: string; customColor?: string }) => void
-      ) => void
+      ) => () => void
       onUpdateAcrylicOpacity?: (
         callback: (data: { lightOpacity: number; darkOpacity: number }) => void
       ) => void
@@ -441,6 +444,15 @@ declare global {
         callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
       ) => void
       onFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
+      /** 宿主渲染窗口展示非阻塞全局 Toast 提示。 */
+      showToast?: (
+        message: string,
+        options?: {
+          type?: 'info' | 'success' | 'warning' | 'error'
+          duration?: number
+          position?: 'top' | 'bottom'
+        }
+      ) => Promise<boolean>
     }
   }
 }

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN" data-overlay-mode="">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ZTools 浮层</title>
+    <style>
+      @layer theme, base, components, utilities;
+
+      @layer base {
+        html,
+        body {
+          margin: 0;
+          padding: 0;
+          overflow: hidden;
+        }
+
+        html.light {
+          color-scheme: light;
+        }
+
+        html.dark {
+          color-scheme: dark;
+        }
+      }
+
+      /* 保留透明文档根，让各模式在 body 或面板上绘制自己的底色。 */
+      html[data-overlay-mode]:root {
+        background-color: transparent !important;
+      }
+
+      html[data-overlay-mode] body,
+      #floating-overlay-app {
+        background-color: transparent;
+      }
+
+      html[data-overlay-mode='popover'],
+      html[data-overlay-mode='popover'] body,
+      html[data-overlay-mode='popover'] #floating-overlay-app {
+        border-radius: 0;
+        overflow: hidden;
+      }
+
+      html[data-overlay-mode='menu'],
+      html[data-overlay-mode='menu'] body {
+        height: 100%;
+      }
+
+      /* 由 body 承载宿主叠色，菜单面板只绘制内容和内边框。 */
+      html[data-overlay-mode='menu'] body {
+        background-color: light-dark(
+          var(--window-background-light, var(--context-menu-default-light, var(--z-canvas))),
+          var(--window-background-dark, var(--context-menu-default-dark, var(--z-canvas)))
+        );
+      }
+
+      /* 匹配共享 style.css 的 Windows 亚克力默认叠色。 */
+      html[data-overlay-mode='menu'][data-material='acrylic'] body {
+        --context-menu-default-light: rgba(245, 245, 247, 0.72);
+        --context-menu-default-dark: rgba(22, 22, 22, 0.72);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="floating-overlay-app"></div>
+    <script type="module" src="./src/floating-overlay-main.ts"></script>
+  </body>
+</html>

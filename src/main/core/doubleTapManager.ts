@@ -1,4 +1,5 @@
 import globalInputManager, { getModifierKeycodes } from './globalInputManager.js'
+import { DOUBLE_TAP_INTERVAL } from '../../shared/shortcut'
 
 interface DoubleTapHandler {
   modifier: string
@@ -38,7 +39,6 @@ class DoubleTapManager {
   private modifierKeysReleasedWaiters = new Set<(released: boolean) => void>()
   private keepAliveCount = 0
 
-  private readonly DOUBLE_TAP_INTERVAL = 400
   private readonly MAX_TAP_DURATION = 300
   private readonly MIN_TAP_DURATION = 10
   private readonly MIN_TAP_GAP = 50
@@ -205,6 +205,8 @@ class DoubleTapManager {
 
   /**
    * 处理全局 keyup 事件，维护按键状态并触发双击修饰键回调。
+   * @param e 全局输入事件及其物理键码。
+   * @returns 无返回值。
    */
   private handleKeyUp(e: { keycode: number }): void {
     if (!this.started) return
@@ -252,7 +254,7 @@ class DoubleTapManager {
       this.lastTap &&
       this.lastTap.keycode === e.keycode &&
       now - this.lastTap.time >= this.MIN_TAP_GAP &&
-      now - this.lastTap.time < this.DOUBLE_TAP_INTERVAL
+      now - this.lastTap.time < DOUBLE_TAP_INTERVAL
     ) {
       this.lastTap = null
       this.fireHandlers(modifier)

@@ -1,16 +1,5 @@
-import type { ConfirmDialogOptions } from '../commandLauncher/types'
 import { MS_SETTINGS_URIS } from './msSettingsUris'
-
-export interface SystemSetting {
-  name: string
-  uri: string
-  /** 同一启动目标的首个目录入口，仅用于功能聚合。 */
-  featureUri?: string
-  category: string
-  icon?: string
-  keywords?: string[]
-  confirmDialog?: ConfirmDialogOptions // 确认对话框配置
-}
+import type { SystemSetting } from './types'
 
 // 合并所有系统设置并统一添加图标
 const allSettings: Omit<SystemSetting, 'icon'>[] = [
@@ -18,21 +7,17 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   ...MS_SETTINGS_URIS,
 
   // === 控制面板和系统工具（非 ms-settings）===
-  // 控制面板（16项）
+  // 控制面板
   {
     name: '编辑用户环境变量',
-    uri: 'rundll32 sysdm.cpl,EditEnvironmentVariables',
+    uri: 'rundll32.exe sysdm.cpl,EditEnvironmentVariables',
     category: '系统'
   },
   {
     name: '编辑系统环境变量',
     uri: 'SystemPropertiesAdvanced.exe',
-    category: '系统'
-  },
-  {
-    name: '系统属性',
-    uri: 'SystemPropertiesAdvanced.exe',
-    category: '系统'
+    category: '系统',
+    keywords: ['系统属性', '高级系统设置']
   },
   {
     name: '计算机名',
@@ -88,11 +73,6 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
       'userpasswords2',
       'automatic sign-in'
     ]
-  },
-  {
-    name: '日期和时间',
-    uri: 'timedate.cpl',
-    category: '时间'
   },
 
   // 管理工具（12项）
@@ -157,25 +137,11 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
     category: '安全'
   },
 
-  // 常用系统工具（16项）
+  // 常用系统工具
   {
     name: '回收站',
     uri: 'shell:RecycleBinFolder',
     category: '系统'
-  },
-  {
-    name: '清空回收站',
-    uri: 'PowerShell.exe -NoProfile -Command "Clear-RecycleBin -Force"',
-    category: '系统',
-    confirmDialog: {
-      type: 'warning',
-      buttons: ['取消', '清空回收站'],
-      defaultId: 0,
-      cancelId: 0,
-      title: '清空回收站',
-      message: '确定要清空回收站吗？',
-      detail: '回收站的全部文件将永久删除!'
-    }
   },
   {
     name: '命令提示符',
@@ -186,31 +152,6 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
     name: 'PowerShell',
     uri: 'powershell.exe',
     category: '系统'
-  },
-  {
-    name: 'Windows Terminal',
-    uri: 'wt.exe',
-    category: '系统'
-  },
-  {
-    name: '记事本',
-    uri: 'notepad.exe',
-    category: '应用'
-  },
-  {
-    name: '计算器',
-    uri: 'calc.exe',
-    category: '应用'
-  },
-  {
-    name: '画图',
-    uri: 'mspaint.exe',
-    category: '应用'
-  },
-  {
-    name: '截图工具',
-    uri: 'snippingtool.exe',
-    category: '应用'
   },
   {
     name: '放大镜工具',
@@ -296,7 +237,7 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
   },
   {
     name: '打开运行',
-    uri: 'rundll32 shell32.dll,#61',
+    uri: 'rundll32.exe shell32.dll,#61',
     category: '系统'
   },
   {

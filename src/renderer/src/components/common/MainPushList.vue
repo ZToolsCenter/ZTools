@@ -1,26 +1,43 @@
 <template>
-  <div v-if="items.length > 0" class="main-push-section">
-    <div class="section-header" @click="$emit('enter-app')">
-      <div class="section-title-row">
-        <div class="section-icon-wrap">
-          <img v-if="icon" :src="icon" class="section-icon" alt="" draggable="false" />
-          <span v-if="pluginName && isDevelopmentPluginName(pluginName)" class="section-dev-badge"
+  <div v-if="items.length > 0" class="main-push-section mb-0.5 flex flex-col">
+    <div
+      class="section-header group flex min-h-[26px] cursor-pointer items-center justify-between rounded-[6px] px-3 py-0.5 select-none [&:hover]:bg-(--z-hover)"
+      @click="$emit('enter-app')"
+    >
+      <div class="section-title-row flex items-center gap-[5px]">
+        <div class="section-icon-wrap relative size-[15px] shrink-0">
+          <img
+            v-if="icon"
+            :src="icon"
+            class="section-icon size-[15px] rounded-[3px] object-contain"
+            alt=""
+            draggable="false"
+          />
+          <span
+            v-if="pluginName && isDevelopmentPluginName(pluginName)"
+            class="section-dev-badge absolute -right-2 -bottom-1.5 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
             >DEV</span
           >
         </div>
-        <div class="section-title">{{ title }}</div>
+        <div class="section-title text-[13px] leading-[22px] font-semibold">{{ title }}</div>
       </div>
-      <div class="section-action">进入应用 ›</div>
+      <div
+        class="section-action shrink-0 text-[12px] text-(--z-fg-secondary) opacity-0 [transition:opacity_0.15s] group-[&:hover]:opacity-100"
+      >
+        进入应用 ›
+      </div>
     </div>
-    <div class="push-list">
+    <div class="push-list flex flex-col">
       <div
         v-for="(item, index) in items"
         :key="index"
-        class="push-item list-item"
+        class="push-item list-item flex cursor-pointer items-center gap-2.5 rounded-[6px] px-3 py-[5px] select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
         :class="{ selected: index === selectedIndex }"
         @click="$emit('select', item, index)"
       >
-        <div class="item-icon">
+        <div
+          class="item-icon flex size-5 shrink-0 items-center justify-center [&>img]:size-full [&>img]:object-contain"
+        >
           <img
             v-if="item._resolvedIcon || item.icon"
             :src="item._resolvedIcon || item.icon"
@@ -28,11 +45,18 @@
             draggable="false"
           />
         </div>
-        <div class="item-content">
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div class="item-text" v-html="getHighlightedText(item.text)"></div>
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-if="item.title" class="item-title" v-html="getHighlightedText(item.title)"></div>
+        <div class="item-content flex min-w-0 flex-1 flex-col">
+          <!-- eslint-disable vue/no-v-html -->
+          <div
+            class="item-text truncate text-[13px] leading-5 font-medium text-(--z-fg)"
+            v-html="getHighlightedText(item.text)"
+          ></div>
+          <div
+            v-if="item.title"
+            class="item-title truncate text-[11px] leading-4 text-(--z-fg-secondary)"
+            v-html="getHighlightedText(item.title)"
+          ></div>
+          <!-- eslint-enable vue/no-v-html -->
         </div>
       </div>
     </div>
@@ -71,153 +95,11 @@ function getHighlightedText(text: string): string {
 </script>
 
 <style scoped>
-.main-push-section {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 2px;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 2px 12px;
-  min-height: 26px;
-  cursor: pointer;
-  border-radius: 6px;
-  user-select: none;
-}
-
-.section-header:hover {
-  background: var(--hover-bg);
-}
-
-.section-header:hover .section-action {
-  opacity: 1;
-}
-
-.section-title-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.section-icon-wrap {
-  position: relative;
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-}
-
-.section-icon {
-  width: 15px;
-  height: 15px;
-  object-fit: contain;
-  border-radius: 3px;
-}
-
-.section-dev-badge {
-  position: absolute;
-  right: -8px;
-  bottom: -6px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: var(--highlight-color);
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 22px;
-}
-
-.section-action {
-  font-size: 12px;
-  color: var(--text-secondary);
-  opacity: 0;
-  transition: opacity 0.15s;
-  flex-shrink: 0;
-}
-
-.push-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.push-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s;
-  user-select: none;
-}
-
-.push-item:hover {
-  background: var(--hover-bg);
-}
-
-.push-item.selected {
-  background: var(--primary-light-bg);
-}
-
-.item-icon {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.item-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.item-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.item-text {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 20px;
-}
-
-.item-title {
-  font-size: 11px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 16px;
-}
-
 /* 高亮样式 */
 .item-text :deep(mark.highlight),
 .item-title :deep(mark.highlight) {
   background-color: transparent;
-  color: var(--highlight-color);
+  color: var(--z-highlight);
   font-weight: 600;
 }
 </style>

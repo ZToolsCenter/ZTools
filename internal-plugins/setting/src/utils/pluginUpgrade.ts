@@ -1,3 +1,5 @@
+import { comparePluginVersions } from '@shared/pluginVersion'
+
 export interface UpgradePluginInput {
   // 插件名称（用于日志）
   name: string
@@ -12,19 +14,14 @@ export interface UpgradeResult {
   plugin?: any
 }
 
-// 语义化版本比较：v1<v2 返回 -1，v1>v2 返回 1，相等返回 0
-export function compareVersions(v1: string, v2: string): number {
-  if (!v1 || !v2) return 0
-  const parts1 = v1.split('.').map(Number)
-  const parts2 = v2.split('.').map(Number)
-  const len = Math.max(parts1.length, parts2.length)
-  for (let i = 0; i < len; i++) {
-    const n1 = Number.isNaN(parts1[i]) ? 0 : (parts1[i] ?? 0)
-    const n2 = Number.isNaN(parts2[i]) ? 0 : (parts2[i] ?? 0)
-    if (n1 < n2) return -1
-    if (n1 > n2) return 1
-  }
-  return 0
+/**
+ * 比较插件版本，供设置页判断是否提供升级。
+ * @param current 已安装的版本。
+ * @param candidate 候选版本。
+ * @returns 版本排序结果，无法比较时返回 0。
+ */
+export function compareVersions(current: string, candidate: string): number {
+  return comparePluginVersions(current, candidate) ?? 0
 }
 
 /**

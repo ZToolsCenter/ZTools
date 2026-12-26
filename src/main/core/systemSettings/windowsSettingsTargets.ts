@@ -5,6 +5,7 @@ const shellTarget = new RegExp(`^shell:::${guid}(?:\\\\[0-9]+)?(?:\\\\::${guid})
 export const WINDOWS_SETTINGS_APP_ICON =
   'shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel'
 export const WINDOWS_CONTROL_PANEL_ICON = 'shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}'
+export const WINDOWS_RECYCLE_BIN_ICON = 'shell:::{645FF040-5081-101B-9F08-00AA002F954E}'
 export const WINDOWS_SETTING_ICON_PREFIX = 'windows-setting:'
 
 export type WindowsSettingTarget =
@@ -35,7 +36,7 @@ export function resolveWindowsSettingTarget(
   }
 
   const systemFile =
-    /^(?:(?:%windir%|%systemroot%)\\system32\\)?([\w.-]+\.(exe|msc|cpl))(?: +([\w /,{}@%.\\=-]+))?$/i.exec(
+    /^(?:(?:%windir%|%systemroot%)\\system32\\)?([\w.-]+\.(exe|msc|cpl))(?: +([\w /,{}@%.\\=#-]+))?$/i.exec(
       link
     )
   if (!systemFile) return undefined

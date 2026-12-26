@@ -56,7 +56,11 @@ vi.mock('../../src/main/core/uwpPackageMonitor', () => ({
 }))
 
 const scannerMocks = vi.hoisted(() => ({
-  mac: vi.fn(async () => [{ name: 'MacApp', path: '/Applications/MacApp.app' }]),
+  mac: vi.fn(async () => ({
+    apps: [{ name: 'MacApp', path: '/Applications/MacApp.app' }],
+    complete: true,
+    errors: [] as string[]
+  })),
   win: vi.fn(async () => ({
     apps: [{ name: 'WinApp', path: 'C:\\WinApp.lnk' }],
     complete: true,
@@ -163,9 +167,16 @@ describe('commandScanner 按平台分发', () => {
     expect(scannerMocks.mac).toHaveBeenCalledTimes(1)
     expect(scannerMocks.linux).not.toHaveBeenCalled()
     expect(scannerMocks.win).not.toHaveBeenCalled()
-    // macOS 扫描器返回数组，由 index 包装成完整结果
     expect(result.complete).toBe(true)
     expect(result.apps[0].name).toBe('MacApp')
+  })
+
+  it('darwin 分发时保留扫描器报告的失败结果', async () => {
+    setPlatform('darwin')
+    const incomplete = { apps: [], complete: false, errors: ['无法读取应用目录'] }
+    scannerMocks.mac.mockResolvedValueOnce(incomplete)
+
+    await expect(scanApplications()).resolves.toEqual(incomplete)
   })
 
   it('win32 分发给 windowsScanner，且不触碰 linuxScanner', async () => {

@@ -5,7 +5,9 @@
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.vue",
     "src/preload/*.d.ts",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "src/ui/**/*",
+    "src/ui/**/*.vue"
   ],
   "compilerOptions": {
     "composite": true,
@@ -15,6 +17,9 @@
       ],
       "@shared/*": [
         "./src/shared/*"
+      ],
+      "@ui/*": [
+        "./src/ui/*"
       ]
     },
     "types": ["vite/client"]

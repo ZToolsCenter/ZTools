@@ -26,3 +26,18 @@ export function formatShortcutForDisplay(shortcut: string, targetPlatform: strin
 
   return shortcut.replace(/(^|\+)(Command|Meta|Super|Windows)(?=\+|$)/g, '$1Win')
 }
+
+export const MODIFIER_NAMES: readonly string[] = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
+export const DOUBLE_TAP_INTERVAL = 400
+
+/**
+ * 识别由同一个受支持的修饰键组成的双击快捷键。
+ * @param shortcut ZTools 内部格式的快捷键字符串。
+ * @returns 双击的修饰键名称，其他格式返回 null。
+ */
+export function getDoubleTapModifier(shortcut: string): string | null {
+  const parts = shortcut.split('+')
+  return parts.length === 2 && parts[0] === parts[1] && MODIFIER_NAMES.includes(parts[0])
+    ? parts[0]
+    : null
+}

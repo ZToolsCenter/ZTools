@@ -1,6 +1,6 @@
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
-import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
+import { renderSafeMarkdown } from '@ui'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { useToast } from '@/components'
 import type { DocItem, PluginItem, PluginUninstallOptions, TabId, TabItem } from './types'
 import {
@@ -8,12 +8,7 @@ import {
   normalizeConfigList,
   isMainPushPluginEnabled
 } from '@shared/pluginSettings'
-
-// 配置 marked
-marked.setOptions({
-  breaks: true,
-  gfm: true
-})
+import { comparePluginVersions } from '@shared/pluginVersion'
 
 export interface UsePluginDetailOptions {
   plugin: Ref<PluginItem>
@@ -49,7 +44,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   const { success, error, confirm, confirmWithExtra } = useToast()
 
   // 插件设置状态
-  const showSettingsDropdown = ref(false)
   const isAutoKill = ref(false)
   const isAutoDetach = ref(false)
   const isAutoStart = ref(false)
@@ -68,16 +62,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   /** 切换字符串列表中的某项 */
   function toggleInList(list: string[], name: string): string[] {
     return list.includes(name) ? list.filter((n) => n !== name) : [...list, name]
-  }
-
-  // 点击外部关闭下拉菜单
-  function handleClickOutside(): void {
-    showSettingsDropdown.value = false
-  }
-
-  // 切换插件设置菜单展开状态
-  function toggleSettingsDropdown(): void {
-    showSettingsDropdown.value = !showSettingsDropdown.value
   }
 
   // 加载插件设置
@@ -211,17 +195,9 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
   // 内存信息状态
   const memoryInfo = ref<{ private: number; shared: number; total: number } | null>(null)
   const memoryLoading = ref(false)
-  let memoryUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
-  // 渲染 Markdown：README 来自插件作者，必须消毒后才能交给 v-html，
-  // 设置插件拥有特权 API，未消毒的脚本会直接越权；规则与更新日志保持一致。
-  const renderedMarkdown = computed(() => {
-    if (!readmeContent.value) return ''
-    return DOMPurify.sanitize(marked.parse(readmeContent.value, { async: false }), {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ['style', 'form', 'input', 'button']
-    })
-  })
+  // 渲染 Markdown：README 来自插件作者，统一交由共享安全渲染器解析并消毒。
+  const renderedMarkdown = computed(() => renderSafeMarkdown(readmeContent.value))
 
   // 可用的 Tab
   const availableTabs = computed(() => {
@@ -348,26 +324,10 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
-  // 版本比较函数
-  function compareVersions(v1: string, v2: string): number {
-    if (!v1 || !v2) return 0
-    const parts1 = v1.split('.').map(Number)
-    const parts2 = v2.split('.').map(Number)
-    const len = Math.max(parts1.length, parts2.length)
-
-    for (let i = 0; i < len; i++) {
-      const num1 = parts1[i] || 0
-      const num2 = parts2[i] || 0
-      if (num1 < num2) return -1
-      if (num1 > num2) return 1
-    }
-    return 0
-  }
-
   // 判断是否可以升级
   const canUpgrade = computed(() => {
     if (!plugin.value.installed || !plugin.value.localVersion || !plugin.value.version) return false
-    return compareVersions(plugin.value.localVersion, plugin.value.version) < 0
+    return (comparePluginVersions(plugin.value.localVersion, plugin.value.version) ?? 0) < 0
   })
 
   // 处理卸载
@@ -415,15 +375,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     } catch (err) {
       console.error('加载文档内容失败:', err)
       currentDocContent.value = { error: '加载失败' }
-    }
-  }
-
-  function formatJsonData(data: any): string {
-    if (!data) return ''
-    try {
-      return JSON.stringify(data, null, 2)
-    } catch {
-      return String(data)
     }
   }
 
@@ -488,21 +439,32 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     }
   }
 
+  const { resume: resumeMemoryPolling, pause: pauseMemoryPolling } = useIntervalFn(
+    () => {
+      void loadMemoryInfo()
+    },
+    3000,
+    { immediate: false, immediateCallback: true }
+  )
+
+  /**
+   * 启动运行中插件的内存信息周期刷新。
+   *
+   * @returns 无返回值。
+   */
   function startMemoryUpdate(): void {
-    loadMemoryInfo()
-    if (memoryUpdateTimer) {
-      clearInterval(memoryUpdateTimer)
-    }
-    memoryUpdateTimer = setInterval(() => {
-      loadMemoryInfo()
-    }, 3000)
+    // 重启定时刷新前先暂停旧轮询，避免重复触发并立即请求最新内存快照。
+    pauseMemoryPolling()
+    resumeMemoryPolling()
   }
 
+  /**
+   * 停止插件内存信息周期刷新并清空展示数据。
+   *
+   * @returns 无返回值。
+   */
   function stopMemoryUpdate(): void {
-    if (memoryUpdateTimer) {
-      clearInterval(memoryUpdateTimer)
-      memoryUpdateTimer = null
-    }
+    pauseMemoryPolling()
     memoryInfo.value = null
   }
 
@@ -517,12 +479,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     if (isRunning?.value) {
       startMemoryUpdate()
     }
-    document.addEventListener('click', handleClickOutside)
-  })
-
-  onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside)
-    stopMemoryUpdate()
   })
 
   watch(
@@ -562,14 +518,12 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
 
   return {
     // 设置状态
-    showSettingsDropdown,
     isAutoKill,
     isAutoDetach,
     isAutoStart,
     isMainPushEnabled,
     pluginHasMainPush,
     currentPluginName,
-    toggleSettingsDropdown,
     toggleAutoKill,
     toggleAutoDetach,
     toggleAutoStart,
@@ -608,7 +562,6 @@ export function usePluginDetail(options: UsePluginDetailOptions) {
     handleUninstall,
 
     // 工具
-    formatJsonData,
     formatDate,
     formatSize,
     openHomepage

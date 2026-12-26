@@ -1,6 +1,12 @@
 import path from 'path'
 import { pathToFileURL } from 'url'
 
+/** 内置系统插件使用的跨平台原生回收站 / 废纸篓图标协议地址。 */
+export const SYSTEM_TRASH_ICON_URL = 'ztools-icon://system-trash'
+
+/** 允许在插件清单中直接透传的系统图标协议白名单，避免外部插件构造任意本地路径协议请求。 */
+const ALLOWED_PLUGIN_ZTOOLS_ICON_URLS = new Set([SYSTEM_TRASH_ICON_URL])
+
 /**
  * 将本地文件路径封装为 ZTools 动态图标协议 URL。
  *
@@ -29,8 +35,8 @@ export function normalizeIconPath(iconPath: string, basePath: string): string {
     return iconPath
   }
 
-  // 如果已经是 file:// 协议，直接返回
-  if (iconPath.startsWith('file:///')) {
+  // 仅放行已备案的系统语义图标协议，禁止外部插件传入任意 ztools-icon:// 本地文件路径。
+  if (iconPath.startsWith('file:///') || ALLOWED_PLUGIN_ZTOOLS_ICON_URLS.has(iconPath)) {
     return iconPath
   }
 

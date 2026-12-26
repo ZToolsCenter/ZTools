@@ -3,6 +3,9 @@ import createSearchWorker from './searchWorker?nodeWorker'
 import { SearchWorkerClient } from './workerClient'
 import { CommandService, type CommandServiceDependencies } from './service'
 import lmdbInstance, { storageManager } from '../lmdb/lmdbInstance'
+import { warmupIcons } from '../iconProtocol'
+import { decodeZToolsIconPath } from '../commandScanner/uwpCache'
+import type { CommandHomeState } from '../../../shared/commandService'
 
 let service: CommandService | undefined
 const hosts = new Map<number, WebContents>()
@@ -53,13 +56,35 @@ function owner(contents: WebContents): string {
  * @returns 已初始化服务
  */
 export function initializeCommandService(
-  dependencies: Omit<CommandServiceDependencies, 'worker' | 'stateChanged'>,
+  dependencies: Omit<CommandServiceDependencies, 'worker' | 'stateChanged' | 'warmHomeIcons'>,
   mainContents: WebContents
 ): CommandService {
   const worker = new SearchWorkerClient(() => createSearchWorker({}))
+  /**
+   * 将首页最先展示的协议图标提交给低优先级队列。
+   * @param home 将要返回给窗口的主页快照。
+   * @returns 无返回值。
+   */
+  const warmHomeIcons = (home: CommandHomeState): void => {
+    const settings = dependencies.read('settings-general')
+    const icons = new Set<string>()
+    // 最近使用与固定栏各预留首批图标，避免一栏的长列表占满预热队列。
+    const history = settings?.showRecentInSearch === false ? [] : home.history.slice(0, 16)
+    for (const command of [
+      ...history.slice(0, 8),
+      ...home.pinned.slice(0, 16),
+      ...history.slice(8)
+    ]) {
+      const icon = typeof command.icon === 'string' && decodeZToolsIconPath(command.icon)
+      if (icon) icons.add(icon)
+      if (icons.size === 16) break
+    }
+    if (icons.size) void warmupIcons([...icons])
+  }
   service = new CommandService({
     ...dependencies,
     worker,
+    warmHomeIcons,
     stateChanged: () => {
       for (const contents of hosts.values())
         if (!contents.isDestroyed()) contents.send('commands:state-changed')

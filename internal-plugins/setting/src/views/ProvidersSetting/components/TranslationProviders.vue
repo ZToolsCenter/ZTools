@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import {
+  ZAlert,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSwitch,
+  type ZBadgeTone
+} from '@ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useToast } from '@/components'
 
@@ -31,6 +42,7 @@ const engineEnabled = ref(false)
 
 const enabledIds = computed(() => new Set(settings.value.enabled.translation || []))
 const defaultId = computed(() => settings.value.defaultId.translation)
+const pluginProviders = computed(() => providers.value.filter((p) => p.source === 'plugin'))
 
 async function load(): Promise<void> {
   loading.value = true
@@ -144,6 +156,12 @@ const engineStatusText = computed(() => {
   }
 })
 
+const engineStatusTone = computed<ZBadgeTone>(() => {
+  if (engineStatus.value === 'ready') return 'success'
+  if (engineStatus.value === 'error') return 'danger'
+  return 'accent'
+})
+
 onMounted(() => {
   void load()
   void refreshEngineStatus()
@@ -151,277 +169,91 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="content-panel">
-    <div class="scrollable-content">
-      <!-- 内置 Bergamot 引擎说明 -->
-      <div class="card builtin-card">
-        <div class="builtin-info">
-          <div class="builtin-header">
-            <h3 class="card-title">离线翻译引擎（内置）</h3>
-            <span v-if="bergamot" class="source-badge builtin-badge">内置</span>
-          </div>
-          <p class="card-desc">
-            选中文字触发超级面板时，自动翻译为中文显示（使用 Bergamot 离线翻译引擎，首次启用需下载约
-            55MB 模型）
-          </p>
-          <span v-if="engineStatusText" class="engine-status" :class="`status-${engineStatus}`">
-            {{ engineStatusText }}
-          </span>
-          <span v-if="engineStatus === 'error' && engineError" class="engine-status status-error">
-            {{ engineError }}
-          </span>
-        </div>
-        <div class="setting-control">
-          <label class="toggle">
-            <input
-              type="checkbox"
-              :checked="engineEnabled"
-              @change="handleBergamotToggle(($event.target as HTMLInputElement).checked)"
-            />
-            <span class="toggle-slider"></span>
-          </label>
-        </div>
+  <div class="flex flex-1 flex-col gap-4">
+    <!-- 内置 Bergamot 引擎设置分组 -->
+    <ZSettingGroup title="内置离线引擎">
+      <ZSettingRow
+        label="离线翻译引擎（内置）"
+        description="选中文字触发超级面板时，自动翻译为中文显示（使用 Bergamot 离线翻译引擎，首次启用需下载约 55MB 模型）"
+      >
+        <template #badge>
+          <ZBadge v-if="bergamot" tone="accent">内置</ZBadge>
+          <ZBadge v-if="engineStatusText" :tone="engineStatusTone">{{ engineStatusText }}</ZBadge>
+        </template>
+        <ZSwitch
+          :model-value="engineEnabled"
+          aria-label="启用离线翻译引擎"
+          @change="handleBergamotToggle"
+        />
+      </ZSettingRow>
+      <div v-if="engineStatus === 'error' && engineError" class="px-4 py-3">
+        <ZAlert tone="danger" compact :description="engineError" />
       </div>
+    </ZSettingGroup>
 
-      <!-- 插件翻译提供商列表 -->
-      <div v-if="providers.filter((p) => p.source === 'plugin').length > 0" class="section-title">
+    <!-- 插件翻译提供商列表 -->
+    <section v-if="pluginProviders.length > 0" class="flex flex-col gap-2">
+      <h3
+        class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+      >
         插件翻译提供商
-      </div>
-      <div class="provider-list">
-        <div
-          v-for="p in providers.filter((p) => p.source === 'plugin')"
+      </h3>
+      <div class="flex flex-col gap-2">
+        <ZCard
+          v-for="p in pluginProviders"
           :key="p.id"
-          class="card provider-item"
+          padding="none"
+          class="flex items-center justify-between gap-4 px-4 py-3"
         >
-          <div class="provider-info">
-            <div class="provider-header">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
               <img
                 v-if="p.pluginLogo"
                 :src="p.pluginLogo"
-                class="provider-logo"
+                class="size-5 shrink-0 rounded-[4px] object-contain"
                 alt=""
                 @error="($event.target as HTMLImageElement).style.display = 'none'"
               />
-              <h3 class="card-title">{{ p.label }}</h3>
-              <span class="source-badge plugin-badge">插件</span>
-              <span v-if="p.pluginName" class="plugin-name">来自：{{ p.pluginName }}</span>
+              <h4 class="m-0 text-[14px] font-semibold text-[var(--z-fg)]">{{ p.label }}</h4>
+              <ZBadge tone="purple">插件</ZBadge>
+              <span v-if="p.pluginName" class="text-[11.5px] text-[var(--z-fg-secondary)]">
+                来自：{{ p.pluginName }}
+              </span>
             </div>
-            <p v-if="p.description" class="card-desc">{{ p.description }}</p>
+            <p
+              v-if="p.description"
+              class="mt-1.5 mb-0 text-[12px] leading-relaxed text-[var(--z-fg-secondary)]"
+            >
+              {{ p.description }}
+            </p>
           </div>
-          <div class="provider-actions">
-            <button
-              class="text-btn"
-              :class="{ 'text-btn-active': isDefault(p) }"
+          <div class="flex shrink-0 items-center gap-2.5">
+            <ZButton
+              size="sm"
+              :active="isDefault(p)"
               :disabled="!isEnabled(p)"
               @click="handleSetDefault(p)"
             >
               {{ isDefault(p) ? '默认' : '设为默认' }}
-            </button>
-            <label class="toggle toggle-sm">
-              <input
-                type="checkbox"
-                :checked="isEnabled(p)"
-                @change="handleToggle(p, ($event.target as HTMLInputElement).checked)"
-              />
-              <span class="toggle-slider"></span>
-            </label>
+            </ZButton>
+            <ZSwitch
+              size="sm"
+              :model-value="isEnabled(p)"
+              :aria-label="`启用${p.label}翻译提供商`"
+              @change="handleToggle(p, $event)"
+            />
           </div>
-        </div>
+        </ZCard>
       </div>
+    </section>
 
-      <!-- 空状态（仅当既无内置也无插件且引擎未启用时） -->
-      <div v-if="!loading && providers.length === 0 && engineStatus === 'idle'" class="empty-state">
-        <div class="i-z-translate empty-icon font-size-64px" />
-        <div class="empty-text">暂无翻译提供商</div>
-        <div class="empty-hint">启用上方离线引擎，或安装支持翻译的插件即可接入</div>
-      </div>
-    </div>
+    <!-- 空状态（仅当既无内置也无插件且引擎未启用时） -->
+    <ZEmpty
+      v-if="!loading && providers.length === 0 && engineStatus === 'idle'"
+      title="暂无翻译提供商"
+      description="启用上方离线引擎，或安装支持翻译的插件即可接入"
+      framed
+      class="min-h-[240px] flex-1"
+    />
   </div>
 </template>
-
-<style scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-}
-.builtin-card {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 16px;
-  margin-bottom: 16px;
-}
-.builtin-info {
-  flex: 1;
-  min-width: 0;
-}
-.builtin-header,
-.provider-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-.card-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin: 0;
-}
-.card-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  margin: 0;
-}
-.engine-status {
-  display: inline-block;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--primary-color);
-}
-.engine-status.status-ready {
-  color: var(--success-color);
-}
-.engine-status.status-error {
-  color: var(--danger-color);
-}
-.section-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin: 8px 0 12px 4px;
-}
-.provider-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.provider-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px;
-}
-.provider-item:hover {
-  border-color: var(--primary-color);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-}
-.provider-info {
-  flex: 1;
-  min-width: 0;
-}
-.provider-logo {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-.plugin-name {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.source-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 1;
-}
-.builtin-badge {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-.plugin-badge {
-  color: #0891b2;
-  background: rgba(8, 145, 178, 0.12);
-}
-.provider-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: 16px;
-  flex-shrink: 0;
-}
-.text-btn {
-  font-size: 12px;
-  padding: 5px 10px;
-  border: 1px solid var(--divider-color);
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-.text-btn:hover:not(:disabled) {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-}
-.text-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.text-btn-active {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-.toggle-sm {
-  display: flex;
-  align-items: center;
-  width: 36px;
-  height: 20px;
-  margin: 0;
-}
-.toggle-sm .toggle-slider {
-  border-radius: 20px;
-}
-.toggle-sm .toggle-slider::before {
-  width: 12px;
-  height: 12px;
-}
-.toggle-sm input:checked + .toggle-slider::before {
-  transform: translateX(16px);
-}
-.empty-state {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  text-align: center;
-  pointer-events: none;
-}
-.empty-icon {
-  color: var(--text-secondary);
-  opacity: 0.3;
-  margin-bottom: 16px;
-}
-.empty-text {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-.empty-hint {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-</style>

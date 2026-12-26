@@ -87,21 +87,6 @@ async function readCachedProfile(uid: string): Promise<AccountProfile | null> {
 }
 
 /**
- * 将账号资料写入设备级缓存，供设置页下次打开时立即展示。
- * @param profile 要持久化的账号资料
- * @returns 缓存写入完成后结束的 Promise
- */
-async function writeCachedProfile(profile: AccountProfile): Promise<void> {
-  if (!profile.uid) return
-  try {
-    await window.ztools.internal.dbPut(profileCacheKey(profile.uid), profile)
-  } catch (error) {
-    // 缓存失败不改变服务端资料已经生效的结果。
-    console.warn('[AccountProfile] 写入本地资料缓存失败:', error)
-  }
-}
-
-/**
  * 将资料应用到共享响应式状态。
  * @param profile 要应用的账号资料
  * @returns 无返回值
@@ -156,9 +141,8 @@ async function performRefresh(): Promise<boolean> {
       return false
     }
 
-    // 服务端是账号资料的权威来源，成功后同时更新界面和设备缓存。
+    // 主进程已经负责写入设备缓存，设置页更新共享响应式资料。
     applyProfile(profile)
-    await writeCachedProfile(profile)
     return true
   } catch (error) {
     if (version === refreshVersion) {
@@ -194,7 +178,7 @@ export function refreshAccountProfile(
  * 应用服务端已经确认的资料修改，并使所有设置页消费者立即更新。
  * @param value 服务端返回的账号资料
  * @param fallbackUid 资料缺少账号标识时使用的当前账号
- * @returns 设备缓存写入完成后结束的 Promise
+ * @returns 响应式状态更新完成后结束的 Promise
  */
 export async function updateAccountProfile(value: unknown, fallbackUid: string): Promise<void> {
   const profile = normalizeProfile(value, fallbackUid)
@@ -205,7 +189,6 @@ export async function updateAccountProfile(value: unknown, fallbackUid: string):
   activeRefresh = null
   state.loading = false
   applyProfile(profile)
-  await writeCachedProfile(profile)
 }
 
 /**

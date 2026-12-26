@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZIcon } from '@ui'
 import { computed } from 'vue'
 
 interface Command {
@@ -25,83 +26,124 @@ interface Props {
 const props = defineProps<Props>()
 
 const tagClass = computed(() => {
-  // 优先使用 command.type
+  // 优先按指令对象的匹配类型设置图标语义类，否则回退到显式 type 属性。
   if (props.command?.type && props.command.type !== 'text') {
     return `tag-${props.command.type}`
   }
-  // 否则使用 props.type
   return props.type ? `tag-${props.type}` : ''
 })
 
+/**
+ * 读取任意文本匹配指令的最小长度约束。
+ *
+ * @param command 指令描述对象。
+ * @returns 最小长度，未设置时默认 1。
+ */
 function getMinLength(command?: Command): number {
   return command?.match?.minLength ?? 1
 }
 
+/**
+ * 读取任意文本匹配指令的最大长度约束。
+ *
+ * @param command 指令描述对象。
+ * @returns 最大长度，未设置时默认 10000。
+ */
 function getMaxLength(command?: Command): number {
   return command?.match?.maxLength ?? 10000
 }
 
+/**
+ * 读取文件匹配指令支持的扩展名列表。
+ *
+ * @param command 指令描述对象。
+ * @returns 扩展名数组，未设置时返回空数组。
+ */
 function getExtensions(command?: Command): string[] {
   return command?.match?.extensions ?? []
 }
 
+/**
+ * 格式化文件匹配扩展名摘要，超过 3 项时追加省略号。
+ *
+ * @param command 指令描述对象。
+ * @returns 适用于胶囊标签展示的扩展名摘要文本。
+ */
+function formatExtensions(command?: Command): string {
+  // 最多截取前 3 个扩展名，避免长扩展名列表撑破指令卡片行高。
+  const extensions = getExtensions(command)
+  if (extensions.length <= 3) {
+    return extensions.join(', ')
+  }
+  return `${extensions.slice(0, 3).join(', ')}...`
+}
+
+/**
+ * 读取文件匹配指令目标类型（文件或文件夹）。
+ *
+ * @param command 指令描述对象。
+ * @returns 文件类型标识或 undefined。
+ */
 function getFileType(command?: Command): string | undefined {
   return command?.match?.fileType
 }
 </script>
 <template>
-  <span :class="['command-tag', tagClass, { disabled: disabled }]">
+  <component
+    :is="showArrow ? 'button' : 'span'"
+    :type="showArrow ? 'button' : undefined"
+    :class="['command-tag', tagClass, { disabled: disabled, interactive: showArrow }]"
+  >
     <!-- 如果传入了 command 数据，自动渲染 -->
     <template v-if="command">
       <!-- 功能指令（文本） -->
       <template v-if="!command.type || command.type === 'text'">
-        {{ command.text || command.label || command.name }}
+        <span class="tag-label">{{ command.text || command.label || command.name }}</span>
       </template>
 
       <!-- 正则匹配 -->
       <template v-else-if="command.type === 'regex'">
-        <span class="tag-badge">{{ command.name }}</span>
-        <div class="i-z-regex tag-icon font-size-12px" />
+        <ZIcon name="regex" :size="12" class="tag-icon" />
+        <span class="tag-label">{{ command.name }}</span>
       </template>
 
       <!-- 任意文本 -->
       <template v-else-if="command.type === 'over'">
-        <span class="tag-badge">{{ command.name }}</span>
-        <span class="tag-badge"> {{ getMinLength(command) }}-{{ getMaxLength(command) }} </span>
-        <div class="i-z-text tag-icon font-size-12px" />
+        <ZIcon name="text" :size="12" class="tag-icon" />
+        <span class="tag-label">{{ command.name }}</span>
+        <span class="tag-badge tabular-nums">
+          {{ getMinLength(command) }}-{{ getMaxLength(command) }}
+        </span>
       </template>
 
       <!-- 图片 -->
       <template v-else-if="command.type === 'img'">
-        <span class="tag-badge">{{ command.name }}</span>
-        <div class="i-z-image tag-icon font-size-12px" />
+        <ZIcon name="image" :size="12" class="tag-icon" />
+        <span class="tag-label">{{ command.name }}</span>
       </template>
 
       <!-- 文件/文件夹 -->
       <template v-else-if="command.type === 'files'">
-        <span class="tag-badge">{{ command.name }}</span>
-        <span v-if="getExtensions(command).length > 0" class="tag-badge">
-          {{ getExtensions(command).slice(0, 3).join(', ') }}
-          {{ getExtensions(command).length > 3 ? '...' : '' }}
-        </span>
-        <div
-          :class="[
-            getFileType(command) === 'directory' ? 'i-z-folder' : 'i-z-file',
-            'tag-icon',
-            'font-size-12px'
-          ]"
+        <ZIcon
+          :name="getFileType(command) === 'directory' ? 'folder' : 'file'"
+          :size="12"
+          class="tag-icon"
         />
+        <span class="tag-label">{{ command.name }}</span>
+        <span v-if="getExtensions(command).length > 0" class="tag-badge">
+          {{ formatExtensions(command) }}
+        </span>
       </template>
 
       <!-- 窗口 -->
       <template v-else-if="command.type === 'window'">
-        <span class="tag-badge">{{ command.name }}</span>
-        <div class="i-z-window tag-icon font-size-12px" />
+        <ZIcon name="window" :size="12" class="tag-icon" />
+        <span class="tag-label">{{ command.name }}</span>
       </template>
 
       <!-- 其他类型 -->
       <template v-else>
-        <span class="tag-badge">{{ command.name }}</span>
+        <span class="tag-label">{{ command.name }}</span>
         <span class="tag-badge">{{ command.type }}</span>
       </template>
     </template>
@@ -110,190 +152,175 @@ function getFileType(command?: Command): string | undefined {
     <slot v-else></slot>
 
     <!-- 下拉箭头 -->
-    <svg
-      v-if="showArrow"
-      class="dropdown-arrow"
-      width="10"
-      height="10"
-      viewBox="0 0 16 16"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path
-        d="M4 6L8 10L12 6"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-    </svg>
-  </span>
+    <ZIcon v-if="showArrow" name="chevron-down" :size="12" class="dropdown-arrow" />
+  </component>
 </template>
 
 <style scoped>
 .command-tag {
+  appearance: none;
+  font: inherit;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: rgba(14, 165, 233, 0.15);
-  border: 1px solid rgba(14, 165, 233, 0.35);
-  border-radius: 4px;
+  gap: 5px;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 3px 9px;
+  background: color-mix(in srgb, var(--z-control) 75%, transparent);
+  border: 1px solid var(--z-divider);
+  border-radius: 6px;
   font-size: 12px;
-  color: #0ea5e9;
+  line-height: 1.3;
+  color: var(--z-fg);
   font-weight: 500;
-  transition: all 0.2s;
+  outline: none;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out,
+    opacity 150ms ease-out;
   cursor: default;
   user-select: none;
 }
 
-.command-tag:hover {
-  background: #0ea5e9;
-  color: white;
-  border-color: #0ea5e9;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+.command-tag.interactive {
+  padding-right: 7px;
+  background: var(--z-control);
+  border-color: var(--z-control-border);
+  box-shadow: var(--z-control-shadow);
+  cursor: pointer;
 }
 
-/* 暗色模式下的功能指令标签 */
-@media (prefers-color-scheme: dark) {
-  .command-tag {
-    background: rgba(56, 189, 248, 0.15);
-    border: 1px solid rgba(56, 189, 248, 0.3);
-    color: #7dd3fc;
-  }
-
-  .command-tag:hover {
-    background: #38bdf8;
-    color: #1f2937;
-    border-color: #38bdf8;
-  }
+.command-tag.interactive:hover {
+  background: var(--z-control-hover);
+  border-color: var(--z-border-strong);
 }
 
-/* 统一的标签徽章 */
-:deep(.tag-badge) {
-  padding: 2px 6px;
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.3px;
+.command-tag.interactive:active {
+  background: var(--z-control-active);
+  transform: scale(0.985);
 }
 
-.command-tag:hover :deep(.tag-badge) {
-  background: rgba(255, 255, 255, 0.35);
+.command-tag[data-state='open'],
+.command-tag.interactive[data-state='open']:hover {
+  background: var(--z-control);
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
 }
 
-/* 标签图标 */
+.command-tag.interactive:focus-visible {
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
+}
+
+.tag-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tag-icon {
   flex-shrink: 0;
-  opacity: 0.9;
+  color: var(--tag-accent, var(--z-fg-secondary));
 }
 
-/* 暗色模式下的标签徽章 */
-@media (prefers-color-scheme: dark) {
-  :deep(.tag-badge) {
-    background: rgba(255, 255, 255, 0.15);
-  }
-
-  .command-tag:hover :deep(.tag-badge) {
-    background: rgba(255, 255, 255, 0.25);
-  }
+:deep(.tag-badge) {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  background: color-mix(in srgb, var(--z-fg) 7%, transparent);
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--z-fg-secondary);
+  white-space: nowrap;
 }
 
-/* 匹配指令样式 - regex */
+/* 匹配指令语义色 - 仅作用于前置类型图标，保持控件表面中性统一 */
 .tag-regex {
-  background: rgba(168, 85, 247, 0.15);
-  border-color: rgba(168, 85, 247, 0.35);
-  color: #a855f7;
+  --tag-accent: var(--z-purple);
 }
 
-.tag-regex:hover {
-  background: #a855f7;
-  border-color: #a855f7;
-  color: white;
-}
-
-/* 匹配指令样式 - over */
 .tag-over {
-  background: rgba(34, 197, 94, 0.15);
-  border-color: rgba(34, 197, 94, 0.35);
-  color: #22c55e;
+  --tag-accent: var(--z-success);
 }
 
-.tag-over:hover {
-  background: #22c55e;
-  border-color: #22c55e;
-  color: white;
+.tag-img,
+.tag-files,
+.tag-window {
+  --tag-accent: var(--z-accent);
 }
 
-/* 暗色模式 */
-@media (prefers-color-scheme: dark) {
-  .tag-regex {
-    background: rgba(192, 132, 252, 0.15);
-    border-color: rgba(192, 132, 252, 0.3);
-    color: #c084fc;
-  }
-
-  .tag-regex:hover {
-    background: #c084fc;
-    color: #1f2937;
-    border-color: #c084fc;
-  }
-
-  .tag-over {
-    background: rgba(74, 222, 128, 0.15);
-    border-color: rgba(74, 222, 128, 0.3);
-    color: #4ade80;
-  }
-
-  .tag-over:hover {
-    background: #4ade80;
-    color: #1f2937;
-    border-color: #4ade80;
-  }
-}
-
-/* 禁用状态样式 */
+/* 禁用态 */
 .command-tag.disabled {
-  background: rgba(156, 163, 175, 0.15);
-  border-color: rgba(156, 163, 175, 0.35);
-  color: #9ca3af;
-  opacity: 0.7;
-}
-
-.command-tag.disabled:hover {
-  background: rgba(156, 163, 175, 0.25);
-  border-color: rgba(156, 163, 175, 0.45);
-  color: #9ca3af;
-  transform: none;
+  background: color-mix(in srgb, var(--z-fg) 4%, transparent);
+  border-color: var(--z-divider);
+  border-style: dashed;
   box-shadow: none;
+  color: var(--z-fg-muted);
+  opacity: 0.68;
 }
 
-/* 暗色模式下的禁用状态 */
-@media (prefers-color-scheme: dark) {
-  .command-tag.disabled {
-    background: rgba(107, 114, 128, 0.15);
-    border-color: rgba(107, 114, 128, 0.3);
-    color: #6b7280;
-  }
-
-  .command-tag.disabled:hover {
-    background: rgba(107, 114, 128, 0.25);
-    border-color: rgba(107, 114, 128, 0.4);
-    color: #6b7280;
-  }
+.command-tag.disabled .tag-label {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--z-fg-muted) 65%, transparent);
 }
 
-/* 下拉箭头样式 */
+.command-tag.disabled .tag-icon,
+.command-tag.disabled :deep(.tag-badge) {
+  color: var(--z-fg-muted);
+}
+
+.command-tag.disabled :deep(.tag-badge) {
+  background: color-mix(in srgb, var(--z-fg) 7%, transparent);
+}
+
+.command-tag.disabled.interactive:hover {
+  opacity: 0.9;
+  background: var(--z-control-hover);
+  border-color: var(--z-border-strong);
+  color: var(--z-fg-secondary);
+}
+
+.command-tag.disabled.interactive[data-state='open'],
+.command-tag.disabled.interactive[data-state='open']:hover {
+  opacity: 0.9;
+  background: var(--z-control);
+  border-color: var(--z-accent);
+  box-shadow: 0 0 0 2.5px var(--z-accent-ring);
+  color: var(--z-fg-secondary);
+}
+
 .dropdown-arrow {
   flex-shrink: 0;
-  margin-left: 2px;
-  opacity: 0.5;
-  transition: opacity 0.2s;
+  color: var(--z-fg-muted);
+  transition:
+    color 150ms ease-out,
+    transform 150ms ease-out;
 }
 
-.command-tag:hover .dropdown-arrow {
-  opacity: 0.8;
+.command-tag.interactive:hover .dropdown-arrow {
+  color: var(--z-fg-secondary);
+}
+
+.command-tag[data-state='open'] .dropdown-arrow {
+  color: var(--z-fg);
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .command-tag,
+  .dropdown-arrow {
+    transition: none;
+  }
+
+  .command-tag.interactive:active {
+    transform: none;
+  }
 }
 </style>

@@ -18,7 +18,14 @@ import {
   type RecommendationOperation
 } from '../../../shared/commandService'
 import type { SearchWorkerClient } from './workerClient'
-import type { CatalogReadInput, CatalogReadResult, CommandCatalogListing } from './catalogRead'
+import {
+  readCommandCatalog,
+  type CatalogReadInput,
+  type CatalogReadOperations,
+  type CatalogReadResult,
+  type CommandCatalogListing
+} from './catalogRead'
+import { buildCommandCatalog } from './catalog'
 import { applyPanelMutation, normalizePanelState } from './panelState'
 import type { PanelMutation, PanelMutationResult } from '../../../shared/commandService'
 import { normalizeSearchText } from './searchNormalization'
@@ -26,6 +33,8 @@ import { normalizeSearchText } from './searchNormalization'
 export interface CommandServiceDependencies {
   worker: Pick<SearchWorkerClient, 'publish' | 'query' | 'validateCommand' | 'readCatalog'>
   sources: () => Promise<CommandCatalogInput>
+  homeSources?: () => Promise<CommandCatalogInput>
+  warmHomeIcons?: (home: CommandHomeState) => void
   read: (key: string) => any
   write: (key: string, value: any) => void
   launch: (options: any) => Promise<any>
@@ -49,6 +58,10 @@ export class CommandService {
   private catalogGeneration = 0
   private dirty = true
   private building: Promise<void> | undefined
+  private hasPublishedCatalog = false
+  private homeNeedsCalibration = false
+  private homeBuildScheduled = false
+  private stateChangeTimer?: ReturnType<typeof setTimeout>
   private userState: CommandUserState | undefined
   private sessions = new Map<string, SearchSession>()
   private snapshots = new Map<string, Map<number, SearchSession>>()
@@ -67,6 +80,7 @@ export class CommandService {
    * @returns 无返回值
    */
   invalidate(catalogChanged = true): void {
+    // 立即撤销旧状态，广播可以等待同一批 LMDB 事件合并。
     this.userState = undefined
     if (catalogChanged) {
       this.dirty = true
@@ -77,31 +91,66 @@ export class CommandService {
         session.update = undefined
       }
     }
-    this.dependencies.stateChanged()
+    this.notifyStateChanged()
+  }
+
+  /**
+   * 合并由同一业务操作触发的本地写入与存储事件。
+   * @returns 无返回值。
+   */
+  private notifyStateChanged(): void {
+    if (this.stateChangeTimer) return
+    this.stateChangeTimer = setTimeout(() => {
+      this.stateChangeTimer = undefined
+      this.dependencies.stateChanged()
+    }, 16)
   }
 
   /**
    * 原子构建目录，期间发生的新来源变化必须重新构建。
    * @returns 目录就绪的 Promise
+   * @throws 来源采集或 Worker 构建失败时拒绝 Promise。
    */
-  private async ensureCatalog(): Promise<void> {
-    if (this.building) await this.building
-    if (!this.dirty) return
+  private ensureCatalog(): Promise<void> {
+    if (this.building) return this.building
+    if (!this.dirty) return Promise.resolve()
     this.building = (async () => {
       while (this.dirty) {
         const generation = this.catalogGeneration
         const input = await this.dependencies.sources()
+        // 采集期间缓存写入可能已失效当前代次，无需发布过期输入。
+        if (generation !== this.catalogGeneration) continue
         await this.dependencies.worker.publish(input)
         // 只有当前版本的索引就绪时才结束重建。
         if (generation !== this.catalogGeneration) continue
         this.dirty = false
+        this.hasPublishedCatalog = true
+        if (this.homeNeedsCalibration) {
+          this.homeNeedsCalibration = false
+          this.notifyStateChanged()
+        }
       }
-    })()
-    try {
-      await this.building
-    } finally {
+    })().finally(() => {
       this.building = undefined
-    }
+    })
+    return this.building
+  }
+
+  /**
+   * 延后启动完整目录构建，允许轻量主页快照率先返回。
+   * @returns 无返回值。
+   */
+  private scheduleHomeCalibration(): void {
+    this.homeNeedsCalibration = true
+    if (this.building || this.homeBuildScheduled) return
+    this.homeBuildScheduled = true
+    setImmediate(() => {
+      this.homeBuildScheduled = false
+      // 构建失败后保留轻量快照，下一次主页读取或查询会再次尝试。
+      void this.ensureCatalog().catch((error) =>
+        console.error('[Commands] 后台构建目录失败:', error)
+      )
+    })
   }
 
   /**
@@ -520,23 +569,74 @@ export class CommandService {
   }
 
   /**
-   * 返回经过当前目录校验的历史、固定与推荐置顶快照。
+   * 从持久化来源恢复当前主页涉及的目标，复用正式目录的别名和禁用规则。
+   * @param input 持久化来源及当前配置。
+   * @param operation 需要恢复的历史、固定和面板记录。
+   * @returns 轻量主页指令快照。
+   */
+  private readStartupHome(
+    input: CommandCatalogInput,
+    operation: CatalogReadOperations['home']['input']
+  ): CatalogReadOperations['home']['output'] {
+    const { history, pinned, superPanelPinned } = operation.records
+    const paths = new Set<string>()
+    const pluginNames = new Set<string>()
+    for (const record of [
+      ...history,
+      ...pinned,
+      ...superPanelPinned.flatMap((item) => (item.isFolder ? item.items || [] : [item]))
+    ]) {
+      if (record.type === 'file' || record.path === 'special:last-match') continue
+      paths.add(record.path)
+      if (record.type === 'plugin' && record.pluginName) pluginNames.add(record.pluginName)
+    }
+
+    // 完整来源由 Worker 索引；主进程只为主页所引用的路径和稳定插件名构建条目。
+    const catalog = buildCommandCatalog({
+      ...input,
+      apps: input.apps.filter((app) => paths.has(app?.path)),
+      plugins: input.plugins.filter(
+        (plugin) => paths.has(plugin?.path) || pluginNames.has(plugin?.name)
+      ),
+      settings: input.settings.filter((setting) => paths.has(setting?.uri)),
+      localShortcuts: input.localShortcuts.filter((shortcut) => paths.has(shortcut?.path))
+    })
+    return readCommandCatalog(catalog, operation)
+  }
+
+  /**
+   * 返回历史与固定指令，首次目录未就绪时以持久化来源恢复展示。
    * @returns 主页状态
    * @throws 目录构建或主页指令读取失败时抛错
    */
   async getHome(): Promise<CommandHomeState> {
-    // 先迁移旧面板身份，再向搜索线程批量恢复持久化记录。
+    // 先迁移旧面板身份，两个目录读取路径沿用相同的记录解析与禁用规则。
     this.getPanelState()
     for (;;) {
       const state = this.state()
       const { history, pinned, superPanelPinned } = state
-      const records = await this.readCatalog({
-        type: 'home',
-        records: { history, pinned, superPanelPinned }
-      })
+      const operation = { type: 'home', records: { history, pinned, superPanelPinned } } as const
+      let records: CatalogReadResult<typeof operation>
+      const homeSources = this.dependencies.homeSources
+      if (!this.hasPublishedCatalog && homeSources) {
+        const generation = this.catalogGeneration
+        this.scheduleHomeCalibration()
+        if (history.length || pinned.length || superPanelPinned.length) {
+          const input = await homeSources()
+          if (this.hasPublishedCatalog || generation !== this.catalogGeneration) continue
+          records = this.readStartupHome(input, operation)
+        } else {
+          // 新用户没有可恢复记录，无需在首帧读取应用与插件来源。
+          records = operation.records
+        }
+      } else {
+        records = await this.readCatalog(operation)
+      }
       // 异步读取期间发生的状态变更应反映在本次主页快照中。
       if (state === this.userState) {
-        return { ...records, recommendationPins: structuredClone(state.recommendationPins) }
+        const home = { ...records, recommendationPins: structuredClone(state.recommendationPins) }
+        this.dependencies.warmHomeIcons?.(home)
+        return home
       }
     }
   }

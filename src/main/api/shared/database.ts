@@ -1,7 +1,5 @@
-import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
-import type { PluginManager } from '../../managers/pluginManager'
+import { ipcMain, IpcMainEvent, IpcMainInvokeEvent, type WebContents } from 'electron'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
-import pluginWindowManager from '../../core/pluginWindowManager'
 import { getPluginDataPath } from '../../core/appData/appDataPaths'
 import { physicalFs } from '../../utils/physicalFs'
 import {
@@ -10,15 +8,35 @@ import {
   type PluginDataRecord
 } from '../../../shared/pluginRuntimeNamespace'
 
+interface PluginDataHost {
+  getPluginInfoByWebContents(contents: WebContents): { name: string } | null
+  getChildWindowPluginName(webContentsId: number): string | null
+}
+
 /**
  * 数据库API模块 - 主程序和插件共享
  * 提供同步和异步两种API版本
  */
 export class DatabaseAPI {
-  private pluginManager: PluginManager | null = null
+  private pluginHost!: PluginDataHost
 
-  public init(pluginManager: PluginManager): void {
-    this.pluginManager = pluginManager
+  /**
+   * 绑定用于插件数据命名空间校验的身份查询。
+   * @param pluginHost 识别当前请求所属插件的运行时接口。
+   * @returns 无返回值。
+   */
+  public setPluginDataHost(pluginHost: PluginDataHost): void {
+    this.pluginHost = pluginHost
+  }
+
+  /**
+   * 在插件身份查询装配后注册数据库 IPC。
+   * @returns 无返回值。
+   * @throws 尚未绑定插件身份查询时抛出错误。
+   */
+  public init(): void {
+    // 只有能识别插件发送方时才开放数据库 IPC。
+    if (!this.pluginHost) throw new Error('数据库插件身份查询尚未初始化')
     this.setupIPC()
   }
 
@@ -42,19 +60,19 @@ export class DatabaseAPI {
   }
 
   /**
-   * 获取插件专属前缀
-   * 如果请求来自插件，返回对应 runtime namespace 的私有前缀
-   * 否则返回 null（主程序使用）
+   * 解析 IPC 请求所属的插件数据命名空间。
+   * @param event 同步或异步数据库请求。
+   * @returns 插件数据前缀，主程序调用时为 null。
    */
   private getPluginPrefix(event: IpcMainEvent | IpcMainInvokeEvent): string | null {
-    // 1. 检查是否来自插件主 BrowserView
-    const pluginInfo = this.pluginManager?.getPluginInfoByWebContents(event.sender)
+    // 优先使用已登记的插件主视图身份。
+    const pluginInfo = this.pluginHost.getPluginInfoByWebContents(event.sender)
     if (pluginInfo) {
       return getPluginDataPrefix(pluginInfo.name)
     }
 
-    // 2. 检查是否来自插件创建的子窗口（BrowserWindow）
-    const pluginName = pluginWindowManager.getPluginNameByWebContentsId(event.sender.id)
+    // 子窗口也需使用所属插件的数据命名空间。
+    const pluginName = this.pluginHost.getChildWindowPluginName(event.sender.id)
     if (pluginName) {
       return getPluginDataPrefix(pluginName)
     }

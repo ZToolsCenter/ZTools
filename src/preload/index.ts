@@ -1,11 +1,63 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
+import type {
+  FloatingPopoverBridge,
+  FloatingPopoverAnchor,
+  FloatingPopoverCallerEvent,
+  FloatingPopoverClose,
+  FloatingPopoverOpenRequest,
+  FloatingPopoverPayload,
+  FloatingPopoverReady,
+  FloatingPopoverUpdate,
+  FloatingPopoverWindowOpen,
+  FloatingPopoverWindowSync
+} from '@shared/floatingPopover'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
 import type { WindowBackground } from '@shared/windowBackground'
-import type { WindowBlurPayload } from '@shared/windowBlur'
-import { isWindowInsideBlurCoverage } from '@shared/windowBlur'
+import { isWindowInsideBlurCoverage, type WindowBlurPayload } from '@shared/windowBlur'
+import { invokeIpcContract } from './ipcClient'
+import type {
+  ContextMenuClose,
+  ContextMenuCloseSubmenus,
+  ContextMenuOpen,
+  ContextMenuOpenSubmenu,
+  ContextMenuPositioned,
+  ContextMenuReady,
+  ContextMenuRequest,
+  ContextMenuSelect,
+  ContextMenuSubmenuState,
+  GlassContextMenuBridge,
+  GlassContextMenuItem,
+  GlassContextMenuShowOptions
+} from '@shared/contextMenu'
+
+/**
+ * 将浮层消息交给渲染进程，并提供对应的解绑函数。
+ * @param channel 主进程的浮层消息通道。
+ * @param callback 接收有效载荷的处理函数。
+ * @returns 移除此次监听的函数。
+ */
+function listenForFloatingOverlay<T>(channel: string, callback: (data: T) => void): () => void {
+  /**
+   * 转发浮层载荷，隔离 Electron 事件对象。
+   * @param _event IPC 原始事件。
+   * @param data 浮层消息载荷。
+   * @returns 无返回值。
+   */
+  const handler = (_event: Electron.IpcRendererEvent, data: T): void => callback(data)
+  // 保留本次订阅的处理函数，供调用方单独解绑。
+  ipcRenderer.on(channel, handler)
+  /**
+   * 移除本次浮层消息订阅。
+   * @returns 无返回值。
+   */
+  return (): void => {
+    ipcRenderer.removeListener(channel, handler)
+  }
+}
 
 /**
  * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
@@ -365,7 +417,11 @@ const api = {
   }) => ipcRenderer.invoke('launch', options),
   launchAsAdmin: (appPath: string, name?: string) =>
     ipcRenderer.invoke('launch-as-admin', appPath, name),
-  takeSleepingSearch: () => ipcRenderer.invoke('take-sleeping-search'),
+  /**
+   * 领取休眠前保存的主窗口搜索状态。
+   * @returns 待恢复的搜索状态或 null。
+   */
+  takeSleepingSearch: () => invokeIpcContract(windowContracts.takeSleepingSearch),
   mainSearchReady: () => ipcRenderer.send('main-search-ready'),
   hideWindow: () => ipcRenderer.send('hide-window'),
   resizeWindow: (height: number) => ipcRenderer.send('resize-window', height),
@@ -375,22 +431,231 @@ const api = {
     pastedFiles: Array<{ path: string; name: string; isDirectory: boolean }> | null
     pastedText: string | null
   }) => ipcRenderer.send('update-launch-context', context),
-  getWindowPosition: () => ipcRenderer.invoke('get-window-position'),
+  /**
+   * 查询主窗口的当前屏幕坐标。
+   * @returns 窗口左上角坐标。
+   */
+  getWindowPosition: () => invokeIpcContract(windowContracts.getWindowPosition),
   setWindowPosition: (x: number, y: number) => ipcRenderer.send('set-window-position', x, y),
   setWindowSizeLock: (lock: boolean) => ipcRenderer.send('set-window-size-lock', lock),
-  getWindowMaterial: () => ipcRenderer.invoke('get-window-material'),
+  /**
+   * 查询当前页面所在窗口的原生材质。
+   * @returns 当前窗口材质。
+   */
+  getWindowMaterial: () => invokeIpcContract(windowContracts.getWindowMaterial),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
-  copyToClipboard: (text: string) => ipcRenderer.invoke('copy-to-clipboard', text),
+  /**
+   * 写入纯文本到系统剪贴板。
+   * @param text 待复制的内容。
+   * @returns 写入完成后结束的 Promise。
+   * @throws 主进程写入失败时拒绝 Promise。
+   */
+  copyToClipboard: (text: string) =>
+    invokeIpcContract(rendererClipboardContracts.copyToClipboard, text),
   openTerminal: (path: string) => ipcRenderer.invoke('open-terminal', path),
   getFinderPath: () => ipcRenderer.invoke('get-finder-path'),
   analyzeImage: (imagePath: string) => ipcRenderer.invoke('analyze-image', imagePath),
+  /**
+   * 读取剪贴板监听器最近捕获的内容。
+   * @param timeLimit 可选的内容有效期，单位为毫秒。
+   * @returns 有效期内的内容或 null。
+   */
   getLastCopiedContent: (timeLimit?: number) =>
-    ipcRenderer.invoke('get-last-copied-content', timeLimit),
+    invokeIpcContract(rendererClipboardContracts.getLastCopiedContent, timeLimit),
   getFrontmostApp: () => ipcRenderer.invoke('get-frontmost-app'),
   activateApp: (identifier: string, type?: 'name' | 'bundleId' | 'path') =>
     ipcRenderer.invoke('activate-app', identifier, type),
   revealInFinder: (filePath: string) => ipcRenderer.invoke('reveal-in-finder', filePath),
   showContextMenu: (menuItems: any[]) => ipcRenderer.invoke('show-context-menu', menuItems),
+  /**
+   * 请求主进程显示独立的 Glass 右键菜单。
+   * @param menuItems 可序列化的菜单项。
+   * @param options 可选的菜单锚点或右键屏幕坐标。
+   * @returns 选择的菜单项 ID，取消时为 null。
+   */
+  showGlassContextMenu: (
+    menuItems: GlassContextMenuItem[],
+    options?: GlassContextMenuShowOptions
+  ): Promise<string | null> => ipcRenderer.invoke('show-glass-context-menu', menuItems, options),
+  /**
+   * 请求立即关闭当前页面打开的独立菜单。
+   * @returns 菜单已关闭时返回 true 的 Promise。
+   */
+  closeGlassContextMenu: (): Promise<boolean> => ipcRenderer.invoke('close-glass-context-menu'),
+  /**
+   * 请求打开一个通用浮层会话。
+   * @param request 调用方生成的会话 ID、锚点和载荷。
+   * @returns 主进程是否接受请求。
+   */
+  openFloatingPopover: (request: FloatingPopoverOpenRequest): Promise<boolean> =>
+    ipcRenderer.invoke('floating-popover:open', request),
+  /**
+   * 将最新载荷同步给当前浮层会话。
+   * @param sessionId 调用方会话 ID。
+   * @param payload 更新后的组件载荷。
+   * @param anchor 可选的调用方视口锚点。
+   * @returns 主进程是否接收更新。
+   */
+  syncFloatingPopover: (
+    sessionId: string,
+    payload: FloatingPopoverPayload,
+    anchor?: FloatingPopoverAnchor
+  ): Promise<boolean> => ipcRenderer.invoke('floating-popover:sync', sessionId, payload, anchor),
+  /**
+   * 从调用方关闭当前浮层会话。
+   * @param sessionId 调用方会话 ID。
+   * @returns 主进程是否关闭了该会话。
+   */
+  closeFloatingPopover: (sessionId: string): Promise<boolean> =>
+    ipcRenderer.invoke('floating-popover:close', sessionId),
+  /**
+   * 订阅属于调用方的浮层更新和关闭事件。
+   * @param callback 接收会话事件的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverEvent: (callback: (event: FloatingPopoverCallerEvent) => void) =>
+    listenForFloatingOverlay('floating-popover:event', callback),
+  /**
+   * 在独立浮层页面接收待展示的内容。
+   * @param callback 接收会话打开请求的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverOpen: (callback: (data: FloatingPopoverWindowOpen) => void) =>
+    listenForFloatingOverlay('floating-popover:window-open', callback),
+  /**
+   * 在独立浮层页面接收调用方同步的载荷。
+   * @param callback 接收会话更新的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverSync: (callback: (data: FloatingPopoverWindowSync) => void) =>
+    listenForFloatingOverlay('floating-popover:window-sync', callback),
+  /**
+   * 订阅组件浮层的首次定位与展开方向。
+   * @param callback 接收定位消息的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 订阅组件浮层的退出动画通知。
+   * @param callback 接收退出方向和时长的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 在隐藏动画后清理独立浮层页面。
+   * @param callback 接收需清理会话 ID 的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverReset: (callback: (sessionId: string) => void) =>
+    listenForFloatingOverlay('floating-popover:reset', callback),
+  /**
+   * 上报浮层页面的测量尺寸。
+   * @param data 浮层窗口会话 ID 和测量尺寸。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverReady: (data: FloatingPopoverReady): void =>
+    ipcRenderer.send('floating-popover:ready', data),
+  /**
+   * 将浮层用户输入转发给当前调用方。
+   * @param data 浮层窗口会话 ID 和当前值。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverUpdate: (data: FloatingPopoverUpdate): void =>
+    ipcRenderer.send('floating-popover:update', data),
+  /**
+   * 请求结束当前浮层窗口会话。
+   * @param data 浮层窗口会话 ID 和关闭原因。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverClose: (data: FloatingPopoverClose): void =>
+    ipcRenderer.send('floating-popover:window-close', data),
+  /**
+   * 请求主进程展示非阻塞全局 Toast 提示。
+   * @param message 提示文案。
+   * @param options 可选的语义类型、持续时长与位置。
+   * @returns 提交展示后返回是否成功。
+   */
+  showToast: (
+    message: string,
+    options?: {
+      type?: 'info' | 'success' | 'warning' | 'error'
+      duration?: number
+      position?: 'top' | 'bottom'
+    }
+  ): Promise<boolean> => ipcRenderer.invoke('show-toast', { ...options, message }),
+  /**
+   * 订阅弹窗菜单内容。
+   * @param callback 接收菜单打开请求的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuOpen: (callback: (data: ContextMenuOpen) => void) =>
+    listenForFloatingOverlay('context-menu:open', callback),
+  /**
+   * 订阅菜单窗口隐藏后的状态重置通知。
+   * @param callback 清理上一次菜单状态的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuReset: (callback: () => void): (() => void) =>
+    listenForFloatingOverlay<void>('context-menu:reset', callback),
+  /**
+   * 订阅当前层的定位完成及键盘进入消息。
+   * @param callback 接收菜单显示状态的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuPositioned: (callback: (data: ContextMenuPositioned) => void) =>
+    listenForFloatingOverlay('context-menu:positioned', callback),
+  /**
+   * 订阅菜单层的退出动画通知。
+   * @param callback 接收退出方向和时长的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 订阅子菜单的展开状态，以同步父条目的高亮和无障碍属性。
+   * @param callback 接收当前展开条目索引的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuSubmenuState: (callback: (data: ContextMenuSubmenuState) => void) =>
+    listenForFloatingOverlay('context-menu:submenu-state', callback),
+  /**
+   * 提交当前层菜单的测量结果。
+   * @param data 菜单面板的实际尺寸。
+   * @returns 无返回值。
+   */
+  sendContextMenuReady: (data: ContextMenuReady): void =>
+    ipcRenderer.send('context-menu:ready', data),
+  /**
+   * 请求在父菜单旁打开独立的子菜单窗口。
+   * @param data 子菜单条目、父条目边界及键盘进入选项。
+   * @returns 无返回值。
+   */
+  sendContextMenuOpenSubmenu: (data: ContextMenuOpenSubmenu): void =>
+    ipcRenderer.send('context-menu:open-submenu', data),
+  /**
+   * 通知主进程收起当前层之后的子菜单。
+   * @param data 当前层标识及是否保留指针跨窗的宽限时间。
+   * @returns 无返回值。
+   */
+  sendContextMenuCloseSubmenus: (data: ContextMenuCloseSubmenus): void =>
+    ipcRenderer.send('context-menu:close-submenus', data),
+  /**
+   * 通知主进程指针已到达菜单窗口，以取消待处理的收起操作。
+   * @param data 指针所在层级的请求标识。
+   * @returns 无返回值。
+   */
+  sendContextMenuSubmenuEnter: (data: ContextMenuRequest): void =>
+    ipcRenderer.send('context-menu:submenu-enter', data),
+  /**
+   * 提交选中的叶子菜单项。
+   * @param data 请求序号和条目 ID。
+   * @returns 无返回值。
+   */
+  sendContextMenuSelect: (data: ContextMenuSelect): void =>
+    ipcRenderer.send('context-menu:select', data),
+  /**
+   * 通知主进程关闭当前菜单。
+   * @param data 层级标识及关闭范围和焦点恢复选项。
+   * @returns 无返回值。
+   */
+  sendContextMenuClose: (data: ContextMenuClose): void =>
+    ipcRenderer.send('context-menu:close', data),
   getAllPlugins: () => ipcRenderer.invoke('get-all-plugins'),
   getDisabledPlugins: () => ipcRenderer.invoke('get-disabled-plugins'),
   setPluginMainPushEnabled: (pluginName: string, enabled: boolean) =>
@@ -651,10 +916,34 @@ const api = {
   onUpdateSearchMode: (callback: (mode: string) => void) => {
     ipcRenderer.on('update-search-mode', (_event, mode) => callback(mode))
   },
+  /**
+   * 监听宿主的主色变化。
+   * @param callback 接收主色和可选自定义色的回调函数。
+   * @returns 用于移除本次监听的清理函数。
+   */
   onUpdatePrimaryColor: (
     callback: (data: { primaryColor: string; customColor?: string }) => void
-  ) => {
-    ipcRenderer.on('update-primary-color', (_event, data) => callback(data))
+  ): (() => void) => {
+    /**
+     * 将主色数据传给渲染进程回调。
+     * @param _event IPC 事件，仅在预加载侧使用。
+     * @param data 更新后的主色和可选自定义色。
+     * @returns 无返回值。
+     */
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      data: Parameters<typeof callback>[0]
+    ): void => callback(data)
+
+    // 保留同一处理函数的引用，以便调用方清理自己的订阅。
+    ipcRenderer.on('update-primary-color', handler)
+    /**
+     * 移除本次注册的主色监听。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      ipcRenderer.removeListener('update-primary-color', handler)
+    }
   },
   onUpdateAcrylicOpacity: (
     callback: (data: { lightOpacity: number; darkOpacity: number }) => void
@@ -723,8 +1012,21 @@ const api = {
   ) => ipcRenderer.invoke('update-global-shortcut-config', shortcut, config),
   // 快捷键录制（临时注册，触发后自动注销）
   startHotkeyRecording: () => ipcRenderer.invoke('start-hotkey-recording'),
-  onHotkeyRecorded: (callback: (shortcut: string) => void) => {
-    ipcRenderer.on('hotkey-recorded', (_event, shortcut) => callback(shortcut))
+  /**
+   * 监听主进程捕获到的录制快捷键事件。
+   *
+   * @param callback 接收快捷键字符串的回调函数。
+   * @returns 移除当前快捷键录制监听器的取消订阅函数。
+   */
+  onHotkeyRecorded: (callback: (shortcut: string) => void): (() => void) => {
+    // 包装独立监听器引用，以便组件卸载时精确移除避免累计泄漏。
+    const listener = (_event: Electron.IpcRendererEvent, shortcut: string): void => {
+      callback(shortcut)
+    }
+    ipcRenderer.on('hotkey-recorded', listener)
+    return () => {
+      ipcRenderer.removeListener('hotkey-recorded', listener)
+    }
   },
   // 子输入框相关
   notifySubInputChange: (text: string) => ipcRenderer.send('notify-sub-input-change', text),
@@ -926,7 +1228,7 @@ declare global {
         on: (channel: string, callback: (...args: any[]) => void) => () => void
       }
     }
-    ztools: {
+    ztools: GlassContextMenuBridge & {
       commands: CommandServiceClient
       mutateSuperPanelPinned: (
         operation: import('@shared/commandService').PanelMutation
@@ -1100,8 +1402,6 @@ declare global {
         shortcut: string,
         config: { autoCopy: boolean; preScreenshotOptimization: boolean }
       ) => Promise<{ success: boolean; error?: string }>
-      // 窗口相关
-      windowPaste: () => Promise<{ success: boolean; error?: string }>
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       onUpdateSubInputPlaceholder: (
@@ -1167,6 +1467,6 @@ declare global {
         callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
       ) => void
       onFloatingBallDoubleClickCommand: (callback: (command: string) => void) => void
-    }
+    } & FloatingPopoverBridge
   }
 }

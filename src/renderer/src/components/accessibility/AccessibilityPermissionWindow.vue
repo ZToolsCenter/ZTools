@@ -1,48 +1,147 @@
 <template>
-  <div class="startup-dialog-window" tabindex="0" @keydown.esc="quitApp">
-    <div class="header window-drag-region">
-      <img :src="logo" class="header-icon" draggable="false" />
-      <div class="header-info">
-        <div class="title">需要开启辅助功能权限</div>
-        <div class="subtitle">ZTools 启动权限检查</div>
+  <div
+    class="startup-dialog-window relative flex h-screen w-screen flex-col overflow-hidden bg-canvas font-sans text-fg outline-none select-none"
+    tabindex="0"
+    @keydown.esc="quitApp"
+  >
+    <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无白圈品牌圆形图标与标题，右侧为阶段徽标 -->
+    <header
+      class="header window-drag-region flex h-[44px] shrink-0 items-center justify-between gap-2 px-4 [-webkit-app-region:drag]"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <img
+          :src="logo"
+          alt="ZTools"
+          class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
+          draggable="false"
+        />
+        <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
+          需要开启辅助功能权限
+        </h1>
       </div>
-    </div>
 
-    <main class="content">
-      <div class="message">
-        <p>ZTools 需要辅助功能权限来响应快捷键并完成键盘与窗口操作。</p>
-        <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
-      </div>
-      <p class="reset-hint">若系统设置已开启但仍无法授权，可重置旧记录；应用重启后需要重新授权。</p>
-      <div
-        class="permission-status"
-        :class="{ checking: isChecking, success: resetSucceeded, error: Boolean(resetError) }"
+      <ZBadge tone="neutral" size="sm" class="shrink-0">启动权限检查</ZBadge>
+    </header>
+
+    <!-- 正文：L1 毛玻璃权限说明卡片与实时状态条 -->
+    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-0.5 pb-3">
+      <section
+        class="rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
       >
-        <span class="status-dot"></span>
-        <span>{{ statusMessage }}</span>
-      </div>
+        <div class="flex flex-col gap-1.5 text-[13.5px] leading-[1.62] text-fg">
+          <p>需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
+          <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
+        </div>
+        <p
+          class="mt-2.5 border-t border-solid border-divider pt-2.5 text-[12px] leading-[1.55] text-fg-secondary"
+        >
+          若系统设置已开启但仍无法授权，可重置旧记录；应用重启后需要重新授权。
+        </p>
+      </section>
+
+      <ZAlert
+        :tone="statusTone"
+        compact
+        class="permission-status mt-auto items-center"
+        :class="statusExtraClass"
+        :description="statusMessage"
+      >
+        <template #icon>
+          <span
+            class="status-dot size-2 shrink-0 rounded-full"
+            :class="{ 'z-status-pulse': statusExtraClass === 'checking' }"
+            aria-hidden="true"
+          ></span>
+        </template>
+      </ZAlert>
     </main>
 
-    <footer class="footer">
-      <button class="btn cancel" :disabled="isResetting" @click="quitApp">退出应用</button>
-      <button
-        class="btn cancel reset"
-        :class="{ confirming: isConfirmingReset }"
-        :disabled="isResetting"
-        @click="resetPermission"
-      >
-        {{ resetButtonText }}
-      </button>
-      <button class="btn confirm" :disabled="isResetting" @click="openSettings">
-        打开系统设置
-      </button>
+    <!-- 底栏：左辅重置权限，右主退出与打开系统设置按钮 -->
+    <footer
+      class="footer flex shrink-0 items-center justify-between gap-2 border-t border-solid border-divider px-4 py-3"
+    >
+      <div class="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+        <ZButton
+          :variant="isConfirmingReset ? 'danger-solid' : 'danger'"
+          size="md"
+          :loading="isResetting"
+          :disabled="isResetting"
+          @click="resetPermission"
+        >
+          {{ resetButtonText }}
+        </ZButton>
+      </div>
+
+      <div class="flex shrink-0 items-center justify-end gap-2 [-webkit-app-region:no-drag]">
+        <ZButton
+          variant="default"
+          size="md"
+          class="min-w-[84px]"
+          :disabled="isResetting"
+          @click="quitApp"
+        >
+          退出应用
+        </ZButton>
+        <ZButton
+          variant="solid"
+          size="md"
+          class="min-w-[112px]"
+          :disabled="isResetting"
+          @click="openSettings"
+        >
+          打开系统设置
+        </ZButton>
+      </div>
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import logo from '../../assets/logo.png'
+import ZAlert, { type ZAlertTone } from '@ui/components/ZAlert.vue'
+import ZBadge from '@ui/components/ZBadge.vue'
+import ZButton from '@ui/components/ZButton.vue'
+import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
+import logo from '@shared/assets/icons/ztools-logo.png'
+
+interface GeneralAppearanceSettings {
+  primaryColor?: unknown
+  customColor?: string
+}
+
+/**
+ * 安全读取通用设置中的用户主题色配置，用于初始化窗口主色与前景色。
+ *
+ * @returns 主题色初始化配置；无数据库桥接或读取异常时返回 null。
+ */
+async function loadInitialPrimaryColor(): Promise<{
+  primaryColor?: unknown
+  customColor?: string
+} | null> {
+  // 无数据库桥接时回退默认主题色。
+  if (!window.ztools?.dbGet) return null
+
+  try {
+    const settings = (await window.ztools.dbGet(
+      'settings-general'
+    )) as GeneralAppearanceSettings | null
+    if (!settings) return null
+    return {
+      primaryColor: settings.primaryColor,
+      customColor: settings.customColor
+    }
+  } catch {
+    return null
+  }
+}
+
+// 统一接入平台标识、窗口材质、亚克力柔和叠色与用户主题色。
+useWindowBootstrap({
+  getWindowMaterial: window.ztools?.getWindowMaterial,
+  getInitialPrimaryColor: loadInitialPrimaryColor,
+  onPrimaryColorChange: window.ztools?.onUpdatePrimaryColor,
+  acrylicOverlay: true
+})
 
 const isChecking = ref(false)
 const isConfirmingReset = ref(false)
@@ -55,7 +154,7 @@ let checkingTimer: number | undefined
 let resetConfirmTimer: number | undefined
 
 const statusMessage = computed(() => {
-  if (resetSucceeded.value) return '权限记录已重置，正在重新启动 ZTools...'
+  if (resetSucceeded.value) return '权限记录已重置，正在重启...'
   if (resetError.value) return resetError.value
   if (isResetting.value) return '正在重置辅助功能权限...'
   if (isConfirmingReset.value) return '再次点击“确认重置”将清除当前授权记录'
@@ -63,11 +162,32 @@ const statusMessage = computed(() => {
   return '等待开启辅助功能权限'
 })
 
+const statusTone = computed<ZAlertTone>(() => {
+  if (resetError.value) return 'danger'
+  if (resetSucceeded.value) return 'success'
+  if (isConfirmingReset.value) return 'warning'
+  if (isChecking.value || isResetting.value) return 'accent'
+  return 'info'
+})
+
+const statusExtraClass = computed(() => {
+  if (resetError.value) return 'error'
+  if (resetSucceeded.value) return 'success'
+  if (isConfirmingReset.value) return 'warning'
+  if (isChecking.value || isResetting.value) return 'checking'
+  return ''
+})
+
 const resetButtonText = computed(() => {
   if (isResetting.value) return '重置中...'
   return isConfirmingReset.value ? '确认重置' : '重置权限'
 })
 
+/**
+ * 短暂切换到检测中状态，提供触发系统设置后的即时视觉反馈。
+ *
+ * @returns 无返回值。
+ */
 function showCheckingState(): void {
   window.clearTimeout(checkingTimer)
   isChecking.value = true
@@ -76,15 +196,27 @@ function showCheckingState(): void {
   }, 1000)
 }
 
+/**
+ * 通知主进程打开系统辅助功能权限设置面板。
+ *
+ * @returns 无返回值。
+ */
 function openSettings(): void {
+  // 清除旧错误并进入检测态，方便用户观察授权回执。
   resetError.value = ''
   showCheckingState()
   window.electron.ipcRenderer.send('accessibility-permission:open-settings')
 }
 
+/**
+ * 通过二次确认机制触发主进程重置旧的辅助功能权限记录。
+ *
+ * @returns 无返回值。
+ */
 function resetPermission(): void {
   if (isResetting.value) return
 
+  // 首次点击进入 5 秒二次确认窗口，防止误触重置导致应用重启。
   if (!isConfirmingReset.value) {
     resetError.value = ''
     isConfirmingReset.value = true
@@ -95,6 +227,7 @@ function resetPermission(): void {
     return
   }
 
+  // 二次确认后锁定按钮并请求主进程执行重置。
   window.clearTimeout(resetConfirmTimer)
   window.clearTimeout(checkingTimer)
   isConfirmingReset.value = false
@@ -104,12 +237,20 @@ function resetPermission(): void {
   window.electron.ipcRenderer.send('accessibility-permission:reset')
 }
 
+/**
+ * 通知主进程退出应用。
+ *
+ * @returns 无返回值。
+ */
 function quitApp(): void {
   window.electron.ipcRenderer.send('accessibility-permission:quit')
 }
 
 onMounted(() => {
+  // 聚焦窗口以支持 Esc 快捷退出。
   document.querySelector<HTMLElement>('.startup-dialog-window')?.focus()
+
+  // 监听主进程推送的授权成功与权限重置结果。
   stopGrantedListener = window.electron.ipcRenderer.on('accessibility-permission:granted', () => {
     window.clearTimeout(checkingTimer)
     isChecking.value = true
@@ -125,6 +266,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  // 清理定时器与 IPC 监听器，避免销毁后残留回调。
   window.clearTimeout(checkingTimer)
   window.clearTimeout(resetConfirmTimer)
   stopGrantedListener?.()
@@ -135,74 +277,23 @@ onBeforeUnmount(() => {
 <style src="../startupDialog.css"></style>
 
 <style scoped>
-.permission-status {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 6px;
-  color: var(--text-secondary);
-  background: rgba(0, 0, 0, 0.035);
-  font-size: 13px;
+.permission-status .status-dot {
+  background: var(--z-info);
 }
 
-.reset-hint {
-  margin: 12px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #f59e0b;
+.permission-status.warning .status-dot {
+  background: var(--z-warning);
 }
 
 .permission-status.checking .status-dot {
-  background: #3b82f6;
-  animation: pulse 1s ease-in-out infinite;
+  background: var(--z-accent);
 }
 
 .permission-status.success .status-dot {
-  background: #10b981;
+  background: var(--z-success);
 }
 
 .permission-status.error .status-dot {
-  background: #ef4444;
-}
-
-.reset {
-  color: #dc2626;
-}
-
-.reset.confirming {
-  color: #fff;
-  background: #dc2626;
-  border-color: #dc2626;
-}
-
-.reset.confirming:hover:not(:disabled) {
-  color: #fff;
-  background: #b91c1c;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .permission-status {
-    background: rgba(255, 255, 255, 0.05);
-  }
-
-  .reset {
-    color: #f87171;
-  }
+  background: var(--z-danger);
 }
 </style>

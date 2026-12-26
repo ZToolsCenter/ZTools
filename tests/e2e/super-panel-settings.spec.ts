@@ -1,4 +1,10 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import {
+  expect,
+  test,
+  _electron as electron,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -47,6 +53,47 @@ async function executeInSettings<T>(app: ElectronApplication, script: string): P
   ) as Promise<T>
 }
 
+/**
+ * 等待原生玻璃浮层菜单打开并返回菜单页面与菜单项定位器。
+ * @param app 当前 Electron 实例。
+ * @returns 浮层菜单页面及可见状态判断辅助。
+ */
+async function waitForOverlayMenu(app: ElectronApplication): Promise<Page> {
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some(
+          (win) =>
+            !win.isDestroyed() &&
+            win.isVisible() &&
+            win.webContents.getURL().includes('floating-overlay.html')
+        )
+      )
+    )
+    .toBe(true)
+  return app.windows().find((page) => page.url().includes('floating-overlay.html'))!
+}
+
+/**
+ * 断言原生玻璃浮层菜单已隐藏关闭。
+ * @param app 当前 Electron 实例。
+ * @returns 断言通过后结束的 Promise。
+ */
+async function expectOverlayMenuClosed(app: ElectronApplication): Promise<void> {
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some(
+          (win) =>
+            !win.isDestroyed() &&
+            win.isVisible() &&
+            win.webContents.getURL().includes('floating-overlay.html')
+        )
+      )
+    )
+    .toBe(false)
+}
+
 test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添加、排序与删除', async () => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-super-panel-settings-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
@@ -65,7 +112,7 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     const settings = pages.pages().find((page) => page.url().startsWith(SETTINGS_ORIGIN))!
     const list = settings.locator('.scrollable-content')
 
-    await list.getByRole('button', { name: '超级面板', exact: true }).click()
+    await list.getByRole('tab', { name: '超级面板', exact: true }).click()
     // 页面直接展示面板内容区，不再提供自动复制或预截图优化的全局开关。
     await expect(list.locator('.panel-empty-state')).toContainText('超级面板暂无内容')
     await expect(list.locator('.setting-row')).toHaveCount(0)
@@ -123,9 +170,34 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(firstCommandName)
     await expect(list.locator('.pinned-row .item-name').nth(1)).toHaveText(secondCommandName)
 
+    // 拖拽重排过程中按 Escape 取消：先确认拖拽期间临时 DOM 顺序确已变化，再按 Escape 验证回滚且不持久化。
+    const cancelSourceBox = (await list.locator('.pinned-row').nth(1).boundingBox())!
+    const cancelTargetBox = (await list.locator('.pinned-row').nth(0).boundingBox())!
+    await settings.mouse.move(
+      cancelSourceBox.x + cancelSourceBox.width / 2,
+      cancelSourceBox.y + cancelSourceBox.height / 2
+    )
+    await settings.mouse.down()
+    await settings.mouse.move(
+      cancelTargetBox.x + cancelTargetBox.width / 2,
+      cancelTargetBox.y + cancelTargetBox.height / 2,
+      { steps: 10 }
+    )
+    await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(secondCommandName)
+    await settings.keyboard.press('Escape')
+    await settings.mouse.up()
+    await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(firstCommandName)
+    await expect(list.locator('.pinned-row .item-name').nth(1)).toHaveText(secondCommandName)
+    await settings.waitForTimeout(300)
+    await expect
+      .poll(() =>
+        executeInSettings<any[]>(app!, `window.ztools.internal.dbGet('super-panel-pinned')`)
+      )
+      .toMatchObject([{ name: firstCommandName }, { name: secondCommandName }])
+
     // 删除内容需要确认，确认后持久化列表清空。
     await list.locator('.pinned-row').last().locator('.delete-btn').click()
-    const dialog = settings.locator('[role="dialog"]')
+    const dialog = settings.locator('[role="alertdialog"]')
     await expect(dialog.locator('.dialog-message')).toContainText(secondCommandName)
     await dialog.locator('.btn-danger').click()
     await expect(list.locator('.pinned-row')).toHaveCount(1)
@@ -137,11 +209,10 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
 
     // 合并菜单：仅剩单个顶层指令时可单独新建文件夹。
     await list.locator('.pinned-row').first().locator('.merge-btn').click()
-    const dropdownMenu = settings.locator('body > .dropdown-menu')
-    await expect(dropdownMenu).toBeVisible()
-    await expect(dropdownMenu.locator('.dropdown-item')).toHaveCount(1)
-    await dropdownMenu.getByText('单独新建文件夹', { exact: true }).click()
-    await expect(dropdownMenu).toHaveCount(0)
+    let overlayMenu = await waitForOverlayMenu(app)
+    await expect(overlayMenu.locator('[role="menuitem"]')).toHaveCount(1)
+    await overlayMenu.getByRole('menuitem', { name: '单独新建文件夹', exact: true }).click()
+    await expectOverlayMenuClosed(app)
     await expect(list.locator('.folder-card')).toHaveCount(1)
     await expect(list.locator('.folder-card .folder-item')).toHaveCount(1)
     await expect
@@ -179,11 +250,11 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     await expect(list.locator('.pinned-row')).toHaveCount(1)
 
     await list.locator('.pinned-row').first().locator('.merge-btn').click()
-    await expect(dropdownMenu).toBeVisible()
+    overlayMenu = await waitForOverlayMenu(app)
     // 菜单提供单独建组与移入现有文件夹，此时顶层没有其他普通指令可两两合并。
-    await expect(dropdownMenu.locator('.dropdown-item')).toHaveCount(2)
-    await dropdownMenu.locator('.dropdown-item', { hasText: '移入「' }).click()
-    await expect(dropdownMenu).toHaveCount(0)
+    await expect(overlayMenu.locator('[role="menuitem"]')).toHaveCount(2)
+    await overlayMenu.locator('[role="menuitem"]', { hasText: '移入「' }).click()
+    await expectOverlayMenuClosed(app)
     await expect(list.locator('.pinned-row')).toHaveCount(0)
     await expect(list.locator('.folder-card .folder-item')).toHaveCount(2)
 
@@ -198,11 +269,37 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
 
     // 顶层指令仍可通过菜单把自身合并进已有文件夹（沿用改名后的文件夹名）。
     await list.locator('.pinned-row .merge-btn').click()
-    await expect(dropdownMenu).toBeVisible()
-    await dropdownMenu.getByText('移入「常用工具」文件夹', { exact: true }).click()
-    await expect(dropdownMenu).toHaveCount(0)
+    overlayMenu = await waitForOverlayMenu(app)
+    await overlayMenu.getByRole('menuitem', { name: '移入「常用工具」文件夹', exact: true }).click()
+    await expectOverlayMenuClosed(app)
     await expect(list.locator('.pinned-row')).toHaveCount(0)
     await expect(list.locator('.folder-card .folder-item')).toHaveCount(3)
+
+    // 文件夹内部真实鼠标拖拽排序：将第 2 个子项拖到第 1 个子项位置，验证 UI 顺序与数据库持久化一致。
+    const folderItems = list.locator('.folder-card .folder-item')
+    const beforeFolderOrder = (await folderItems.locator('.item-name').allTextContents()).map(
+      (text) => text.trim()
+    )
+    expect(beforeFolderOrder).toHaveLength(3)
+    await folderItems.nth(1).dragTo(folderItems.nth(0))
+    const expectedFolderOrder = [beforeFolderOrder[1], beforeFolderOrder[0], beforeFolderOrder[2]]
+    await expect
+      .poll(async () =>
+        (await list.locator('.folder-card .folder-item .item-name').allTextContents()).map((text) =>
+          text.trim()
+        )
+      )
+      .toEqual(expectedFolderOrder)
+    await expect
+      .poll(async () => {
+        const pinned = await executeInSettings<any[]>(
+          app!,
+          `window.ztools.internal.dbGet('super-panel-pinned')`
+        )
+        const folder = pinned?.find((entry) => entry.isFolder && entry.name === '常用工具')
+        return folder?.items?.map((child: any) => child.name)
+      })
+      .toEqual(expectedFolderOrder)
 
     // 顶层两个普通指令通过菜单合并为一个新文件夹。
     const mergedPairNames: string[] = []
@@ -221,9 +318,11 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
       .filter({ has: settings.getByText(mergedPairNames[1], { exact: true }) })
       .locator('.merge-btn')
       .click()
-    await expect(dropdownMenu).toBeVisible()
-    await dropdownMenu.getByText(`与「${mergedPairNames[0]}」合并`, { exact: true }).click()
-    await expect(dropdownMenu).toHaveCount(0)
+    overlayMenu = await waitForOverlayMenu(app)
+    await overlayMenu
+      .getByRole('menuitem', { name: `与「${mergedPairNames[0]}」合并`, exact: true })
+      .click()
+    await expectOverlayMenuClosed(app)
     await expect(list.locator('.folder-card')).toHaveCount(2)
     await expect(list.locator('.pinned-row')).toHaveCount(0)
     await expect
@@ -327,6 +426,128 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     const topNames = await list.locator('.pinned-row .item-name').allTextContents()
     expect(topNames.at(-1)).toBe(secondOutName)
     expect(topNames.indexOf(secondOutName)).toBeGreaterThan(topNames.indexOf(folderAFirstName))
+
+    // 顶层指令真实鼠标拖拽到文件夹标题区：先验证 dragenter 阶段文件夹不提前跳位，再松手合并持久化。
+    const mergeTargetFolder = list.locator('.folder-card', { hasText: '常用工具' })
+    const beforeHeaderMergeFolderCount = await mergeTargetFolder.locator('.folder-item').count()
+    const beforeHeaderMergeTopCount = await list.locator('.pinned-row').count()
+    const topRowToMerge = list.locator('.pinned-row').last()
+    const mergedToHeaderName = (await topRowToMerge.locator('.item-name').textContent())!.trim()
+
+    // 验证可合并指令进入 .folder-header 时的 dragenter 被拦截并高亮，且不触发 Sortable 提前重排文件夹。
+    const folderHeader = mergeTargetFolder.locator('.folder-header')
+    const folderIndexBeforeDragEnter = await settings.evaluate(() => {
+      const listEl = document.querySelector('.pinned-list')
+      if (!listEl) return -1
+      return Array.from(listEl.children).findIndex((child) =>
+        child.textContent?.includes('常用工具')
+      )
+    })
+    await settings.evaluate((sourceName) => {
+      const sourceRow = Array.from(document.querySelectorAll('.pinned-row')).find(
+        (el) => el.querySelector('.item-name')?.textContent?.trim() === sourceName
+      )
+      const header = Array.from(document.querySelectorAll('.folder-card'))
+        .find((card) => card.textContent?.includes('常用工具'))
+        ?.querySelector('.folder-header')
+      const dataTransfer = new DataTransfer()
+      sourceRow?.dispatchEvent(
+        new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer })
+      )
+      header?.dispatchEvent(
+        new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer })
+      )
+    }, mergedToHeaderName)
+    await expect(folderHeader).toHaveClass(/(?:^|\s)drag-over(?:\s|$)/)
+    const folderIndexAfterDragEnter = await settings.evaluate(() => {
+      const listEl = document.querySelector('.pinned-list')
+      if (!listEl) return -1
+      return Array.from(listEl.children).findIndex((child) =>
+        child.textContent?.includes('常用工具')
+      )
+    })
+    expect(folderIndexAfterDragEnter).toBe(folderIndexBeforeDragEnter)
+    // 清理上述合成 dragenter 会话后再执行真实鼠标拖拽合并。
+    await settings.evaluate((sourceName) => {
+      const sourceRow = Array.from(document.querySelectorAll('.pinned-row')).find(
+        (el) => el.querySelector('.item-name')?.textContent?.trim() === sourceName
+      )
+      sourceRow?.dispatchEvent(
+        new DragEvent('dragend', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: new DataTransfer()
+        })
+      )
+    }, mergedToHeaderName)
+
+    await topRowToMerge.dragTo(folderHeader)
+    await expect(list.locator('.pinned-row')).toHaveCount(beforeHeaderMergeTopCount - 1)
+    await expect(mergeTargetFolder.locator('.folder-item')).toHaveCount(
+      beforeHeaderMergeFolderCount + 1
+    )
+    await expect(mergeTargetFolder.locator('.folder-item .item-name')).toContainText([
+      mergedToHeaderName
+    ])
+    await expect
+      .poll(async () => {
+        const pinned = await executeInSettings<any[]>(
+          app!,
+          `window.ztools.internal.dbGet('super-panel-pinned')`
+        )
+        const folder = pinned?.find((entry) => entry.isFolder && entry.name === '常用工具')
+        return (
+          Array.isArray(folder?.items) &&
+          folder.items.length === beforeHeaderMergeFolderCount + 1 &&
+          folder.items.some((child: any) => child.name === mergedToHeaderName)
+        )
+      })
+      .toBe(true)
+
+    // 触摸中断（touchcancel）取消拖拽回归：真实鼠标拖拽使 Sortable 产生临时重排后，
+    // 在有效落点上派发 touchcancel 再松手；若无 touchcancel 守卫，该次有效 drop 会持久化新顺序。
+    const orderBeforeTouchCancel = (
+      await mergeTargetFolder.locator('.folder-item .item-name').allTextContents()
+    ).map((text) => text.trim())
+    expect(orderBeforeTouchCancel.length).toBeGreaterThanOrEqual(2)
+    const touchSourceBox = (await mergeTargetFolder.locator('.folder-item').nth(1).boundingBox())!
+    const touchTargetBox = (await mergeTargetFolder.locator('.folder-item').nth(0).boundingBox())!
+    await settings.mouse.move(
+      touchSourceBox.x + touchSourceBox.width / 2,
+      touchSourceBox.y + touchSourceBox.height / 2
+    )
+    await settings.mouse.down()
+    await settings.mouse.move(
+      touchTargetBox.x + touchTargetBox.width / 2,
+      touchTargetBox.y + touchTargetBox.height / 2,
+      { steps: 10 }
+    )
+    // 确认 Sortable 已将第 2 项临时重排至首位。
+    await expect(mergeTargetFolder.locator('.folder-item .item-name').nth(0)).toHaveText(
+      orderBeforeTouchCancel[1]
+    )
+    await settings.evaluate(() => {
+      window.dispatchEvent(new Event('touchcancel', { bubbles: true, cancelable: true }))
+    })
+    await settings.mouse.up()
+    await expect
+      .poll(async () =>
+        (await mergeTargetFolder.locator('.folder-item .item-name').allTextContents()).map((text) =>
+          text.trim()
+        )
+      )
+      .toEqual(orderBeforeTouchCancel)
+    await settings.waitForTimeout(300)
+    const pinnedAfterTouchCancel = await executeInSettings<any[]>(
+      app!,
+      `window.ztools.internal.dbGet('super-panel-pinned')`
+    )
+    const folderAfterTouchCancel = pinnedAfterTouchCancel?.find(
+      (entry) => entry.isFolder && entry.name === '常用工具'
+    )
+    expect(folderAfterTouchCancel?.items.map((child: any) => child.name)).toEqual(
+      orderBeforeTouchCancel
+    )
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

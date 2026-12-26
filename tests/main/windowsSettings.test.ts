@@ -47,7 +47,8 @@ describe('Windows 设置索引', () => {
       uri: 'ms-settings:signinoptions',
       keywords: ['口令', '凭据', '身份验证', '登录']
     })
-    expect(settings.find((setting) => setting.name === '清空回收站')?.confirmDialog).toBeDefined()
+    // 「清空回收站」已迁移至 system 内置插件的原生实现，不再以 PowerShell 命令形式留在静态设置表。
+    expect(settings.find((setting) => setting.name === '清空回收站')).toBeUndefined()
   })
 
   it('拒绝文档类型声明和残缺 XML', () => {
@@ -141,4 +142,115 @@ describe('Windows 设置索引', () => {
       ['管理 Web 凭据', []]
     ])
   })
+
+  it.runIf(process.platform === 'win32')(
+    '去重静态与动态重合项并吸收别名与关键词，同时保留细粒度子任务',
+    async () => {
+      const systemRoot = process.env.SystemRoot || root
+      const rows = [
+        // 1. 同名不同 URI：静态「夜间模式」有精确子页 ms-settings:nightlight，动态落到父页 display。
+        {
+          id: 'dup-nightlight',
+          description: '夜间模式',
+          keywords: ['护眼'],
+          page: 'SettingsPageDisplay',
+          policyIds: '',
+          deepLink: 'ms-settings:display',
+          icon: '',
+          condition: '',
+          host: ''
+        },
+        // 2. 同 URI「X设置」后缀变体：应并入静态「声音」，而同页细粒度子任务应保留。
+        {
+          id: 'dup-sound-settings',
+          description: '声音设置',
+          keywords: ['音频总入口'],
+          page: 'SettingsPageSound',
+          policyIds: '',
+          deepLink: 'ms-settings:sound',
+          icon: '',
+          condition: '',
+          host: ''
+        },
+        {
+          id: 'subtask-sound-input',
+          description: '选择声音输入设备',
+          keywords: ['麦克风输入'],
+          page: 'SettingsPageSound',
+          policyIds: '',
+          deepLink: 'ms-settings:sound',
+          icon: '',
+          condition: '',
+          host: ''
+        },
+        // 3. 同进程目标经典工具：应并入静态「编辑用户环境变量」并升级系统图标。
+        {
+          id: 'dup-env-vars',
+          description: '编辑账户的环境变量',
+          keywords: ['PATH'],
+          page: '',
+          policyIds: '',
+          deepLink: '%windir%\\system32\\rundll32.exe sysdm.cpl,EditEnvironmentVariables',
+          icon: '%windir%\\system32\\sysdm.cpl,-1',
+          condition: '',
+          host: ''
+        }
+      ]
+
+      const { settings } = await buildWindowsSettingsCatalog(
+        rows,
+        new Map(),
+        new Map(),
+        new Set(),
+        systemRoot
+      )
+
+      // 静态表内部不再包含重复的「日期和时间」、独立「系统属性」以及已归属系统应用的 Win11 UWP 应用。
+      expect(settings.filter((item) => item.name === '日期和时间')).toHaveLength(1)
+      expect(settings.find((item) => item.name === '系统属性')).toBeUndefined()
+      expect(settings.find((item) => item.name === '编辑系统环境变量')?.keywords).toContain(
+        '系统属性'
+      )
+      for (const appName of ['画图', '截图工具', '计算器', '记事本', 'Windows Terminal']) {
+        expect(settings.find((item) => item.name === appName)).toBeUndefined()
+      }
+      // 非 System32 根目录的系统工具、回收站与 rundll32 序号入口均应获得真实系统图标 URL，无任何静态项缺失图标。
+      expect(settings.find((item) => item.name === '注册表编辑器')?.icon).toContain('regedit.exe')
+      expect(settings.find((item) => item.name === 'PowerShell')?.icon).toContain('powershell.exe')
+      expect(settings.find((item) => item.name === '回收站')?.icon).toContain(
+        encodeURIComponent('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
+      )
+      expect(settings.find((item) => item.name === '清空回收站')).toBeUndefined()
+      expect(settings.find((item) => item.name === '打开运行')?.icon).toBeDefined()
+      expect(settings.every((item) => Boolean(item.icon))).toBe(true)
+
+      // 1. 夜间模式仅保留一条，维持更精确的静态子页 URI 并吸收动态关键词。
+      const nightlightItems = settings.filter((item) => item.name === '夜间模式')
+      expect(nightlightItems).toHaveLength(1)
+      expect(nightlightItems[0]).toMatchObject({
+        uri: 'ms-settings:nightlight',
+        keywords: expect.arrayContaining(['护眼'])
+      })
+
+      // 2. 声音设置并入静态「声音」关键词，同时保留细粒度子任务「选择声音输入设备」。
+      expect(settings.find((item) => item.name === '声音设置')).toBeUndefined()
+      expect(settings.find((item) => item.name === '声音')?.keywords).toEqual(
+        expect.arrayContaining(['声音设置', '音频总入口'])
+      )
+      expect(settings.find((item) => item.name === '选择声音输入设备')).toMatchObject({
+        uri: 'ms-settings:sound'
+      })
+
+      // 3. rundll32.exe 正确解析并与动态「编辑账户的环境变量」合并，且使用系统模块图标。
+      expect(settings.find((item) => item.name === '编辑账户的环境变量')).toBeUndefined()
+      const userEnv = settings.find((item) => item.name === '编辑用户环境变量')
+      expect(userEnv).toMatchObject({
+        uri: 'rundll32.exe sysdm.cpl,EditEnvironmentVariables',
+        keywords: expect.arrayContaining(['编辑账户的环境变量', 'PATH'])
+      })
+      expect(userEnv?.icon).toContain(
+        encodeURIComponent('windows-setting:%windir%\\system32\\sysdm.cpl,-1')
+      )
+    }
+  )
 })

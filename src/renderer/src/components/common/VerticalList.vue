@@ -1,72 +1,157 @@
 <template>
   <div
     v-if="apps.length > 0"
-    class="vertical-list"
-    :style="{
-      paddingTop: startIndex * 54 + 'px',
-      paddingBottom: (apps.length - endIndex) * 54 + 'px'
-    }"
+    ref="listRootRef"
+    class="vertical-list relative w-full"
+    :style="{ height: `${totalListHeight}px` }"
   >
-    <div
-      v-for="(app, index) in visibleApps"
-      :key="app.name + '|' + app.path + (app.featureCode || '')"
-      class="list-item"
-      :class="{ selected: index + startIndex === selectedIndex }"
-      @click="$emit('select', app)"
-      @contextmenu.prevent="$emit('contextmenu', app)"
-    >
-      <div class="item-icon">
-        <img v-if="app.icon" :src="app.icon" alt="" draggable="false" />
-        <span
-          v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-          class="item-dev-badge"
-          >DEV</span
+    <template v-for="virtualRow in virtualRows" :key="String(virtualRow.key)">
+      <div
+        v-if="apps[virtualRow.index]"
+        class="list-item absolute top-0 left-0 box-border flex h-[52px] w-full shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-3 py-2 select-none [transition:background-color_0.15s] [&:not(.selected):hover]:bg-(--z-hover) [&.selected]:bg-[var(--z-selection-bg)]"
+        :style="{ transform: `translateY(${virtualRow.start}px)` }"
+        :class="{ selected: virtualRow.index === selectedIndex }"
+        @click="$emit('select', apps[virtualRow.index])"
+        @contextmenu.prevent="$emit('contextmenu', apps[virtualRow.index], $event)"
+      >
+        <div
+          class="item-icon relative flex size-8 shrink-0 items-center justify-center [&>img]:size-full [&>img]:object-contain"
         >
-      </div>
-      <div class="item-content">
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div class="item-title" v-html="getHighlightedName(app)"></div>
-        <div v-if="getSubtitle(app)" class="item-subtitle">
-          {{ getSubtitle(app) }}
+          <ZAdaptiveIcon
+            v-if="apps[virtualRow.index].icon"
+            :src="apps[virtualRow.index].icon!"
+            class="size-full object-contain"
+            alt=""
+            draggable="false"
+          />
+          <span
+            v-if="
+              apps[virtualRow.index].pluginName &&
+              isDevelopmentPluginName(apps[virtualRow.index].pluginName!)
+            "
+            class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
+            >DEV</span
+          >
+        </div>
+        <div class="item-content flex min-w-0 flex-1 flex-col gap-0.5">
+          <!-- eslint-disable vue/no-v-html -->
+          <div
+            class="item-title truncate text-[14px] font-medium text-(--z-fg)"
+            v-html="getHighlightedName(apps[virtualRow.index])"
+          ></div>
+          <!-- eslint-enable vue/no-v-html -->
+          <div
+            v-if="getSubtitle(apps[virtualRow.index])"
+            class="item-subtitle truncate text-[12px] text-(--z-fg-secondary)"
+          >
+            {{ getSubtitle(apps[virtualRow.index]) }}
+          </div>
+        </div>
+        <div
+          v-if="
+            apps[virtualRow.index].type === 'plugin' &&
+            (apps[virtualRow.index].pluginTitle || apps[virtualRow.index].pluginName)
+          "
+          class="item-badge shrink-0 rounded-[4px] bg-(--z-control) px-2 py-0.5 text-[11px] text-(--z-fg-secondary)"
+        >
+          {{ apps[virtualRow.index].pluginTitle || apps[virtualRow.index].pluginName }}
         </div>
       </div>
-      <div v-if="app.type === 'plugin'" class="item-badge">
-        {{ app.pluginName || 'Ctool' }}
-      </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import { computed, ref, watch } from 'vue'
+import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
+
+const ITEM_HEIGHT = 52
+const ITEM_GAP = 2
 
 interface Props {
   apps: Command[]
   selectedIndex?: number
   searchQuery?: string // 搜索查询（用于高亮）
-  scrollTop?: number
+  scrollElement?: HTMLElement | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   selectedIndex: -1,
   searchQuery: '',
-  scrollTop: 0
+  scrollElement: null
 })
 
-// 只挂载可见区域与预留行，完整结果仍供键盘导航使用。
-const startIndex = computed(() =>
-  Math.min(Math.max(0, props.apps.length - 24), Math.max(0, Math.floor(props.scrollTop / 54) - 6))
+const listRootRef = ref<HTMLElement | null>(null)
+
+/**
+ * 解析当前虚拟列表绑定的滚动容器，优先使用外部传入元素，否则回退到最近可滚动祖先。
+ *
+ * @returns 虚拟滚动器监听的滚动容器元素，未挂载时返回 null。
+ */
+function resolveScrollElement(): HTMLElement | null {
+  if (props.scrollElement) return props.scrollElement
+  const root = listRootRef.value
+  if (!root) return null
+  return (root.closest('.scrollable-content') as HTMLElement | null) ?? root.parentElement
+}
+
+/**
+ * 为列表项生成稳定的虚拟滚动键值，避免结果集更新时复用错误节点。
+ *
+ * @param index 结果数组中的下标。
+ * @returns 稳定唯一的字符串键值。
+ */
+function getItemKey(index: number): string {
+  const app = props.apps[index]
+  if (!app) return String(index)
+  return `${app.name}|${app.path}|${app.featureCode || ''}|${index}`
+}
+
+const virtualizerOptions = computed(() => ({
+  count: props.apps.length,
+  getScrollElement: resolveScrollElement,
+  estimateSize: () => ITEM_HEIGHT,
+  gap: ITEM_GAP,
+  overscan: 8,
+  getItemKey
+}))
+
+const rowVirtualizer = useVirtualizer(virtualizerOptions)
+const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
+const totalListHeight = computed(() => rowVirtualizer.value.getTotalSize())
+
+/**
+ * 将指定索引的结果项滚入可见视口，兼容键盘上下导航定位未挂载节点。
+ *
+ * @param index 目标结果下标。
+ * @returns 无返回值。
+ */
+function scrollToIndex(index: number): void {
+  if (index < 0 || index >= props.apps.length) return
+  rowVirtualizer.value.scrollToIndex(index, { align: 'auto' })
+}
+
+// 键盘上下切换选中项时自动将其滚入视野。
+watch(
+  () => props.selectedIndex,
+  (nextIndex) => {
+    scrollToIndex(nextIndex)
+  },
+  { flush: 'post' }
 )
-const endIndex = computed(() => Math.min(props.apps.length, startIndex.value + 24))
-const visibleApps = computed(() => props.apps.slice(startIndex.value, endIndex.value))
 
 defineEmits<{
   (e: 'select', app: Command): void
-  (e: 'contextmenu', app: Command): void
+  (e: 'contextmenu', app: Command, event: MouseEvent): void
 }>()
+
+defineExpose({
+  scrollToIndex
+})
 
 /**
  * 将服务端高亮区间转换为显示名称的安全 HTML。
@@ -77,6 +162,12 @@ function getHighlightedName(app: Command): string {
   return highlightMatch(app.name, props.searchQuery, app.highlightRanges)
 }
 
+/**
+ * 提取结果项副标题文案（优先插件功能说明，其次本地应用路径）。
+ *
+ * @param app 搜索结果指令对象。
+ * @returns 副标题文本；无可展示信息时返回空字符串。
+ */
 function getSubtitle(app: Command): string {
   if (app.pluginExplain) {
     return app.pluginExplain
@@ -91,106 +182,10 @@ function getSubtitle(app: Command): string {
 </script>
 
 <style scoped>
-.vertical-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.list-item {
-  height: 52px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s;
-  user-select: none;
-}
-
-.list-item:hover {
-  background: var(--hover-bg);
-}
-
-.list-item.selected {
-  background: var(--primary-light-bg);
-}
-
-.item-icon {
-  position: relative;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.item-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.item-dev-badge {
-  position: absolute;
-  right: -5px;
-  bottom: -5px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: var(--highlight-color);
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.item-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.item-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item-subtitle {
-  font-size: 12px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item-badge {
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--control-bg);
-}
-
 /* 高亮样式 */
 .item-title :deep(mark.highlight) {
   background-color: transparent;
-  color: var(--highlight-color);
+  color: var(--z-highlight);
   font-weight: 600;
 }
 </style>

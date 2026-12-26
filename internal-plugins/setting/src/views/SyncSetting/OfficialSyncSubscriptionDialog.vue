@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZButton, ZRadioGroup, type ZRadioOption, type ZRadioValue } from '@ui'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BaseDialog } from '@/components'
@@ -19,6 +20,24 @@ const selectedID = ref(
 const selectedPlan = computed(() =>
   props.subscription.plans.find((plan) => plan.id === selectedID.value)
 )
+const planOptions = computed<ZRadioOption[]>(() =>
+  props.subscription.plans.map((plan) => ({
+    value: plan.id,
+    label: plan.label,
+    trailing: `${plan.zCoinCost} Z 币`
+  }))
+)
+
+/**
+ * 同步用户选中的订阅时长方案。
+ *
+ * @param value 单选组件派发的方案标识。
+ * @returns 无返回值。
+ */
+function handlePlanSelect(value: ZRadioValue): void {
+  // 统一转换为字符串 ID 写回当前选中状态。
+  selectedID.value = String(value)
+}
 const requestStorageKey = computed(() => `official-sync-purchase:${props.uid}:${selectedID.value}`)
 const pendingKey = ref('')
 const submitting = ref(false)
@@ -101,43 +120,68 @@ async function purchase(): Promise<void> {
     :title="`${action}官方同步`"
     :close-on-overlay="!submitting"
     :close-on-escape="!submitting"
+    :show-close="!submitting"
     @close="emit('close')"
   >
-    <form id="official-sync-purchase-form" class="subscription-form" @submit.prevent="purchase">
-      <p class="wallet-balance">
-        可用余额 <strong>{{ balance.toLocaleString() }} Z 币</strong>
+    <form
+      id="official-sync-purchase-form"
+      class="grid gap-3.5 text-[13px] text-[var(--z-fg)]"
+      @submit.prevent="purchase"
+    >
+      <div
+        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
+      >
+        <span class="text-[var(--z-fg-secondary)]">可用余额</span>
+        <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
+          {{ balance.toLocaleString() }} Z 币
+        </strong>
+      </div>
+
+      <div class="grid min-w-0 gap-2">
+        <span class="text-[12px] font-medium text-[var(--z-fg-secondary)]">选择订阅时长</span>
+        <ZRadioGroup
+          :model-value="selectedID"
+          :options="planOptions"
+          variant="card"
+          name="official-sync-plan"
+          aria-label="选择订阅时长"
+          :disabled="submitting"
+          @update:model-value="handlePlanSelect"
+        />
+      </div>
+
+      <p v-if="termNote" class="m-0 text-[12px] leading-relaxed text-[var(--z-fg-secondary)]">
+        {{ termNote }}
       </p>
-      <fieldset class="plans" :disabled="submitting">
-        <legend class="plan-legend">选择订阅时长</legend>
-        <label
-          v-for="plan in subscription.plans"
-          :key="plan.id"
-          class="plan"
-          :class="{ selected: selectedID === plan.id }"
-        >
-          <input v-model="selectedID" type="radio" name="official-sync-plan" :value="plan.id" />
-          <span>{{ plan.label }}</span>
-          <strong>{{ plan.zCoinCost }} Z 币</strong>
-        </label>
-      </fieldset>
-      <p v-if="termNote" class="form-note">{{ termNote }}</p>
-      <p v-if="pendingKey && !submitting" class="form-note">
+      <p
+        v-if="pendingKey && !submitting"
+        class="m-0 text-[12px] leading-relaxed text-[var(--z-fg-secondary)]"
+      >
         上次提交结果尚未确认，重试同一笔订单不会重复扣费。
       </p>
-      <p v-else-if="insufficient" class="form-error">
+      <p v-else-if="insufficient" class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]">
         Z 币余额不足，可前往
-        <RouterLink :to="{ name: 'Account' }" @click="emit('close')">个人中心</RouterLink> 充值。
+        <RouterLink
+          :to="{ name: 'Account' }"
+          class="text-[var(--z-accent)] underline underline-offset-2"
+          @click="emit('close')"
+          >个人中心</RouterLink
+        >
+        充值。
       </p>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]" role="alert">
+        {{ error }}
+      </p>
     </form>
     <template #footer>
-      <button type="button" class="dialog-button" :disabled="submitting" @click="emit('close')">
+      <ZButton variant="default" type="button" :disabled="submitting" @click="emit('close')">
         取消
-      </button>
-      <button
+      </ZButton>
+      <ZButton
+        variant="solid"
         type="submit"
         form="official-sync-purchase-form"
-        class="dialog-button primary"
+        :loading="submitting"
         :disabled="!canSubmit"
       >
         {{
@@ -147,99 +191,7 @@ async function purchase(): Promise<void> {
               ? '重试订单'
               : `确认${action} · ${selectedPlan?.zCoinCost ?? 0} Z 币`
         }}
-      </button>
+      </ZButton>
     </template>
   </BaseDialog>
 </template>
-
-<style scoped>
-.subscription-form {
-  display: grid;
-  gap: 12px;
-  font-size: 13px;
-}
-
-.subscription-form p {
-  margin: 0;
-}
-
-.wallet-balance,
-.plan-legend,
-.form-note {
-  color: var(--text-secondary);
-}
-
-.wallet-balance strong {
-  margin-left: 4px;
-  color: var(--text-color);
-  font-weight: 600;
-}
-
-.plans {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.plan-legend {
-  margin-bottom: 8px;
-  padding: 0;
-}
-
-.plan {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--control-border);
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.plan.selected {
-  border-color: var(--primary-color);
-  background: var(--active-bg);
-}
-
-.plan input {
-  margin: 0;
-  accent-color: var(--primary-color);
-}
-
-.plan strong {
-  font-weight: 600;
-}
-
-.form-error {
-  color: var(--danger-color);
-}
-
-.form-error a {
-  color: var(--primary-color);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.dialog-button {
-  padding: 8px 14px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  cursor: pointer;
-}
-
-.dialog-button.primary {
-  background: var(--primary-color);
-  color: var(--text-on-primary);
-}
-
-.dialog-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-</style>

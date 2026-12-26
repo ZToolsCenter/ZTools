@@ -34,8 +34,6 @@ extraResources:
     to: THIRD-PARTY-NOTICES.txt
 asarUnpack:
   - resources/**
-  - '**/node_modules/sharp/**/*'
-  - '**/node_modules/@img/**/*'
 fileAssociations:
   - ext: zpx
     name: ZTools Plugin
@@ -74,6 +72,7 @@ mac:
     NSMicrophoneUsageDescription: Application requests access to the device's microphone.
     NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+    NSAppleEventsUsageDescription: ZTools 需要控制访达以读取路径及清倒废纸篓。
   notarize: true
   target:
     - dmg

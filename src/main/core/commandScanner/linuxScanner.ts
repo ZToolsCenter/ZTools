@@ -220,63 +220,107 @@ function getIconSearchPaths(): string[] {
 const ICON_EXTENSIONS = ['.png', '.svg', '.xpm']
 const ICON_PREFERRED_SIZES = ['256x256', '128x128', '64x64', '48x48', '32x32', 'scalable']
 
+type IconResolver = (name: string) => Promise<string | null>
+
 /**
- * 在 XDG 图标主题中查找图标文件路径
- * 如果找不到则返回 null
+ * 一次性读取本轮 XDG 图标主题，保留原有的主题、尺寸、分类和扩展名优先级。
+ * @returns 按原查找顺序排列的目录与文件名索引。
  */
-async function findIconPath(iconName: string): Promise<string | null> {
-  // 如果是绝对路径且存在，直接返回
-  if (iconName.startsWith('/')) {
+async function readIconDirectories(): Promise<Array<{ dir: string; names: Set<string> | null }>> {
+  /**
+   * 枚举单个主题目录；仅可通行但不可枚举的目录保留按路径探测。
+   * @param dir 图标目录路径。
+   * @returns 目录条目，或按路径探测的标记。
+   */
+  async function readEntries(dir: string): Promise<Dirent[] | null> {
     try {
-      await fs.access(iconName)
-      return iconName
-    } catch {
-      // 忽略
+      return await fs.readdir(dir, { withFileTypes: true })
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'EACCES' ? null : []
     }
   }
 
-  // 去除扩展名（.desktop 文件中有时会带扩展名）
-  const baseName = iconName.replace(/\.(png|svg|xpm)$/, '')
+  const groups = await Promise.all(
+    getIconSearchPaths().map(async (root) => {
+      const entries = await readEntries(root)
+      const themes =
+        entries?.filter((entry) => entry.isDirectory()).map((entry) => entry.name) ?? []
+      const dirs = entries?.length
+        ? [...new Set(['hicolor', ...themes])].flatMap((theme) =>
+            ICON_PREFERRED_SIZES.flatMap((size) =>
+              ['apps', 'applications'].map((category) => path.join(root, theme, size, category))
+            )
+          )
+        : []
+      return { root, entries, dirs }
+    })
+  )
+  // 目录读取限制全局并发，按路径存储结果，完成顺序不改变主题优先级。
+  const byDirectory = new Map<string, Set<string> | null>()
+  await pLimit(
+    [...new Set(groups.flatMap(({ dirs }) => dirs))].map((dir) => async () => {
+      const entries = await readEntries(dir)
+      byDirectory.set(dir, entries && new Set(entries.map((entry) => entry.name)))
+    }),
+    16
+  )
+  return groups.flatMap(({ root, entries, dirs }) => [
+    ...dirs.map((dir) => ({ dir, names: byDirectory.get(dir) ?? null })),
+    // 根目录已读过；直接图标接在同一根目录的主题图标之后。
+    { dir: root, names: entries && new Set(entries.map((entry) => entry.name)) }
+  ])
+}
 
-  const searchPaths = getIconSearchPaths()
+/**
+ * 为一次扫描创建图标解析器，在并发应用之间共享查找和未命中结果。
+ * @returns 接收图标路径或主题名称并返回本地路径的解析器。
+ */
+function createIconResolver(): IconResolver {
+  let directories: ReturnType<typeof readIconDirectories> | undefined
+  const cache = new Map<string, Promise<string | null>>()
 
-  for (const searchPath of searchPaths) {
-    // 先检查各个主题目录下的常用尺寸
-    try {
-      const entries = await fs.readdir(searchPath, { withFileTypes: true })
-      const themes = entries.filter((e) => e.isDirectory()).map((e) => e.name)
-      for (const theme of ['hicolor', ...themes]) {
-        for (const size of ICON_PREFERRED_SIZES) {
-          for (const category of ['apps', 'applications']) {
-            for (const ext of ICON_EXTENSIONS) {
-              const iconPath = path.join(searchPath, theme, size, category, baseName + ext)
-              try {
-                await fs.access(iconPath)
-                return iconPath
-              } catch {
-                // 忽略
-              }
-            }
-          }
+  /**
+   * 确认可访问的图标文件，跳过不存在的候选和失效符号链接。
+   * @param name 图标名称或绝对路径。
+   * @returns 首个满足条件的图标路径。
+   */
+  async function resolve(name: string): Promise<string | null> {
+    if (path.isAbsolute(name)) {
+      try {
+        await fs.access(name)
+        return name
+      } catch {
+        return null
+      }
+    }
+
+    // 第一个主题名称触发目录枚举；之后只探测已列出的候选或不可枚举目录。
+    for (const { dir, names } of await (directories ??= readIconDirectories())) {
+      for (const ext of ICON_EXTENSIONS) {
+        const file = name + ext
+        if (names && !names.has(file)) continue
+        const icon = path.join(dir, file)
+        try {
+          await fs.access(icon)
+          return icon
+        } catch {
+          // 主题目录可能包含断链，继续按原优先级查找。
         }
       }
-    } catch {
-      // 目录不存在，跳过
     }
-
-    // pixmaps 目录直接查找
-    for (const ext of ICON_EXTENSIONS) {
-      const iconPath = path.join(searchPath, baseName + ext)
-      try {
-        await fs.access(iconPath)
-        return iconPath
-      } catch {
-        // 忽略
-      }
-    }
+    return null
   }
 
-  return null
+  return (name) => {
+    const key = path.isAbsolute(name) ? name : name.replace(/\.(png|svg|xpm)$/, '')
+    // 共享正在执行的任务，包括多个应用引用同一个不存在的图标的情况。
+    let result = cache.get(key)
+    if (!result) {
+      result = resolve(key)
+      cache.set(key, result)
+    }
+    return result
+  }
 }
 
 // ============================================================
@@ -352,10 +396,15 @@ async function collectDesktopFiles(dirs: string[]): Promise<{
 }
 
 /**
- * 将单个 .desktop 文件转换为 Command 对象
- * 如果应用不应显示（NoDisplay=true 等），返回 null
+ * 将单个桌面入口转换为可显示的指令。
+ * @param desktopPath 桌面入口文件路径。
+ * @param resolveIcon 本轮扫描共享的图标解析器。
+ * @returns 指令对象，或在入口不可显示时返回 null。
  */
-async function parseDesktopFileToCommand(desktopPath: string): Promise<Command | null> {
+async function parseDesktopFileToCommand(
+  desktopPath: string,
+  resolveIcon: IconResolver
+): Promise<Command | null> {
   try {
     const content = await fs.readFile(desktopPath, 'utf-8')
     const entry = parseDesktopFile(content)
@@ -390,7 +439,7 @@ async function parseDesktopFileToCommand(desktopPath: string): Promise<Command |
     // 查找图标
     let iconUrl: string | undefined
     if (entry.Icon) {
-      const iconPath = await findIconPath(entry.Icon)
+      const iconPath = await resolveIcon(entry.Icon)
       if (iconPath) {
         // 路径可能含空格或中文，需按 URL 规则编码
         iconUrl = `file://${encodeURI(iconPath)}`
@@ -453,8 +502,11 @@ export async function scanApplications(): Promise<ApplicationScanResult> {
       `[LinuxScanner] 在 ${readableDirs}/${searchPaths.length} 个目录中找到 ${uniqueFiles.length} 个 .desktop 文件`
     )
 
-    // 并发解析（限制并发数）
-    const tasks = uniqueFiles.map((filePath) => () => parseDesktopFileToCommand(filePath))
+    // 并行解析应用，本轮任务共享图标目录及已解析的图标。
+    const resolveIcon = createIconResolver()
+    const tasks = uniqueFiles.map(
+      (filePath) => () => parseDesktopFileToCommand(filePath, resolveIcon)
+    )
     const results = await pLimit(tasks, 30)
 
     // 过滤掉解析失败或不应显示的项

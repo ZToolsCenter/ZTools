@@ -1,12 +1,7 @@
-import { nextCronRun, previousCronRun, validateCronSchedule } from './scheduledTaskCron'
+import { nextCronRun, previousCronRun, type ScheduledTaskCron } from './scheduledTaskCron'
+import { scheduledTaskScheduleSchema } from './schemas/scheduledTask'
 
-/** Cron 表达式按本地时间解释，执行区间 [startAt, endAt) 使用毫秒时间戳。 */
-export interface ScheduledTaskCron {
-  kind: 'cron'
-  expression: string
-  startAt?: number
-  endAt?: number
-}
+export type { ScheduledTaskCron } from './scheduledTaskCron'
 
 /** 定时任务的触发规则。 */
 export type ScheduledTaskSchedule =
@@ -102,8 +97,6 @@ export const POWER_FEATURE_CODES: ReadonlySet<string> = new Set([
 ])
 
 const MINUTE_MS = 60 * 1000
-const MAX_INTERVAL_MINUTES = 365 * 24 * 60
-const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 /**
  * 判断指令是否为电源指令。
@@ -120,29 +113,8 @@ export function isPowerCommand(command: { pluginName?: string; featureCode?: str
  * @returns 规则有效时为 null，否则为错误说明
  */
 export function validateSchedule(schedule: ScheduledTaskSchedule): string | null {
-  switch (schedule?.kind) {
-    case 'cron':
-      return validateCronSchedule(schedule)
-    case 'once':
-      return Number.isFinite(schedule.at) ? null : '请选择运行时间'
-    case 'daily':
-      return TIME_PATTERN.test(schedule.time) ? null : '请选择运行时间'
-    case 'weekly':
-      if (!TIME_PATTERN.test(schedule.time)) return '请选择运行时间'
-      return Array.isArray(schedule.days) &&
-        schedule.days.length > 0 &&
-        schedule.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-        ? null
-        : '请至少选择一天'
-    case 'interval':
-      return Number.isInteger(schedule.minutes) &&
-        schedule.minutes >= 1 &&
-        schedule.minutes <= MAX_INTERVAL_MINUTES
-        ? null
-        : '间隔需为 1 到 525600 之间的整数分钟'
-    default:
-      return '不支持的触发规则'
-  }
+  const result = scheduledTaskScheduleSchema.safeParse(schedule)
+  return result.success ? null : (result.error.issues[0]?.message ?? '不支持的触发规则')
 }
 
 /**

@@ -1,6 +1,6 @@
+import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
-import svgLoader from 'vite-svg-loader'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
@@ -34,12 +34,12 @@ export default defineConfig({
         '@platform-updater': getPlatformUpdaterEntry()
       }
     },
-    // Bundle ESM-only uuid for the CommonJS main process on Electron's Node 22.9.
-    plugins: [externalizeDepsPlugin({ exclude: ['uuid'] })],
+    plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/main/index.ts')
+          index: resolve(__dirname, 'src/main/index.ts'),
+          pluginZipWorker: resolve(__dirname, 'src/main/core/pluginZipWorker.mjs')
         }
       }
     }
@@ -56,7 +56,9 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          'internal-api-request': resolve(__dirname, 'src/preload/internal-api-request.ts'),
           'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts'),
+          toast: resolve(__dirname, 'src/preload/toast.ts'),
           'wechat-payment': resolve(__dirname, 'src/preload/wechat-payment.ts')
         }
       }
@@ -67,10 +69,11 @@ export default defineConfig({
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
-        '@shared': resolve(__dirname, 'src/shared')
+        '@shared': resolve(__dirname, 'src/shared'),
+        '@ui': resolve(__dirname, 'src/ui')
       }
     },
-    plugins: [vue(), svgLoader()],
+    plugins: [vue(), tailwindcss()],
     server: {
       port: 5174,
       host: '127.0.0.1',
@@ -82,6 +85,7 @@ export default defineConfig({
           index: resolve(__dirname, 'src/renderer/index.html'),
           'detached-titlebar': resolve(__dirname, 'src/renderer/detached-titlebar.html'),
           'super-panel': resolve(__dirname, 'src/renderer/super-panel.html'),
+          'floating-overlay': resolve(__dirname, 'src/renderer/floating-overlay.html'),
           updater: resolve(__dirname, 'src/renderer/updater.html'),
           'legacy-import': resolve(__dirname, 'src/renderer/legacy-import.html'),
           'accessibility-permission': resolve(

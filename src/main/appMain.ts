@@ -1,5 +1,5 @@
 import { platform } from '@electron-toolkit/utils'
-import { app, BrowserWindow, ipcMain, Menu, session, webContents } from 'electron'
+import { app, BrowserWindow, Menu, session, webContents } from 'electron'
 import log from 'electron-log'
 import path from 'path'
 import lmdbInstance, { storageManager } from './core/lmdb/lmdbInstance'
@@ -9,6 +9,7 @@ import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
 import appWatcher from './appWatcher'
 import activityHeartbeatService from './core/activity/heartbeatService'
+import { OFFICIAL_ACCOUNT_DOCUMENT_ID } from './core/account/officialAccountService'
 import {
   ensureMacAccessibilityPermission,
   focusAccessibilityPermissionWindow,
@@ -19,6 +20,7 @@ import {
   isLegacyImportWindowActive
 } from './core/firstRunStorageImport'
 import floatingBallManager from './core/floatingBallManager'
+import floatingOverlayWindowManager from './core/floatingOverlayWindowManager'
 import detachedWindowManager from './core/detachedWindowManager'
 import dndManager from './core/dndManager.js'
 import httpServer from './core/httpServer'
@@ -30,103 +32,17 @@ import { useAppKitWindowCornerMask } from './core/native'
 import pluginManager from './managers/pluginManager'
 import windowManager from './managers/windowManager'
 import superPanelManager from './core/superPanelManager'
-import { normalizeWindowBackground, type WindowBackground } from '@shared/windowBackground'
-import { refreshWindowBlur, registerWindowBlurIpc } from './utils/windowBlur'
+import { publishCurrentWindowBackground } from './bootstrap/windowBackground'
+import { wireHosts } from './bootstrap/wireHosts'
+import { refreshWindowBlur } from './utils/windowBlur'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
-// Linux 使用透明窗口承载明暗叠色，因此与 macOS/Windows 一样支持窗口背景设置。
-const supportsWindowBackground = platform.isMacOS || platform.isWindows || platform.isLinux
-
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
 let pendingZpxFile: string | null = null
 let applicationInitialized = false
 
-/**
- * 读取宿主窗口使用的设备背景色覆盖值。
- * @returns 当前设备已设置的明暗背景色
- */
-function readWindowBackground(): Partial<WindowBackground> {
-  return normalizeWindowBackground(api.dbGet('settings-general')?.macWindowBackground)
-}
-
-/**
- * 将背景叠加色发送给当前打开的宿主窗口。
- * @param background 当前需要显示的明暗背景色覆盖值
- * @returns 无返回值
- */
-function broadcastWindowBackground(background: Partial<WindowBackground>): void {
-  // 宿主窗口共用默认会话，插件页面的背景由插件自身控制。
-  for (const window of BrowserWindow.getAllWindows()) {
-    const contents = window.webContents
-    if (!contents.isDestroyed() && contents.session === session.defaultSession) {
-      contents.send('update-window-background', background)
-    }
-  }
-}
-
-/**
- * 将 Linux 叠色的 Alpha 下限裁剪到 30%，与设置页 30–100% 的可调范围保持一致。
- * @param background 已规范化的明暗叠色
- * @returns 裁剪后的明暗叠色；非 Linux 平台原样返回
- */
-function clampLinuxBackgroundAlpha(
-  background: Partial<WindowBackground>
-): Partial<WindowBackground> {
-  // 仅 Linux 的透明窗口用叠色 Alpha 表达不透明度，其它平台由原生材质或整窗透明度负责。
-  if (!platform.isLinux) return background
-
-  /**
-   * 将单个色值的 Alpha 抬到 30% 下限。
-   * @param value 八位十六进制 RGBA 色值
-   * @returns 不低于 30% Alpha 的色值
-   */
-  const clamp = (value: string): string =>
-    Number.parseInt(value.slice(7), 16) >= 0x4d ? value : value.slice(0, 7) + '4d'
-
-  return {
-    ...(background.light && { light: clamp(background.light) }),
-    ...(background.dark && { dark: clamp(background.dark) })
-  }
-}
-
-/**
- * 预览、保存或重置指定主题的背景叠加色。
- * @param mode 要更新的主题
- * @param color 新 RGBA 色值，null 在预览时恢复保存值，在保存时移除覆盖值
- * @param preview 是否仅更新窗口预览
- * @returns 无返回值
- * @throws 保存设备设置失败时抛出错误
- */
-export function updateWindowBackground(
-  mode: keyof WindowBackground,
-  color: string | null,
-  preview: boolean
-): void {
-  if (!supportsWindowBackground || (mode !== 'light' && mode !== 'dark')) return
-
-  // 继续读写已有的设备字段，只覆盖正在编辑的主题。
-  const settings = api.dbGet('settings-general') ?? {}
-  const saved = clampLinuxBackgroundAlpha(normalizeWindowBackground(settings.macWindowBackground))
-  const background = clampLinuxBackgroundAlpha(
-    normalizeWindowBackground({ ...saved, [mode]: color })
-  )
-  if (preview) {
-    broadcastWindowBackground(color === null ? saved : background)
-    return
-  }
-
-  // 只在编辑完成时持久化，由设备变更监听通知窗口。
-  const result = api.dbPut('settings-general', { ...settings, macWindowBackground: background })
-  if (!result?.ok) {
-    broadcastWindowBackground(saved)
-    throw new Error(result?.message || result?.error || '窗口背景色保存失败')
-  }
-}
-
-if (supportsWindowBackground) ipcMain.handle('get-window-background', readWindowBackground)
-
-// Linux 毛玻璃：渲染层上报内容尺寸/主题变化，主进程据此重新截屏并重画背景。
-registerWindowBlurIpc(() => api.dbGet('settings-general'))
+// 在创建窗口、构建托盘和初始化 API 前完成宿主装配。
+wireHosts()
 
 // macOS 在 ready 事件前隐藏 Dock 图标，避免应用启动期间短暂显示。
 if (platform.isMacOS) {
@@ -255,29 +171,6 @@ if (process.env.NODE_ENV !== 'production') {
 // app.commandLine.appendSwitch('disable-site-isolation-trials')
 // app.commandLine.appendSwitch('disable-web-security')
 
-// 导出函数供 API 使用
-/**
- * 更新主窗口使用的全局唤起快捷键。
- */
-export function updateShortcut(shortcut: string): boolean {
-  return windowManager.registerShortcut(shortcut)
-}
-
-/**
- * 读取当前已经生效的全局唤起快捷键。
- */
-export function getCurrentShortcut(): string {
-  return windowManager.getCurrentShortcut()
-}
-
-/**
- * 读取全局快捷键注册失败的原因，供设置页给出准确提示。
- * @returns 注册失败原因，成功时返回 null。
- */
-export function getShortcutRegistrationError(): string | null {
-  return windowManager.getShortcutRegistrationError()
-}
-
 /**
  * 移除宿主页面的刷新菜单项，并保留 macOS 的退出快捷键设置。
  * @returns 无返回值。
@@ -347,21 +240,46 @@ app.whenReady().then(async () => {
   if (isE2ETest) {
     // 测试模式直接展示窗口，让自动化驱动无需依赖全局快捷键。
     mainWindow.once('ready-to-show', () => windowManager.showWindow())
+  } else if (mainWindow) {
+    /**
+     * 在主页面加载完毕后延迟预热隐藏浮层。
+     * @returns 无返回值。
+     */
+    const scheduleFloatingOverlayWarmup = (): void => {
+      floatingOverlayWindowManager.scheduleWarmup(() => windowManager.getMainWindow(), 300)
+    }
+
+    // 优先让主页面加载；若它已完成，直接开始计算预热延迟。
+    if (mainWindow.webContents.isLoading()) {
+      mainWindow.webContents.once('did-finish-load', scheduleFloatingOverlayWarmup)
+    } else {
+      scheduleFloatingOverlayWarmup()
+    }
   }
 
   // 初始化 API 和插件管理器
   if (mainWindow) {
     api.init(mainWindow, pluginManager)
-    // 通用设置是设备文档，隐藏期间修改或关闭模式也要立即调整定时器。
+    // 通用设置与账号资料均存储在设备文档中，变更时立即同步悬浮球头像及主窗口运行时状态。
     storageManager.getDeviceDb().on('local-change', ({ docId }) => {
+      if (
+        docId === OFFICIAL_ACCOUNT_DOCUMENT_ID ||
+        docId.startsWith('ZTOOLS/account-profile-cache:')
+      ) {
+        floatingBallManager.updateAccountAvatar()
+        return
+      }
       if (docId !== 'ZTOOLS/settings-general') return
       pluginManager.refreshPluginCloseTimers()
       windowManager.scheduleMainWindowSleep()
       superPanelManager.refreshSleepSettings()
-      if (supportsWindowBackground) broadcastWindowBackground(readWindowBackground())
-      // 模糊开关、半径或叠色变化后，已显示的主窗口立即按新设置重画（关闭时由这次刷新清掉背景）。
+      publishCurrentWindowBackground()
+      // 将新设置应用到当前主窗口，包括休眠后重建的实例；关闭模糊时也清理旧快照。
       if (platform.isLinux) {
-        void refreshWindowBlur(mainWindow, () => api.dbGet('settings-general'))
+        const currentMainWindow = windowManager.getMainWindow()
+        if (currentMainWindow) {
+          void refreshWindowBlur(currentMainWindow, () => api.dbGet('settings-general'))
+        }
       }
     })
     pluginManager.init(
@@ -502,6 +420,10 @@ app.on('before-quit', (event) => {
   }
 })
 
+/**
+ * 在应用重新激活时恢复休眠主窗口，或在没有可用窗口时重建主窗口。
+ * @returns 无返回值。
+ */
 app.on('activate', () => {
   if (focusAccessibilityPermissionWindow()) return
 
@@ -509,7 +431,14 @@ app.on('activate', () => {
 
   if (windowManager.isMainWindowSleeping()) {
     windowManager.showWindow()
-  } else if (BrowserWindow.getAllWindows().length === 0) {
+    return
+  }
+  // 隐藏浮层只是复用缓存；主窗口和分离窗口仍阻止重复创建。
+  if (
+    BrowserWindow.getAllWindows().every(
+      (win) => !win.isVisible() && floatingOverlayWindowManager.isOverlayWindow(win)
+    )
+  ) {
     windowManager.createWindow()
   }
 })

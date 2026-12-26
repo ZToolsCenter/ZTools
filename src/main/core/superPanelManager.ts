@@ -19,6 +19,7 @@ import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
 import providerManager from './provider/providerManager.js'
 import { filterSuperPanelPinnedCommands } from './superPanelPinnedCommands.js'
 import { decodeFileUrlToPath } from '../utils/common'
@@ -26,6 +27,7 @@ import { getCommandService, registerCommandHost } from './commands/runtime'
 import type { CommandContext, PanelSearchSnapshot } from '../../shared/commandService'
 import { normalizePanelState } from './commands/panelState'
 import { prepareMacPanelForShow } from '../utils/macPanelSpace'
+import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 import { applyWindowBlurOnShow, clearWindowBlur, handleWindowMoved } from '../utils/windowBlur'
 import { recordWindowHide, recordWindowShow } from './screenCapture'
 
@@ -538,6 +540,10 @@ class SuperPanelManager extends MainWindowClient {
 
     const win = new BrowserWindow(windowConfig)
     initializeWindowsHostWindowMaterial(win)
+    if (process.platform === 'win32' && isWindows11()) {
+      // 在首次显示前为超级面板指定 Win11 原生圆角，与主搜索窗口保持一致材质与外框。
+      WindowManager.setNativeWindowRoundedCorners(win.getNativeWindowHandle())
+    }
     registerCommandHost(win.webContents)
     win.webContents.on('did-start-loading', () => {
       // 重载页面丢失展示身份时，同步回收面板独立所有者下的快照。
@@ -584,8 +590,8 @@ class SuperPanelManager extends MainWindowClient {
 
     // 失去焦点时关闭
     win.on('blur', () => {
-      // 透明迁移中的临时显示不会参与正常的失焦关闭。
-      if (this.isPreparingMacSpace) return
+      // Space 迁移或浮层暂时接管焦点时，保留超级面板与当前内容。
+      if (this.isPreparingMacSpace || floatingOverlayWindowManager.isOpen()) return
       this.hideWindow()
     })
 
@@ -730,7 +736,29 @@ class SuperPanelManager extends MainWindowClient {
   }
 
   /**
+   * 浮层因外部失焦关闭后，重新判断是否需要隐藏超级面板。
+   * @returns 无返回值。
+   */
+  public recheckBlurHideAfterFloatingOverlay(): void {
+    const panel = this.superPanelWindow
+    // Space 迁移、浮层接管焦点或面板已恢复焦点时，保留当前内容。
+    if (
+      !panel ||
+      panel.isDestroyed() ||
+      !panel.isVisible() ||
+      this.isPreparingMacSpace ||
+      floatingOverlayWindowManager.isOpen() ||
+      panel.isFocused()
+    ) {
+      return
+    }
+
+    this.hideWindow()
+  }
+
+  /**
    * 隐藏超级面板窗口，仅在面板可见时记录隐藏时刻供截图取帧判断。
+   * @returns 无返回值。
    */
   hideWindow(): void {
     const win = this.superPanelWindow

@@ -1,24 +1,64 @@
 <template>
-  <div class="hotkey-input" :class="{ recording: isRecording }" @click="startRecording">
-    {{ displayHotkey }}
+  <div
+    role="button"
+    :tabindex="disabled ? -1 : 0"
+    :aria-disabled="disabled ? 'true' : undefined"
+    :data-disabled="disabled ? '' : undefined"
+    class="hotkey-input inline-flex shrink-0 min-w-[150px] items-center justify-center gap-1.5 rounded-[6px] border border-solid font-medium tracking-[0.02em] select-none outline-none transition-[background-color,border-color,color,box-shadow] duration-150 ease-out focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+    :class="[
+      size === 'sm'
+        ? 'h-[28px] min-h-[28px] px-2.5 text-[12px]'
+        : size === 'lg'
+          ? 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]'
+          : 'h-[32px] min-h-[32px] px-3 text-[12.5px]',
+      disabled
+        ? 'cursor-not-allowed opacity-45 border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)]'
+        : isRecording
+          ? 'recording cursor-pointer border-[var(--z-accent)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
+          : 'cursor-pointer border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] active:bg-[var(--z-control-active)]'
+    ]"
+    @click="startRecording"
+    @keydown="handleTriggerKeydown"
+  >
+    <span
+      v-if="isRecording"
+      aria-hidden="true"
+      class="z-status-pulse size-1.5 shrink-0 rounded-full bg-[var(--z-accent)]"
+    />
+    <span
+      :class="[
+        'truncate',
+        isPlaceholder && 'font-normal tracking-normal text-[var(--z-fg-placeholder)]'
+      ]"
+    >
+      {{ displayHotkey }}
+    </span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useToast } from '@/components/common/Toast'
 import { useEscapeHandler } from '@/composables'
-import { formatShortcutForDisplay } from '@shared/shortcut'
+import {
+  DOUBLE_TAP_INTERVAL,
+  formatShortcutForDisplay,
+  getDoubleTapModifier
+} from '@shared/shortcut'
 
 interface Props {
   modelValue: string
   placeholder?: string
   platform?: 'darwin' | 'win32' | 'linux'
+  size?: 'sm' | 'md' | 'lg'
+  disabled?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   placeholder: '点击录制快捷键',
-  platform: 'darwin'
+  platform: 'darwin',
+  size: 'md',
+  disabled: false
 })
 
 const emit = defineEmits<{
@@ -88,15 +128,6 @@ const CODE_TO_ACCELERATOR: Record<string, string> = {
   NumpadEnter: 'Return'
 }
 
-const DOUBLE_TAP_INTERVAL = 400
-const MODIFIER_NAMES = ['Command', 'Ctrl', 'Alt', 'Option', 'Shift']
-
-function isDoubleTapFormat(value: string): boolean {
-  if (!value) return false
-  const parts = value.split('+')
-  return parts.length === 2 && parts[0] === parts[1] && MODIFIER_NAMES.includes(parts[0])
-}
-
 const { warning } = useToast()
 
 const isRecording = ref(false)
@@ -126,6 +157,8 @@ function getModifierName(code: string): string {
   }
 }
 
+const isPlaceholder = computed(() => !isRecording.value && !props.modelValue)
+
 const displayHotkey = computed(() => {
   if (isRecording.value) {
     if (recordedKeys.value.length > 0) {
@@ -133,13 +166,32 @@ const displayHotkey = computed(() => {
     }
     return '请按下快捷键...'
   }
-  if (isDoubleTapFormat(props.modelValue)) {
-    return formatShortcutForDisplay(props.modelValue, props.platform)
-  }
   return formatShortcutForDisplay(props.modelValue, props.platform) || props.placeholder
 })
 
+/**
+ * 响应键盘聚焦触发快捷键录制，仅在非禁用且非录制状态下由 Enter 或 Space 启动。
+ *
+ * @param event 键盘事件。
+ * @returns 无返回值。
+ */
+function handleTriggerKeydown(event: KeyboardEvent): void {
+  // 禁用态忽略交互；录制中交由全局按键监听捕获，避免拦截 Space / Enter 作为目标快捷键。
+  if (props.disabled || isRecording.value) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    void startRecording()
+  }
+}
+
+/**
+ * 启动前后端快捷键录制会话并挂载全局键盘捕获监听。
+ *
+ * @returns 录制会话初始化完成后结束的 Promise。
+ */
 async function startRecording(): Promise<void> {
+  // 禁用态或已在录制中时跳过重复初始化。
+  if (props.disabled || isRecording.value) return
   isRecording.value = true
   recordedKeys.value = []
   mainKeyPressed.value = false
@@ -155,6 +207,12 @@ async function startRecording(): Promise<void> {
     }
   } catch (error) {
     console.error('启动后端快捷键监听异常，使用前端监听:', error)
+  }
+
+  // 异步请求期间若已被禁用或取消录制，不再挂载全局按键监听。
+  if (!isRecording.value || props.disabled) {
+    stopRecording()
+    return
   }
 
   document.addEventListener('keydown', handleKeyDown)
@@ -243,6 +301,11 @@ function handleKeyDown(e: KeyboardEvent): void {
   recordedKeys.value = keys
 }
 
+/**
+ * 根据按键释放事件确认录制的快捷键，或等待第二次修饰键点击。
+ * @param e 当前按键释放事件。
+ * @returns 无返回值。
+ */
 function handleKeyUp(e: KeyboardEvent): void {
   e.preventDefault()
   e.stopPropagation()
@@ -271,14 +334,16 @@ function handleKeyUp(e: KeyboardEvent): void {
 
     const now = Date.now()
 
-    // 检查是否匹配第二次 tap
+    // 使用主进程相同的规则判断连续释放的两个修饰键是否可以注册。
+    const previousTap = lastModifierOnlyTap.value
+    const shortcut = previousTap ? `${previousTap.modifier}+${modifier}` : ''
     if (
-      lastModifierOnlyTap.value &&
-      lastModifierOnlyTap.value.modifier === modifier &&
-      now - lastModifierOnlyTap.value.time < DOUBLE_TAP_INTERVAL
+      previousTap &&
+      getDoubleTapModifier(shortcut) &&
+      now - previousTap.time < DOUBLE_TAP_INTERVAL
     ) {
       clearDoubleTapTimer()
-      confirmShortcut(`${modifier}+${modifier}`)
+      confirmShortcut(shortcut)
       return
     }
 
@@ -318,62 +383,43 @@ function handleKeyUp(e: KeyboardEvent): void {
   stopRecording()
 }
 
-// 处理后端传来的快捷键（立即确认）
+/**
+ * 处理主进程广播的录制完成快捷键并立即确认提交。
+ *
+ * @param shortcut 录制得到的快捷键字符串。
+ * @returns 无返回值。
+ */
 function handleHotkeyRecorded(shortcut: string): void {
-  if (isRecording.value) {
+  // 仅在当前实例处于有效录制状态时消费后端快捷键通知。
+  if (isRecording.value && !props.disabled) {
     console.log('收到后端快捷键录制事件:', shortcut)
     confirmShortcut(shortcut)
   }
 }
 
-if (window.ztools.internal.onHotkeyRecorded) {
-  window.ztools.internal.onHotkeyRecorded(handleHotkeyRecorded)
-}
+watch(
+  () => props.disabled,
+  (isDisabled) => {
+    // 切换为禁用态时立即退出录制并清理文档级键盘监听。
+    if (isDisabled && isRecording.value) {
+      stopRecording()
+    }
+  }
+)
+
+const unsubscribeHotkeyRecorded = window.ztools.internal.onHotkeyRecorded
+  ? window.ztools.internal.onHotkeyRecorded(handleHotkeyRecorded)
+  : undefined
 
 onUnmounted(() => {
+  // 卸载时同步停止录制并释放 preload 监听订阅，防止重复挂载累积回调泄漏。
   stopRecording()
+  if (typeof unsubscribeHotkeyRecorded === 'function') {
+    unsubscribeHotkeyRecorded()
+  }
 })
 
 defineExpose({
   stopRecording
 })
 </script>
-
-<style scoped>
-.hotkey-input {
-  min-width: 150px;
-  padding: 6px 16px;
-  border: 2px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--control-bg);
-  color: var(--text-color);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-  user-select: none;
-}
-
-.hotkey-input:hover {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.hotkey-input.recording {
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-  animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-</style>

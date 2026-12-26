@@ -1,5 +1,12 @@
 import { CronDate, CronExpressionParser } from 'cron-parser'
-import type { ScheduledTaskCron } from './scheduledTasks'
+
+/** Cron 表达式按本地时间解释，执行区间 [startAt, endAt) 使用毫秒时间戳。 */
+export interface ScheduledTaskCron {
+  kind: 'cron'
+  expression: string
+  startAt?: number
+  endAt?: number
+}
 
 const CRON_FIELD =
   /^(?:[\d*,/-]|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT)+$/i

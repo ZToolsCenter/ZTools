@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/tmp' },
+  ipcMain: { handle: vi.fn() },
   shell: { showItemInFolder: vi.fn() }
 }))
 
@@ -20,6 +21,17 @@ vi.mock('../../src/main/core/appData/appDataPaths', () => ({
 
 vi.mock('../../src/main/api/shared/database', () => ({
   default: { dbGet: vi.fn(), dbPut: vi.fn() }
+}))
+
+vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({ default: {} }))
+vi.mock('../../src/main/core/provider/providerManager', () => ({ default: {} }))
+vi.mock('../../src/main/managers/windowManager', () => ({ default: {} }))
+vi.mock('../../src/main/api/plugin/feature', () => ({ pluginFeatureAPI: {} }))
+vi.mock('../../src/main/api/renderer/pluginDevProjects', () => ({
+  PluginDevProjectsAPI: class {}
+}))
+vi.mock('../../src/main/api/renderer/pluginMarket', () => ({
+  PluginMarketAPI: class {}
 }))
 
 vi.mock('../../src/main/utils/windowUtils', () => ({
@@ -45,6 +57,8 @@ import {
   type PluginInstallerDeps
 } from '../../src/main/api/renderer/pluginInstaller'
 import { requestPluginMarket } from '../../src/main/api/renderer/pluginMarketConfig'
+import { PluginsAPI } from '../../src/main/api/renderer/plugins'
+import databaseAPI from '../../src/main/api/shared/database'
 
 const tempDirs: string[] = []
 
@@ -215,6 +229,81 @@ describe('PluginInstallerAPI package installation', () => {
     await expect(fs.readFile(path.join(second.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
       '2.0.0'
     )
+  })
+
+  it('preserves the installed ZIP plugin when the worker fails to decompress an entry', async () => {
+    const goodPackage = await createPackage('1.0.0', { zip: true })
+    const corruptPackage = await createPackage('2.0.0', { zip: true })
+    const context = createInstaller()
+    const first = await context.installer.installPluginFromPath(goodPackage)
+
+    // 只破坏页面的压缩数据，清单预览仍能成功，失败发生在真实工作线程中。
+    const archive = await fs.readFile(corruptPackage)
+    const entry = new AdmZip(archive).getEntry('index.html')!
+    const compressed = entry.getCompressedData()
+    const offset = archive.indexOf(compressed)
+    expect(offset).toBeGreaterThan(0)
+    archive[offset] = 0xff
+    await fs.writeFile(corruptPackage, archive)
+
+    const result = await context.installer.installPluginFromPath(corruptPackage)
+
+    expect(result.success).toBe(false)
+    expect(context.killPluginByName).toHaveBeenCalledTimes(1)
+    expect(context.getPlugins()).toEqual([first.plugin])
+    await expect(fs.readFile(path.join(first.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
+      '1.0.0'
+    )
+    await expect(fs.readdir(path.join(state.pluginDir, '.installing'))).resolves.toEqual([])
+  })
+
+  it('restores the ZIP directory when switching the registry fails', async () => {
+    const firstPackage = await createPackage('1.0.0', { zip: true })
+    const secondPackage = await createPackage('2.0.0', { zip: true })
+    const context = createInstaller()
+    const first = await context.installer.installPluginFromPath(firstPackage)
+    context.failNextRegistryWrite()
+
+    const second = await context.installer.installPluginFromPath(secondPackage)
+
+    expect(second).toMatchObject({ success: false, error: 'registry write failed' })
+    expect(context.getPlugins()).toEqual([first.plugin])
+    await expect(fs.readFile(path.join(first.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
+      '1.0.0'
+    )
+    await expect(fs.readdir(path.join(state.pluginDir, '.installing'))).resolves.toEqual([])
+  })
+
+  it('restores the ZIP directory when the real registry writer receives an LMDB failure result', async () => {
+    const firstPackage = await createPackage('1.0.0', { zip: true })
+    const secondPackage = await createPackage('2.0.0', { zip: true })
+    let plugins: unknown[] = []
+    const dbGet = vi.mocked(databaseAPI.dbGet)
+    const dbPut = vi.mocked(databaseAPI.dbPut)
+    dbGet.mockImplementation((key) => (key === 'plugins' ? plugins : null))
+    dbPut.mockImplementationOnce((_key, value) => {
+      plugins = value
+      return { ok: true }
+    })
+    dbPut.mockReturnValueOnce({ error: true, message: 'LMDB registry write failed' })
+    const api = new PluginsAPI()
+    api.init(() => null, { killPluginByName: vi.fn() } as any)
+    try {
+      const first = await api.installer.installPluginFromPath(firstPackage)
+      expect(first.success).toBe(true)
+
+      const second = await api.installer.installPluginFromPath(secondPackage)
+      expect(second).toMatchObject({ success: false, error: 'LMDB registry write failed' })
+      expect(dbPut).toHaveBeenCalledTimes(2)
+      expect(plugins).toEqual([first.plugin])
+      await expect(fs.readFile(path.join(first.plugin.path, 'index.html'), 'utf8')).resolves.toBe(
+        '1.0.0'
+      )
+      await expect(fs.readdir(path.join(state.pluginDir, '.installing'))).resolves.toEqual([])
+    } finally {
+      dbGet.mockReset()
+      dbPut.mockReset()
+    }
   })
 
   it('supports upgrading from ZPX to ZIP', async () => {

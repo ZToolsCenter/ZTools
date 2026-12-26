@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ZEmpty } from '@ui'
 import { DetailPanel } from '@/components'
 import { shuffleArray } from '@/utils'
 import { PluginCard } from '../PluginCard'
@@ -88,27 +89,44 @@ function shuffleSection(): void {
 }
 </script>
 <template>
-  <DetailPanel :title="category.title" @back="$emit('back')">
-    <div class="category-detail-content">
-      <div v-if="category.description" class="category-detail-header">
-        <img
-          v-if="category.icon"
-          :src="category.icon"
-          alt=""
-          class="category-detail-icon"
-          draggable="false"
-        />
-        <div class="category-detail-desc">{{ category.description }}</div>
-      </div>
+  <DetailPanel
+    :title="category.title"
+    :subtitle="category.description || undefined"
+    @back="$emit('back')"
+  >
+    <template v-if="category.icon" #header-prefix>
+      <img
+        :src="category.icon"
+        alt=""
+        class="size-5 shrink-0 rounded-[4px] object-contain"
+        draggable="false"
+      />
+    </template>
 
-      <div v-if="!category.plugins.length" class="category-detail-desc">暂无插件</div>
+    <div
+      class="category-detail-content mx-auto flex min-h-full max-w-[980px] flex-col gap-3.5 px-5 py-3.5"
+    >
+      <ZEmpty
+        v-if="!category.plugins.length"
+        framed
+        title="暂无插件"
+        class="min-h-[280px] flex-1"
+      />
 
-      <div v-for="section in resolvedSections" :key="section.key" class="category-detail-section">
-        <div v-if="section.title || section.type === 'random'" class="section-header">
-          <span v-if="section.title" class="storefront-title">{{ section.title }}</span>
+      <div v-for="section in resolvedSections" :key="section.key" class="flex flex-col gap-2">
+        <div
+          v-if="section.title || section.type === 'random'"
+          class="flex items-center justify-between px-1"
+        >
+          <span
+            v-if="section.title"
+            class="text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+          >
+            {{ section.title }}
+          </span>
           <RefreshButton v-if="section.type === 'random'" @click="shuffleSection()" />
         </div>
-        <div class="market-grid">
+        <div class="grid grid-cols-2 gap-2.5">
           <PluginCard
             v-for="plugin in section.plugins"
             :key="plugin.name"
@@ -126,57 +144,3 @@ function shuffleSection(): void {
     </div>
   </DetailPanel>
 </template>
-
-<style scoped>
-.category-detail-content {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.category-detail-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 2px;
-}
-
-.category-detail-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.category-detail-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.category-detail-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px;
-}
-
-.storefront-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.market-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-</style>

@@ -5,11 +5,13 @@ import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import createPlatformUpdater from '@platform-updater'
 import type { PlatformUpdateInfo, PlatformUpdaterService } from './platformUpdater/types'
 import databaseAPI from './shared/database.js'
-import windowManager from '../managers/windowManager'
 import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
+import { WindowManager as NativeWindowManager } from '../core/native/index.js'
+import appIcon from '@shared/assets/icons/ztools-logo.png?asset'
 import { isInAppUpdateSource } from '../../shared/updateSource'
 import { fetchLatestServerUpdate, resolvePlatformUpdateInfo } from './serverUpdateCatalog'
 
@@ -25,6 +27,16 @@ export class UpdaterAPI extends MainWindowClient {
   private autoCheckTimer: NodeJS.Timeout | null = null
   private autoCheckEnabled = false
   private autoCheckInFlight = false
+  private beforeQuitForInstall!: () => void
+
+  /**
+   * 绑定平台更新器开始退出安装前的宿主清理回调。
+   * @param prepareQuit 标记窗口进入退出状态的回调。
+   * @returns 无返回值。
+   */
+  public setBeforeQuitForInstall(prepareQuit: () => void): void {
+    this.beforeQuitForInstall = prepareQuit
+  }
 
   /**
    * 初始化平台更新服务并注册更新窗口使用的 IPC。
@@ -33,13 +45,14 @@ export class UpdaterAPI extends MainWindowClient {
    */
   public init(mainWindow: MainWindowSource): void {
     this.mainWindow = mainWindow
+    // 创建平台服务时传入已装配的退出钩子，安装前可同步准备主窗口。
     this.platformUpdater = createPlatformUpdater({
       onDownloadStart: (info) => this.sendUpdateEvent('update-download-start', info),
       onDownloadProgress: (info) => this.sendUpdateEvent('update-download-progress', info),
       onDownloadCancelled: () => this.sendUpdateEvent('update-download-cancelled', undefined),
       onDownloaded: (info, showWindow) => this.handleUpdateDownloaded(info, showWindow),
       onDownloadFailed: (error) => this.sendUpdateEvent('update-download-failed', { error }),
-      onBeforeInstall: () => windowManager.setQuitting(true)
+      onBeforeInstall: this.beforeQuitForInstall
     })
     this.initializationPromise = this.platformUpdater.initialize().catch((error) => {
       console.error('[Updater] 初始化平台更新器失败:', error)
@@ -95,11 +108,17 @@ export class UpdaterAPI extends MainWindowClient {
     ipcMain.on('updater:close-window', () => this.closeUpdateWindow())
     ipcMain.on('updater:window-ready', () => {
       const info = this.availableUpdateInfo ?? this.downloadedUpdateInfo
-      if (this.updateWindow && info) {
-        this.updateWindow.webContents.send('update-info', {
-          ...info,
-          downloadStatus: this.getDownloadStatus()
-        })
+      if (this.updateWindow && !this.updateWindow.isDestroyed()) {
+        if (info) {
+          this.updateWindow.webContents.send('update-info', {
+            ...info,
+            downloadStatus: this.getDownloadStatus()
+          })
+        }
+        // 等渲染层挂载并同步数据后再显示，避免首次冷启动露出空白透明亚克力窗口。
+        if (!this.updateWindow.isVisible()) {
+          this.updateWindow.show()
+        }
       }
     })
   }
@@ -401,10 +420,12 @@ export class UpdaterAPI extends MainWindowClient {
     const height = 450
     const { workArea } = screen.getPrimaryDisplay()
     const windowConfig: Electron.BrowserWindowConstructorOptions = {
+      title: '发现新版本 - ZTools',
       width,
       height,
       x: Math.round(workArea.x + (workArea.width - width) / 2),
       y: Math.round(workArea.y + (workArea.height - height) / 2),
+      show: false,
       frame: false,
       resizable: false,
       maximizable: false,
@@ -423,12 +444,20 @@ export class UpdaterAPI extends MainWindowClient {
     if (process.platform === 'darwin') {
       windowConfig.transparent = true
       windowConfig.vibrancy = 'fullscreen-ui'
-    } else if (process.platform === 'win32') {
-      Object.assign(windowConfig, getWindowsHostWindowOptions())
+    } else {
+      // 显式指定应用图标，避免开发态与 Linux 下任务栏/窗口切换器回退为 Electron 默认图标。
+      windowConfig.icon = appIcon
+      if (process.platform === 'win32') {
+        Object.assign(windowConfig, getWindowsHostWindowOptions())
+      }
     }
 
     this.updateWindow = new BrowserWindow(windowConfig)
     initializeWindowsHostWindowMaterial(this.updateWindow)
+    if (process.platform === 'win32' && isWindows11()) {
+      // 在首次显示前指定原生圆角，保持与主窗口、分离窗口一致的 Win11 窗口外观。
+      NativeWindowManager.setNativeWindowRoundedCorners(this.updateWindow.getNativeWindowHandle())
+    }
     this.registerExternalLinkInterceptor(this.updateWindow.webContents)
     if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
       void this.updateWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/updater.html`)
@@ -436,7 +465,12 @@ export class UpdaterAPI extends MainWindowClient {
       void this.updateWindow.loadFile(getRendererPath('updater.html'))
     }
 
-    this.updateWindow.once('ready-to-show', () => this.updateWindow?.show())
+    // 兜底显示：若页面加载异常导致未触发 updater:window-ready，仍在加载失败时展示窗口便于排查。
+    this.updateWindow.webContents.once('did-fail-load', () => {
+      if (this.updateWindow && !this.updateWindow.isDestroyed() && !this.updateWindow.isVisible()) {
+        this.updateWindow.show()
+      }
+    })
     this.updateWindow.on('closed', () => {
       this.updateWindow = null
     })

@@ -1,55 +1,32 @@
 <template>
-  <BaseDialog
-    :visible="visible"
+  <ZConfirmDialog
+    :open="visible"
     :title="title"
-    max-width="420px"
-    @update:visible="emit('update:visible', $event)"
-    @close="handleCancel"
+    :message="message"
+    :tone="type"
+    :confirm-text="confirmText"
+    :cancel-text="cancelText"
+    :on-escape-key-down="handleEscapeKeyDown"
+    overlay-class="dialog-overlay"
+    @confirm="handleConfirm"
+    @cancel="handleCancel"
   >
-    <template #icon>
-      <div class="dialog-icon" :class="`dialog-icon-${type}`">
-        <svg v-if="type === 'warning'" width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" fill="currentColor" />
-        </svg>
-        <svg v-else-if="type === 'danger'" width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
-            fill="currentColor"
-          />
-        </svg>
-        <svg v-else width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
-            fill="currentColor"
-          />
-        </svg>
-      </div>
-    </template>
-
-    <p class="dialog-message">{{ message }}</p>
-    <div v-if="extraItems.length > 0" class="dialog-extra">
-      <label v-for="item in extraItems" :key="item.id" class="dialog-extra-item">
-        <input
-          type="checkbox"
-          :checked="currentExtraValues[item.id] ?? false"
-          @change="handleExtraChange(item.id, $event)"
-        />
-        <span>{{ item.message }}</span>
-      </label>
+    <div v-if="extraItems.length > 0" class="flex flex-col gap-2.5">
+      <ZCheckbox
+        v-for="item in extraItems"
+        :key="item.id"
+        :model-value="currentExtraValues[item.id] ?? false"
+        :label="item.message"
+        @update:model-value="handleExtraChange(item.id, $event)"
+      />
     </div>
-
-    <template #footer>
-      <button class="btn btn-secondary" @click="handleCancel">{{ cancelText }}</button>
-      <button class="btn" :class="confirmButtonClass" @click="handleConfirm">
-        {{ confirmText }}
-      </button>
-    </template>
-  </BaseDialog>
+  </ZConfirmDialog>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BaseDialog } from '../BaseDialog'
+import { ZCheckbox, ZConfirmDialog } from '@ui'
+import { useEscapeHandler } from '@/composables'
 import type { ConfirmExtraItem } from '../Toast'
 
 interface Props {
@@ -66,7 +43,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   title: '确认操作',
   type: 'info',
-  confirmText: '确定',
+  confirmText: '确认',
   cancelText: '取消'
 })
 
@@ -80,151 +57,66 @@ const emit = defineEmits<{
 const extraItems = computed(() => props.extra ?? [])
 const currentExtraValues = computed(() => props.extraValues ?? {})
 
-const confirmButtonClass = computed(() => {
-  if (props.type === 'danger') return 'btn-danger'
-  if (props.type === 'warning') return 'btn-warning'
-  return 'btn-primary'
-})
-
-const handleConfirm = (): void => {
+/**
+ * 确认操作并关闭确认框。
+ *
+ * @returns 无返回值。
+ */
+function handleConfirm(): void {
+  // 先发出确认信号再收起弹窗，保持与调用方 Promise 结算顺序一致。
   emit('confirm')
   emit('update:visible', false)
 }
 
-const handleCancel = (): void => {
+/**
+ * 取消操作并关闭确认框。
+ *
+ * @returns 无返回值。
+ */
+function handleCancel(): void {
+  // 派发取消事件并更新可见状态。
   emit('cancel')
   emit('update:visible', false)
 }
 
-const handleExtraChange = (id: string, event: Event): void => {
-  const target = event.target
-  if (!(target instanceof HTMLInputElement)) return
+/**
+ * 拦截 Reka UI 自带 ESC 关闭，统一交由设置插件 ESC 栈按优先级处理。
+ *
+ * @param event Reka UI 键盘事件。
+ * @returns 无返回值。
+ */
+function handleEscapeKeyDown(event: KeyboardEvent): void {
+  // 阻止 Reka UI 直接关闭，避免与插件全局 ESC 栈重复触发取消。
+  event.preventDefault()
+}
+
+/**
+ * 响应设置插件 ESC 栈，关闭确认框并消费事件防止宿主退出设置页。
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已消费 ESC 事件。
+ */
+function handleEscape(_event: KeyboardEvent): boolean {
+  // 按下 ESC 视作取消当前确认操作。
+  handleCancel()
+  return true
+}
+
+/**
+ * 更新附加复选项状态。
+ *
+ * @param id 附加项 ID。
+ * @param checked 复选框新的勾选状态。
+ * @returns 无返回值。
+ */
+function handleExtraChange(id: string, checked: boolean): void {
+  // 基于当前勾选集合构造新映射，避免直接修改 props 对象。
   emit('update:extraValues', {
     ...currentExtraValues.value,
-    [id]: target.checked
+    [id]: checked
   })
 }
+
+// 确认框优先级与通用弹窗一致，优先于详情面板响应 ESC。
+useEscapeHandler(handleEscape, { enabled: () => props.visible, priority: 300 })
 </script>
-
-<style scoped>
-.dialog-icon {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border: 2px solid;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dialog-icon-info {
-  background: var(--control-bg);
-  color: var(--primary-color);
-  border-color: var(--control-border);
-}
-
-.dialog-icon-warning {
-  background: var(--warning-light-bg);
-  color: var(--warning-color);
-  border-color: color-mix(in srgb, var(--warning-color), black 15%);
-}
-
-.dialog-icon-danger {
-  background: var(--danger-light-bg);
-  color: var(--danger-color);
-  border-color: color-mix(in srgb, var(--danger-color), black 15%);
-}
-
-.dialog-message {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.dialog-extra {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.dialog-extra-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--text-color);
-  cursor: pointer;
-}
-
-.dialog-extra-item input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--primary-color);
-}
-
-.btn {
-  flex: 1;
-  padding: 8px 16px;
-  border: 2px solid;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-  outline: none;
-}
-
-.btn-secondary {
-  background: var(--control-bg);
-  color: var(--text-color);
-  border-color: var(--control-border);
-}
-
-.btn-secondary:hover {
-  background: var(--primary-light-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  color: var(--primary-color);
-}
-
-.btn-primary {
-  background: var(--control-bg);
-  color: var(--primary-color);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-}
-
-.btn-primary:hover {
-  background: var(--primary-light-bg);
-  border-color: color-mix(in srgb, var(--primary-color), black 15%);
-  color: var(--primary-color);
-}
-
-.btn-warning {
-  background: var(--control-bg);
-  color: var(--warning-color);
-  border-color: color-mix(in srgb, var(--warning-color), black 15%);
-}
-
-.btn-warning:hover {
-  background: var(--warning-light-bg);
-  border-color: color-mix(in srgb, var(--warning-color), black 15%);
-  color: var(--warning-color);
-}
-
-.btn-danger {
-  background: var(--control-bg);
-  color: var(--danger-color);
-  border-color: color-mix(in srgb, var(--danger-color), black 15%);
-}
-
-.btn-danger:hover {
-  background: var(--danger-light-bg);
-  border-color: color-mix(in srgb, var(--danger-color), black 15%);
-  color: var(--danger-color);
-}
-</style>

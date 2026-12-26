@@ -136,8 +136,13 @@ export function applyPanelMutation(items: any[], operation: PanelMutation): any[
   if (!target && sourceFolder && operation.targetKey === panelItemKey(sourceFolder))
     target = sourceFolder.items[0]
   if (target && !source.isFolder) {
-    if (target.isFolder) target.items.push(source)
-    else
+    if (target.isFolder) {
+      // 跨容器拖入文件夹若提供了目标锚点 beforeKey，则按实际落点位置插入，否则追加到末尾。
+      const before = operation.beforeKey
+        ? target.items.findIndex((item) => panelItemKey(item) === operation.beforeKey)
+        : -1
+      target.items.splice(before < 0 ? target.items.length : before, 0, source)
+    } else
       next.splice(next.indexOf(target), 1, {
         isFolder: true,
         id: randomUUID(),

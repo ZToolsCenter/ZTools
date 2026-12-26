@@ -1,6 +1,8 @@
 import databaseAPI from '../api/shared/database.js'
 import { isDevelopmentPluginName, toDevPluginName } from '../../shared/pluginRuntimeNamespace.js'
-import { isBundledInternalPlugin } from './internalPlugins.js'
+import { getInternalPluginPath, isBundledInternalPlugin } from './internalPlugins.js'
+import { SYSTEM_TRASH_ICON_URL } from '../common/iconUtils.js'
+import { isLegacyEmptyRecycleBinUri } from './trashConstants.js'
 import { HOST_STORAGE_KEYS, LEGACY_CAMEL_CASE_STORAGE_KEYS } from '../../shared/storageKeys.js'
 import { getZToolsDataLayout, type AppDataPathOptions } from './appData/appDataPaths.js'
 import { rewriteLegacyStoragePaths } from './storage/legacyPathRewriter.js'
@@ -82,6 +84,7 @@ export function runStartupDataMigrations(): void {
   migrateLegacyFileUrls()
   migrateHostStorageKeys()
   migrateDevPluginNames()
+  migrateLegacyEmptyRecycleBinCommands()
   cleanupLegacyWebSearchReferences()
 
   if (process.platform !== 'darwin') return
@@ -339,5 +342,66 @@ export function cleanupLegacyWebSearchReferences(): void {
     console.log('[StartupMigration] 已清理旧网页快开引用: super-panel-pinned')
   } catch (error) {
     console.error('[StartupMigration] 清理旧网页快开引用失败: super-panel-pinned', error)
+  }
+}
+
+/**
+ * 递归将持久化列表中的旧版「清空回收站」PowerShell 记录迁移为 system 插件原生指令。
+ * @param items 待迁移的历史、固定项或超级面板条目数组（含文件夹子节点）。
+ * @param systemPluginPath 内置 system 插件目录路径。
+ * @returns 是否至少迁移了一条记录。
+ */
+function migrateLegacyEmptyRecycleBinList(items: any[], systemPluginPath: string): boolean {
+  if (!Array.isArray(items)) return false
+  let changed = false
+
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue
+
+    if (typeof item.path === 'string' && isLegacyEmptyRecycleBinUri(item.path)) {
+      item.path = systemPluginPath
+      item.type = 'plugin'
+      item.pluginName = 'system'
+      item.featureCode = 'empty-recycle-bin'
+      item.name = item.name || '清空回收站'
+      item.icon = SYSTEM_TRASH_ICON_URL
+      item.cmdType = item.cmdType || 'text'
+      delete item.subType
+      delete item.confirmDialog
+      changed = true
+    }
+
+    if (
+      Array.isArray(item.items) &&
+      migrateLegacyEmptyRecycleBinList(item.items, systemPluginPath)
+    ) {
+      changed = true
+    }
+  }
+
+  return changed
+}
+
+/**
+ * 将历史记录、固定指令和超级面板中的旧版 Windows 清空回收站静态条目迁移到 system 插件。
+ * @returns 无返回值。
+ */
+export function migrateLegacyEmptyRecycleBinCommands(): void {
+  if (process.platform !== 'win32') return
+
+  const systemPluginPath = getInternalPluginPath('system')
+  const keys = ['command-history', 'pinned-commands', 'super-panel-pinned', 'cached-commands']
+
+  for (const key of keys) {
+    try {
+      const data = databaseAPI.dbGet(key)
+      if (!Array.isArray(data)) continue
+      if (migrateLegacyEmptyRecycleBinList(data, systemPluginPath)) {
+        databaseAPI.dbPut(key, data)
+        console.log(`[StartupMigration] 已迁移旧版清空回收站记录: ${key}`)
+      }
+    } catch (error) {
+      console.error(`[StartupMigration] 迁移旧版清空回收站记录失败: ${key}`, error)
+    }
   }
 }

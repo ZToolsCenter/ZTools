@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { ZAdaptiveIcon, ZButton, ZCard, ZIcon, ZIconBox, ZInput } from '@ui'
 import { computed, nextTick, ref, watch } from 'vue'
-import { AdaptiveIcon } from '@/components'
 import CommandEditorLayout from './CommandEditorLayout.vue'
 import CommandTargetSelector from './CommandTargetSelector.vue'
 import type {
@@ -31,7 +31,7 @@ const emit = defineEmits<{
 }>()
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const aliasInputRef = ref<HTMLInputElement | null>(null)
+const aliasInputRef = ref<InstanceType<typeof ZInput> | null>(null)
 const mode = ref<AliasDialogState['mode']>('create')
 const originalCommandId = ref<string | undefined>()
 const originalAlias = ref<string | undefined>()
@@ -71,7 +71,23 @@ watch(
 
 // 预览图标优先使用 alias 自定义图标，未设置时回退到目标指令图标
 const displayIcon = computed(() => icon.value || target.value?.icon)
+const displayIconError = ref(false)
+const targetIconError = ref(false)
 const dialogTitle = computed(() => (mode.value === 'edit' ? '编辑指令别名' : '添加指令别名'))
+const canSave = computed(() => Boolean(alias.value.trim() && target.value && !props.saving))
+
+watch(displayIcon, () => {
+  // 切换或重新上传别名图标后复位失败状态，允许新图标正常展示。
+  displayIconError.value = false
+})
+
+watch(
+  () => target.value?.icon,
+  () => {
+    // 切换触发目标后复位目标图标失败状态。
+    targetIconError.value = false
+  }
+)
 
 function handleCancel(): void {
   emit('cancel')
@@ -154,7 +170,14 @@ async function handleFileChange(event: Event): Promise<void> {
   }
 }
 
+/**
+ * 校验别名与目标指令均已填写后向父组件派发保存事件。
+ *
+ * @returns 无返回值。
+ */
 function handleSave(): void {
+  // 表单未满足提交条件或正在保存时拦截键盘回车与重复提交。
+  if (!canSave.value) return
   emit('save', {
     mode: mode.value,
     originalCommandId: originalCommandId.value,
@@ -172,49 +195,107 @@ defineExpose({
 
 <template>
   <CommandEditorLayout :title="dialogTitle" @back="handleCancel">
-    <div class="form-item">
-      <label class="form-label" for="command-alias">自定义别名</label>
-      <input
-        id="command-alias"
-        ref="aliasInputRef"
-        v-model="alias"
-        type="text"
-        class="input"
-        placeholder="输入自定义别名"
-        @keyup.enter="handleSave"
-      />
-    </div>
+    <div class="flex flex-col gap-3">
+      <!-- 自定义别名输入区块 -->
+      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2 p-3.5">
+        <label class="text-[12px] font-semibold text-[var(--z-fg-secondary)]" for="command-alias">
+          自定义别名
+        </label>
+        <ZInput
+          id="command-alias"
+          ref="aliasInputRef"
+          v-model="alias"
+          placeholder="输入自定义别名"
+          @keyup.enter="handleSave"
+        />
+      </ZCard>
 
-    <div class="form-item">
-      <label class="form-label">图标</label>
-      <div class="icon-row">
-        <div class="icon-preview">
-          <AdaptiveIcon
-            v-if="displayIcon"
+      <!-- 别名图标配置区块 -->
+      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+        <label class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">别名图标</label>
+        <div class="flex items-center gap-3">
+          <ZAdaptiveIcon
+            v-if="displayIcon && !displayIconError"
             :src="displayIcon"
-            class="preview-img"
+            class="size-10 shrink-0 rounded-[9px] object-contain"
             alt="别名图标"
             draggable="false"
+            @error="displayIconError = true"
           />
-          <div v-else class="icon-placeholder">
-            <div class="i-z-command font-size-22px" />
+          <ZIconBox v-else size="lg">
+            <ZIcon name="command" :size="20" />
+          </ZIconBox>
+          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <ZButton size="sm" type="button" @click="handlePickIcon">上传图标</ZButton>
+              <ZButton size="sm" type="button" :disabled="!icon" @click="handleClearIcon">
+                清除图标
+              </ZButton>
+            </div>
+            <p class="m-0 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+              未上传时默认使用目标指令图标
+            </p>
           </div>
         </div>
-        <div class="icon-actions">
-          <button class="btn btn-sm" type="button" @click="handlePickIcon">上传图标</button>
-          <button class="btn btn-sm" type="button" :disabled="!icon" @click="handleClearIcon">
-            清除自定义图标
-          </button>
+        <input
+          ref="fileInputRef"
+          type="file"
+          accept="image/*"
+          class="hidden"
+          @change="handleFileChange"
+        />
+      </ZCard>
+
+      <!-- 目标指令摘要区块 -->
+      <ZCard padding="none" :hoverable="false" class="flex flex-col gap-2.5 p-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">触发目标</span>
+          <ZIcon
+            v-if="target"
+            name="check-circle"
+            :size="14"
+            class="shrink-0 text-[var(--z-success)]"
+          />
         </div>
-      </div>
-      <p class="form-hint">未上传时默认使用目标指令图标</p>
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept="image/*"
-        class="hidden-file-input"
-        @change="handleFileChange"
-      />
+        <div
+          v-if="target"
+          class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
+        >
+          <ZAdaptiveIcon
+            v-if="target.icon && !targetIconError"
+            :src="target.icon"
+            class="size-8 shrink-0 rounded-[8px] object-contain"
+            alt="目标图标"
+            draggable="false"
+            @error="targetIconError = true"
+          />
+          <ZIconBox v-else size="sm" tone="accent">
+            <ZIcon name="command" :size="15" />
+          </ZIconBox>
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
+              {{ target.label }}
+            </div>
+            <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+              {{ target.subtitle }}
+            </div>
+          </div>
+        </div>
+        <div
+          v-else
+          class="flex items-center gap-2.5 rounded-[8px] border border-dashed border-[var(--z-control-border)] bg-[color-mix(in_srgb,var(--z-control)_55%,transparent)] px-2.5 py-2.5"
+        >
+          <ZIconBox size="sm" tone="subtle">
+            <ZIcon name="command" :size="14" />
+          </ZIconBox>
+          <div class="min-w-0 flex-1">
+            <div class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">未选择目标指令</div>
+            <div class="mt-0.5 text-[11.5px] text-[var(--z-fg-muted)]">
+              请从右侧选择一个目标指令
+            </div>
+          </div>
+        </div>
+      </ZCard>
     </div>
 
     <template #target>
@@ -228,51 +309,10 @@ defineExpose({
     </template>
 
     <template #footer>
-      <button class="btn" type="button" @click="handleCancel">取消</button>
-      <button class="btn btn-solid" type="button" :disabled="saving" @click="handleSave">
-        {{ saving ? '保存中...' : '保存' }}
-      </button>
+      <ZButton type="button" @click="handleCancel">取消</ZButton>
+      <ZButton variant="solid" type="button" :disabled="!canSave" @click="handleSave">
+        {{ saving ? '保存中...' : '确定' }}
+      </ZButton>
     </template>
   </CommandEditorLayout>
 </template>
-
-<style lang="less" scoped>
-.icon-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.icon-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.icon-preview,
-.icon-placeholder {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-}
-
-.icon-preview,
-.icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--control-bg);
-  border: 1px solid var(--divider-color);
-}
-
-.preview-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.hidden-file-input {
-  display: none;
-}
-</style>

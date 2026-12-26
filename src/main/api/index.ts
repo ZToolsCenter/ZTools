@@ -1,5 +1,7 @@
 import { BrowserWindow, ipcMain, Notification } from 'electron'
 import type { PluginManager } from '../managers/pluginManager'
+import type { PluginLaunchOptions } from '../common/pluginLaunch'
+import type { GlobalShortcutPreparation } from '../common/shortcutTypes'
 
 // 共享API（主程序和插件都能用）
 import clipboardAPI from './shared/clipboard'
@@ -63,6 +65,7 @@ import {
 import { startScheduledTasks, stopScheduledTasks } from '../core/scheduledTasks/runtime'
 import { COMMAND_ALIASES_KEY } from '../../shared/commandShared'
 import { ENABLED_MAIN_PUSH_PLUGINS_KEY, normalizeConfigList } from '../../shared/pluginSettings'
+import type { CommandCatalogInput } from '../../shared/commandService'
 
 /**
  * 快捷键触发时携带的文件输入
@@ -82,11 +85,6 @@ interface ShortcutLaunchContext {
   pastedImage: string | null
   pastedFiles: ShortcutInputFile[] | null
   pastedText: string | null
-}
-
-export interface GlobalShortcutPreparation {
-  target: string
-  shouldCaptureSelectedText: boolean
 }
 
 /**
@@ -121,7 +119,7 @@ class APIManager {
     const currentWindow = (): BrowserWindow | null => windowManager.getMainWindow()
 
     // 初始化共享API
-    databaseAPI.init(pluginManager)
+    databaseAPI.init()
     // 启动时统一迁移mac图标历史遗留数据
     runStartupDataMigrations()
     clipboardAPI.init()
@@ -160,10 +158,6 @@ class APIManager {
     pluginUIAPI.init(currentWindow, pluginManager)
     pluginUserAPI.init(pluginManager)
     pluginPaymentAPI.init(pluginManager, currentWindow)
-    // 注入主题信息变更钩子：当主题色/材质变更时通知所有插件视图
-    windowManager.setOnThemeInfoChanged(() => {
-      pluginUIAPI.broadcastThemeInfoToAllPlugins()
-    })
     pluginClipboardAPI.init()
     pluginDeviceAPI.init()
     pluginDialogAPI.init(currentWindow, pluginManager)
@@ -203,25 +197,34 @@ class APIManager {
       console.error('[API] MCP 服务初始化失败:', error)
     })
 
+    /**
+     * 采集完整目录与轻量主页共用的已安装指令和配置。
+     * @param apps 当前运行时或持久化的应用列表。
+     * @returns 目录来源快照。
+     */
+    const collectCommandSources = async (apps: any[]): Promise<CommandCatalogInput> => ({
+      apps,
+      plugins: await pluginsAPI.getAllPlugins(),
+      // 插件和系统设置来自现有注册表快照，索引构建由 Worker 单独处理。
+      settings: systemSettingsAPI.getSystemSettings(),
+      localAppSearchEnabled: databaseAPI.dbGet('settings-general')?.localAppSearch !== false,
+      localShortcuts: databaseAPI.dbGet('local-shortcuts') || [],
+      aliases: databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {},
+      disabledPlugins: normalizeConfigList(databaseAPI.dbGet('disabled-plugins')),
+      disabledCommands: normalizeConfigList(databaseAPI.dbGet('disable-commands')),
+      enabledMainPushPlugins: normalizeConfigList(databaseAPI.dbGet(ENABLED_MAIN_PUSH_PLUGINS_KEY))
+    })
+
     // 统一目录由主进程采集，名称索引及第三方正则在隔离 Worker 中执行。
     const commandService = initializeCommandService(
       {
-        sources: async () => ({
-          apps:
+        sources: async () =>
+          collectCommandSources(
             databaseAPI.dbGet('settings-general')?.localAppSearch === false
               ? databaseAPI.dbGet('cached-commands') || []
-              : await appsAPI.getApps(),
-          localAppSearchEnabled: databaseAPI.dbGet('settings-general')?.localAppSearch !== false,
-          plugins: await pluginsAPI.getAllPlugins(),
-          settings: await systemSettingsAPI.getSystemSettings(),
-          localShortcuts: databaseAPI.dbGet('local-shortcuts') || [],
-          aliases: databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {},
-          disabledPlugins: normalizeConfigList(databaseAPI.dbGet('disabled-plugins')),
-          disabledCommands: normalizeConfigList(databaseAPI.dbGet('disable-commands')),
-          enabledMainPushPlugins: normalizeConfigList(
-            databaseAPI.dbGet(ENABLED_MAIN_PUSH_PLUGINS_KEY)
-          )
-        }),
+              : await appsAPI.getApps()
+          ),
+        homeSources: () => collectCommandSources(appsAPI.readPersistedApps() ?? []),
         read: (key) => databaseAPI.dbGet(key),
         write: (key, value) => {
           const result = databaseAPI.dbPut(key, value)
@@ -240,6 +243,8 @@ class APIManager {
       () => commandService.getCatalog(),
       () => commandService.invalidate()
     )
+    // 快捷键预解析依赖已初始化的指令服务和目录来源。
+    void settingsAPI.restoreSavedShortcuts()
 
     // 初始化超级面板管理器
     superPanelManager.init(currentWindow)
@@ -264,11 +269,6 @@ class APIManager {
 
     // 设置一些特殊的IPC处理器
     this.setupSpecialHandlers()
-
-    // 设置全局快捷键处理器（需要访问多个模块）
-    settingsAPI.setGlobalShortcutHandler((target, context) =>
-      this.handleGlobalShortcut(target, context)
-    )
 
     // 定时任务在主进程调度，依赖上面已初始化的指令服务。
     startScheduledTasks(pluginManager)
@@ -350,16 +350,12 @@ class APIManager {
   }
 
   /**
-   * 启动插件（供其他模块使用）
+   * 使用统一指令入口启动应用或插件。
+   * @param options 启动目标及可选功能和输入参数。
+   * @returns 底层启动结果。
+   * @throws 底层启动器执行失败时抛出错误。
    */
-  public async launchPlugin(options: {
-    path: string
-    type?: 'direct' | 'plugin'
-    featureCode?: string
-    param?: any
-    name?: string
-    cmdType?: string
-  }): Promise<any> {
+  public async launchPlugin(options: PluginLaunchOptions): Promise<any> {
     return await appsAPI.launch(options)
   }
 

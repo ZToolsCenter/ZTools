@@ -8,6 +8,7 @@ import { normalizeIconPath } from '../../common/iconUtils'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import providerManager from '../../core/provider/providerManager'
+import { invalidatePluginManifest } from '../../core/pluginManifestCache'
 import {
   deleteMarketInstallRecords,
   getMarketInstallHistory,
@@ -86,10 +87,14 @@ export class PluginsAPI extends MainWindowClient {
   public init(mainWindow: MainWindowSource, pluginManager: PluginManager): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
-    const host = this
+    /**
+     * 在依赖实际需要窗口时解析当前宿主。
+     * @returns 当前窗口实例，休眠时为 null。
+     */
+    const getMainWindow = (): Electron.BrowserWindow | null => this.mainWindow
     this.devProjects = new PluginDevProjectsAPI({
       get mainWindow() {
-        return host.mainWindow
+        return getMainWindow()
       },
       get pluginManager() {
         return pluginManager
@@ -104,7 +109,7 @@ export class PluginsAPI extends MainWindowClient {
     this.market = new PluginMarketAPI()
     this.installer = new PluginInstallerAPI({
       get mainWindow() {
-        return host.mainWindow
+        return getMainWindow()
       },
       get pluginManager() {
         return pluginManager
@@ -757,9 +762,14 @@ export class PluginsAPI extends MainWindowClient {
    * 覆盖写入插件注册表。
    * @param plugins 完整插件记录列表
    * @returns 无返回值
+   * @throws 注册表写入失败时抛出，让安装流程回滚。
    */
   private writeInstalledPlugins(plugins: any[]): void {
-    databaseAPI.dbPut('plugins', plugins)
+    // 让调用方在注册表写入失败时保留或恢复原插件版本。
+    const result = databaseAPI.dbPut('plugins', plugins)
+    if (result?.error === true || result?.ok === false) {
+      throw new Error(result.message || '写入插件注册表失败')
+    }
   }
 
   /**
@@ -985,6 +995,7 @@ export class PluginsAPI extends MainWindowClient {
 
       plugins.splice(pluginIndex, 1)
       databaseAPI.dbPut('plugins', plugins)
+      invalidatePluginManifest(pluginPath)
 
       this.devProjects.removePluginUsageData(pluginInfo.name)
 

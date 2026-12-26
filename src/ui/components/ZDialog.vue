@@ -1,0 +1,264 @@
+<script setup lang="ts">
+import { computed, useSlots, type HTMLAttributes } from 'vue'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle
+} from 'reka-ui'
+import { X } from 'lucide-vue-next'
+import { cn } from '../utils/cn'
+
+const props = withDefaults(
+  defineProps<{
+    open?: boolean
+    title?: string
+    description?: string
+    width?: string
+    placement?: 'center' | 'bottom'
+    showHeader?: boolean
+    showClose?: boolean
+    divided?: boolean
+    closeOnOverlay?: boolean
+    closeOnEscape?: boolean
+    compact?: boolean
+    fullBleed?: boolean
+    onEscapeKeyDown?: (event: KeyboardEvent) => void
+    class?: HTMLAttributes['class']
+    overlayClass?: HTMLAttributes['class']
+    bodyClass?: HTMLAttributes['class']
+    footerClass?: HTMLAttributes['class']
+  }>(),
+  {
+    open: false,
+    placement: 'center',
+    showHeader: true,
+    showClose: true,
+    divided: false,
+    closeOnOverlay: true,
+    closeOnEscape: true,
+    compact: false,
+    fullBleed: false
+  }
+)
+
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  close: []
+}>()
+
+const slots = useSlots()
+
+const resolvedWidth = computed(() => {
+  // 显式宽度优先；底部抽屉默认铺满容器全宽，居中弹窗按 compact 回退到 380px / 420px。
+  if (props.width) return props.width
+  if (props.placement === 'bottom') return undefined
+  return props.compact ? '380px' : '420px'
+})
+
+const hasHeader = computed(() =>
+  Boolean(props.showHeader && (props.title || props.description || slots.header || slots.icon))
+)
+
+/**
+ * 同步弹窗开关状态，关闭时额外触发 close 钩子。
+ *
+ * @param next 弹窗新开启状态。
+ * @returns 无返回值。
+ */
+function handleOpenChange(next: boolean): void {
+  // 先派发受控状态更新，关闭时补充 close 回调通知调用方。
+  emit('update:open', next)
+  if (!next) emit('close')
+}
+
+/**
+ * 根据 closeOnOverlay 控制点击外部蒙层是否阻止关闭，并放行传送至 body 的浮层交互。
+ *
+ * @param event Reka UI 外部交互事件。
+ * @returns 无返回值。
+ */
+function handleInteractOutside(event: Event): void {
+  // 禁止点击蒙层关闭时拦截 Reka UI 默认外部关闭行为。
+  if (!props.closeOnOverlay) {
+    event.preventDefault()
+    return
+  }
+
+  // 点击或聚焦落在传送至 body 的 Reka UI 浮层内时，阻止触发模态弹窗的外部关闭。
+  const originalTarget = (event as CustomEvent<{ originalEvent?: Event }>)?.detail?.originalEvent
+    ?.target
+  const rawTarget = originalTarget ?? event.target
+  const targetElement =
+    rawTarget instanceof Element
+      ? rawTarget
+      : rawTarget instanceof Node
+        ? rawTarget.parentElement
+        : null
+  if (targetElement?.closest('[data-z-popover-content], [data-reka-popper-content-wrapper]')) {
+    event.preventDefault()
+  }
+}
+
+/**
+ * 响应 ESC 按键事件，支持外部自定义拦截以兼容插件 ESC 栈。
+ *
+ * @param event Reka UI 键盘事件。
+ * @returns 无返回值。
+ */
+function handleEscapeKeyDown(event: KeyboardEvent): void {
+  // 优先执行外部覆盖钩子，再依据 closeOnEscape 决定是否阻止默认关闭。
+  props.onEscapeKeyDown?.(event)
+  if (!props.closeOnEscape) {
+    event.preventDefault()
+  }
+}
+
+/**
+ * 弹窗打开时优先将初始焦点落到正文首个可输入控件，避免右上角关闭按钮默认出现焦点环。
+ *
+ * @param event Reka UI 打开自动聚焦事件。
+ * @returns 无返回值。
+ */
+function handleOpenAutoFocus(event: Event): void {
+  // 在正文区寻找首个可用控件，跳过隐藏的原生输入镜像。
+  const content = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const bodyInput = content?.querySelector<HTMLElement>(
+    '.dialog-body input:not([type="hidden"]):not(:disabled):not([tabindex="-1"]):not([aria-hidden="true"]), .dialog-body textarea:not(:disabled), .dialog-body [role="combobox"]:not([aria-disabled="true"])'
+  )
+  if (bodyInput) {
+    event.preventDefault()
+    bodyInput.focus()
+  }
+}
+</script>
+
+<template>
+  <DialogRoot :open="open" @update:open="handleOpenChange">
+    <DialogPortal>
+      <DialogOverlay
+        :class="
+          cn(
+            'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
+            overlayClass
+          )
+        "
+      />
+      <DialogContent
+        as="section"
+        v-bind="!description && !$slots.header ? { 'aria-describedby': undefined } : {}"
+        :style="resolvedWidth ? { maxWidth: resolvedWidth } : undefined"
+        :aria-label="title || undefined"
+        :class="
+          cn(
+            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform] motion-reduce:animate-none',
+            placement === 'bottom'
+              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.44),inset_0_1px_0_rgba(255,255,255,0.14)] data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
+            fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
+            props.class
+          )
+        "
+        @interact-outside="handleInteractOutside"
+        @escape-key-down="handleEscapeKeyDown"
+        @open-auto-focus="handleOpenAutoFocus"
+      >
+        <DialogTitle v-if="!hasHeader && title" class="sr-only">
+          {{ title }}
+        </DialogTitle>
+        <DialogDescription v-if="!hasHeader && description" class="sr-only">
+          {{ description }}
+        </DialogDescription>
+
+        <header
+          v-if="hasHeader"
+          :class="
+            cn(
+              'flex flex-col gap-1.5 text-left px-6 pt-6 shrink-0',
+              showClose && 'pr-12',
+              divided && 'pb-4 border-b border-solid border-[var(--z-divider)]'
+            )
+          "
+        >
+          <div v-if="$slots.icon" class="flex items-center gap-3 min-w-0">
+            <slot name="icon" />
+            <div class="min-w-0 flex-1 flex flex-col gap-1">
+              <slot name="header">
+                <DialogTitle
+                  v-if="title"
+                  as="h2"
+                  class="m-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)]"
+                >
+                  {{ title }}
+                </DialogTitle>
+                <DialogDescription
+                  v-if="description"
+                  as="p"
+                  class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
+                >
+                  {{ description }}
+                </DialogDescription>
+              </slot>
+            </div>
+          </div>
+          <template v-else>
+            <slot name="header">
+              <DialogTitle
+                v-if="title"
+                as="h2"
+                class="m-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)]"
+              >
+                {{ title }}
+              </DialogTitle>
+              <DialogDescription
+                v-if="description"
+                as="p"
+                class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
+              >
+                {{ description }}
+              </DialogDescription>
+            </slot>
+          </template>
+        </header>
+
+        <div
+          :class="
+            cn(
+              'dialog-body flex-1 min-h-0 overflow-y-auto',
+              fullBleed
+                ? 'p-0'
+                : cn('px-6', hasHeader ? 'pt-4' : 'pt-6', $slots.footer ? 'pb-4' : 'pb-6'),
+              bodyClass
+            )
+          "
+        >
+          <slot />
+        </div>
+
+        <footer
+          v-if="$slots.footer"
+          :class="
+            cn(
+              'flex items-center justify-end gap-2 px-6 pb-6 shrink-0',
+              divided ? 'border-t border-solid border-[var(--z-divider)] pt-4' : 'pt-2',
+              footerClass
+            )
+          "
+        >
+          <slot name="footer" />
+        </footer>
+
+        <DialogClose
+          v-if="showClose"
+          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[6px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+          aria-label="关闭"
+        >
+          <X class="size-4" />
+        </DialogClose>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

@@ -1,0 +1,1434 @@
+/* ==========================================================================
+   ZTools Unified Design System Tokens (Tailwind CSS v4 + Native Glass)
+   Single source of truth for Main Renderer, Setting Plugin, and Sub-Windows.
+   Preserves Windows 11 Acrylic/Mica, macOS Vibrancy, and Linux Blur/Tint.
+   ========================================================================== */
+
+/* 双轨暗色变体：同时响应显式 html.dark（及子树）与未强制 html.light 时的系统暗色媒体查询。 */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *)) {
+      @slot;
+    }
+  }
+}
+
+/* 高特异性键盘焦点环变体：以 (0,3,0) 权重稳定胜过 (0,2,0) 的 data-/aria-/dark 组合选择器，无需 !important。 */
+@custom-variant focus-ring (&&:focus-visible);
+
+@theme inline {
+  /* Semantic Surface Layers */
+  --color-canvas: var(--z-canvas);
+  --color-surface: var(--z-surface);
+  --color-surface-hover: var(--z-surface-hover);
+  --color-popover: var(--z-popover);
+  --color-dialog: var(--z-dialog-bg);
+  --color-dialog-overlay: var(--z-dialog-overlay);
+
+  /* Interactive Controls */
+  --color-control: var(--z-control);
+  --color-control-border: var(--z-control-border);
+  --color-control-hover: var(--z-control-hover);
+  --color-control-active: var(--z-control-active);
+  --color-hover: var(--z-hover);
+  --color-active: var(--z-active);
+
+  /* Foreground / Typography */
+  --color-fg: var(--z-fg);
+  --color-fg-secondary: var(--z-fg-secondary);
+  --color-fg-muted: var(--z-fg-muted);
+  --color-fg-placeholder: var(--z-fg-placeholder);
+
+  /* Borders & Dividers (1px hairline) */
+  --color-border: var(--z-border);
+  --color-border-strong: var(--z-border-strong);
+  --color-card-border: var(--z-card-border);
+  --color-divider: var(--z-divider);
+
+  /* Brand / Accent */
+  --color-accent: var(--z-accent);
+  --color-accent-hover: var(--z-accent-hover);
+  --color-accent-soft: var(--z-accent-soft);
+  --color-accent-border: var(--z-accent-border);
+  --color-accent-ring: var(--z-accent-ring);
+  --color-accent-fg: var(--z-accent-fg);
+  --color-accent-solid: var(--z-accent-solid);
+  --color-accent-solid-hover: var(--z-accent-solid-hover);
+  --color-accent-solid-active: var(--z-accent-solid-active);
+  --color-accent-solid-fg: var(--z-accent-solid-fg);
+
+  /* Selection States */
+  --color-selection: var(--z-selection-bg);
+  --color-selection-border: var(--z-selection-border);
+
+  /* Status Colors */
+  --color-info: var(--z-info);
+  --color-info-soft: var(--z-info-soft);
+  --color-info-border: var(--z-info-border);
+  --color-danger: var(--z-danger);
+  --color-danger-solid: var(--z-danger-solid);
+  --color-danger-soft: var(--z-danger-soft);
+  --color-danger-border: var(--z-danger-border);
+  --color-warning: var(--z-warning);
+  --color-warning-solid: var(--z-warning-solid);
+  --color-warning-soft: var(--z-warning-soft);
+  --color-warning-border: var(--z-warning-border);
+  --color-success: var(--z-success);
+  --color-success-solid: var(--z-success-solid);
+  --color-success-soft: var(--z-success-soft);
+  --color-success-border: var(--z-success-border);
+  --color-purple: var(--z-purple);
+  --color-purple-soft: var(--z-purple-soft);
+  --color-purple-border: var(--z-purple-border);
+  --color-highlight: var(--z-highlight);
+
+  /* Radius Scale */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Elevation Shadows */
+  --shadow-xs: var(--z-shadow-xs);
+  --shadow-sm: var(--z-shadow-sm);
+  --shadow-card: var(--z-card-shadow);
+  --shadow-control: var(--z-control-shadow);
+  --shadow-popover: var(--z-shadow-popover);
+  --shadow-dialog: var(--z-shadow-dialog);
+
+  /* Typography */
+  --font-sans: var(--z-font-sans);
+  --font-mono: var(--z-font-mono);
+}
+
+:root {
+  color-scheme: light;
+  --z-font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --z-font-mono:
+    'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+
+  --z-canvas: #f4f4f4;
+  --z-fg: #333333;
+  --z-fg-secondary: #666666;
+  --z-border: rgba(0, 0, 0, 0.09);
+  --z-divider: rgba(0, 0, 0, 0.075);
+  --z-surface: #ffffff;
+  --z-surface-hover: #fafafa;
+  --z-card-border: rgba(0, 0, 0, 0.08);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --z-control: #ffffff;
+  --z-control-hover: #f5f5f7;
+  --z-control-active: #ebebee;
+  --z-control-border: rgba(0, 0, 0, 0.12);
+  --z-border-strong: rgba(0, 0, 0, 0.22);
+  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --z-hover: rgba(0, 0, 0, 0.04);
+  --z-active: rgba(0, 0, 0, 0.075);
+  --z-accent: #059669;
+  --z-accent-solid: #059669;
+  --z-accent-solid-fg: #ffffff;
+  --z-fg-muted: #858585;
+  --z-fg-placeholder: rgba(0, 0, 0, 0.38);
+  --z-shadow-color: rgba(0, 0, 0, 0.1);
+  --z-accent-fg: #ffffff;
+  --z-highlight: #c2410c;
+  --z-info: #0369a1;
+  --z-info-soft: #e0f2fe;
+  --z-info-border: #7dd3fc;
+  --z-danger: #b91c1c;
+  --z-danger-solid: #cf2a2a;
+  --z-danger-solid-hover: #b62020;
+  --z-danger-solid-active: #991b1b;
+  --z-warning: #b45309;
+  --z-warning-solid: #b45309;
+  --z-warning-solid-hover: #9a4507;
+  --z-warning-solid-active: #7c3605;
+  --z-success: #047857;
+  --z-success-solid: #059669;
+  --z-purple: #7c3aed;
+  --z-purple-soft: #f3e8ff;
+  --z-purple-border: #d8b4fe;
+  --z-success-soft: #ecfdf5;
+  --z-success-border: #a7f3d0;
+  --z-warning-soft: #fef3c7;
+  --z-warning-border: #fcd34d;
+  --z-danger-soft: #fee2e2;
+  --z-danger-border: #fca5a5;
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 34%, #ffffff) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 30%, #ffffff) r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-overlay: rgba(0, 0, 0, 0.18);
+  --z-dialog-border: rgba(0, 0, 0, 0.1);
+
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
+
+  /* Unified Pure-Neutral Glass Selection System (light solid default) */
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+
+  /* Scrollbar Thumb Tokens */
+  --z-scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --z-scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
+  --z-scrollbar-thumb-active: rgba(0, 0, 0, 0.4);
+
+  --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --z-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --z-shadow-popover:
+    0 12px 32px rgba(0, 0, 0, 0.13), 0 2px 8px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  --z-shadow-dialog:
+    0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* Tier 2: macOS Vibrancy (原生毛玻璃) */
+.os-mac:root {
+  --z-canvas: var(--window-background-light, #f4f4f45c);
+  --z-surface: rgba(255, 255, 255, 0.36);
+  --z-surface-hover: rgba(255, 255, 255, 0.5);
+  --z-card-border: rgba(0, 0, 0, 0.07);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  --z-control: rgba(255, 255, 255, 0.58);
+  --z-control-hover: rgba(255, 255, 255, 0.8);
+  --z-control-active: rgba(0, 0, 0, 0.06);
+  --z-control-border: rgba(0, 0, 0, 0.1);
+  --z-border-strong: rgba(0, 0, 0, 0.19);
+  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --z-divider: rgba(0, 0, 0, 0.065);
+  --z-hover: rgba(0, 0, 0, 0.045);
+  --z-active: rgba(0, 0, 0, 0.08);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f5f5f7) 24%, #ffffff) r g b / 0.87
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+}
+
+/* Tier 1: Linux 透明模糊 */
+.os-linux:root {
+  --z-canvas: var(--window-background-light, #f4f4f4ff);
+  --z-surface: rgba(255, 255, 255, 0.42);
+  --z-surface-hover: rgba(255, 255, 255, 0.56);
+  --z-card-border: rgba(0, 0, 0, 0.075);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.035), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --z-control: rgba(255, 255, 255, 0.62);
+  --z-control-hover: rgba(255, 255, 255, 0.84);
+  --z-control-active: rgba(0, 0, 0, 0.06);
+  --z-control-border: rgba(0, 0, 0, 0.11);
+  --z-border-strong: rgba(0, 0, 0, 0.2);
+  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --z-divider: rgba(0, 0, 0, 0.07);
+  --z-hover: rgba(0, 0, 0, 0.045);
+  --z-active: rgba(0, 0, 0, 0.08);
+  --z-dialog-bg: rgb(
+    from
+      color-mix(in srgb, rgb(from var(--window-background-light, #f5f5f7) r g b / 1) 24%, #ffffff) r
+      g b / 0.88
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(160%);
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+}
+
+/* Tier 3: Windows 11 Mica (Fluent 2 云母) */
+.os-windows[data-material='mica']:root {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.65);
+  --z-surface-hover: rgba(255, 255, 255, 0.78);
+  --z-card-border: rgba(0, 0, 0, 0.065);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --z-control: rgba(255, 255, 255, 0.78);
+  --z-control-hover: rgba(255, 255, 255, 0.92);
+  --z-control-active: rgba(0, 0, 0, 0.05);
+  --z-control-border: rgba(0, 0, 0, 0.1);
+  --z-border-strong: rgba(0, 0, 0, 0.18);
+  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --z-hover: rgba(0, 0, 0, 0.04);
+  --z-active: rgba(0, 0, 0, 0.075);
+  --z-divider: rgba(0, 0, 0, 0.06);
+  --z-dialog-bg: rgb(
+    from
+      color-mix(in srgb, rgb(from var(--window-background-light, #f5f5f7) r g b / 1) 22%, #ffffff) r
+      g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.1);
+}
+
+/* Tier 1: Windows 11 Acrylic (亚克力毛玻璃) */
+.os-windows[data-material='acrylic']:root {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.42);
+  --z-surface-hover: rgba(255, 255, 255, 0.56);
+  --z-card-border: rgba(0, 0, 0, 0.075);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.035), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --z-control: rgba(255, 255, 255, 0.62);
+  --z-control-hover: rgba(255, 255, 255, 0.84);
+  --z-control-active: rgba(0, 0, 0, 0.06);
+  --z-control-border: rgba(0, 0, 0, 0.11);
+  --z-border-strong: rgba(0, 0, 0, 0.2);
+  --z-control-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --z-hover: rgba(0, 0, 0, 0.045);
+  --z-active: rgba(0, 0, 0, 0.08);
+  --z-divider: rgba(0, 0, 0, 0.07);
+  --z-dialog-bg: rgb(
+    from
+      color-mix(in srgb, rgb(from var(--window-background-light, #f5f5f7) r g b / 1) 24%, #ffffff) r
+      g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(0, 0, 0, 0.09);
+  --z-shadow-dialog:
+    0 22px 54px rgba(0, 0, 0, 0.15), 0 4px 16px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  --z-selection-bg: rgba(0, 0, 0, 0.08);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+}
+
+/* Tier 4: Windows 关闭特效 / 实色模式 (Win10 与无特效降级) */
+.os-windows[data-material='none']:root {
+  --z-canvas: #f4f4f4;
+  --z-surface: #ffffff;
+  --z-surface-hover: #fafafa;
+  --z-card-border: rgba(0, 0, 0, 0.08);
+  --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.045), 0 1px 1px rgba(0, 0, 0, 0.02);
+  --z-control: #ffffff;
+  --z-control-hover: #f5f5f7;
+  --z-control-active: #ebebee;
+  --z-control-border: rgba(0, 0, 0, 0.12);
+  --z-border-strong: rgba(0, 0, 0, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --z-divider: rgba(0, 0, 0, 0.075);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f4f4f4) 24%, #ffffff) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-light, #f4f4f4) 22%, #ffffff) r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(0, 0, 0, 0.11);
+  --z-shadow-dialog:
+    0 20px 50px rgba(0, 0, 0, 0.14), 0 4px 14px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --z-hover: rgba(0, 0, 0, 0.04);
+  --z-active: rgba(0, 0, 0, 0.075);
+  --z-selection-bg: rgba(0, 0, 0, 0.075);
+  --z-selection-border: rgba(0, 0, 0, 0.11);
+}
+
+.theme-blue {
+  --z-accent: #0284c7;
+  --z-accent-solid: #0284c7;
+}
+
+.theme-purple {
+  --z-accent: #7c3aed;
+  --z-accent-solid: #7c3aed;
+}
+
+.theme-green {
+  --z-accent: #059669;
+  --z-accent-solid: #059669;
+}
+
+.theme-orange {
+  --z-accent: #ea580c;
+  --z-accent-solid: #d95308;
+}
+
+.theme-red {
+  --z-accent: #dc2626;
+  --z-accent-solid: #dc2626;
+}
+
+.theme-pink {
+  --z-accent: #db2777;
+  --z-accent-solid: #db2777;
+}
+
+/* 主题类也挂载在 body，需在该作用域重算派生色。 */
+body {
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
+}
+
+/* 跟随系统暗色模式：使用 :where(:not(.light)) 维持与亮色规则相同的选择器优先级，同时避免覆盖显式 html.light。 */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not(.light)) {
+    color-scheme: dark;
+    --z-canvas: #303133;
+    --z-fg: #f2f2f2;
+    --z-fg-secondary: #adadad;
+    --z-border: rgba(255, 255, 255, 0.1);
+    --z-divider: rgba(255, 255, 255, 0.08);
+    --z-surface: rgba(255, 255, 255, 0.045);
+    --z-surface-hover: rgba(255, 255, 255, 0.075);
+    --z-card-border: rgba(255, 255, 255, 0.085);
+    --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --z-control: rgba(255, 255, 255, 0.07);
+    --z-control-hover: rgba(255, 255, 255, 0.115);
+    --z-control-active: rgba(255, 255, 255, 0.155);
+    --z-control-border: rgba(255, 255, 255, 0.12);
+    --z-border-strong: rgba(255, 255, 255, 0.22);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-accent: #34d399;
+    --z-accent-solid: #059669;
+    --z-accent-solid-fg: #ffffff;
+    --z-fg-muted: #8c8c8c;
+    --z-fg-placeholder: rgba(255, 255, 255, 0.35);
+    --z-shadow-color: rgba(0, 0, 0, 0.35);
+    --z-accent-fg: #0b1116;
+    --z-highlight: #fb923c;
+    --z-info: #38bdf8;
+    --z-info-soft: rgba(56, 189, 248, 0.16);
+    --z-info-border: rgba(56, 189, 248, 0.36);
+    --z-danger: #f87171;
+    --z-danger-solid: #c93338;
+    --z-danger-solid-hover: #d94146;
+    --z-danger-solid-active: #b1292e;
+    --z-warning: #fbbf24;
+    --z-warning-solid: #b45309;
+    --z-warning-solid-hover: #bd5a0a;
+    --z-warning-solid-active: #9a4507;
+    --z-success: #34d399;
+    --z-success-solid: #059669;
+    --z-purple: #a78bfa;
+    --z-purple-soft: rgba(139, 92, 246, 0.18);
+    --z-purple-border: rgba(167, 139, 250, 0.36);
+    --z-success-soft: rgba(52, 211, 153, 0.16);
+    --z-success-border: rgba(52, 211, 153, 0.34);
+    --z-warning-soft: rgba(251, 191, 36, 0.16);
+    --z-warning-border: rgba(251, 191, 36, 0.34);
+    --z-danger-soft: rgba(248, 113, 113, 0.16);
+    --z-danger-border: rgba(248, 113, 113, 0.36);
+    --z-popover: rgb(
+      from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 50%, #333437) r g b / 1
+    );
+    --z-dialog-bg: rgb(
+      from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 48%, #333437) r g b / 1
+    );
+    --z-dialog-backdrop-filter: none;
+    --z-dialog-overlay: rgba(0, 0, 0, 0.4);
+    --z-dialog-border: rgba(255, 255, 255, 0.12);
+    --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+    --z-shadow-popover:
+      0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    --z-shadow-dialog:
+      0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.11);
+    --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
+    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+    --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+    --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+    --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+    --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
+    --z-scrollbar-thumb: rgba(255, 255, 255, 0.18);
+    --z-scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+    --z-scrollbar-thumb-active: rgba(255, 255, 255, 0.46);
+  }
+
+  /* Dark Tier 2: macOS Vibrancy */
+  .os-mac:root:where(:not(.light)) {
+    --z-canvas: var(--window-background-dark, #3031335c);
+    --z-surface: rgba(255, 255, 255, 0.055);
+    --z-surface-hover: rgba(255, 255, 255, 0.09);
+    --z-card-border: rgba(255, 255, 255, 0.09);
+    --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --z-control: rgba(255, 255, 255, 0.075);
+    --z-control-hover: rgba(255, 255, 255, 0.12);
+    --z-control-active: rgba(255, 255, 255, 0.16);
+    --z-control-border: rgba(255, 255, 255, 0.12);
+    --z-border-strong: rgba(255, 255, 255, 0.22);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --z-divider: rgba(255, 255, 255, 0.075);
+    --z-hover: rgba(255, 255, 255, 0.06);
+    --z-active: rgba(255, 255, 255, 0.12);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 0.85
+    );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+    --z-selection-bg: rgba(255, 255, 255, 0.12);
+    --z-selection-border: rgba(255, 255, 255, 0.16);
+  }
+
+  /* Dark Tier 1: Linux 透明模糊 */
+  .os-linux:root:where(:not(.light)) {
+    --z-canvas: var(--window-background-dark, #303133ff);
+    --z-surface: rgba(255, 255, 255, 0.045);
+    --z-surface-hover: rgba(255, 255, 255, 0.08);
+    --z-card-border: rgba(255, 255, 255, 0.085);
+    --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --z-control: rgba(255, 255, 255, 0.065);
+    --z-control-hover: rgba(255, 255, 255, 0.11);
+    --z-control-active: rgba(255, 255, 255, 0.15);
+    --z-control-border: rgba(255, 255, 255, 0.115);
+    --z-border-strong: rgba(255, 255, 255, 0.22);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --z-divider: rgba(255, 255, 255, 0.07);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 0.86
+    );
+    --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
+  }
+
+  /* Dark Tier 3: Windows 11 Mica */
+  .os-windows[data-material='mica']:root:where(:not(.light)) {
+    --z-canvas: transparent;
+    --z-surface: rgba(255, 255, 255, 0.05);
+    --z-surface-hover: rgba(255, 255, 255, 0.085);
+    --z-card-border: rgba(255, 255, 255, 0.08);
+    --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --z-control: rgba(255, 255, 255, 0.06);
+    --z-control-hover: rgba(255, 255, 255, 0.105);
+    --z-control-active: rgba(255, 255, 255, 0.14);
+    --z-control-border: rgba(255, 255, 255, 0.11);
+    --z-border-strong: rgba(255, 255, 255, 0.2);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    --z-hover: rgba(255, 255, 255, 0.05);
+    --z-active: rgba(255, 255, 255, 0.105);
+    --z-divider: rgba(255, 255, 255, 0.075);
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+        r g b / 1
+    );
+    --z-dialog-backdrop-filter: none;
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+    --z-selection-bg: rgba(255, 255, 255, 0.105);
+    --z-selection-border: rgba(255, 255, 255, 0.145);
+  }
+
+  /* Dark Tier 1: Windows 11 Acrylic */
+  .os-windows[data-material='acrylic']:root:where(:not(.light)) {
+    --z-canvas: transparent;
+    --z-surface: rgba(255, 255, 255, 0.045);
+    --z-surface-hover: rgba(255, 255, 255, 0.08);
+    --z-card-border: rgba(255, 255, 255, 0.085);
+    --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --z-control: rgba(255, 255, 255, 0.065);
+    --z-control-hover: rgba(255, 255, 255, 0.11);
+    --z-control-active: rgba(255, 255, 255, 0.15);
+    --z-control-border: rgba(255, 255, 255, 0.115);
+    --z-border-strong: rgba(255, 255, 255, 0.22);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-divider: rgba(255, 255, 255, 0.07);
+    --z-popover: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 56%, #222224)
+        r g b / 1
+    );
+    --z-dialog-bg: rgb(
+      from
+        color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 62%, #212123)
+        r g b / 1
+    );
+    --z-dialog-backdrop-filter: none;
+    --z-dialog-border: rgba(255, 255, 255, 0.11);
+    --z-shadow-dialog:
+      0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
+  }
+
+  /* Dark Tier 4: Windows 关闭特效 / 实色模式 */
+  .os-windows[data-material='none']:root:where(:not(.light)) {
+    --z-canvas: #303133;
+    --z-surface: rgba(255, 255, 255, 0.045);
+    --z-surface-hover: rgba(255, 255, 255, 0.075);
+    --z-card-border: rgba(255, 255, 255, 0.09);
+    --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+    --z-control: rgba(255, 255, 255, 0.07);
+    --z-control-hover: rgba(255, 255, 255, 0.115);
+    --z-control-active: rgba(255, 255, 255, 0.155);
+    --z-control-border: rgba(255, 255, 255, 0.12);
+    --z-border-strong: rgba(255, 255, 255, 0.22);
+    --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+    --z-divider: rgba(255, 255, 255, 0.08);
+    --z-popover: rgb(
+      from color-mix(in srgb, var(--window-background-dark, #303133) 56%, #363739) r g b / 1
+    );
+    --z-dialog-bg: rgb(
+      from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
+    );
+    --z-dialog-backdrop-filter: none;
+    --z-dialog-border: rgba(255, 255, 255, 0.12);
+    --z-shadow-dialog:
+      0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.11);
+    --z-hover: rgba(255, 255, 255, 0.055);
+    --z-active: rgba(255, 255, 255, 0.11);
+    --z-selection-bg: rgba(255, 255, 255, 0.11);
+    --z-selection-border: rgba(255, 255, 255, 0.15);
+  }
+
+  :where(:root:not(.light)).theme-blue,
+  :where(:root:not(.light)) .theme-blue {
+    --z-accent: #38bdf8;
+    --z-accent-solid: #0284c7;
+  }
+
+  :where(:root:not(.light)).theme-purple,
+  :where(:root:not(.light)) .theme-purple {
+    --z-accent: #a78bfa;
+    --z-accent-solid: #7c3aed;
+  }
+
+  :where(:root:not(.light)).theme-green,
+  :where(:root:not(.light)) .theme-green {
+    --z-accent: #34d399;
+    --z-accent-solid: #059669;
+  }
+
+  :where(:root:not(.light)).theme-orange,
+  :where(:root:not(.light)) .theme-orange {
+    --z-accent: #fb923c;
+    --z-accent-solid: #d95308;
+  }
+
+  :where(:root:not(.light)).theme-red,
+  :where(:root:not(.light)) .theme-red {
+    --z-accent: #f87171;
+    --z-accent-solid: #dc2626;
+  }
+
+  :where(:root:not(.light)).theme-pink,
+  :where(:root:not(.light)) .theme-pink {
+    --z-accent: #f472b6;
+    --z-accent-solid: #db2777;
+  }
+
+  :where(:root:not(.light)) body {
+    --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
+    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+    --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+    --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+    --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+  }
+}
+
+/* 显式暗色模式（独立浮层窗与材质切换写入 html.dark 时立即生效，不受媒体查询滞后影响）。 */
+:root:where(.dark) {
+  color-scheme: dark;
+  --z-canvas: #303133;
+  --z-fg: #f2f2f2;
+  --z-fg-secondary: #adadad;
+  --z-border: rgba(255, 255, 255, 0.1);
+  --z-divider: rgba(255, 255, 255, 0.08);
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.075);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.07);
+  --z-control-hover: rgba(255, 255, 255, 0.115);
+  --z-control-active: rgba(255, 255, 255, 0.155);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-accent: #34d399;
+  --z-accent-solid: #059669;
+  --z-accent-solid-fg: #ffffff;
+  --z-fg-muted: #8c8c8c;
+  --z-fg-placeholder: rgba(255, 255, 255, 0.35);
+  --z-shadow-color: rgba(0, 0, 0, 0.35);
+  --z-accent-fg: #0b1116;
+  --z-highlight: #fb923c;
+  --z-info: #38bdf8;
+  --z-info-soft: rgba(56, 189, 248, 0.16);
+  --z-info-border: rgba(56, 189, 248, 0.36);
+  --z-danger: #f87171;
+  --z-danger-solid: #c93338;
+  --z-danger-solid-hover: #d94146;
+  --z-danger-solid-active: #b1292e;
+  --z-warning: #fbbf24;
+  --z-warning-solid: #b45309;
+  --z-warning-solid-hover: #bd5a0a;
+  --z-warning-solid-active: #9a4507;
+  --z-success: #34d399;
+  --z-success-solid: #059669;
+  --z-purple: #a78bfa;
+  --z-purple-soft: rgba(139, 92, 246, 0.18);
+  --z-purple-border: rgba(167, 139, 250, 0.36);
+  --z-success-soft: rgba(52, 211, 153, 0.16);
+  --z-success-border: rgba(52, 211, 153, 0.34);
+  --z-warning-soft: rgba(251, 191, 36, 0.16);
+  --z-warning-border: rgba(251, 191, 36, 0.34);
+  --z-danger-soft: rgba(248, 113, 113, 0.16);
+  --z-danger-border: rgba(248, 113, 113, 0.36);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 50%, #333437) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #2a2b2d) 48%, #333437) r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-overlay: rgba(0, 0, 0, 0.4);
+  --z-dialog-border: rgba(255, 255, 255, 0.12);
+  --z-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --z-shadow-popover:
+    0 14px 36px rgba(0, 0, 0, 0.44), 0 2px 10px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --z-shadow-dialog:
+    0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+  --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+  --z-scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --z-scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+  --z-scrollbar-thumb-active: rgba(255, 255, 255, 0.46);
+}
+
+.os-mac:root:where(.dark) {
+  --z-canvas: var(--window-background-dark, #3031335c);
+  --z-surface: rgba(255, 255, 255, 0.055);
+  --z-surface-hover: rgba(255, 255, 255, 0.09);
+  --z-card-border: rgba(255, 255, 255, 0.09);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --z-control: rgba(255, 255, 255, 0.075);
+  --z-control-hover: rgba(255, 255, 255, 0.12);
+  --z-control-active: rgba(255, 255, 255, 0.16);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --z-divider: rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.06);
+  --z-active: rgba(255, 255, 255, 0.12);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 0.85
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  --z-selection-bg: rgba(255, 255, 255, 0.12);
+  --z-selection-border: rgba(255, 255, 255, 0.16);
+}
+
+.os-linux:root:where(.dark) {
+  --z-canvas: var(--window-background-dark, #303133ff);
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.08);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.065);
+  --z-control-hover: rgba(255, 255, 255, 0.11);
+  --z-control-active: rgba(255, 255, 255, 0.15);
+  --z-control-border: rgba(255, 255, 255, 0.115);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-divider: rgba(255, 255, 255, 0.07);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 0.86
+  );
+  --z-dialog-backdrop-filter: blur(20px) saturate(150%);
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+.os-windows[data-material='mica']:root:where(.dark) {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.05);
+  --z-surface-hover: rgba(255, 255, 255, 0.085);
+  --z-card-border: rgba(255, 255, 255, 0.08);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --z-control: rgba(255, 255, 255, 0.06);
+  --z-control-hover: rgba(255, 255, 255, 0.105);
+  --z-control-active: rgba(255, 255, 255, 0.14);
+  --z-control-border: rgba(255, 255, 255, 0.11);
+  --z-border-strong: rgba(255, 255, 255, 0.2);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --z-hover: rgba(255, 255, 255, 0.05);
+  --z-active: rgba(255, 255, 255, 0.105);
+  --z-divider: rgba(255, 255, 255, 0.075);
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #1e1e20) r g b / 1) 58%, #242426)
+      r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  --z-selection-bg: rgba(255, 255, 255, 0.105);
+  --z-selection-border: rgba(255, 255, 255, 0.145);
+}
+
+.os-windows[data-material='acrylic']:root:where(.dark) {
+  --z-canvas: transparent;
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.08);
+  --z-card-border: rgba(255, 255, 255, 0.085);
+  --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.065);
+  --z-control-hover: rgba(255, 255, 255, 0.11);
+  --z-control-active: rgba(255, 255, 255, 0.15);
+  --z-control-border: rgba(255, 255, 255, 0.115);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-divider: rgba(255, 255, 255, 0.07);
+  --z-popover: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 56%, #222224)
+      r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, rgb(from var(--window-background-dark, #161616) r g b / 1) 62%, #212123)
+      r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(255, 255, 255, 0.11);
+  --z-shadow-dialog:
+    0 26px 60px rgba(0, 0, 0, 0.56), 0 6px 18px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+.os-windows[data-material='none']:root:where(.dark) {
+  --z-canvas: #303133;
+  --z-surface: rgba(255, 255, 255, 0.045);
+  --z-surface-hover: rgba(255, 255, 255, 0.075);
+  --z-card-border: rgba(255, 255, 255, 0.09);
+  --z-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --z-control: rgba(255, 255, 255, 0.07);
+  --z-control-hover: rgba(255, 255, 255, 0.115);
+  --z-control-active: rgba(255, 255, 255, 0.155);
+  --z-control-border: rgba(255, 255, 255, 0.12);
+  --z-border-strong: rgba(255, 255, 255, 0.22);
+  --z-control-shadow: 0 1px 2px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --z-divider: rgba(255, 255, 255, 0.08);
+  --z-popover: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #303133) 56%, #363739) r g b / 1
+  );
+  --z-dialog-bg: rgb(
+    from color-mix(in srgb, var(--window-background-dark, #303133) 54%, #37383a) r g b / 1
+  );
+  --z-dialog-backdrop-filter: none;
+  --z-dialog-border: rgba(255, 255, 255, 0.12);
+  --z-shadow-dialog:
+    0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  --z-hover: rgba(255, 255, 255, 0.055);
+  --z-active: rgba(255, 255, 255, 0.11);
+  --z-selection-bg: rgba(255, 255, 255, 0.11);
+  --z-selection-border: rgba(255, 255, 255, 0.15);
+}
+
+:where(:root.dark).theme-blue,
+:where(:root.dark) .theme-blue {
+  --z-accent: #38bdf8;
+  --z-accent-solid: #0284c7;
+}
+
+:where(:root.dark).theme-purple,
+:where(:root.dark) .theme-purple {
+  --z-accent: #a78bfa;
+  --z-accent-solid: #7c3aed;
+}
+
+:where(:root.dark).theme-green,
+:where(:root.dark) .theme-green {
+  --z-accent: #34d399;
+  --z-accent-solid: #059669;
+}
+
+:where(:root.dark).theme-orange,
+:where(:root.dark) .theme-orange {
+  --z-accent: #fb923c;
+  --z-accent-solid: #d95308;
+}
+
+:where(:root.dark).theme-red,
+:where(:root.dark) .theme-red {
+  --z-accent: #f87171;
+  --z-accent-solid: #dc2626;
+}
+
+:where(:root.dark).theme-pink,
+:where(:root.dark) .theme-pink {
+  --z-accent: #f472b6;
+  --z-accent-solid: #db2777;
+}
+
+:where(:root.dark) body {
+  --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
+  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
+  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
+  --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
+  --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+}
+
+/* ==================== Shared Base Rules ==================== */
+@layer base {
+  /*
+   * 关闭 Preflight 后需显式归零默认边框宽度，防止 Tailwind 方向边框
+   * （如 border-t border-solid）在其余三边退化为浏览器默认 medium 粗框。
+   */
+  *,
+  ::before,
+  ::after {
+    border-width: 0;
+  }
+
+  /*
+   * Tailwind v4 divide-y 通过 :not(:last-child) 施加底边分割线；
+   * 预置子项默认边框色为 --z-divider，防止动态展开隐藏行时带 transition-colors
+   * 的前一行边框从 currentColor（暗色为纯白）闪烁过渡到分割线色。
+   */
+  .divide-y > * {
+    border-color: var(--z-divider);
+  }
+
+  html,
+  body {
+    overflow: hidden !important;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    font-family: var(--z-font-sans);
+    color: var(--z-fg);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  /* 表单控件与键帽统一继承正文无衬线字体，避免缺少 Preflight 时落入浏览器默认控件字体或 UA monospace（Windows 下会回退为 Courier New / 宋体）。 */
+  button,
+  input,
+  optgroup,
+  select,
+  textarea,
+  kbd {
+    font-family: inherit;
+  }
+
+  /* 代码语义标签显式绑定统一等宽栈，防止裸 <code>/<pre>/<samp>/<tt> 触发浏览器默认 UA monospace（Courier New / 宋体）。 */
+  code,
+  pre,
+  samp,
+  tt {
+    font-family: var(--z-font-mono);
+  }
+
+  /* 仅允许输入控件与显式声明的可复制内容块选中文本，其余桌面 UI 保持不可选中。 */
+  input,
+  textarea,
+  [contenteditable='true'],
+  [contenteditable=''],
+  .select-text,
+  [data-selectable='true'] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  /*
+   * 全局浮动内嵌胶囊滚动条样式：与主进程注入到插件 WebContentsView 的
+   * src/main/core/globalStyles.ts (GLOBAL_SCROLLBAR_CSS) 保持 1:1 一致。
+   * 通过 3px 透明边框 + background-clip: content-box 实现 4px 视觉细胶囊，
+   * 远离 Windows 11 窗口边缘与侧边栏分割线，同时保留 10px 舒适拖拽热区。
+   */
+  ::-webkit-scrollbar {
+    width: 10px !important;
+    height: 10px !important;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent !important;
+    margin: 4px 0 !important;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent !important;
+    background-clip: content-box !important;
+    border-radius: 9999px !important;
+    transition:
+      background-color 0.2s ease,
+      border-width 0.15s ease !important;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px !important;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent !important;
+  }
+
+  /* 滚动条滑块统一消费双轨语义令牌，自动适配系统暗色与显式 html.dark / html.light。 */
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--z-scrollbar-thumb) !important;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--z-scrollbar-thumb-hover) !important;
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--z-scrollbar-thumb-active) !important;
+  }
+
+  /* 文本选择样式 - 半透明主题色叠层，兼容亮暗与原生毛玻璃表面 */
+  ::selection {
+    background: color-mix(in srgb, var(--z-accent) 28%, transparent);
+    color: var(--z-fg);
+  }
+
+  ::-moz-selection {
+    background: color-mix(in srgb, var(--z-accent) 28%, transparent);
+    color: var(--z-fg);
+  }
+}
+
+/* ==================== Shared Motion Keyframes ==================== */
+@keyframes z-dialog-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes z-dialog-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes z-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes z-dialog-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@keyframes z-dialog-bottom-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes z-dialog-bottom-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes z-dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes z-dropdown-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes z-tooltip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes z-tooltip-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes z-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes z-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+
+@keyframes z-toast-swipe-out {
+  from {
+    opacity: 1;
+    transform: translateY(var(--reka-toast-swipe-end-y));
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(-100% - 16px));
+  }
+}
+
+@keyframes z-collapsible-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes z-collapsible-up {
+  from {
+    height: var(--reka-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes z-accordion-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--reka-accordion-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes z-accordion-up {
+  from {
+    height: var(--reka-accordion-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes z-progress-indeterminate {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes z-skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes z-back-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes z-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes z-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.z-back-btn-enter {
+  animation: z-back-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) var(--z-back-delay, 0ms) both;
+}
+
+.z-back-slide-enter-active {
+  animation: none !important;
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-inline-end 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.z-back-slide-leave-active {
+  animation: none !important;
+  transition:
+    opacity 140ms ease-in,
+    transform 140ms ease-in,
+    width 160ms ease-in,
+    margin-inline-end 160ms ease-in;
+}
+
+.z-back-slide-enter-from,
+.z-back-slide-leave-to {
+  opacity: 0;
+  transform: translateX(-8px);
+  width: 0 !important;
+  min-width: 0 !important;
+  margin-inline-end: calc(-1 * var(--z-back-gap, 0px));
+  overflow: hidden;
+}
+
+/*
+ * 共享层级推拉过渡（唯一语义对 z-nav-prev / z-nav-next，供 ZNavigationStack 在任意窗口使用）：
+ * 左右相邻面板按同一 200ms cubic-bezier(0.22, 1, 0.36, 1) 位移一个视口宽度，
+ * 在透明毛玻璃画布（--z-canvas: transparent）下保持两页边缘同帧紧贴，消除错速交叠导致的双层文字重影。
+ */
+.z-nav-prev-enter-active,
+.z-nav-prev-leave-active,
+.z-nav-next-enter-active,
+.z-nav-next-leave-active {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.z-nav-prev-leave-active,
+.z-nav-next-leave-active {
+  pointer-events: none;
+}
+
+/* 左侧上级面板（主视图 / 上级列表）：向左侧推入与推出 */
+.z-nav-prev-enter-from,
+.z-nav-prev-leave-to {
+  transform: translateX(-100%);
+}
+
+/* 右侧下级面板（详情面板 / 子编辑器）：从右侧推入与推出 */
+.z-nav-next-enter-from,
+.z-nav-next-leave-to {
+  transform: translateX(100%);
+}
+
+@layer components {
+  /* 模态弹窗微透毛玻璃滤波层：仅作用于弹窗卡片本体，由 --z-dialog-backdrop-filter 随材质自动切换，实色模式退化为 none。仅声明标准属性，避免 Lightning CSS 折叠掉标准 backdrop-filter。 */
+  .z-dialog-glass {
+    backdrop-filter: var(--z-dialog-backdrop-filter);
+  }
+
+  .z-status-pulse {
+    animation: z-status-pulse 1.8s ease-in-out infinite;
+  }
+
+  .z-skeleton {
+    --z-skeleton-base: color-mix(in srgb, var(--z-fg) 10%, transparent);
+    --z-skeleton-highlight: color-mix(in srgb, var(--z-fg) 4%, transparent);
+    background-color: var(--z-skeleton-base);
+    background-image: linear-gradient(
+      100deg,
+      var(--z-skeleton-base) 42%,
+      var(--z-skeleton-highlight) 50%,
+      var(--z-skeleton-base) 58%
+    );
+    background-size: 240% 100%;
+    animation: z-skeleton-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .z-img-fade {
+    --z-img-fade-transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .z-img-fade:not(.is-loaded) {
+      /* 等待图片时也要盖过宿主按钮或悬停状态的透明度。 */
+      opacity: 0 !important;
+    }
+
+    .z-img-fade.is-loaded {
+      transition: var(--z-img-fade-transition);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .z-status-pulse {
+    animation: none;
+  }
+
+  .z-skeleton {
+    animation: none;
+    background-image: none;
+    background-color: var(--z-skeleton-base);
+  }
+
+  .z-back-btn-enter {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .z-back-slide-enter-active,
+  .z-back-slide-leave-active,
+  .z-nav-prev-enter-active,
+  .z-nav-prev-leave-active,
+  .z-nav-next-enter-active,
+  .z-nav-next-leave-active {
+    transition: none;
+  }
+}

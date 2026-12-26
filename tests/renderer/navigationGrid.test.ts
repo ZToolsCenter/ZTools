@@ -88,4 +88,23 @@ describe('aggregate navigation grid', () => {
 
     expect(grid.map((row) => row.type)).toEqual(['apps', 'pinned', 'window'])
   })
+
+  it('chunks grid rows by 8 columns per row to match the 8-column launcher grid', () => {
+    const items = Array.from({ length: 18 }, (_, index) => ({ id: `app-${index}` }))
+    const collapsed = buildGrid({
+      hasSearchContent: false,
+      displayApps: items,
+      recentRows: 2,
+      recentExpanded: false
+    }).filter((row) => row.type === 'apps')
+    const expanded = buildGrid({
+      hasSearchContent: false,
+      displayApps: items,
+      recentRows: 2,
+      recentExpanded: true
+    }).filter((row) => row.type === 'apps')
+
+    expect(collapsed.map((row) => row.items.length)).toEqual([8, 8])
+    expect(expanded.map((row) => row.items.length)).toEqual([8, 8, 2])
+  })
 })

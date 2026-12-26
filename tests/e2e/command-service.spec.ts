@@ -607,7 +607,7 @@ test('统一搜索支持规则与别名更新、线程超时恢复，面板不�
         snapshot: { sessionId: 'window', requestId: result.requestId }
       })
     })
-    await snapshotPanel.locator('[title="窗口匹配"]').click()
+    await snapshotPanel.locator('[aria-label="窗口匹配"]').click()
     const oldWindowCommand = snapshotPanel
       .locator('.window-match-panel .list-item')
       .filter({ hasText: 'Window Command' })
@@ -643,7 +643,7 @@ test('统一搜索支持规则与别名更新、线程超时恢复，面板不�
       // 清空实际展示触发页面释放 A，避免测试绕过新的消费生命周期。
       panel.webContents.send('super-panel-window-commands-data', { results: [] })
     })
-    await snapshotPanel.locator('[title="窗口匹配"]').click()
+    await snapshotPanel.locator('[aria-label="窗口匹配"]').click()
     await expect(snapshotPanel.locator('.window-match-panel .list-item')).toHaveCount(0)
     await snapshotPanel.close()
     await app.evaluate(() => {

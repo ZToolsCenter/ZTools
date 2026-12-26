@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type HTMLAttributes } from 'vue'
+import { ZIcon, ZProgressCircleButton } from '@ui'
 import type { PluginDownloadState } from './PluginDetail/types'
-import ProgressCircleButton from './ProgressCircleButton/ProgressCircleButton.vue'
 
-const props = defineProps<{
-  version?: string
-  loading?: boolean
-  disabled?: boolean
-  downloadState?: PluginDownloadState
-}>()
+const props = withDefaults(
+  defineProps<{
+    version?: string
+    loading?: boolean
+    disabled?: boolean
+    downloadState?: PluginDownloadState
+    /** 按钮尺寸（默认 28px 对齐行内 ZButton[icon]，详情头部可传 36px）。 */
+    size?: number
+    /** 透传给内部按钮的额外类名（如详情头部 rounded-[8px]）。 */
+    buttonClass?: HTMLAttributes['class']
+  }>(),
+  {
+    size: 28
+  }
+)
 const emit = defineEmits<{
   (e: 'click', event: MouseEvent): void
 }>()
@@ -31,14 +40,16 @@ const progress = computed(() => {
 const statusText = computed(() => {
   return props.downloadState?.status === 'installing' ? '安装中' : '取消下载'
 })
+// 按按钮尺寸匹配图标字号，保证列表行内（28px）与详情页头部（36px）视觉比例统一。
+const iconSize = computed(() => (props.size >= 36 ? 18 : 15))
 </script>
 
 <template>
-  <div class="upgrade-control">
-    <ProgressCircleButton
+  <div class="upgrade-control inline-flex shrink-0 items-center text-[var(--z-accent)]">
+    <ZProgressCircleButton
       type="button"
-      class="upgrade-icon-btn"
-      :size="36"
+      :class="['upgrade-icon-btn', buttonClass]"
+      :size="size"
       :active="!!loading"
       :progress="progress"
       :title="`升级到 v${version}`"
@@ -48,51 +59,7 @@ const statusText = computed(() => {
       :disabled="disabled || downloadState?.status === 'installing' || (loading && !downloadState)"
       @click="emit('click', $event)"
     >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-      >
-        <path
-          d="M12 19V5"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <path
-          d="M5 12L12 5L19 12"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-        <path
-          d="M5 21H19"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-    </ProgressCircleButton>
+      <ZIcon name="plugin-upgrade" :size="iconSize" />
+    </ZProgressCircleButton>
   </div>
 </template>
-
-<style scoped>
-.upgrade-control {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  color: var(--primary-color);
-}
-
-.upgrade-icon-btn :deep(.center-icon svg) {
-  /* 升级箭头保持与插件市场详情一致的 18px 尺寸。 */
-  width: 18px;
-  height: 18px;
-}
-</style>

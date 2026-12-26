@@ -44,6 +44,7 @@ vi.mock('electron', () => ({
     return win
   }),
   ipcMain: { on: vi.fn(), handle: vi.fn() },
+  nativeTheme: { shouldUseDarkColors: false, on: vi.fn(), removeListener: vi.fn() },
   screen: {
     getDisplayNearestPoint: vi.fn(() => ({
       workArea: { x: 0, y: 0, width: 1440, height: 900 }
@@ -74,6 +75,9 @@ vi.mock('../../src/main/utils/windowUtils.js', () => ({ isWindows11: () => false
 vi.mock('../../src/main/core/provider/providerManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/utils/common', () => ({}))
 vi.mock('../../src/main/core/commands/runtime', () => ({ registerCommandHost: vi.fn() }))
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { isOpen: () => false }
+}))
 
 describe('super panel Space summons', () => {
   beforeEach(() => {

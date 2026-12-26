@@ -2,6 +2,8 @@
 /// <reference types="@ztools-center/ztools-api-types" />
 
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { GlassContextMenuBridge } from '@shared/contextMenu'
+import type { FloatingPopoverCallerBridge } from '@shared/floatingPopover'
 import type { WindowBackground } from '@shared/windowBackground'
 import type {
   OfficialSyncPurchaseInput,
@@ -54,10 +56,34 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
       showMainWindow: () => boolean
 
+      // 剪贴板历史管理 API（对应 resources/preload.js 暴露的 window.ztools.clipboard）
+      clipboard: {
+        getHistory: (page?: number, pageSize?: number, filter?: string) => Promise<any>
+        search: (keyword: string) => Promise<any[]>
+        delete: (id: string) => Promise<{ success: boolean }>
+        clear: (type?: string) => Promise<{ success: boolean; count: number }>
+        getStatus: () => Promise<{
+          isRunning: boolean
+          itemCount: number
+          imageCount: number
+          imageStorageSize: number
+        }>
+        write: (id: string, shouldPaste?: boolean) => Promise<{ success: boolean }>
+        writeContent: (
+          data: { type: 'text' | 'image' | 'file'; content: string | string[] },
+          shouldPaste?: boolean
+        ) => Promise<{ success: boolean }>
+        updateConfig: (config: { retentionDays: number }) => Promise<{ success: boolean }>
+        onChange: (callback: (...args: any[]) => void) => Promise<void>
+      }
+
       internal: {
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>
         dbGet: (key: string) => Promise<any>
+        patchGeneralSettings: (
+          patch: Record<string, unknown>
+        ) => Promise<{ ok?: boolean; error?: boolean; message?: string }>
 
         // 插件管理
         getPlugins: () => Promise<
@@ -393,10 +419,14 @@ declare global {
           success: boolean
           error?: string
         }>
-        onHotkeyRecorded: (callback: (shortcut: string) => void) => void
+        onHotkeyRecorded: (callback: (shortcut: string) => void) => () => void
 
         // 窗口和设置
         setWindowOpacity: (opacity: number) => Promise<void>
+        getWindowBackground: () => Promise<Partial<WindowBackground>>
+        onUpdateWindowBackground: (
+          callback: (background: Partial<WindowBackground>) => void
+        ) => () => void
         updateWindowBackground: (
           mode: keyof WindowBackground,
           color: string | null,
@@ -441,7 +471,6 @@ declare global {
         updateLocalAppSearch: (enabled: boolean) => Promise<void>
         updateRecentRows: (rows: number) => Promise<void>
         updatePinnedRows: (rows: number) => Promise<void>
-        updateClipboardConfig: (config: { retentionDays: number }) => Promise<void>
         updateSearchMode: (searchMode: 'aggregate' | 'list') => Promise<void>
         updateTabKeyFunction: (mode: 'navigate' | 'target-command') => Promise<void>
         updateTabTarget: (target: string) => Promise<void>
@@ -449,12 +478,17 @@ declare global {
         updateFloatingBallDoubleClickCommand: (command: string) => Promise<void>
         setTheme: (theme: string) => Promise<void>
         updatePrimaryColor: (primaryColor: string, customColor?: string) => Promise<void>
+        showGlassContextMenu: GlassContextMenuBridge['showGlassContextMenu']
+        closeGlassContextMenu: GlassContextMenuBridge['closeGlassContextMenu']
+        openFloatingPopover: FloatingPopoverCallerBridge['openFloatingPopover']
+        syncFloatingPopover: FloatingPopoverCallerBridge['syncFloatingPopover']
+        closeFloatingPopover: FloatingPopoverCallerBridge['closeFloatingPopover']
+        onFloatingPopoverEvent: FloatingPopoverCallerBridge['onFloatingPopoverEvent']
         setTrayIconVisible: (visible: boolean) => Promise<void>
         setGameMode: (v: boolean) => Promise<void>
         setIgnoreHotkeysOnFullscreen: (v: boolean) => Promise<void>
         setFloatingBallEnabled: (enabled: boolean) => Promise<{ success: boolean }>
-        setFloatingBallLetter: (letter: string) => Promise<{ success: boolean }>
-        getFloatingBallLetter: () => Promise<string>
+        onFloatingBallEnabledChanged: (callback: (enabled: boolean) => void) => () => void
         setLaunchAtLogin: (enable: boolean) => Promise<void>
         getLaunchAtLogin: () => Promise<boolean>
         setProxyConfig: (config: { enabled: boolean; url: string }) => Promise<{

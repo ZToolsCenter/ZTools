@@ -1,5 +1,13 @@
-import { describe, it, expect } from 'vitest'
-import { deduplicateResults } from '../../src/renderer/src/composables/useSearchResults'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, reactive } from 'vue'
+import {
+  deduplicateResults,
+  useSearchResults
+} from '../../src/renderer/src/composables/useSearchResults'
+import { useCommandDataStore } from '../../src/renderer/src/stores/commandDataStore'
+import { useWindowStore } from '../../src/renderer/src/stores/windowStore'
+import { mountInVirtualDom } from './helpers/virtualDomRenderer'
 
 describe('deduplicateResults', () => {
   describe('非插件类型', () => {
@@ -118,5 +126,77 @@ describe('deduplicateResults', () => {
     ]
     const deduped = deduplicateResults(results)
     expect(deduped[0].extra).toBe('first')
+  })
+})
+
+describe('useSearchResults 插件退出重挂载上下文重置', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.stubGlobal('window', {
+      ztools: {
+        commands: {
+          query: vi.fn(async ({ sessionId, requestId, context }) => ({
+            sessionId,
+            requestId,
+            stateVersion: 1,
+            bestSearchResults: [{ name: 'Demo', path: '/demo', type: 'app', resultId: 'r1' }],
+            bestMatches: [],
+            recommendations: [],
+            windowCommands: [],
+            panelResults: [],
+            allListModeResults: [{ name: 'Demo', path: '/demo', type: 'app', resultId: 'r1' }],
+            mainPushGroups: [],
+            mainPushCandidates: [],
+            context
+          })),
+          cancel: vi.fn(),
+          releaseSearch: vi.fn()
+        }
+      }
+    })
+  })
+
+  it('无活动窗口信息（如 Linux）退出插件重新挂载为空输入时，同步清空旧搜索与粘贴上下文且不发空查询 IPC', async () => {
+    const commandStore = useCommandDataStore()
+    const windowStore = useWindowStore()
+    windowStore.currentWindow = null
+
+    const props = reactive({
+      searchQuery: 'hello',
+      pastedText: 'stale-paste' as string | null
+    })
+
+    const Host = defineComponent({
+      setup() {
+        useSearchResults(props)
+        return () => h('div')
+      }
+    })
+
+    // 1. 先执行一次带搜索词与粘贴文本的查询，然后模拟进入插件导致搜索组件卸载。
+    const firstMount = mountInVirtualDom(Host)
+    await vi.waitFor(() => expect(commandStore.displayContext.searchQuery).toBe('hello'))
+    firstMount.unmount()
+    // 离开搜索页时 cancelQuery() 不传新输入，此时 store 仍保留离开前的 searchQuery / pastedText。
+    expect(commandStore.displayContext.searchQuery).toBe('hello')
+    expect(commandStore.displayContext.pastedText).toBe('stale-paste')
+
+    const queryCallsBeforeReturn = (window.ztools.commands.query as ReturnType<typeof vi.fn>).mock
+      .calls.length
+    const cancelCallsBeforeReturn = (window.ztools.commands.cancel as ReturnType<typeof vi.fn>).mock
+      .calls.length
+
+    // 2. 退出插件返回空主页重新挂载搜索组件：同步清空旧上下文，且不发送多余空查询/取消 IPC。
+    props.searchQuery = ''
+    props.pastedText = null
+    const secondMount = mountInVirtualDom(Host)
+    try {
+      expect(commandStore.displayContext.searchQuery).toBe('')
+      expect(commandStore.displayContext.pastedText).toBeNull()
+      expect(window.ztools.commands.query).toHaveBeenCalledTimes(queryCallsBeforeReturn)
+      expect(window.ztools.commands.cancel).toHaveBeenCalledTimes(cancelCallsBeforeReturn)
+    } finally {
+      secondMount.unmount()
+    }
   })
 })

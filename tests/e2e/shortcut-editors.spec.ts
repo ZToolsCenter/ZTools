@@ -6,7 +6,9 @@ import path from 'node:path'
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
 
-test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄窗口操作', async ({}, testInfo) => {
+test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄窗口操作', async ({
+  browserName: _browserName
+}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-shortcut-editors-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
   let app: ElectronApplication | undefined
@@ -35,6 +37,8 @@ test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄�
     const settings = pages.pages().find((p) => p.url().startsWith(settingsUrl))!
     const list = settings.locator('.scrollable-content')
     const editor = settings.locator('.detail-panel')
+    // 等待宿主完成插件视图初始尺寸分配后再记录原始视口，避免抢在 setExpendHeight 前读到 0x0。
+    await expect.poll(() => settings.evaluate(() => innerWidth)).toBeGreaterThan(0)
     const originalSize = await settings.evaluate(() => ({ width: innerWidth, height: innerHeight }))
     await settings.emulateMedia({ reducedMotion: 'no-preference' })
     const slides = await settings.evaluateHandle(() => {
@@ -51,7 +55,7 @@ test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄�
     for (const tab of ['全局快捷键', '应用快捷键', '指令别名']) {
       await test.step(tab, async () => {
         const isAlias = tab === '指令别名'
-        await list.getByRole('button', { name: tab, exact: true }).click()
+        await list.getByRole('tab', { name: tab, exact: true }).click()
         await slides.evaluate((items) => {
           items.length = 0
         })
@@ -106,7 +110,7 @@ test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄�
         ).toBe('rgba(0, 0, 0, 0)')
         await command.click()
         await expect(editor.locator('.target-card')).toBeVisible()
-        const save = editor.getByRole('button', { name: isAlias ? '保存' : '确定', exact: true })
+        const save = editor.getByRole('button', { name: '确定', exact: true })
         await expect(save).toBeEnabled()
 
         // 收窄后可以滚动到目标，底部操作始终留在视口内。
