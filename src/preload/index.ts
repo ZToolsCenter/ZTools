@@ -1012,8 +1012,21 @@ const api = {
   ) => ipcRenderer.invoke('update-global-shortcut-config', shortcut, config),
   // 快捷键录制（临时注册，触发后自动注销）
   startHotkeyRecording: () => ipcRenderer.invoke('start-hotkey-recording'),
-  onHotkeyRecorded: (callback: (shortcut: string) => void) => {
-    ipcRenderer.on('hotkey-recorded', (_event, shortcut) => callback(shortcut))
+  /**
+   * 监听主进程捕获到的录制快捷键事件。
+   *
+   * @param callback 接收快捷键字符串的回调函数。
+   * @returns 移除当前快捷键录制监听器的取消订阅函数。
+   */
+  onHotkeyRecorded: (callback: (shortcut: string) => void): (() => void) => {
+    // 包装独立监听器引用，以便组件卸载时精确移除避免累计泄漏。
+    const listener = (_event: Electron.IpcRendererEvent, shortcut: string): void => {
+      callback(shortcut)
+    }
+    ipcRenderer.on('hotkey-recorded', listener)
+    return () => {
+      ipcRenderer.removeListener('hotkey-recorded', listener)
+    }
   },
   // 子输入框相关
   notifySubInputChange: (text: string) => ipcRenderer.send('notify-sub-input-change', text),

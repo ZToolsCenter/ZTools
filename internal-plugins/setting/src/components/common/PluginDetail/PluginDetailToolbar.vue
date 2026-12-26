@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ZButton, ZDropdown, ZIcon, ZTooltip, type ZDropdownItem } from '@ui'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 
 const props = defineProps<{
   isRunning?: boolean
@@ -34,7 +34,6 @@ const emit = defineEmits<{
   (e: 'toggle-main-push-enabled'): void
 }>()
 
-const settingsMenuOpen = ref(false)
 const settingsMenuItems = computed<ZDropdownItem[]>(() => {
   const items: ZDropdownItem[] = []
   // 仅为当前插件提供它支持的可选设置。
@@ -122,12 +121,7 @@ function handleSettingsMenuSelect(key: string): void {
       </ZButton>
     </ZTooltip>
     <ZTooltip content="卸载" side="bottom">
-      <ZButton
-        variant="icon"
-        class="ml-0.5 hover:enabled:!bg-[var(--z-danger-soft)] hover:enabled:!text-[var(--z-danger)]"
-        aria-label="卸载"
-        @click="emit('uninstall')"
-      >
+      <ZButton variant="danger-icon" class="ml-0.5" aria-label="卸载" @click="emit('uninstall')">
         <ZIcon name="trash" :size="15" />
       </ZButton>
     </ZTooltip>
@@ -135,10 +129,7 @@ function handleSettingsMenuSelect(key: string): void {
       <ZButton
         variant="icon"
         class="ml-0.5"
-        :class="
-          isPinned &&
-          '!bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:!bg-[var(--z-selection-bg)]'
-        "
+        :active="isPinned"
         :aria-label="isPinned ? '取消置顶' : '置顶'"
         @click="emit('toggle-pin')"
       >
@@ -151,14 +142,8 @@ function handleSettingsMenuSelect(key: string): void {
         align="end"
         :side-offset="6"
         @select="handleSettingsMenuSelect"
-        @update:open="settingsMenuOpen = $event"
       >
-        <ZButton
-          variant="icon"
-          class="ml-0.5"
-          :class="settingsMenuOpen && '!bg-[var(--z-control-hover)] !text-[var(--z-fg)]'"
-          aria-label="插件设置"
-        >
+        <ZButton variant="icon" class="ml-0.5" aria-label="插件设置">
           <ZIcon name="settings" :size="15" />
         </ZButton>
       </ZDropdown>

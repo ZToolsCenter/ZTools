@@ -349,8 +349,8 @@ function handleItemClick(option: ZRadioOption): void {
   </RadioGroupRoot>
 </template>
 
-<style scoped>
-/* swatches 变体：色块内描边、微阴影、平滑缩放曲线与自定义光谱色环 */
+<style>
+/* swatches 变体：色块内描边、微阴影、平滑缩放曲线与自定义光谱色环（非 scoped 避免 Vue 截断暗色祖先选择器） */
 .z-radio-swatch {
   outline-style: solid;
   box-shadow:
@@ -400,35 +400,65 @@ function handleItemClick(option: ZRadioOption): void {
 }
 
 @media (prefers-color-scheme: dark) {
-  .z-radio-swatch {
+  :where(:root:not(.light)) .z-radio-swatch {
     box-shadow:
       inset 0 0 0 1px rgba(255, 255, 255, 0.22),
       0 1px 2px rgba(0, 0, 0, 0.25);
   }
 
-  .z-radio-swatch-spectrum:not([data-state='checked']) {
+  :where(:root:not(.light)) .z-radio-swatch-spectrum:not([data-state='checked']) {
     box-shadow:
       inset 0 0 0 1.5px rgba(255, 255, 255, 0.26),
       0 1px 2px rgba(0, 0, 0, 0.28);
   }
 
-  .z-radio-swatch-spectrum[data-state='checked'] {
+  :where(:root:not(.light)) .z-radio-swatch-spectrum[data-state='checked'] {
     box-shadow:
       inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
       0 1px 2px rgba(0, 0, 0, 0.3);
   }
 
-  .z-radio-swatch:focus-visible {
+  :where(:root:not(.light)) .z-radio-swatch:focus-visible {
     box-shadow:
       inset 0 0 0 1px rgba(255, 255, 255, 0.22),
       0 0 0 4.5px var(--z-accent-ring);
   }
 
-  .z-radio-swatch-spectrum:focus-visible {
+  :where(:root:not(.light)) .z-radio-swatch-spectrum:focus-visible {
     box-shadow:
       inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
       0 0 0 4.5px var(--z-accent-ring);
   }
+}
+
+.dark .z-radio-swatch {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.dark .z-radio-swatch-spectrum:not([data-state='checked']) {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.26),
+    0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.dark .z-radio-swatch-spectrum[data-state='checked'] {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.dark .z-radio-swatch:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    0 0 0 4.5px var(--z-accent-ring);
+}
+
+.dark .z-radio-swatch-spectrum:focus-visible {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.35),
+    0 0 0 4.5px var(--z-accent-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {

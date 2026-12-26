@@ -18,12 +18,8 @@ defineEmits<{
   <ZCard
     padding="none"
     clickable
-    role="button"
-    tabindex="0"
-    class="group category-card flex h-full w-full items-center justify-between px-[15px] py-[13px] text-start outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+    class="group category-card flex h-full w-full items-center justify-between px-[15px] py-[13px] text-start"
     @click="$emit('click')"
-    @keydown.enter.prevent="$emit('click')"
-    @keydown.space.prevent="$emit('click')"
   >
     <span class="flex min-w-0 flex-1 items-center gap-3">
       <img

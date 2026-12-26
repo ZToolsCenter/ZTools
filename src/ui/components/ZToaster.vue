@@ -126,7 +126,7 @@ function handleOpenChange(id: string | number, next: boolean): void {
       </div>
 
       <ToastClose
-        class="appearance-none ml-0.5 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-solid border-transparent bg-transparent p-0 text-[var(--z-fg-muted)] opacity-70 outline-none transition-[opacity,background-color,color,border-color,box-shadow] duration-150 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)] hover:opacity-100 focus-visible:border-[var(--z-accent)] focus-visible:opacity-100 focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)]"
+        class="appearance-none ml-0.5 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-solid border-transparent bg-transparent p-0 text-[var(--z-fg-muted)] opacity-70 outline-none transition-[opacity,background-color,color,border-color,box-shadow] duration-150 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] hover:opacity-100 active:bg-[var(--z-active)] focus-ring:border-[var(--z-accent)] focus-ring:opacity-100 focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)]"
         aria-label="关闭通知"
       >
         <X class="size-3.5" :stroke-width="2" />

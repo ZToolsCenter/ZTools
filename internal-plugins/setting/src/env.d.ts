@@ -419,7 +419,7 @@ declare global {
           success: boolean
           error?: string
         }>
-        onHotkeyRecorded: (callback: (shortcut: string) => void) => void
+        onHotkeyRecorded: (callback: (shortcut: string) => void) => () => void
 
         // 窗口和设置
         setWindowOpacity: (opacity: number) => Promise<void>

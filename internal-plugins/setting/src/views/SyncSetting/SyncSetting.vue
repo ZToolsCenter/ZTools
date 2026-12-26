@@ -977,7 +977,7 @@ onUnmounted(() => {
               </ZBadge>
             </template>
             <ZButton
-              variant="primary"
+              variant="solid"
               size="sm"
               :disabled="!isConnected && !subscriptionRequired"
               @click="syncNow"
@@ -1009,14 +1009,10 @@ onUnmounted(() => {
           </ZSettingRow>
 
           <ZSettingRow
+            clickable
             label="冲突文档"
             description="查看当前保留的冲突文档与 revisions"
-            role="button"
-            tabindex="0"
-            class="cursor-pointer outline-none hover:bg-[var(--z-surface-hover)] focus-visible:shadow-[inset_0_0_0_2px_var(--z-accent)]"
             @click="openConflictList"
-            @keydown.enter.prevent="openConflictList"
-            @keydown.space.prevent="openConflictList"
           >
             <div class="flex items-center gap-1.5 text-[var(--z-fg-secondary)]">
               <span class="text-[13px] tabular-nums">{{ conflictCount }} 个</span>
@@ -1062,20 +1058,16 @@ onUnmounted(() => {
             v-if="conflictItems.length === 0"
             title="当前没有冲突文档"
             description="所有设备数据版本保持一致"
-            class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            framed
+            class="min-h-[280px] flex-1"
           />
           <div v-else class="flex flex-col gap-2.5">
             <ZCard
               v-for="item in conflictItems"
               :key="item.docId"
               clickable
-              role="button"
-              tabindex="0"
               padding="md"
-              class="outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
               @click="openConflictDetail(item.docId)"
-              @keydown.enter.prevent="openConflictDetail(item.docId)"
-              @keydown.space.prevent="openConflictDetail(item.docId)"
             >
               <div class="flex flex-col gap-1.5">
                 <div class="font-mono text-[13.5px] font-semibold text-[var(--z-fg)]">
@@ -1102,11 +1094,7 @@ onUnmounted(() => {
         @back="closeConflictDetail"
       >
         <div class="mx-auto flex min-h-full w-full max-w-[980px] flex-col px-5 py-4">
-          <ZEmpty
-            v-if="!conflictDetail"
-            title="暂无冲突详情"
-            class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
-          />
+          <ZEmpty v-if="!conflictDetail" title="暂无冲突详情" framed class="min-h-[280px] flex-1" />
           <div v-else class="flex flex-col gap-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-col gap-1">

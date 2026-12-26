@@ -232,7 +232,7 @@ onMounted(() => {
           <div class="flex shrink-0 items-center gap-2.5">
             <ZButton
               size="sm"
-              :variant="isDefault(p) ? 'primary' : 'default'"
+              :active="isDefault(p)"
               :disabled="!isEnabled(p)"
               @click="handleSetDefault(p)"
             >
@@ -254,7 +254,8 @@ onMounted(() => {
       v-if="!loading && providers.length === 0 && engineStatus === 'idle'"
       title="暂无翻译提供商"
       description="启用上方离线引擎，或安装支持翻译的插件即可接入"
-      class="min-h-[240px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      framed
+      class="min-h-[240px] flex-1"
     />
   </div>
 </template>

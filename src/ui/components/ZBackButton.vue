@@ -96,7 +96,7 @@ function handleClick(event: MouseEvent): void {
         :aria-label="resolvedAriaLabel"
         :class="
           cn(
-            'back-btn group appearance-none border border-solid border-transparent bg-transparent p-0 font-[inherit] inline-flex size-full shrink-0 items-center justify-center rounded-[6px] text-[var(--z-fg-secondary)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.95] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+            'back-btn group appearance-none border border-solid border-transparent bg-transparent p-0 font-[inherit] inline-flex size-full shrink-0 items-center justify-center rounded-[6px] text-[var(--z-fg-secondary)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] active:enabled:scale-[0.95] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
             props.class
           )
         "

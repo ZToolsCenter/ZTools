@@ -4,6 +4,21 @@
    Preserves Windows 11 Acrylic/Mica, macOS Vibrancy, and Linux Blur/Tint.
    ========================================================================== */
 
+/* 双轨暗色变体：同时响应显式 html.dark（及子树）与未强制 html.light 时的系统暗色媒体查询。 */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not(.light, .light *)) {
+      @slot;
+    }
+  }
+}
+
+/* 高特异性键盘焦点环变体：以 (0,3,0) 权重稳定胜过 (0,2,0) 的 data-/aria-/dark 组合选择器，无需 !important。 */
+@custom-variant focus-ring (&&:focus-visible);
+
 @theme inline {
   /* Semantic Surface Layers */
   --color-canvas: var(--z-canvas);

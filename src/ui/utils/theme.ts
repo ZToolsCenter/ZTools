@@ -33,12 +33,18 @@ export type WindowMaterialType = 'acrylic' | 'mica' | 'none'
 export type DesktopOS = 'mac' | 'windows' | 'linux'
 
 /**
- * 解析当前环境是否为暗色模式。
+ * 解析当前环境是否为暗色模式，优先读取 html 根节点显式挂载的 dark / light 类名，再回退到系统媒体查询。
  *
- * @returns 当前媒体查询命中暗色时返回 true。
+ * @returns 当前命中暗色模式时返回 true。
  */
 export function isDarkColorScheme(): boolean {
-  // 兼容非浏览器测试环境。
+  // 优先响应根节点显式写入的主题类（独立浮层窗或手动锁定明暗模式）。
+  if (typeof document !== 'undefined' && document.documentElement?.classList) {
+    const classList = document.documentElement.classList
+    if (classList.contains('dark')) return true
+    if (classList.contains('light')) return false
+  }
+  // 未显式挂载主题类时回退至系统媒体查询，同时兼容非浏览器测试环境。
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false
   }

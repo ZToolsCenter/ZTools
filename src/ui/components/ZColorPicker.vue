@@ -2,11 +2,19 @@
 import { computed, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
 import type { FloatingPopoverAlign, FloatingPopoverPayload } from '@shared/floatingPopover'
 import { useFloatingPopover } from '../composables/useFloatingPopover'
-import { zControlSurfaceVariants } from '../styles/variants'
+import { zControlSurfaceVariants, type ZControlSize } from '../styles/variants'
 import { cn } from '../utils/cn'
+
+export type ZColorPickerSize = ZControlSize
 
 const HEX6_RE = /^#[0-9a-f]{6}$/i
 const HEX3_RE = /^#[0-9a-f]{3}$/i
+
+const TRIGGER_SIZE_CLASSES: Record<ZColorPickerSize, string> = {
+  sm: 'h-[28px] min-h-[28px] px-2 text-[11.5px]',
+  md: 'h-[32px] min-h-[32px] px-2.5 text-[12px]',
+  lg: 'h-[36px] min-h-[36px] px-3 text-[12.5px]'
+}
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +32,8 @@ const props = withDefaults(
     presets?: string[]
     /** 跨窗面板顶部标题。 */
     title?: string
+    /** 控件尺寸档位。 */
+    size?: ZColorPickerSize
     /** 是否禁用取色交互。 */
     disabled?: boolean
     /** 跨窗浮层与锚点的水平对齐方式。 */
@@ -34,6 +44,7 @@ const props = withDefaults(
   {
     modelValue: '#000000',
     swatchOpacity: 1,
+    size: 'md',
     disabled: false,
     align: 'start'
   }
@@ -239,7 +250,8 @@ defineExpose({
     :class="
       cn(
         zControlSurfaceVariants({ size: 'none', focusMode: 'visible', open: popover.open.value }),
-        'inline-flex h-8 items-center gap-2 rounded-[7px] px-2.5 font-sans',
+        'inline-flex items-center gap-2 rounded-[6px] font-sans',
+        TRIGGER_SIZE_CLASSES[size],
         props.class
       )
     "
@@ -248,7 +260,10 @@ defineExpose({
     @click="handleDefaultTriggerClick"
     @keydown="handleDefaultTriggerKeydown"
   >
-    <span class="z-color-picker-swatch" aria-hidden="true">
+    <span
+      :class="cn('z-color-picker-swatch', size === 'sm' ? 'size-[14px]' : 'size-4')"
+      aria-hidden="true"
+    >
       <span
         class="absolute inset-0"
         :style="{
@@ -258,7 +273,7 @@ defineExpose({
       />
     </span>
     <span
-      class="min-w-[8.5ch] text-left font-mono text-[12px] tracking-[0.01em] tabular-nums text-[var(--z-fg)]"
+      class="min-w-[8.5ch] text-left font-mono text-[inherit] tracking-[0.01em] tabular-nums text-[var(--z-fg)]"
     >
       {{ resolvedDisplayText }}
     </span>
@@ -268,8 +283,6 @@ defineExpose({
 <style scoped>
 .z-color-picker-swatch {
   position: relative;
-  width: 16px;
-  height: 16px;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: 4px;

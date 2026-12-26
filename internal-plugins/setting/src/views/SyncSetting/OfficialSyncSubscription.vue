@@ -116,7 +116,7 @@ onActivated(loadSubscription)
     </ZButton>
     <ZButton
       v-else-if="subscription"
-      variant="primary"
+      variant="solid"
       size="sm"
       type="button"
       class="shrink-0"

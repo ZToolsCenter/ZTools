@@ -330,7 +330,7 @@ function handleConfirm(): void {
         >
           <ColorAreaThumb
             :style="{ backgroundColor: currentHex }"
-            class="block size-[16px] cursor-grab rounded-full border-[2px] border-solid border-white shadow-[0_1px_4px_rgba(0,0,0,0.44),0_0_0_1px_rgba(0,0,0,0.22)] outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1"
+            class="block size-[16px] cursor-grab rounded-full border-[2px] border-solid border-white shadow-[0_1px_4px_rgba(0,0,0,0.44),0_0_0_1px_rgba(0,0,0,0.22)] outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--z-popover)]"
           />
         </ColorAreaArea>
       </ColorAreaRoot>
@@ -351,7 +351,7 @@ function handleConfirm(): void {
         <ColorSliderThumb
           as="div"
           :style="{ backgroundColor: pureHueCss }"
-          class="block size-[15px] cursor-grab rounded-full border-[2px] border-solid border-white shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(0,0,0,0.2)] outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1"
+          class="block size-[15px] cursor-grab rounded-full border-[2px] border-solid border-white shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(0,0,0,0.2)] outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--z-popover)]"
         />
       </ColorSliderRoot>
 
@@ -412,7 +412,7 @@ function handleConfirm(): void {
           v-for="preset in normalizedPresets"
           :key="preset"
           :value="preset"
-          class="relative inline-flex size-[20px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 outline-none transition-transform duration-150 ease-out hover:scale-110 focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1 motion-reduce:transition-none"
+          class="relative inline-flex size-[20px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 outline-none transition-transform duration-150 ease-out hover:scale-110 focus-visible:ring-2 focus-visible:ring-[var(--z-accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--z-popover)] motion-reduce:transition-none"
         >
           <ColorSwatchPickerItemSwatch
             class="size-full rounded-full bg-[var(--reka-color-swatch-color)] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.16)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.22)]"

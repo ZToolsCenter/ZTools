@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import ZTooltip from '@ui/components/ZTooltip.vue'
-import { ZBadge, ZButton, ZCheckbox, ZIcon, ZInput, ZSelect, ZSettingGroup } from '@ui'
+import {
+  ZBadge,
+  ZButton,
+  ZCheckbox,
+  ZIcon,
+  ZInput,
+  ZNumberInput,
+  ZSelect,
+  ZSettingGroup
+} from '@ui'
 import { computed, ref, watch } from 'vue'
 import { BaseDialog, DetailPanel } from '@/components'
 import {
@@ -747,9 +756,9 @@ function handleSave(): void {
                   </strong>
                   <ZTooltip :content="`移除 ${modelId}`">
                     <ZButton
-                      variant="icon"
+                      variant="danger-icon"
                       type="button"
-                      class="icon-btn shrink-0 hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                      class="icon-btn shrink-0"
                       :aria-label="`移除 ${modelId}`"
                       @click="removeSelectedModel(modelId)"
                     >
@@ -762,23 +771,19 @@ function handleSave(): void {
                   v-if="selectedModelConfigs[modelId]"
                   class="model-capability-grid grid w-full items-end gap-2"
                 >
-                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
-                    <span>上下文（K）</span>
-                    <ZInput
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-context-${modelId}`">上下文（K）</label>
+                    <ZNumberInput
+                      :id="`model-context-${modelId}`"
                       :model-value="contextWindowK(modelId)"
                       :min="contextWindowMinK"
                       :max="contextWindowMaxK"
-                      step="1"
-                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
-                      type="number"
-                      @input="
-                        updateContextWindowK(
-                          modelId,
-                          Number(($event.target as HTMLInputElement).value)
-                        )
-                      "
+                      :step="1"
+                      aria-label="上下文（K）"
+                      class="min-w-0 text-[12px]"
+                      @update:model-value="updateContextWindowK(modelId, $event)"
                     />
-                  </label>
+                  </div>
                   <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
                     <span>推理能力</span>
                     <ZSelect
@@ -827,99 +832,79 @@ function handleSave(): void {
                   v-if="temperatureCapabilityMode(modelId) === 'fixed'"
                   class="temperature-settings-grid grid min-w-0 gap-2"
                 >
-                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
-                    <span>固定温度</span>
-                    <ZInput
-                      min="0"
-                      max="2"
-                      step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
-                      type="number"
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-fixed-${modelId}`">固定温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-fixed-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="固定温度"
+                      class="min-w-0 text-[12px]"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'fixed'
                           ? temperatureConfig(modelId)?.value
-                          : ''
+                          : undefined
                       "
-                      @input="
-                        updateTemperatureField(
-                          modelId,
-                          'value',
-                          ($event.target as HTMLInputElement).valueAsNumber
-                        )
-                      "
+                      @update:model-value="updateTemperatureField(modelId, 'value', $event)"
                     />
-                  </label>
+                  </div>
                 </div>
                 <div
                   v-else-if="temperatureCapabilityMode(modelId) === 'range'"
                   class="temperature-settings-grid grid min-w-0 gap-2"
                 >
-                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
-                    <span>最小温度</span>
-                    <ZInput
-                      min="0"
-                      max="2"
-                      step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
-                      type="number"
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-min-${modelId}`">最小温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-min-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="最小温度"
+                      class="min-w-0 text-[12px]"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'
                           ? temperatureConfig(modelId)?.min
-                          : ''
+                          : undefined
                       "
-                      @input="
-                        updateTemperatureField(
-                          modelId,
-                          'min',
-                          ($event.target as HTMLInputElement).valueAsNumber
-                        )
-                      "
+                      @update:model-value="updateTemperatureField(modelId, 'min', $event)"
                     />
-                  </label>
-                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
-                    <span>最大温度</span>
-                    <ZInput
-                      min="0"
-                      max="2"
-                      step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
-                      type="number"
+                  </div>
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-max-${modelId}`">最大温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-max-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="最大温度"
+                      class="min-w-0 text-[12px]"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'
                           ? temperatureConfig(modelId)?.max
-                          : ''
+                          : undefined
                       "
-                      @input="
-                        updateTemperatureField(
-                          modelId,
-                          'max',
-                          ($event.target as HTMLInputElement).valueAsNumber
-                        )
-                      "
+                      @update:model-value="updateTemperatureField(modelId, 'max', $event)"
                     />
-                  </label>
-                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
-                    <span>默认温度</span>
-                    <ZInput
-                      min="0"
-                      max="2"
-                      step="0.1"
-                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px] tabular-nums"
-                      type="number"
+                  </div>
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-default-${modelId}`">默认温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-default-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="默认温度"
+                      class="min-w-0 text-[12px]"
                       :model-value="
                         temperatureConfig(modelId)?.mode === 'range'
                           ? temperatureConfig(modelId)?.default
-                          : ''
+                          : undefined
                       "
-                      @input="
-                        updateTemperatureField(
-                          modelId,
-                          'default',
-                          ($event.target as HTMLInputElement).valueAsNumber
-                        )
-                      "
+                      @update:model-value="updateTemperatureField(modelId, 'default', $event)"
                     />
-                  </label>
+                  </div>
                 </div>
 
                 <template v-if="reasoningCapabilityMode(modelId) === 'custom'">

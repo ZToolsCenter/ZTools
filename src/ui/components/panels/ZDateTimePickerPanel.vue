@@ -297,21 +297,21 @@ watch(
               :prev-page="stepPrevYear"
               aria-label="上一年"
               title="上一年"
-              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
+              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
             >
               <ChevronsLeft class="size-3.5" :stroke-width="2" />
             </CalendarPrev>
             <CalendarPrev
               aria-label="上个月"
               title="上个月"
-              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
+              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
             >
               <ChevronLeft class="size-3.5" :stroke-width="2.1" />
             </CalendarPrev>
             <CalendarNext
               aria-label="下个月"
               title="下个月"
-              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
+              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
             >
               <ChevronRight class="size-3.5" :stroke-width="2.1" />
             </CalendarNext>
@@ -319,7 +319,7 @@ watch(
               :next-page="stepNextYear"
               aria-label="下一年"
               title="下一年"
-              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
+              class="appearance-none inline-flex size-6 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)] disabled:pointer-events-none disabled:opacity-35"
             >
               <ChevronsRight class="size-3.5" :stroke-width="2" />
             </CalendarNext>
@@ -358,7 +358,7 @@ watch(
                 <CalendarCellTrigger
                   :day="weekDate"
                   :month="month.value"
-                  class="relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] text-[12px] tabular-nums text-[var(--z-fg)] select-none outline-none transition-[background-color,color,border-color,box-shadow] duration-100 hover:bg-[var(--z-control-hover)] focus-visible:shadow-[0_0_0_2px_var(--z-accent-ring)] [&[data-outside-view]:not([data-selected])]:text-[var(--z-fg-muted)] [&[data-outside-view]:not([data-selected])]:opacity-40 [&[data-outside-view]:not([data-selected])]:hover:opacity-75 [&[data-today]:not([data-selected])]:border [&[data-today]:not([data-selected])]:border-solid [&[data-today]:not([data-selected])]:border-[var(--z-accent-border)] [&[data-today]:not([data-selected])]:font-semibold [&[data-today]:not([data-selected])]:text-[var(--z-accent)] data-[selected]:border-transparent data-[selected]:bg-[var(--z-accent-solid)] data-[selected]:font-semibold data-[selected]:text-[var(--z-accent-solid-fg)] data-[selected]:opacity-100 data-[selected]:shadow-[var(--z-shadow-xs)] data-[selected]:hover:bg-[var(--z-accent-solid-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-30"
+                  class="relative inline-flex size-[30px] cursor-pointer items-center justify-center rounded-[7px] text-[12px] tabular-nums text-[var(--z-fg)] select-none outline-none transition-[background-color,color,border-color,box-shadow] duration-100 hover:bg-[var(--z-hover)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)] [&[data-outside-view]:not([data-selected])]:text-[var(--z-fg-muted)] [&[data-outside-view]:not([data-selected])]:opacity-40 [&[data-outside-view]:not([data-selected])]:hover:opacity-75 [&[data-today]:not([data-selected])]:border [&[data-today]:not([data-selected])]:border-solid [&[data-today]:not([data-selected])]:border-[var(--z-accent-border)] [&[data-today]:not([data-selected])]:font-semibold [&[data-today]:not([data-selected])]:text-[var(--z-accent)] data-[selected]:border-transparent data-[selected]:bg-[var(--z-accent-solid)] data-[selected]:font-semibold data-[selected]:text-[var(--z-accent-solid-fg)] data-[selected]:opacity-100 data-[selected]:shadow-[var(--z-shadow-xs)] data-[selected]:hover:bg-[var(--z-accent-solid-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-30"
                 />
               </CalendarCell>
             </CalendarGridRow>

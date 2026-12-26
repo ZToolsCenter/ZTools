@@ -117,7 +117,7 @@ function setTooltipVisible(visible: boolean): void {
         :id="id"
         as="div"
         :aria-label="ariaLabel"
-        class="block size-[16px] rounded-full border border-solid border-[color-mix(in_srgb,var(--z-fg)_18%,transparent)] bg-white dark:bg-[#f4f4f5] shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.04)] cursor-pointer outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out hover:scale-110 hover:border-[var(--z-accent)] active:scale-105 focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+        class="block size-[16px] rounded-full border border-solid border-[color-mix(in_srgb,var(--z-fg)_18%,transparent)] bg-white dark:bg-[#f4f4f5] shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.04)] cursor-pointer outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out hover:scale-110 hover:border-[var(--z-accent)] active:scale-105 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
       />
     </SliderRoot>
 

@@ -43,23 +43,22 @@ const { showGlassContextMenu } = useGlassContextMenu({
 const triggerGuard = useOverlayTriggerGuard(nativeOpen)
 
 /**
- * 以当前触发器为锚点打开 Electron 原生玻璃菜单并转发选中结果。
+ * 以指定触发器元素为锚点打开 Electron 原生玻璃菜单并转发选中结果。
  *
- * @param event 触发器的点击事件。
+ * @param trigger 触发下拉菜单的宿主元素。
  * @returns 菜单关闭并完成事件转发后结束的 Promise。
  */
-async function handleNativeTriggerClick(event: MouseEvent): Promise<void> {
-  // 点击原按钮使菜单失焦后，阻止同一次点击立刻重新打开它。
-  const wasSuppressed = triggerGuard.consumeSuppressedClick()
-  const trigger = event.currentTarget
+async function openNativeMenu(trigger: HTMLElement): Promise<void> {
+  // 校验菜单桥接可用、触发器未禁用且具备防重开资格。
   if (
-    wasSuppressed ||
     !showGlassContextMenu ||
-    !(trigger instanceof HTMLElement) ||
+    trigger.hasAttribute('disabled') ||
+    trigger.getAttribute('aria-disabled') === 'true' ||
     !triggerGuard.canOpen() ||
     !props.items.length
-  )
+  ) {
     return
+  }
 
   // 仅发送纯数据，避免将组件对象或响应式代理交给 IPC。
   const { left, top, right, bottom } = trigger.getBoundingClientRect()
@@ -95,6 +94,45 @@ async function handleNativeTriggerClick(event: MouseEvent): Promise<void> {
   }
   if (selectedKey) emit('select', selectedKey)
 }
+
+/**
+ * 响应触发器点击并打开原生玻璃菜单。
+ *
+ * @param event 触发器的点击事件。
+ * @returns 无返回值。
+ */
+function handleNativeTriggerClick(event: MouseEvent): void {
+  // 点击原按钮使菜单失焦后，阻止同一次点击立刻重新打开它。
+  if (triggerGuard.consumeSuppressedClick()) return
+  const trigger = event.currentTarget
+  if (trigger instanceof HTMLElement) {
+    void openNativeMenu(trigger)
+  }
+}
+
+/**
+ * 支持通过上下方向键在聚焦触发器上展开原生玻璃菜单，并阻止页面默认滚动。
+ *
+ * @param event 触发器的键盘按下事件。
+ * @returns 无返回值。
+ */
+function handleNativeTriggerKeydown(event: KeyboardEvent): void {
+  triggerGuard.handleTriggerPointerCancel()
+  // 与 ZSelect 保持一致，拦截上下方向键展开菜单而不触发外层滚动。
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const trigger = event.currentTarget
+  if (
+    !(trigger instanceof HTMLElement) ||
+    trigger.hasAttribute('disabled') ||
+    trigger.getAttribute('aria-disabled') === 'true'
+  ) {
+    return
+  }
+  event.preventDefault()
+  if (!nativeOpen.value) {
+    void openNativeMenu(trigger)
+  }
+}
 </script>
 
 <template>
@@ -105,7 +143,7 @@ async function handleNativeTriggerClick(event: MouseEvent): Promise<void> {
     :data-state="nativeOpen ? 'open' : 'closed'"
     @pointerdown.capture="triggerGuard.handleTriggerPointerDown"
     @pointercancel.capture="triggerGuard.handleTriggerPointerCancel"
-    @keydown.capture="triggerGuard.handleTriggerPointerCancel"
+    @keydown.capture="handleNativeTriggerKeydown"
     @click.capture="handleNativeTriggerClick"
   >
     <slot />

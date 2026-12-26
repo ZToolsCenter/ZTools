@@ -492,7 +492,8 @@ onUnmounted(() => {
           :icon="Database"
           title="暂无插件数据"
           description="插件保存文档或附件后将展示在此列表中"
-          class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+          framed
+          class="min-h-[300px] flex-1"
         />
 
         <div v-else class="flex flex-col gap-2">
@@ -501,10 +502,8 @@ onUnmounted(() => {
             :key="getPluginDataKey(pluginData)"
             padding="none"
             clickable
-            tabindex="0"
-            class="flex items-center gap-3.5 px-4 py-3 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+            class="flex items-center gap-3.5 px-4 py-3"
             @click="viewPluginDocs(pluginData)"
-            @keydown.enter.self="viewPluginDocs(pluginData)"
           >
             <!-- 图标区域（含 DEV 角标） -->
             <div class="relative size-10 shrink-0">
@@ -602,7 +601,8 @@ onUnmounted(() => {
           v-if="docKeys.length === 0"
           :icon="FileText"
           title="暂无文档"
-          class="min-h-[260px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+          framed
+          class="min-h-[260px] flex-1"
         />
 
         <div v-else class="flex flex-col gap-1.5">
@@ -611,14 +611,12 @@ onUnmounted(() => {
             :key="docItem.key"
             padding="none"
             clickable
-            tabindex="0"
-            class="flex items-center gap-2 px-3.5 py-2.5 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+            class="flex items-center gap-2 px-3.5 py-2.5"
             :class="
               selectedDocKey === docItem.key &&
               'border-[var(--z-selection-border)] bg-[var(--z-selection-bg)]'
             "
             @click="viewDocContent(docItem.key)"
-            @keydown.enter.self="viewDocContent(docItem.key)"
           >
             <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[var(--z-fg)]">
               {{ docItem.key }}
@@ -638,8 +636,7 @@ onUnmounted(() => {
             </ZTooltip>
             <ZTooltip content="删除文档" side="top">
               <ZButton
-                variant="icon"
-                class="hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                variant="danger-icon"
                 aria-label="删除文档"
                 @click.stop="deleteDocContent(docItem)"
               >

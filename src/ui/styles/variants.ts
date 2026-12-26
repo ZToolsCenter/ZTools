@@ -9,10 +9,10 @@ export const zControlSurfaceVariants = cva(
   {
     variants: {
       size: {
-        sm: 'h-[30px] min-h-[30px] px-2.5 text-[12.5px]',
+        sm: 'h-[28px] min-h-[28px] px-2.5 text-[12.5px]',
         md: 'h-[32px] min-h-[32px] px-3 text-[13px]',
         lg: 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]',
-        'multi-sm': 'min-h-[30px] px-2 py-[3px] text-[12.5px]',
+        'multi-sm': 'min-h-[28px] px-2 py-[3px] text-[12.5px]',
         'multi-md': 'min-h-[32px] px-2.5 py-[4px] text-[13px]',
         'multi-lg': 'min-h-[36px] px-3 py-[5px] text-[13.5px]',
         none: ''
@@ -21,12 +21,12 @@ export const zControlSurfaceVariants = cva(
         within:
           'hover:bg-[var(--z-control-hover)] hover:border-[var(--z-border-strong)] focus-within:bg-[var(--z-control)] focus-within:border-[var(--z-accent)] focus-within:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
         visible:
-          'cursor-pointer select-none outline-none hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+          'cursor-pointer select-none outline-none hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
         interactive:
-          'select-none outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
+          'select-none outline-none focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]'
       },
       open: {
-        true: 'border-[var(--z-accent)] bg-[var(--z-control)] shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:enabled:border-[var(--z-accent)] hover:enabled:bg-[var(--z-control)]',
+        true: 'border-[var(--z-accent)] bg-[var(--z-control)] shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:[&:not([disabled]):not([data-disabled])]:border-[var(--z-accent)] hover:[&:not([disabled]):not([data-disabled])]:bg-[var(--z-control)]',
         false: ''
       },
       disabled: {
@@ -68,21 +68,22 @@ const BUTTON_OUTLINE_CLASSES =
   'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-control)] data-[state=open]:border-[var(--z-accent)] data-[state=open]:shadow-[0_0_0_2.5px_var(--z-accent-ring)] hover:enabled:data-[state=open]:bg-[var(--z-control)] hover:enabled:data-[state=open]:border-[var(--z-accent)]'
 
 /**
- * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon 变体自动匹配 28x28 规格，
+ * ZButton 多维变体定义；通过 compoundVariants 为未指定 size 的 icon / danger-icon 变体自动匹配 28x28 规格，
  * 其余变体未指定 size 时自动回落至 md 规格。
  */
 export const zButtonVariants = cva(
-  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] font-medium whitespace-nowrap cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 ease-out focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed [&_svg]:block [&_svg]:shrink-0',
+  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] font-medium whitespace-nowrap cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 ease-out focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed [&_svg]:block [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         default: BUTTON_OUTLINE_CLASSES,
-        primary: BUTTON_OUTLINE_CLASSES,
         solid:
           'border border-solid border-transparent bg-[var(--z-accent-solid)] text-[var(--z-accent-solid-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)] hover:enabled:bg-[var(--z-accent-solid-hover)] hover:enabled:border-transparent hover:enabled:text-[var(--z-accent-solid-fg)] active:enabled:bg-[var(--z-accent-solid-active)] active:enabled:scale-[0.985]',
         ghost:
-          'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.985]',
-        icon: 'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] active:enabled:scale-[0.96]',
+          'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] active:enabled:scale-[0.985] data-[state=open]:bg-[var(--z-selection-bg)] data-[state=open]:text-[var(--z-fg)] hover:enabled:data-[state=open]:bg-[var(--z-selection-bg)] hover:enabled:data-[state=open]:text-[var(--z-fg)]',
+        icon: 'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] active:enabled:scale-[0.96] data-[state=open]:bg-[var(--z-selection-bg)] data-[state=open]:text-[var(--z-fg)] hover:enabled:data-[state=open]:bg-[var(--z-selection-bg)] hover:enabled:data-[state=open]:text-[var(--z-fg)]',
+        'danger-icon':
+          'border border-solid border-transparent bg-transparent text-[var(--z-fg-secondary)] shrink-0 hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)] active:enabled:bg-[color-mix(in_srgb,var(--z-danger)_22%,transparent)] active:enabled:text-[var(--z-danger)] active:enabled:scale-[0.96] data-[state=open]:bg-[var(--z-danger-soft)] data-[state=open]:text-[var(--z-danger)] hover:enabled:data-[state=open]:bg-[var(--z-danger-soft)] hover:enabled:data-[state=open]:text-[var(--z-danger)]',
         danger:
           'border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:border-[var(--z-danger-border)] hover:enabled:text-[var(--z-danger)] active:enabled:scale-[0.985]',
         'danger-solid':
@@ -103,18 +104,21 @@ export const zButtonVariants = cva(
         lg: 'h-[36px] px-4 text-[13.5px] gap-2',
         icon: 'size-8 p-0',
         'icon-sm': 'size-7 p-0'
+      },
+      active: {
+        true: 'border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[var(--z-accent)] shadow-none hover:enabled:border-[var(--z-accent)] hover:enabled:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[color-mix(in_srgb,var(--z-accent)_24%,transparent)]',
+        false: ''
       }
     },
     compoundVariants: [
       {
-        variant: 'icon',
+        variant: ['icon', 'danger-icon'],
         size: undefined,
         class: 'size-7 p-0'
       },
       {
         variant: [
           'default',
-          'primary',
           'solid',
           'ghost',
           'danger',
@@ -129,7 +133,8 @@ export const zButtonVariants = cva(
       }
     ],
     defaultVariants: {
-      variant: 'default'
+      variant: 'default',
+      active: false
     }
   }
 )
@@ -282,7 +287,7 @@ export type ZIconBoxSize = NonNullable<VariantProps<typeof zIconBoxVariants>['si
 export type ZIconBoxTone = NonNullable<VariantProps<typeof zIconBoxVariants>['tone']>
 
 /**
- * ZCard 玻璃卡片变体定义（内边距 × 悬浮反馈 × 可点击指针）。
+ * ZCard 玻璃卡片变体定义（内边距 × 悬浮反馈 × 可点击卡片交互语法）。
  */
 export const zCardVariants = cva(
   'rounded-[10px] bg-[var(--z-surface)] border border-solid border-[var(--z-card-border)] shadow-[var(--z-card-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out select-none',
@@ -299,13 +304,13 @@ export const zCardVariants = cva(
         false: ''
       },
       clickable: {
-        true: 'cursor-pointer',
+        true: 'cursor-pointer outline-none hover:bg-[var(--z-surface-hover)] hover:border-[var(--z-control-border)] active:bg-[var(--z-surface-hover)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
         false: ''
       }
     },
     defaultVariants: {
       padding: 'md',
-      hoverable: true,
+      hoverable: false,
       clickable: false
     }
   }
@@ -317,7 +322,7 @@ export type ZCardPadding = NonNullable<VariantProps<typeof zCardVariants>['paddi
  * ZToggleGroup 单项按钮变体定义（支持 sm / md 两种高度规格，选中态统一采用主题色柔光边框与前景强调）。
  */
 export const zToggleGroupItemVariants = cva(
-  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] font-medium text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] hover:enabled:text-[var(--z-fg)] active:enabled:scale-[0.985] data-[state=on]:border-[var(--z-accent-border)] data-[state=on]:bg-[var(--z-accent-soft)] data-[state=on]:font-semibold data-[state=on]:text-[var(--z-accent)] data-[state=on]:shadow-none hover:enabled:data-[state=on]:border-[var(--z-accent)] hover:enabled:data-[state=on]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:data-[state=on]:text-[var(--z-accent)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
+  'appearance-none font-[inherit] leading-none inline-flex shrink-0 items-center justify-center rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] font-medium text-[var(--z-fg-secondary)] shadow-[var(--z-control-shadow)] cursor-pointer select-none outline-none transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] hover:enabled:text-[var(--z-fg)] active:enabled:scale-[0.985] data-[state=on]:border-[var(--z-accent-border)] data-[state=on]:bg-[var(--z-accent-soft)] data-[state=on]:font-semibold data-[state=on]:text-[var(--z-accent)] data-[state=on]:shadow-none hover:enabled:data-[state=on]:border-[var(--z-accent)] hover:enabled:data-[state=on]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] hover:enabled:data-[state=on]:text-[var(--z-accent)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none',
   {
     variants: {
       size: {
@@ -340,14 +345,14 @@ export const zRadioGroupItemVariants = cva('cursor-pointer select-none outline-n
   variants: {
     variant: {
       default:
-        'mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed',
-      card: 'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+        'mt-[2px] appearance-none p-0 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-solid)] data-[state=checked]:bg-[var(--z-accent-solid)] data-[state=checked]:shadow-none focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:cursor-not-allowed',
+      card: 'group appearance-none font-[inherit] text-left w-full grid grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[8px] border border-solid px-3 py-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 ease-out border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
       cards:
-        'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
+        'group appearance-none font-[inherit] flex items-start gap-2.5 rounded-[10px] border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] p-3.5 text-left shadow-[var(--z-specular)] transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] hover:enabled:border-[var(--z-control-border)] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_65%,var(--z-surface))] hover:enabled:data-[state=checked]:border-[var(--z-accent-border)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent-soft)_75%,var(--z-surface))] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-65 disabled:cursor-not-allowed',
       pills:
-        'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[var(--z-accent-soft)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
+        'group appearance-none font-[inherit] inline-flex min-w-0 flex-col items-center justify-center rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-2 text-center text-[13px] font-medium text-[var(--z-fg)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out hover:enabled:bg-[var(--z-control-hover)] hover:enabled:border-[var(--z-border-strong)] active:enabled:scale-[0.985] data-[state=checked]:border-[var(--z-accent-border)] data-[state=checked]:bg-[var(--z-accent-soft)] data-[state=checked]:text-[var(--z-accent)] data-[state=checked]:font-semibold data-[state=checked]:shadow-none hover:enabled:data-[state=checked]:border-[var(--z-accent)] hover:enabled:data-[state=checked]:bg-[color-mix(in_srgb,var(--z-accent)_18%,transparent)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] disabled:opacity-45 disabled:cursor-not-allowed',
       swatches:
-        'relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border-0 p-0 outline-2 outline-offset-2 outline-transparent transition-[transform,outline-color,box-shadow] duration-150 ease-out hover:enabled:scale-[1.08] data-[state=checked]:scale-[1.04] data-[state=checked]:outline-[var(--z-accent)] focus-visible:outline-[var(--z-accent)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none'
+        'relative inline-flex size-[22px] shrink-0 items-center justify-center rounded-full border-0 p-0 outline-2 outline-offset-2 outline-transparent transition-[transform,outline-color,box-shadow] duration-150 ease-out hover:enabled:scale-[1.08] data-[state=checked]:scale-[1.04] data-[state=checked]:outline-[var(--z-accent)] focus-ring:outline-[var(--z-accent)] disabled:opacity-45 disabled:cursor-not-allowed motion-reduce:transition-none'
     }
   },
   defaultVariants: {

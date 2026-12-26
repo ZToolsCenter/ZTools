@@ -247,7 +247,7 @@ function handleOpenAutoFocus(event: Event): void {
 
         <DialogClose
           v-if="showClose"
-          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[6px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-control-hover)] active:bg-[var(--z-control-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-visible:opacity-100 focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[6px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
           aria-label="关闭"
         >
           <X class="size-4" />

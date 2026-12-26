@@ -29,7 +29,6 @@ const electronVersion = ref('')
 const isCheckingUpdate = ref(false)
 const autoCheckUpdate = ref(true)
 const receiveBetaUpdates = ref(false)
-const showUpdateOptions = ref(false)
 const currentYear = new Date().getFullYear()
 const showBetaUpdateOption = computed(
   () => appVersion.value !== '' && appVersion.value !== '未知' && !appVersion.value.includes('-')
@@ -211,14 +210,8 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
             align="end"
             :side-offset="8"
             @select="handleUpdateOptionSelect"
-            @update:open="showUpdateOptions = $event"
           >
-            <ZButton
-              variant="icon"
-              type="button"
-              aria-label="更新选项"
-              :class="showUpdateOptions && '!bg-[var(--z-control-hover)] !text-[var(--z-fg)]'"
-            >
+            <ZButton variant="icon" type="button" aria-label="更新选项">
               <ZIcon name="more" :size="16" />
             </ZButton>
           </ZDropdown>
@@ -285,15 +278,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           <div class="text-[13.5px] font-semibold text-[var(--z-fg)]">Zing</div>
         </ZCard>
 
-        <ZCard
-          clickable
-          role="button"
-          tabindex="0"
-          class="flex flex-col items-center text-center outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-          @click="openQQGroup"
-          @keydown.enter.prevent="openQQGroup"
-          @keydown.space.prevent="openQQGroup"
-        >
+        <ZCard clickable class="flex flex-col items-center text-center" @click="openQQGroup">
           <div
             class="mb-2.5 flex size-[38px] items-center justify-center rounded-[9px] bg-[var(--z-success-soft)] text-[var(--z-success)]"
           >
@@ -312,15 +297,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           </div>
         </ZCard>
 
-        <ZCard
-          clickable
-          role="button"
-          tabindex="0"
-          class="flex flex-col items-center text-center outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-          @click="openGithub"
-          @keydown.enter.prevent="openGithub"
-          @keydown.space.prevent="openGithub"
-        >
+        <ZCard clickable class="flex flex-col items-center text-center" @click="openGithub">
           <div
             class="mb-2.5 flex size-[38px] items-center justify-center rounded-[9px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg)]"
           >
@@ -339,15 +316,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           </div>
         </ZCard>
 
-        <ZCard
-          clickable
-          role="button"
-          tabindex="0"
-          class="flex flex-col items-center text-center outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-          @click="openSponsor"
-          @keydown.enter.prevent="openSponsor"
-          @keydown.space.prevent="openSponsor"
-        >
+        <ZCard clickable class="flex flex-col items-center text-center" @click="openSponsor">
           <div
             class="mb-2.5 flex size-[38px] items-center justify-center rounded-[9px] bg-[var(--z-danger-soft)] text-[var(--z-danger)]"
           >

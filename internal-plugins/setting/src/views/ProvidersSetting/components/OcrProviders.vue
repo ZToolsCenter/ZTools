@@ -122,7 +122,7 @@ onMounted(load)
         <div class="flex shrink-0 items-center gap-2.5">
           <ZButton
             size="sm"
-            :variant="isDefault(p) ? 'primary' : 'default'"
+            :active="isDefault(p)"
             :disabled="!isEnabled(p)"
             @click="handleSetDefault(p)"
           >
@@ -143,7 +143,8 @@ onMounted(load)
       v-if="!loading && providers.length === 0"
       title="暂无 OCR 提供商"
       description="安装支持 OCR 的插件即可接入，安装后会在此列出"
-      class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+      framed
+      class="min-h-[280px] flex-1"
     />
   </div>
 </template>

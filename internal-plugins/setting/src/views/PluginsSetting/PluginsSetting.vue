@@ -995,11 +995,9 @@ async function handleInstallFromNpm(data: {
             :key="plugin.path"
             padding="none"
             clickable
-            tabindex="0"
-            class="plugin-item group flex items-center gap-3 px-3.5 py-2.5 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+            class="plugin-item group flex items-center gap-3 px-3.5 py-2.5"
             :class="isPluginDisabled(plugin.path) && 'opacity-75'"
             @click="openPluginDetail(plugin)"
-            @keydown.enter.self="openPluginDetail(plugin)"
           >
             <div class="relative size-10 shrink-0">
               <ZIconBox size="lg" flush>
@@ -1111,10 +1109,7 @@ async function handleInstallFromNpm(data: {
               <ZTooltip :content="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'" side="top">
                 <ZButton
                   variant="icon"
-                  :class="
-                    isPluginPinned(plugin.path) &&
-                    '!bg-[var(--z-selection-bg)] !text-[var(--z-accent)] hover:!bg-[var(--z-selection-bg)]'
-                  "
+                  :active="isPluginPinned(plugin.path)"
                   :aria-label="isPluginPinned(plugin.path) ? '取消置顶' : '置顶'"
                   @click.stop="togglePin(plugin)"
                 >
@@ -1135,7 +1130,8 @@ async function handleInstallFromNpm(data: {
             :icon="Puzzle"
             title="暂无插件"
             description="点击右上角“导入插件”或前往插件市场安装你的第一个插件"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            framed
+            class="min-h-[300px] flex-1"
           />
 
           <!-- 更新栏目为空 -->
@@ -1150,7 +1146,8 @@ async function handleInstallFromNpm(data: {
             :icon="Puzzle"
             :title="isCheckingMarketUpdates ? '正在检测更新...' : '全部插件均为最新版本'"
             :description="isCheckingMarketUpdates ? undefined : '有新版本的插件会出现在这里'"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            framed
+            class="min-h-[300px] flex-1"
           />
 
           <!-- 搜索无结果 -->
@@ -1159,7 +1156,8 @@ async function handleInstallFromNpm(data: {
             :icon="Search"
             title="未找到匹配的插件"
             description="尝试使用其他关键词搜索"
-            class="min-h-[300px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            framed
+            class="min-h-[300px] flex-1"
           />
         </div>
       </ZPageShell>

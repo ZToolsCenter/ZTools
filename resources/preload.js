@@ -109,7 +109,7 @@ let subInputChangeCallback = null
 let pluginOutCallback = null
 let pluginDetachCallback = null
 let mainPushCallback = null // { callback, selectCallback }
-let hotkeyRecordedCallback = null
+const hotkeyRecordedCallbacks = new Set()
 let themeChangeCallback = null
 let logEntriesCallback = null
 let foundInPageCallback = null
@@ -251,10 +251,12 @@ const lazyMainPushSelect = lazyListen('main-push-select', (event, { selectData, 
   }
 })
 
-// 快捷键录制事件（由 internal.onHotkeyRecorded 触发注册）
+// 快捷键录制事件（由 internal.onHotkeyRecorded 触发注册，全部取消订阅后自动解绑）
 const lazyHotkeyRecorded = lazyListen('hotkey-recorded', (_e, shortcut) => {
   console.log('收到快捷键录制事件:', shortcut)
-  if (hotkeyRecordedCallback) hotkeyRecordedCallback(shortcut)
+  for (const cb of [...hotkeyRecordedCallbacks]) {
+    cb(shortcut)
+  }
 })
 
 // 主题信息更新事件（由 onThemeChange 触发注册）
@@ -1337,11 +1339,25 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:update-shortcut', shortcut),
     getCurrentShortcut: async () =>
       await electron.ipcRenderer.invoke('internal:get-current-shortcut'),
+    /**
+     * 监听主进程广播的快捷键录制结果。
+     * @param {(shortcut: string) => void} callback 接收快捷键字符串的回调函数。
+     * @returns {() => void} 用于移除本次录制监听的清理函数。
+     */
     onHotkeyRecorded: (callback) => {
       if (callback && typeof callback === 'function') {
-        hotkeyRecordedCallback = callback
+        // 按实例登记回调并在存在订阅方时挂载底层 IPC 监听。
+        hotkeyRecordedCallbacks.add(callback)
         lazyHotkeyRecorded.attach()
+        return () => {
+          // 清理当前实例回调；全部实例卸载后同步释放 IPC 监听避免残留泄漏。
+          hotkeyRecordedCallbacks.delete(callback)
+          if (hotkeyRecordedCallbacks.size === 0) {
+            lazyHotkeyRecorded.detach()
+          }
+        }
       }
+      return () => {}
     },
 
     // ==================== 应用快捷键 API ====================

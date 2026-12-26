@@ -664,11 +664,7 @@ onUnmounted(() => {
         </div>
         <div class="flex items-center gap-2.5">
           <ZTooltip :content="autoScroll ? '正在自动吸底' : '回到底部并恢复自动滚动'">
-            <ZButton
-              :variant="autoScroll ? 'success' : 'default'"
-              size="xs"
-              @click="scrollToBottom"
-            >
+            <ZButton :active="autoScroll" size="xs" @click="scrollToBottom">
               <ZIcon name="arrow-down" :size="12" />
               <span>{{ autoScroll ? 'Scroll' : '回到底部' }}</span>
             </ZButton>

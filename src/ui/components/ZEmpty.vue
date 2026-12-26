@@ -10,13 +10,16 @@ const props = withDefaults(
     icon?: Component
     /** 紧凑模式，适合超级面板等小尺寸容器。 */
     compact?: boolean
+    /** 是否包裹标准 L1 卡片边框与表面底色。 */
+    framed?: boolean
     class?: HTMLAttributes['class']
     titleClass?: HTMLAttributes['class']
   }>(),
   {
     title: '暂无内容',
     icon: () => Inbox,
-    compact: false
+    compact: false,
+    framed: false
   }
 )
 </script>
@@ -27,6 +30,8 @@ const props = withDefaults(
       cn(
         'flex w-full flex-col items-center justify-center text-center select-none',
         compact ? 'px-4 py-6' : 'px-6 py-12',
+        framed &&
+          'rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]',
         props.class
       )
     "

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type HTMLAttributes } from 'vue'
+import { computed, type HTMLAttributes } from 'vue'
 import VueJsonPretty from 'vue-json-pretty'
 import 'vue-json-pretty/lib/styles.css'
 import { useClipboardCopy } from '../composables/useClipboardCopy'
@@ -66,48 +66,7 @@ const props = withDefaults(
   }
 )
 
-const { isDark: systemDark } = useColorScheme()
-const rootThemeClass = ref<'dark' | 'light' | null>(null)
-let themeClassObserver: MutationObserver | null = null
-
-/**
- * 读取 documentElement 上显式挂载的主题类，确保手动切换明暗时立即同步。
- *
- * @returns 无返回值。
- */
-function syncRootThemeClass(): void {
-  if (typeof document === 'undefined') return
-  const classList = document.documentElement.classList
-  if (classList.contains('dark')) {
-    rootThemeClass.value = 'dark'
-  } else if (classList.contains('light')) {
-    rootThemeClass.value = 'light'
-  } else {
-    rootThemeClass.value = null
-  }
-}
-
-onMounted(() => {
-  syncRootThemeClass()
-  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
-    themeClassObserver = new MutationObserver(syncRootThemeClass)
-    themeClassObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class']
-    })
-  }
-})
-
-onUnmounted(() => {
-  themeClassObserver?.disconnect()
-  themeClassObserver = null
-})
-
-const isDarkTheme = computed(() => {
-  if (rootThemeClass.value === 'dark') return true
-  if (rootThemeClass.value === 'light') return false
-  return systemDark.value
-})
+const { isDark: isDarkTheme } = useColorScheme()
 
 const {
   resolved,

@@ -30,47 +30,6 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
   }
 }
 
-@layer components {
-  /* 全局自适应图标样式 - 主题色渐变 */
-  /* 使用 mask + linear-gradient 实现真正的颜色渐变 */
-
-  .adaptive-icon {
-    /* 使用图标作为蒙版 */
-    -webkit-mask-image: var(--icon-url);
-    mask-image: var(--icon-url);
-    -webkit-mask-size: contain;
-    mask-size: contain;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: center;
-    mask-position: center;
-  }
-
-  /* 亮色模式：从主题色到极浅主题色的渐变 */
-  @media (prefers-color-scheme: light) {
-    .adaptive-icon {
-      background: linear-gradient(
-        135deg,
-        var(--z-accent) 0%,
-        color-mix(in srgb, var(--z-accent) 10%, white) 100%
-      );
-      opacity: 0.88;
-    }
-  }
-
-  /* 暗色模式：从主题色到极浅主题色的渐变 */
-  @media (prefers-color-scheme: dark) {
-    .adaptive-icon {
-      background: linear-gradient(
-        135deg,
-        var(--z-accent) 0%,
-        color-mix(in srgb, var(--z-accent) 15%, white) 100%
-      );
-      opacity: 0.92;
-    }
-  }
-}
-
 /* 设置页一级列表与二级详情面板切换时的共享水平滑动过渡。 */
 .list-slide-enter-active {
   transition:

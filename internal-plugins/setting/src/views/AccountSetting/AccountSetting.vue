@@ -10,7 +10,6 @@ import {
   ZSettingRow,
   ZTooltip
 } from '@ui'
-import { ChevronRight } from 'lucide-vue-next'
 import zCoinIcon from '@/assets/icons/zcoin.svg'
 import defaultAvatar from '@/assets/image/default.png'
 import { BaseDialog, useToast } from '@/components'
@@ -605,20 +604,14 @@ function formatBytes(value?: number): string {
 
     <!-- 我的插件入口 -->
     <ZSettingGroup title="插件历史">
-      <ZButton
-        variant="ghost"
-        type="button"
-        class="plugins-entry !h-auto min-h-[54px] w-full !justify-between gap-4 !rounded-none !border-0 !bg-transparent !px-4 !py-3 text-left font-normal !whitespace-normal text-[var(--z-fg)] hover:!bg-[var(--z-surface-hover)] active:enabled:!scale-100 active:enabled:!bg-[var(--z-active)] focus-visible:!shadow-[inset_0_0_0_2px_var(--z-accent)]"
+      <ZSettingRow
+        clickable
+        chevron
+        class="plugins-entry"
+        label="我的插件"
+        description="查看市场安装记录、跨设备批量重装或管理已同步历史"
         @click="showMyPlugins = true"
-      >
-        <div class="min-w-0 flex-1">
-          <div class="text-[13.5px] font-medium leading-snug text-[var(--z-fg)]">我的插件</div>
-          <p class="mt-0.5 mb-0 text-[12px] text-[var(--z-fg-secondary)]">
-            查看市场安装记录、跨设备批量重装或管理已同步历史
-          </p>
-        </div>
-        <ChevronRight class="size-4 shrink-0 text-[var(--z-fg-secondary)]" />
-      </ZButton>
+      />
     </ZSettingGroup>
 
     <!-- 云同步用量 -->

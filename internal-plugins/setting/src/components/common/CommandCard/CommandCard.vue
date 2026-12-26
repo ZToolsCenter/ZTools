@@ -70,7 +70,7 @@ if (!isSupported.value) {
           <!-- 特殊图标使用渐变背景 -->
           <div
             v-else-if="command.icon && !hasError && command.needsIconFilter"
-            class="adaptive-icon"
+            class="command-mask-icon"
             :style="{ '--icon-url': `url(${command.icon})` }"
           ></div>
           <!-- 普通图标 -->
@@ -124,7 +124,7 @@ if (!isSupported.value) {
 }
 
 .command-icon img,
-.command-icon .adaptive-icon {
+.command-icon .command-mask-icon {
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -196,5 +196,45 @@ if (!isSupported.value) {
 /* 懒加载占位符 - 轻量级骨架效果 */
 .icon-lazy-placeholder {
   opacity: 0.4;
+}
+</style>
+
+<style>
+/* 特殊蒙版渐变图标（非 scoped 避免 Vue 截断暗色祖先选择器） */
+.command-mask-icon {
+  -webkit-mask-image: var(--icon-url);
+  mask-image: var(--icon-url);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  background: linear-gradient(
+    135deg,
+    var(--z-accent) 0%,
+    color-mix(in srgb, var(--z-accent) 10%, white) 100%
+  );
+  opacity: 0.88;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not(.light)) .command-mask-icon {
+    background: linear-gradient(
+      135deg,
+      var(--z-accent) 0%,
+      color-mix(in srgb, var(--z-accent) 15%, white) 100%
+    );
+    opacity: 0.92;
+  }
+}
+
+.dark .command-mask-icon {
+  background: linear-gradient(
+    135deg,
+    var(--z-accent) 0%,
+    color-mix(in srgb, var(--z-accent) 15%, white) 100%
+  );
+  opacity: 0.92;
 }
 </style>

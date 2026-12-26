@@ -312,10 +312,8 @@ function formatDetailTime(value: number): string {
             :key="item.id"
             padding="none"
             clickable
-            class="group flex items-start gap-3 px-4 py-3.5 outline-none focus-visible:border-[var(--z-accent)] focus-visible:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
-            tabindex="0"
+            class="group flex items-start gap-3 px-4 py-3.5"
             @click="openNotification(item)"
-            @keydown.enter="openNotification(item)"
           >
             <div
               class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
@@ -355,10 +353,10 @@ function formatDetailTime(value: number): string {
               />
               <ZTooltip content="归档">
                 <ZButton
-                  variant="icon"
+                  variant="danger-icon"
                   type="button"
                   aria-label="归档"
-                  class="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-visible:opacity-100 hover:enabled:bg-[var(--z-danger-soft)] hover:enabled:text-[var(--z-danger)]"
+                  class="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-ring:opacity-100"
                   @click.stop="archive(item)"
                 >
                   <ZIcon name="trash" :size="15" />

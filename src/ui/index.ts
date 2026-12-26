@@ -79,7 +79,7 @@ export { default as ZButton, type ZButtonSize, type ZButtonVariant } from './com
 export { default as ZCard } from './components/ZCard.vue'
 export { default as ZCheckbox } from './components/ZCheckbox.vue'
 export { default as ZCollapsible } from './components/ZCollapsible.vue'
-export { default as ZColorPicker } from './components/ZColorPicker.vue'
+export { default as ZColorPicker, type ZColorPickerSize } from './components/ZColorPicker.vue'
 export { default as ZConfirmDialog, type ZConfirmTone } from './components/ZConfirmDialog.vue'
 export { default as ZDateTimePicker } from './components/ZDateTimePicker.vue'
 export { default as ZDialog } from './components/ZDialog.vue'
