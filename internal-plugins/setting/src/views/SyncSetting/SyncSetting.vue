@@ -775,7 +775,7 @@ onUnmounted(() => {
 
 <template>
   <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="list-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="currentLevel === 'main'"
         title="数据同步"
@@ -1047,13 +1047,13 @@ onUnmounted(() => {
     </Transition>
 
     <!-- 外层负责一级↔二级推拉，内层负责二级↔三级同帧推拉并保留冲突列表滚动位置 -->
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <div
         v-if="currentLevel !== 'main'"
         class="absolute inset-0 z-10"
         :inert="currentLevel !== 'conflictList'"
       >
-        <Transition name="list-slide">
+        <Transition name="z-nav-prev">
           <DetailPanel
             v-show="currentLevel === 'conflictList'"
             title="冲突文档"
@@ -1092,7 +1092,7 @@ onUnmounted(() => {
       </div>
     </Transition>
 
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <DetailPanel
         v-if="currentLevel === 'conflictDetail'"
         :title="selectedConflictDocId || '冲突详情'"

@@ -336,12 +336,13 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
     <footer class="pt-1 text-center text-[12px] text-[var(--z-fg-muted)]">
       Copyright &copy; 2025-{{ currentYear }} ZTools. All rights reserved.
     </footer>
+
+    <WeChatPaymentDialog
+      v-if="supportUid && supportUid === account.uid"
+      :key="supportUid"
+      :uid="supportUid"
+      kind="support"
+      @close="supportUid = ''"
+    />
   </ZPageShell>
-  <WeChatPaymentDialog
-    v-if="supportUid && supportUid === account.uid"
-    :key="supportUid"
-    :uid="supportUid"
-    kind="support"
-    @close="supportUid = ''"
-  />
 </template>

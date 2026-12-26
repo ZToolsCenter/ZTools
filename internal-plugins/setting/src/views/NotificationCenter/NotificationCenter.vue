@@ -260,7 +260,7 @@ function formatDetailTime(value: number): string {
 
 <template>
   <div class="relative h-full overflow-hidden bg-[var(--z-canvas)] text-[var(--z-fg)]">
-    <Transition name="list-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="!selectedAnnouncement"
         title="消息中心"
@@ -390,7 +390,7 @@ function formatDetailTime(value: number): string {
       </ZPageShell>
     </Transition>
 
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <DetailPanel
         v-if="selectedAnnouncement"
         :title="selectedAnnouncement.type === 'plugin_review_result' ? '插件审核消息' : '系统公告'"

@@ -315,7 +315,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <DetailPanel title="我的插件" :back-appear-delay="0" @back="$emit('back')">
+  <DetailPanel title="我的插件" @back="$emit('back')">
     <div
       class="history mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-4 text-[13px] text-[var(--z-fg)]"
     >

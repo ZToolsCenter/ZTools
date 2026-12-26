@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { vImgFade, ZButton, ZEmpty, ZIcon, ZPageShell, ZSettingGroup, ZSkeleton } from '@ui'
+import { vImgFade, ZButton, ZCard, ZEmpty, ZIcon, ZPageShell, ZSettingGroup, ZSkeleton } from '@ui'
 import { Search, Store } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
@@ -546,7 +546,7 @@ onMounted(() => {
 <template>
   <div class="plugin-market relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 可滚动内容区 -->
-    <Transition name="market-list">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="showScrollableContent"
         max-width="xl"
@@ -571,40 +571,54 @@ onMounted(() => {
         >
           <span class="sr-only">正在加载插件市场</span>
           <ZSkeleton v-if="!isSearchMode" rounded="lg" class="banner-stage" />
-          <ZSettingGroup
-            v-for="group in isSearchMode ? ['plugins'] : ['categories', 'plugins']"
-            :key="group"
-            :columns="2"
-            :class="['storefront-section', { 'skeleton-categories': group === 'categories' }]"
+          <section
+            v-if="!isSearchMode"
+            class="storefront-section skeleton-categories flex flex-col gap-2"
             aria-hidden="true"
           >
+            <div class="px-1">
+              <ZSkeleton rounded="sm" class="h-3.5 w-[5em]" />
+            </div>
+            <div class="grid auto-rows-fr grid-cols-2 gap-2.5">
+              <ZCard
+                v-for="n in 4"
+                :key="n"
+                padding="none"
+                :hoverable="false"
+                class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
+              >
+                <ZSkeleton rounded="md" class="skeleton-icon aspect-square w-9 shrink-0" />
+                <div class="grid min-w-0 flex-1 gap-[7px]">
+                  <ZSkeleton rounded="sm" class="h-3 w-[52%]" />
+                  <ZSkeleton rounded="sm" class="h-2.5 w-[82%]" />
+                </div>
+                <ZSkeleton rounded="full" class="h-[18px] w-6 shrink-0" />
+              </ZCard>
+            </div>
+          </section>
+          <ZSettingGroup class="storefront-section" aria-hidden="true">
             <template v-if="!isSearchMode" #header>
               <ZSkeleton rounded="sm" class="h-3.5 w-[5em]" />
             </template>
             <div
-              v-for="n in group === 'categories' ? 4 : 6"
+              v-for="n in 6"
               :key="n"
               class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
             >
               <ZSkeleton
-                :rounded="group === 'categories' ? 'md' : 'lg'"
-                class="skeleton-icon aspect-square shrink-0"
-                :class="group === 'categories' ? 'w-9' : 'w-11 rounded-[10px]'"
+                rounded="lg"
+                class="skeleton-icon aspect-square w-10 shrink-0 rounded-[9px]"
               />
               <div class="grid min-w-0 flex-1 gap-[7px]">
-                <ZSkeleton rounded="sm" class="h-3 w-[60%]" />
-                <ZSkeleton rounded="sm" class="h-2.5 w-[88%]" />
+                <ZSkeleton rounded="sm" class="h-3 w-[28%]" />
+                <ZSkeleton rounded="sm" class="h-2.5 w-[58%]" />
               </div>
-              <ZSkeleton
-                v-if="group === 'plugins'"
-                rounded="md"
-                class="h-[22px] w-8 shrink-0 rounded-[6px]"
-              />
+              <ZSkeleton rounded="full" class="size-7 shrink-0" />
             </div>
           </ZSettingGroup>
         </div>
 
-        <!-- 搜索模式：双列合并玻璃网格 -->
+        <!-- 搜索模式：单列分组列表 -->
         <template v-else-if="isSearchMode">
           <ZEmpty
             v-if="filteredPlugins.length === 0"
@@ -614,7 +628,7 @@ onMounted(() => {
             description="尝试使用其他关键词搜索"
             class="min-h-[300px] flex-1"
           />
-          <ZSettingGroup v-else :columns="2">
+          <ZSettingGroup v-else>
             <PluginCard
               v-for="plugin in filteredPlugins"
               :key="plugin.name"
@@ -675,30 +689,35 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- 分类导航区块 -->
-              <ZSettingGroup
+              <!-- 分类导航区块：独立呼吸感双列卡片网格 -->
+              <section
                 v-else-if="section.type === 'navigation'"
-                :title="section.title"
-                :columns="2"
-                class="storefront-section"
+                class="storefront-section flex flex-col gap-2"
               >
-                <CategoryCard
-                  v-for="cat in section.categories"
-                  :key="cat.key"
-                  :title="cat.title"
-                  :description="cat.description"
-                  :icon="cat.icon"
-                  :show-description="cat.showDescription"
-                  :plugin-count="cat.pluginCount"
-                  @click="openCategoryDetail(cat)"
-                />
-              </ZSettingGroup>
+                <h3
+                  v-if="section.title"
+                  class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                >
+                  {{ section.title }}
+                </h3>
+                <div class="grid auto-rows-fr grid-cols-2 gap-2.5">
+                  <CategoryCard
+                    v-for="cat in section.categories"
+                    :key="cat.key"
+                    :title="cat.title"
+                    :description="cat.description"
+                    :icon="cat.icon"
+                    :show-description="cat.showDescription"
+                    :plugin-count="cat.pluginCount"
+                    @click="openCategoryDetail(cat)"
+                  />
+                </div>
+              </section>
 
               <!-- Fixed / Random 区块 -->
               <ZSettingGroup
                 v-else-if="section.type === 'fixed' || section.type === 'random'"
                 :title="section.title"
-                :columns="2"
                 class="storefront-section"
               >
                 <template v-if="section.type === 'random'" #action>
@@ -731,7 +750,7 @@ onMounted(() => {
             description="稍后刷新再试"
             class="min-h-[300px] flex-1"
           />
-          <ZSettingGroup v-else :columns="2">
+          <ZSettingGroup v-else>
             <PluginCard
               v-for="plugin in plugins"
               :key="plugin.name"
@@ -750,13 +769,13 @@ onMounted(() => {
     </Transition>
 
     <!-- 外层负责首页与分类的切换，内层与插件详情同帧滑动并保留分类滚动位置。 -->
-    <Transition name="market-page">
+    <Transition name="z-nav-next">
       <div
         v-if="isCategoryDetailVisible && selectedCategory"
         class="category-panel-container absolute inset-0 z-10"
         :inert="isDetailVisible"
       >
-        <Transition name="market-list">
+        <Transition name="z-nav-prev">
           <CategoryDetail
             v-show="!isDetailVisible"
             :category="selectedCategory"
@@ -777,7 +796,7 @@ onMounted(() => {
 
     <!-- 插件详情覆盖面板组件 -->
     <Transition
-      name="market-page"
+      name="z-nav-next"
       @before-enter="detailEntered = false"
       @after-enter="detailEntered = true"
     >
@@ -801,7 +820,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* Banner 舞台与轮播切换（页面推拉过渡 market-list / market-page 统一由 global.css 提供） */
+/* Banner 舞台与轮播切换（页面推拉过渡 z-nav-prev / z-nav-next 统一由 global.css 提供） */
 .banner-stage {
   position: relative;
   aspect-ratio: 3.3 / 1;

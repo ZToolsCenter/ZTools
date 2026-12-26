@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ZBadge, ZSettingRow } from '@ui'
+import { ZBadge, ZCard } from '@ui'
+import { ChevronRight } from 'lucide-vue-next'
 
 defineProps<{
   title: string
@@ -14,31 +15,42 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <ZSettingRow
+  <ZCard
+    padding="none"
     clickable
-    chevron
-    :label="title"
-    label-class="category-title text-[13.5px] leading-[1.35] font-semibold truncate"
-    class="category-card h-full w-full text-start"
+    class="group category-card flex h-full w-full items-center justify-between px-4 py-3 text-start"
     @click="$emit('click')"
   >
-    <template v-if="icon" #leading>
+    <span class="flex min-w-0 flex-1 items-center gap-3">
       <img
+        v-if="icon"
         :src="icon"
         alt=""
         class="block size-9 shrink-0 rounded-[8px] object-contain"
         draggable="false"
       />
-    </template>
-    <template v-if="showDescription && description" #description>
-      <span
-        class="category-description block truncate text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]"
-      >
-        {{ description }}
+      <span class="flex min-w-0 flex-col gap-0.5">
+        <span
+          class="category-title truncate text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
+        >
+          {{ title }}
+        </span>
+        <span
+          v-if="showDescription && description"
+          class="category-description block truncate text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]"
+        >
+          {{ description }}
+        </span>
       </span>
-    </template>
-    <ZBadge v-if="pluginCount !== undefined" size="xs" tone="neutral">
-      {{ pluginCount }}
-    </ZBadge>
-  </ZSettingRow>
+    </span>
+    <span class="ml-3 flex shrink-0 items-center gap-1.5">
+      <ZBadge v-if="pluginCount !== undefined" size="xs" tone="neutral">
+        {{ pluginCount }}
+      </ZBadge>
+      <ChevronRight
+        class="size-4 shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+        aria-hidden="true"
+      />
+    </span>
+  </ZCard>
 </template>

@@ -17,7 +17,7 @@ import { useGeneralSettingsContext } from '../useGeneralSettings'
 
 const { error } = useToast()
 const {
-  loading,
+  settingsLoaded,
   autoPaste,
   mainWindowSleepEnabled,
   mainWindowSleepSeconds,
@@ -37,9 +37,9 @@ let pendingClipboardRetentionSaves = 0
 let clipboardRetentionSaveChain: Promise<void> = Promise.resolve()
 
 watch(
-  loading,
-  (isLoading) => {
-    if (!isLoading && pendingClipboardRetentionSaves === 0) {
+  settingsLoaded,
+  (isLoaded) => {
+    if (isLoaded && pendingClipboardRetentionSaves === 0) {
       confirmedClipboardRetentionDays = clipboardRetentionDays.value
     }
   },

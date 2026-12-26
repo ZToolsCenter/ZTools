@@ -463,7 +463,7 @@ onUnmounted(() => {
 <template>
   <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 主内容：插件列表 -->
-    <Transition name="list-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="currentLevel === 'main'"
         title="数据管理"
@@ -556,13 +556,13 @@ onUnmounted(() => {
     </Transition>
 
     <!-- 二级页面：文档列表（外层负责一级↔二级推拉，内层负责二级↔三级同帧推拉并保留文档列表滚动位置） -->
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <div
         v-if="currentLevel !== 'main'"
         class="absolute inset-0 z-10"
         :inert="currentLevel !== 'docList'"
       >
-        <Transition name="list-slide">
+        <Transition name="z-nav-prev">
           <DetailPanel
             v-show="currentLevel === 'docList'"
             :title="currentPluginDetailTitle"
@@ -626,7 +626,7 @@ onUnmounted(() => {
     </Transition>
 
     <!-- 三级页面：文档详情 -->
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <DetailPanel
         v-if="currentLevel === 'docDetail'"
         title="文档详情"

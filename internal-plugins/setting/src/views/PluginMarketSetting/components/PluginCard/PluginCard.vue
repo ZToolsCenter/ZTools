@@ -38,7 +38,7 @@ watch(
       chevron
       :label="plugin.title || plugin.name"
       label-class="plugin-name text-[13.5px] leading-[1.35] font-semibold truncate"
-      class="plugin-card h-full w-full"
+      class="plugin-card w-full"
       v-bind="$attrs"
       @click="$emit('click')"
     >
@@ -46,21 +46,21 @@ watch(
         <ZAdaptiveIcon
           v-if="plugin.logo && !iconError"
           :src="plugin.logo"
-          class="size-11 shrink-0 rounded-[10px] object-contain"
+          class="size-10 shrink-0 rounded-[9px] object-contain"
           alt="icon"
           loading="lazy"
           decoding="async"
           draggable="false"
           @error="iconError = true"
         />
-        <ZIconBox v-else size="lg" class="size-11 rounded-[10px]">
-          <ZIcon name="plugin" :size="20" />
+        <ZIconBox v-else size="lg">
+          <ZIcon name="plugin" :size="18" />
         </ZIconBox>
       </template>
       <template v-if="plugin.description" #description>
-        <div class="truncate text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]">
+        <p class="m-0 truncate text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
           {{ plugin.description }}
-        </div>
+        </p>
       </template>
       <PluginUpgradeButton
         v-if="plugin.installed && canUpgrade"

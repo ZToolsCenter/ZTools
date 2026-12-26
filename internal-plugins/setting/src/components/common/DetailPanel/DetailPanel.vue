@@ -9,11 +9,11 @@ withDefaults(
     title: string
     /** 可选的内联副标题说明，紧邻标题展示避免额外双层头部。 */
     subtitle?: string
-    /** 返回按钮入场动画延迟（毫秒）；无滑入过渡的直出页面可传 0 立即显示。 */
+    /** 返回按钮入场渐显延迟（毫秒）；默认 0 随详情面板整页同帧进入，显式传正数时启用延迟渐显。 */
     backAppearDelay?: number
   }>(),
   {
-    backAppearDelay: 130
+    backAppearDelay: 0
   }
 )
 
@@ -48,7 +48,12 @@ useEscapeHandler(handleEscape, { priority: 50 })
   <!-- 覆盖内容区的详情面板：保持透明 --z-canvas 透出宿主毛玻璃材质，配合 global.css 同帧推拉过渡避免底层文字重影 -->
   <div ref="panelRef" class="detail-panel">
     <div class="detail-topbar">
-      <ZBackButton size="sm" :appear-delay="backAppearDelay" @click="emit('back')" />
+      <ZBackButton
+        size="sm"
+        :animate="backAppearDelay > 0"
+        :appear-delay="backAppearDelay"
+        @click="emit('back')"
+      />
       <slot name="header-prefix" />
       <div class="topbar-heading">
         <div class="topbar-title">{{ title }}</div>

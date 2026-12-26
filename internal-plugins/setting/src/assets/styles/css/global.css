@@ -31,73 +31,53 @@ html:is(.os-mac, .os-linux, .os-windows)[data-material]:root {
 }
 
 /*
- * 设置页层级推拉过渡（统一单一曲线与时长）：
+ * 一级侧边栏路由切换微淡入（仅入场 100ms）：
+ * 不设置离场过渡，使旧页在切换瞬间立即卸载、避免与新页重叠，在透明毛玻璃画布下保持零重影。
+ */
+.z-route-fade-enter-active {
+  transition: opacity 100ms ease-out;
+}
+
+.z-route-fade-enter-from {
+  opacity: 0;
+}
+
+/*
+ * 设置页层级推拉过渡（唯一语义对 z-nav-prev / z-nav-next）：
  * 左右相邻面板按同一 200ms cubic-bezier(0.22, 1, 0.36, 1) 位移一个视口宽度，
  * 在透明毛玻璃画布（--z-canvas: transparent）下保持两页边缘同帧紧贴，消除错速交叠导致的双层文字重影。
  */
-.list-slide-enter-active,
-.list-slide-leave-active,
-.slide-enter-active,
-.slide-leave-active,
-.slide-reverse-enter-active,
-.slide-reverse-leave-active,
-.market-list-enter-active,
-.market-list-leave-active,
-.market-page-enter-active,
-.market-page-leave-active,
-.command-editor-slide-enter-active,
-.command-editor-slide-leave-active {
+.z-nav-prev-enter-active,
+.z-nav-prev-leave-active,
+.z-nav-next-enter-active,
+.z-nav-next-leave-active {
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-.list-slide-leave-active,
-.slide-leave-active,
-.slide-reverse-leave-active,
-.market-list-leave-active,
-.market-page-leave-active,
-.command-editor-slide-leave-active {
+.z-nav-prev-leave-active,
+.z-nav-next-leave-active {
   pointer-events: none;
 }
 
-/* 左侧主视图 / 上级列表：向左侧推入与推出 */
-.list-slide-enter-from,
-.list-slide-leave-to,
-.slide-reverse-enter-from,
-.slide-reverse-leave-to,
-.market-list-enter-from,
-.market-list-leave-to {
+/* 左侧上级面板（主视图 / 上级列表）：向左侧推入与推出 */
+.z-nav-prev-enter-from,
+.z-nav-prev-leave-to {
   transform: translateX(-100%);
 }
 
-/* 右侧详情面板 / 子编辑器：从右侧推入与推出 */
-.slide-enter-from,
-.slide-leave-to,
-.market-page-enter-from,
-.market-page-leave-to,
-.command-editor-slide-enter-from,
-.command-editor-slide-leave-to {
+/* 右侧下级面板（详情面板 / 子编辑器）：从右侧推入与推出 */
+.z-nav-next-enter-from,
+.z-nav-next-leave-to {
   transform: translateX(100%);
 }
 
-.scrollable-content.command-editor-slide-enter-from,
-.scrollable-content.command-editor-slide-leave-to {
-  transform: translateX(-100%);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .list-slide-enter-active,
-  .list-slide-leave-active,
-  .slide-enter-active,
-  .slide-leave-active,
-  .slide-reverse-enter-active,
-  .slide-reverse-leave-active,
-  .market-list-enter-active,
-  .market-list-leave-active,
-  .market-page-enter-active,
-  .market-page-leave-active,
-  .command-editor-slide-enter-active,
-  .command-editor-slide-leave-active {
+  .z-route-fade-enter-active,
+  .z-nav-prev-enter-active,
+  .z-nav-prev-leave-active,
+  .z-nav-next-enter-active,
+  .z-nav-next-leave-active {
     transition: none;
   }
 }

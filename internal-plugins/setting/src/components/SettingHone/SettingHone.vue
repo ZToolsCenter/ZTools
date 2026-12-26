@@ -86,7 +86,11 @@ onBeforeUnmount(() => {
       <LeftMenu />
     </div>
     <div class="setting-hone-content">
-      <router-view />
+      <router-view v-slot="{ Component, route: currentRoute }">
+        <Transition name="z-route-fade">
+          <component :is="Component" :key="currentRoute.name" />
+        </Transition>
+      </router-view>
     </div>
   </div>
 </template>

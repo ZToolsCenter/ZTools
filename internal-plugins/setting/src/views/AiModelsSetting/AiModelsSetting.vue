@@ -729,7 +729,7 @@ defineExpose({
     />
 
     <Teleport :to="overlayTarget || 'body'" :disabled="!overlayTarget">
-      <Transition name="slide">
+      <Transition name="z-nav-next">
         <AiProviderEditor
           v-if="showEditor"
           :editing-provider="editingProvider"

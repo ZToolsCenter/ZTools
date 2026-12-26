@@ -70,7 +70,7 @@ function handleAiEditorVisibleChange(visible: boolean): void {
 
 <template>
   <div class="relative h-full overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="list-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="!aiEditorVisible"
         title="提供商"

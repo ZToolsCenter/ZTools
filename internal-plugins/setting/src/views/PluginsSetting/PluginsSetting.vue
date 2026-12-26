@@ -910,7 +910,7 @@ async function handleInstallFromNpm(data: {
 <template>
   <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
     <!-- 可滚动内容区 -->
-    <Transition name="list-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="!isDetailVisible"
         title="已安装插件"
@@ -1205,7 +1205,7 @@ async function handleInstallFromNpm(data: {
     </Transition>
 
     <!-- 插件详情覆盖面板组件 -->
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <PluginDetail
         v-if="isDetailVisible && selectedPlugin && !showNpmPanel"
         :plugin="selectedPlugin"
@@ -1225,7 +1225,7 @@ async function handleInstallFromNpm(data: {
     </Transition>
 
     <!-- npm 安装面板 -->
-    <Transition name="slide">
+    <Transition name="z-nav-next">
       <NpmInstallPanel
         v-if="isDetailVisible && showNpmPanel"
         ref="npmInstallPanelRef"

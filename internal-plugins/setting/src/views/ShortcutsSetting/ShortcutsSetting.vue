@@ -1060,7 +1060,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 </script>
 <template>
   <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="command-editor-slide">
+    <Transition name="z-nav-prev">
       <ZPageShell
         v-show="!showDetailPanel"
         title="快捷键与别名"
@@ -1345,7 +1345,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       </ZPageShell>
     </Transition>
 
-    <Transition name="command-editor-slide">
+    <Transition name="z-nav-next">
       <!-- 快捷键编辑面板 -->
       <ShortcutEditor
         v-if="showShortcutEditor"
@@ -1358,7 +1358,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       />
     </Transition>
 
-    <Transition name="command-editor-slide">
+    <Transition name="z-nav-next">
       <!-- 超级面板添加内容面板 -->
       <SuperPanelPicker
         v-if="superPanelPickerOpen"
@@ -1370,7 +1370,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       />
     </Transition>
 
-    <Transition name="command-editor-slide" @after-enter="handleAliasDialogAfterEnter">
+    <Transition name="z-nav-next" @after-enter="handleAliasDialogAfterEnter">
       <!-- alias 编辑面板 -->
       <AliasMappingDialog
         v-if="showAliasEditor"

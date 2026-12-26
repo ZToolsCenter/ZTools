@@ -367,9 +367,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
      */
     async function reopenHistory(): Promise<void> {
       await settings(app!, 'document.querySelector(".detail-panel .back-btn").click()')
-      await expect
-        .poll(() => settings(app!, '!!document.querySelector(".plugins-entry")'))
-        .toBe(true)
+      await expect.poll(() => settings(app!, '!document.querySelector(".detail-panel")')).toBe(true)
       await settings(app!, 'document.querySelector(".plugins-entry").click()')
       await expect
         .poll(() => settings(app!, '!!document.querySelector(".history .toolbar")'))

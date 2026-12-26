@@ -211,7 +211,7 @@ onUnmounted(() => unsubscribe?.())
 
 <template>
   <div class="relative flex h-full flex-col overflow-hidden bg-[var(--z-canvas)]">
-    <Transition name="command-editor-slide">
+    <Transition name="z-nav-prev">
       <!-- 保持 .scrollable-content 直接承接过渡位移，满足编辑面板切换动画与 E2E 监听 -->
       <ZPageShell
         v-show="!showEditor"
@@ -326,7 +326,7 @@ onUnmounted(() => unsubscribe?.())
       </ZPageShell>
     </Transition>
 
-    <Transition name="command-editor-slide">
+    <Transition name="z-nav-next">
       <ScheduledTaskEditor
         v-if="showEditor"
         :task="editingTask"

@@ -113,12 +113,7 @@ function shuffleSection(): void {
         class="min-h-[280px] flex-1"
       />
 
-      <ZSettingGroup
-        v-for="section in resolvedSections"
-        :key="section.key"
-        :title="section.title"
-        :columns="2"
-      >
+      <ZSettingGroup v-for="section in resolvedSections" :key="section.key" :title="section.title">
         <template v-if="section.type === 'random'" #action>
           <RefreshButton @click="shuffleSection()" />
         </template>
