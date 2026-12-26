@@ -9,6 +9,9 @@ import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
+import { isWindows11 } from '../utils/windowUtils'
+import { WindowManager as NativeWindowManager } from '../core/native/index.js'
+import appIcon from '../../../resources/icons/icon-ztools.png?asset'
 import { isInAppUpdateSource } from '../../shared/updateSource'
 import { fetchLatestServerUpdate, resolvePlatformUpdateInfo } from './serverUpdateCatalog'
 
@@ -417,6 +420,7 @@ export class UpdaterAPI extends MainWindowClient {
     const height = 450
     const { workArea } = screen.getPrimaryDisplay()
     const windowConfig: Electron.BrowserWindowConstructorOptions = {
+      title: '发现新版本 - ZTools',
       width,
       height,
       x: Math.round(workArea.x + (workArea.width - width) / 2),
@@ -440,12 +444,20 @@ export class UpdaterAPI extends MainWindowClient {
     if (process.platform === 'darwin') {
       windowConfig.transparent = true
       windowConfig.vibrancy = 'fullscreen-ui'
-    } else if (process.platform === 'win32') {
-      Object.assign(windowConfig, getWindowsHostWindowOptions())
+    } else {
+      // 显式指定应用图标，避免开发态与 Linux 下任务栏/窗口切换器回退为 Electron 默认图标。
+      windowConfig.icon = appIcon
+      if (process.platform === 'win32') {
+        Object.assign(windowConfig, getWindowsHostWindowOptions())
+      }
     }
 
     this.updateWindow = new BrowserWindow(windowConfig)
     initializeWindowsHostWindowMaterial(this.updateWindow)
+    if (process.platform === 'win32' && isWindows11()) {
+      // 在首次显示前指定原生圆角，保持与主窗口、分离窗口一致的 Win11 窗口外观。
+      NativeWindowManager.setNativeWindowRoundedCorners(this.updateWindow.getNativeWindowHandle())
+    }
     this.registerExternalLinkInterceptor(this.updateWindow.webContents)
     if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
       void this.updateWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/updater.html`)

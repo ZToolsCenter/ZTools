@@ -5,65 +5,60 @@
       tabindex="0"
       @keydown="handleKeydown"
     >
-      <!-- 顶栏：可拖拽窗口区域，左侧为应用标识与版本胶囊，右侧为窗口控制按钮 -->
+      <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无外框品牌图标与版本胶囊，右侧为贴近顶角的窗口控制按钮 -->
       <header
-        class="header flex shrink-0 items-center gap-3.5 px-5 pt-4 pb-3.5 [-webkit-app-region:drag]"
+        class="header flex h-[44px] shrink-0 items-center justify-between gap-2 pl-4 pr-2 [-webkit-app-region:drag]"
       >
-        <div
-          class="flex size-11 shrink-0 items-center justify-center rounded-[11px] border border-solid border-divider bg-surface p-1 shadow-[0_2px_8px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.08)]"
-        >
-          <img :src="logo" alt="ZTools" class="size-full object-contain" draggable="false" />
+        <div class="flex min-w-0 items-center gap-2">
+          <img
+            :src="logo"
+            alt="ZTools"
+            class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
+            draggable="false"
+          />
+          <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
+            发现新版本
+          </h1>
+          <ZBadge
+            v-if="displayVersion"
+            tone="accent"
+            class="shrink-0 rounded-full px-2 py-[2px] text-[11px] leading-[1.35] font-semibold tracking-[-0.01em] tabular-nums"
+          >
+            {{ displayVersion }}
+          </ZBadge>
         </div>
 
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <h1 class="truncate text-[16px] leading-snug font-semibold tracking-[-0.015em] text-fg">
-              发现新版本
-            </h1>
-            <ZBadge
-              v-if="displayVersion"
-              tone="accent"
-              class="shrink-0 rounded-full px-2 py-[2px] text-[11.5px] leading-tight font-semibold tracking-[-0.01em] tabular-nums"
-            >
-              {{ displayVersion }}
-            </ZBadge>
-          </div>
-          <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">
-            {{ headerSubtitle }}
-          </p>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-1 self-start [-webkit-app-region:no-drag]">
+        <div class="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
           <ZTooltip content="最小化" side="bottom">
             <ZButton
               variant="icon"
               size="icon-sm"
-              class="[-webkit-app-region:no-drag]"
+              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!text-fg"
               aria-label="最小化更新窗口"
               @click="minimizeWindow"
             >
-              <Minus :size="14" :stroke-width="1.9" aria-hidden="true" />
+              <Minus :size="14" :stroke-width="1.8" aria-hidden="true" />
             </ZButton>
           </ZTooltip>
           <ZTooltip content="关闭" side="bottom" :wrap-trigger="isBusy">
             <ZButton
               variant="icon"
               size="icon-sm"
-              class="[-webkit-app-region:no-drag]"
+              class="!rounded-[6px] !text-fg-secondary [-webkit-app-region:no-drag] hover:enabled:!bg-[#e81123] hover:enabled:!text-white active:enabled:!bg-[#c50f1f] active:enabled:!text-white"
               aria-label="关闭更新窗口"
               :disabled="isBusy"
               @click="closeWindow"
             >
-              <ZIcon name="close" :size="14" :stroke-width="1.9" />
+              <ZIcon name="close" :size="14" :stroke-width="1.8" />
             </ZButton>
           </ZTooltip>
         </div>
       </header>
 
       <!-- 正文：半透明毛玻璃内嵌卡片承载可滚动更新日志 -->
-      <main class="flex min-h-0 flex-1 flex-col px-5 pb-3.5">
+      <main class="flex min-h-0 flex-1 flex-col px-4 pt-0.5 pb-3">
         <div
-          class="content relative flex-1 overflow-y-auto rounded-[10px] border border-solid border-divider bg-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+          class="content relative flex-1 overflow-y-auto rounded-[10px] border border-solid border-card-border bg-surface shadow-card"
         >
           <!-- eslint-disable vue/no-v-html -->
           <div
@@ -75,7 +70,7 @@
       </main>
 
       <!-- 状态与进度条：仅在下载、就绪、安装或失败时展示 -->
-      <section v-if="status !== 'available'" class="shrink-0 px-5 pb-3">
+      <section v-if="status !== 'available'" class="shrink-0 px-4 pb-3">
         <ZAlert
           v-if="status === 'error'"
           tone="danger"
@@ -86,7 +81,7 @@
 
         <div
           v-else
-          class="update-status flex flex-col gap-2 rounded-[8px] border border-solid border-divider bg-surface px-3.5 py-2.5 text-[12px]"
+          class="update-status flex flex-col gap-2 rounded-[8px] border border-solid border-card-border bg-surface px-3.5 py-2.5 text-[12px] shadow-card"
           :class="status"
         >
           <div class="flex items-center justify-between gap-3">
@@ -124,18 +119,18 @@
 
       <!-- 底栏：左辅下载渠道与说明，右主取消与主操作按钮 -->
       <footer
-        class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-5 py-3.5"
+        class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-4 py-3"
       >
         <div class="source-area flex min-w-0 flex-1 items-center">
           <div v-if="showSourceSelector" class="source-selector flex min-w-0 items-center gap-1.5">
-            <span class="mr-0.5 shrink-0 text-[12px] font-medium text-fg-secondary">下载渠道</span>
+            <span class="shrink-0 text-[12px] font-medium text-fg-secondary">下载渠道</span>
             <div class="shrink-0" @keydown.stop>
               <ZSelect
                 :model-value="selectedSourceID ?? undefined"
                 :options="sourceOptions"
                 size="md"
                 :disabled="sourceSelectionDisabled"
-                class="w-[124px] px-2.5 text-[12px]"
+                class="w-[122px] px-2.5 text-[12px]"
                 @update:model-value="handleSourceChange"
               />
             </div>
@@ -157,11 +152,11 @@
           </div>
         </div>
 
-        <div class="footer-actions flex shrink-0 items-center justify-end gap-2.5">
+        <div class="footer-actions flex shrink-0 items-center justify-end gap-2">
           <ZButton
             variant="default"
             size="md"
-            class="min-w-[82px]"
+            class="min-w-[80px]"
             :disabled="status === 'installing' || isCancelling"
             @click="handleSecondaryAction"
           >
@@ -170,7 +165,7 @@
           <ZButton
             variant="solid"
             size="md"
-            class="min-w-[108px]"
+            class="min-w-[104px]"
             :loading="isBusy"
             :disabled="isBusy || !selectedSource"
             @click="startUpdate"
@@ -199,7 +194,7 @@ import ZSelect, { type ZSelectOption, type ZSelectValue } from '@ui/components/Z
 import ZSpinner from '@ui/components/ZSpinner.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '../../assets/logo.png'
+import logo from '../../assets/image/default.png'
 import { getDefaultUpdateSourceID, isInAppUpdateSource } from '@shared/updateSource'
 
 interface UpdateInfo {
@@ -288,14 +283,6 @@ const displayVersion = computed(() => {
   const raw = version.value.trim()
   if (!raw) return ''
   return /^v/i.test(raw) ? raw : `v${raw}`
-})
-
-const headerSubtitle = computed(() => {
-  if (status.value === 'downloading') return '正在后台下载安装包，可随时最小化'
-  if (status.value === 'downloaded') return '安装包已就绪，点击立即安装并重启'
-  if (status.value === 'installing') return '正在应用更新，请稍候...'
-  if (status.value === 'error') return '更新遇到问题，可重试或切换下载渠道'
-  return '更新向导'
 })
 
 const isBusy = computed(() => status.value === 'downloading' || status.value === 'installing')
@@ -590,6 +577,23 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
+.content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.content::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: var(--z-border);
+}
+
+.content::-webkit-scrollbar-thumb:hover {
+  background-color: var(--z-border-strong);
+}
+
 :global(.os-windows) .update-window,
 :global(.os-linux) .update-window {
   border-radius: 8px;
@@ -600,8 +604,13 @@ onBeforeUnmount(() => {
   background-color: var(--z-canvas);
 }
 
+:global(:root.dark) .update-window {
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
 @media (prefers-color-scheme: dark) {
-  .update-window {
+  :global(:root:not(.light)) .update-window {
     border-color: rgba(255, 255, 255, 0.11);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
