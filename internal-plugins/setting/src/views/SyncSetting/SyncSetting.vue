@@ -808,7 +808,7 @@ onUnmounted(() => {
       </template>
 
       <ZCard padding="lg" :hoverable="false" data-testid="sync-service-settings">
-        <div v-if="!isPrivateMode" class="space-y-3">
+        <div v-if="!isPrivateMode" class="flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
             <span class="font-medium text-[var(--z-fg)]">使用 ZTools 官方同步服务</span>
             <span class="text-[12px] text-[var(--z-fg-secondary)]">
@@ -1109,9 +1109,9 @@ onUnmounted(() => {
             title="暂无冲突详情"
             class="min-h-[280px] flex-1 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
           />
-          <div v-else class="space-y-4">
+          <div v-else class="flex flex-col gap-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="space-y-1">
+              <div class="flex flex-col gap-1">
                 <div class="text-[14px] font-semibold text-[var(--z-fg)]">版本对比</div>
                 <div
                   class="flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
@@ -1141,7 +1141,7 @@ onUnmounted(() => {
                 :hoverable="false"
               >
                 <div class="mb-2.5 flex items-start justify-between gap-3">
-                  <div class="space-y-1">
+                  <div class="flex flex-col gap-1">
                     <div class="font-mono text-[13px] font-semibold text-[var(--z-fg)]">
                       Conflict: {{ item._rev || '未知' }}
                     </div>

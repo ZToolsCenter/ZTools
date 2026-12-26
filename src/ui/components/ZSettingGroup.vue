@@ -10,7 +10,7 @@ const props = defineProps<{
 </script>
 
 <template>
-  <section :class="cn('space-y-2', props.class)">
+  <section :class="cn('flex flex-col gap-2', props.class)">
     <div
       v-if="title || $slots.header || $slots.action"
       class="flex items-end justify-between gap-3 px-1"

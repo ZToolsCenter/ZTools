@@ -194,8 +194,10 @@ onMounted(() => {
     </ZSettingGroup>
 
     <!-- 插件翻译提供商列表 -->
-    <section v-if="pluginProviders.length > 0" class="space-y-2">
-      <h3 class="m-0 px-1 text-[12px] font-semibold tracking-[0.01em] text-[var(--z-fg-secondary)]">
+    <section v-if="pluginProviders.length > 0" class="flex flex-col gap-2">
+      <h3
+        class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+      >
         插件翻译提供商
       </h3>
       <div class="flex flex-col gap-2.5">

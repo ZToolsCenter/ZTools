@@ -29,7 +29,7 @@
       <section
         class="rounded-[10px] border border-solid border-divider bg-surface px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
       >
-        <div class="space-y-1.5 text-[13.5px] leading-[1.62] text-fg">
+        <div class="flex flex-col gap-1.5 text-[13.5px] leading-[1.62] text-fg">
           <p>ZTools 需要辅助功能权限来响应快捷键并完成键盘与窗口操作。</p>
           <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
         </div>

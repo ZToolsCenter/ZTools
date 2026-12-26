@@ -239,12 +239,12 @@ onMounted(() => {
           </ZSettingRow>
         </ZSettingGroup>
 
-        <section v-if="enabled" class="flex flex-1 flex-col space-y-2">
+        <section v-if="enabled" class="flex flex-1 flex-col gap-2">
           <div class="flex items-end justify-between gap-3 px-1">
             <div>
               <div class="flex items-center gap-2">
                 <h3
-                  class="m-0 text-[12px] font-semibold tracking-[0.01em] text-[var(--z-fg-secondary)]"
+                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
                   支持 MCP 的插件
                 </h3>

@@ -69,7 +69,7 @@ export { default as ZAccordion, type ZAccordionItem } from './components/ZAccord
 export { default as ZAdaptiveIcon } from './components/ZAdaptiveIcon.vue'
 export { default as ZAlert, type ZAlertTone } from './components/ZAlert.vue'
 export { default as ZBackButton, type ZBackButtonSize } from './components/ZBackButton.vue'
-export { default as ZBadge, type ZBadgeTone } from './components/ZBadge.vue'
+export { default as ZBadge, type ZBadgeSize, type ZBadgeTone } from './components/ZBadge.vue'
 export { default as ZButton, type ZButtonSize, type ZButtonVariant } from './components/ZButton.vue'
 export { default as ZCard } from './components/ZCard.vue'
 export { default as ZCheckbox } from './components/ZCheckbox.vue'

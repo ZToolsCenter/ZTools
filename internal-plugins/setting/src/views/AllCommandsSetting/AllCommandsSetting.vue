@@ -817,10 +817,10 @@ onMounted(async () => {
             指令来源
           </h3>
         </div>
-        <div class="flex-1 space-y-0.5 overflow-y-auto p-2">
+        <div class="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
           <!-- 内置分组标题 -->
           <div
-            class="px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
+            class="shrink-0 px-2.5 pt-1 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
           >
             内置
           </div>
@@ -850,7 +850,10 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ source.name }}</span>
-            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
+            >
               {{ source.count }}
             </ZBadge>
           </ZButton>
@@ -887,7 +890,10 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title }}</span>
-            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
+            >
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>
@@ -895,7 +901,7 @@ onMounted(async () => {
           <!-- 第三方插件分组标题 -->
           <div
             v-if="thirdPartyPlugins.length > 0"
-            class="px-2.5 pt-3 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
+            class="shrink-0 px-2.5 pt-3 pb-1 text-[11px] font-semibold tracking-[0.04em] text-[var(--z-fg-muted)] uppercase"
           >
             插件
           </div>
@@ -932,7 +938,10 @@ onMounted(async () => {
               "
             />
             <span class="min-w-0 flex-1 truncate">{{ plugin.title || plugin.name }}</span>
-            <ZBadge tone="neutral" class="rounded-full px-1.5 py-px text-[10.5px] tabular-nums">
+            <ZBadge
+              tone="neutral"
+              class="rounded-full px-1.5 py-px text-[10.5px]/tight tabular-nums"
+            >
               {{ getPluginCommandCount(plugin) }}
             </ZBadge>
           </ZButton>

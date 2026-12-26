@@ -311,7 +311,7 @@ onMounted(() => {
         <div class="flex items-center gap-2.5">
           <ZBadge
             :tone="item.method === 'GET' ? 'success' : 'accent'"
-            class="shrink-0 font-mono text-[10.5px] font-bold tracking-[0.04em]"
+            class="shrink-0 font-mono text-[10.5px]/tight font-bold tracking-[0.04em]"
           >
             {{ item.method }}
           </ZBadge>

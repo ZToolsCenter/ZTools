@@ -382,7 +382,7 @@ function handleSave(): void {
     />
 
     <template #target>
-      <ZCard v-if="task?.plugin" padding="md" :hoverable="false" class="space-y-1.5">
+      <ZCard v-if="task?.plugin" padding="md" :hoverable="false" class="flex flex-col gap-1.5">
         <div class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">插件 / 任务标识</div>
         <div class="break-all text-[13px] font-medium text-[var(--z-fg)]">
           {{ task.plugin.pluginTitle }} /

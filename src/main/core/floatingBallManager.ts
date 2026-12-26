@@ -6,8 +6,12 @@ import pluginManager from '../managers/pluginManager'
 import windowManager from '../managers/windowManager'
 import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 
-// 悬浮球尺寸
-const BALL_SIZE = 56
+// 透明窗口画布尺寸：居中容纳 46px 可见球体，四周各留 17px 安全边距防止阴影被窗口矩形裁切
+const BALL_WINDOW_SIZE = 80
+// 历史版本悬浮球窗口尺寸，用于无 windowSize 字段的旧位置记录保持球心不变
+const LEGACY_BALL_WINDOW_SIZE = 56
+// 初始停靠在主屏右侧时，透明窗口右边距（叠加 17px 内边距后可见球体距屏边约 35px）
+const BALL_DEFAULT_RIGHT_GAP = 18
 
 /**
  * 悬浮球管理器
@@ -35,7 +39,8 @@ class FloatingBallManager {
   }
 
   /**
-   * 从数据库加载悬浮球配置
+   * 从数据库加载悬浮球配置并在启用时恢复窗口与保存位置。
+   * @returns 配置读取与窗口初始化完成后结束的 Promise。
    */
   private async loadConfig(): Promise<void> {
     try {
@@ -44,14 +49,9 @@ class FloatingBallManager {
       this.letter = data?.floatingBallLetter || 'Z'
       this.doubleClickCommand = data?.floatingBallDoubleClickCommand || ''
 
+      // 启用状态下直接传入历史位置，由窗口创建流程统一做工作区边界约束
       if (this.enabled) {
-        this.createBallWindow()
-
-        // 恢复保存的位置
-        const savedPos = data?.floatingBallPosition
-        if (savedPos && this.ballWindow) {
-          this.ballWindow.setPosition(savedPos.x, savedPos.y, false)
-        }
+        this.createBallWindow(data?.floatingBallPosition)
       }
 
       console.log('[FloatingBall] 悬浮球配置已加载, enabled:', this.enabled)
@@ -94,8 +94,8 @@ class FloatingBallManager {
         {
           x: Math.round(cursor.x - this.dragOffsetX),
           y: Math.round(cursor.y - this.dragOffsetY),
-          width: BALL_SIZE,
-          height: BALL_SIZE
+          width: BALL_WINDOW_SIZE,
+          height: BALL_WINDOW_SIZE
         },
         false
       )
@@ -184,16 +184,60 @@ class FloatingBallManager {
   }
 
   /**
-   * 创建悬浮球窗口并绑定外观更新。
-   * @returns 无返回值。
+   * 将悬浮球窗口坐标约束在最近显示器的可用工作区内，避免分辨率变更或画布扩大后越界。
+   * @param x 期望的窗口左上角 X 坐标。
+   * @param y 期望的窗口左上角 Y 坐标。
+   * @returns 落在目标工作区内的整数窗口坐标。
    */
-  private createBallWindow(): void {
-    if (this.ballWindow && !this.ballWindow.isDestroyed()) {
-      this.ballWindow.show()
-      return
+  private clampBallPosition(x: number, y: number): { x: number; y: number } {
+    // 以窗口中心点定位所属显示器，兼容多屏负坐标与不同缩放比例
+    const display = screen.getDisplayNearestPoint({
+      x: Math.round(x + BALL_WINDOW_SIZE / 2),
+      y: Math.round(y + BALL_WINDOW_SIZE / 2)
+    })
+    const { x: areaX, y: areaY, width: areaWidth, height: areaHeight } = display.workArea
+    const maxX = areaX + Math.max(0, areaWidth - BALL_WINDOW_SIZE)
+    const maxY = areaY + Math.max(0, areaHeight - BALL_WINDOW_SIZE)
+
+    return {
+      x: Math.max(areaX, Math.min(Math.round(x), maxX)),
+      y: Math.max(areaY, Math.min(Math.round(y), maxY))
+    }
+  }
+
+  /**
+   * 计算悬浮球窗口的初始位置，优先恢复并约束已保存坐标；对缺少画布尺寸标记的旧记录按球心对齐换算。
+   * @param savedPosition 已保存的历史坐标，缺省时从通用设置读取。
+   * @returns 可直接用于窗口创建的整数坐标。
+   */
+  private resolveInitialPosition(savedPosition?: {
+    x?: unknown
+    y?: unknown
+    windowSize?: unknown
+  }): {
+    x: number
+    y: number
+  } {
+    const candidate = savedPosition ?? databaseAPI.dbGet('settings-general')?.floatingBallPosition
+    if (
+      candidate &&
+      typeof candidate.x === 'number' &&
+      typeof candidate.y === 'number' &&
+      Number.isFinite(candidate.x) &&
+      Number.isFinite(candidate.y)
+    ) {
+      // 仅对未记录 windowSize 或画布尺寸不同的历史坐标换算左上角，保持球心位置不变且可幂等重复读取。
+      const savedWindowSize =
+        typeof candidate.windowSize === 'number' &&
+        Number.isFinite(candidate.windowSize) &&
+        candidate.windowSize > 0
+          ? candidate.windowSize
+          : LEGACY_BALL_WINDOW_SIZE
+      const centerOffset = Math.round((BALL_WINDOW_SIZE - savedWindowSize) / 2)
+      return this.clampBallPosition(candidate.x - centerOffset, candidate.y - centerOffset)
     }
 
-    // 获取主显示器工作区（放在屏幕右边中间）
+    // 未保存有效位置时，默认停靠在主显示器工作区右侧居中
     const primaryDisplay = screen.getPrimaryDisplay()
     const {
       width: screenWidth,
@@ -202,16 +246,35 @@ class FloatingBallManager {
       y: workAreaY
     } = primaryDisplay.workArea
 
-    const x = workAreaX + screenWidth - BALL_SIZE - 30
-    const y = workAreaY + Math.floor(screenHeight / 2) - Math.floor(BALL_SIZE / 2)
+    return this.clampBallPosition(
+      workAreaX + screenWidth - BALL_WINDOW_SIZE - BALL_DEFAULT_RIGHT_GAP,
+      workAreaY + Math.floor((screenHeight - BALL_WINDOW_SIZE) / 2)
+    )
+  }
 
+  /**
+   * 创建悬浮球窗口并绑定外观更新。
+   * @param savedPosition 可选的历史位置，传入时跳过重复读库。
+   * @returns 无返回值。
+   */
+  private createBallWindow(savedPosition?: { x?: unknown; y?: unknown }): void {
+    if (this.ballWindow && !this.ballWindow.isDestroyed()) {
+      this.ballWindow.show()
+      return
+    }
+
+    // 解析并约束初始坐标，保证首次展示与历史位置均完全位于可见工作区
+    const { x, y } = this.resolveInitialPosition(savedPosition)
+
+    // 显式指定全透明背景与平台原生无框参数，避免 Windows DWM 非客户区方框黑影及 Linux X11 panel 失焦
     this.ballWindow = new BrowserWindow({
-      width: BALL_SIZE,
-      height: BALL_SIZE,
+      width: BALL_WINDOW_SIZE,
+      height: BALL_WINDOW_SIZE,
       x,
       y,
       frame: false,
       transparent: true,
+      backgroundColor: '#00000000',
       alwaysOnTop: true,
       resizable: false,
       minimizable: false,
@@ -220,8 +283,11 @@ class FloatingBallManager {
       skipTaskbar: true,
       focusable: false,
       hasShadow: false,
-      ...(process.platform === 'win32' ? { roundedCorners: false } : {}),
-      type: 'panel',
+      ...(process.platform === 'win32'
+        ? { thickFrame: false, roundedCorners: false }
+        : process.platform === 'darwin'
+          ? { type: 'panel' }
+          : {}),
       webPreferences: {
         contextIsolation: false,
         nodeIntegration: true
@@ -327,18 +393,24 @@ class FloatingBallManager {
   }
 
   /**
-   * 保存悬浮球位置到数据库
+   * 拖拽结束时将窗口位置约束到目标显示器工作区内并持久化到数据库，保证松手落点与重启恢复位置一致。
+   * @returns 无返回值。
    */
   private savePosition(): void {
     if (!this.ballWindow || this.ballWindow.isDestroyed()) return
 
-    const [x, y] = this.ballWindow.getPosition()
+    const [rawX, rawY] = this.ballWindow.getPosition()
+    // 拖拽期间允许自由跨屏，松手时统一按目标显示器工作区约束并同步回窗口。
+    const { x, y } = this.clampBallPosition(rawX, rawY)
+    if (x !== rawX || y !== rawY) {
+      this.ballWindow.setBounds({ x, y, width: BALL_WINDOW_SIZE, height: BALL_WINDOW_SIZE }, false)
+    }
 
     try {
       const data = databaseAPI.dbGet('settings-general') || {}
-      data.floatingBallPosition = { x, y }
+      data.floatingBallPosition = { x, y, windowSize: BALL_WINDOW_SIZE }
       databaseAPI.dbPut('settings-general', data)
-      console.log('[FloatingBall] 悬浮球位置已保存:', { x, y })
+      console.log('[FloatingBall] 悬浮球位置已保存:', { x, y, windowSize: BALL_WINDOW_SIZE })
     } catch (error) {
       console.error('[FloatingBall] 保存悬浮球位置失败:', error)
     }

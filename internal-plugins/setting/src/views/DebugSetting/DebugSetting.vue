@@ -617,7 +617,7 @@ onUnmounted(() => {
               </span>
               <ZBadge
                 :tone="levelBadgeTone(filteredLogs[virtualRow.index].level)"
-                class="min-w-[46px] shrink-0 justify-center py-0 font-mono text-[10px] font-semibold tracking-[0.03em]"
+                class="min-w-[46px] shrink-0 py-0 font-mono text-[10px]/tight font-semibold tracking-[0.03em]"
               >
                 {{ levelLabel(filteredLogs[virtualRow.index].level) }}
               </ZBadge>

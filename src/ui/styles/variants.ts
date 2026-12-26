@@ -204,10 +204,10 @@ export const zAlertTitleVariants = cva('font-semibold leading-snug', {
 export type ZAlertTone = NonNullable<VariantProps<typeof zAlertVariants>['tone']>
 
 /**
- * ZBadge 语义标签变体定义。
+ * ZBadge 语义标签变体定义（色调 × 尺寸规格，统一保留紧致行高防止任意字号覆盖丢失）。
  */
 export const zBadgeVariants = cva(
-  'inline-flex items-center gap-1 rounded-[5px] border border-solid px-1.5 py-0.5 text-[11px] font-medium leading-tight select-none whitespace-nowrap',
+  'inline-flex items-center justify-center gap-1 rounded-[5px] border border-solid font-medium select-none whitespace-nowrap',
   {
     variants: {
       tone: {
@@ -221,15 +221,21 @@ export const zBadgeVariants = cva(
           'bg-[var(--z-warning-soft)] text-[var(--z-warning)] border-[var(--z-warning-border)]',
         danger: 'bg-[var(--z-danger-soft)] text-[var(--z-danger)] border-[var(--z-danger-border)]',
         purple: 'bg-[var(--z-purple-soft)] text-[var(--z-purple)] border-[var(--z-purple-border)]'
+      },
+      size: {
+        sm: 'px-1.5 py-0.5 text-[11px]/tight',
+        md: 'px-2.5 py-1 text-[12px]/tight'
       }
     },
     defaultVariants: {
-      tone: 'neutral'
+      tone: 'neutral',
+      size: 'sm'
     }
   }
 )
 
 export type ZBadgeTone = NonNullable<VariantProps<typeof zBadgeVariants>['tone']>
+export type ZBadgeSize = NonNullable<VariantProps<typeof zBadgeVariants>['size']>
 
 /**
  * ZIconBox 图标容器变体定义（尺寸 × 色调 × 贴边裁切）。

@@ -236,7 +236,10 @@ onUnmounted(() => unsubscribe?.())
                 <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
                   {{ taskTitle(task) }}
                 </div>
-                <ZBadge :tone="task.plugin ? 'purple' : 'neutral'" class="break-all">
+                <ZBadge
+                  :tone="task.plugin ? 'purple' : 'neutral'"
+                  class="whitespace-normal break-all"
+                >
                   {{ task.plugin ? `插件：${task.plugin.pluginTitle}` : '手动添加' }}
                 </ZBadge>
               </div>

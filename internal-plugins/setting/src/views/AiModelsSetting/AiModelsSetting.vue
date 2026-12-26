@@ -428,7 +428,7 @@ defineExpose({
                   </span>
                 </td>
                 <td>
-                  <ZBadge tone="neutral" class="text-[11px] tabular-nums">
+                  <ZBadge tone="neutral" class="tabular-nums">
                     {{ formatContextWindow(model.capabilities.contextWindow) }}
                   </ZBadge>
                 </td>
@@ -530,7 +530,7 @@ defineExpose({
                     </span>
                   </td>
                   <td>
-                    <ZBadge tone="neutral" class="text-[11px] tabular-nums">
+                    <ZBadge tone="neutral" class="tabular-nums">
                       {{ formatContextWindow(model.capabilities.contextWindow) }}
                     </ZBadge>
                   </td>

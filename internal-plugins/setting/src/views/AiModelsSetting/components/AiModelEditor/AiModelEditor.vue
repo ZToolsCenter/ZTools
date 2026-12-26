@@ -677,11 +677,11 @@ function handleSave(): void {
           </ZSettingGroup>
 
           <!-- 模型选择与能力配置 -->
-          <section class="space-y-2.5">
+          <section class="flex flex-col gap-2.5">
             <div class="flex items-center justify-between gap-3 px-1">
               <div class="flex items-baseline gap-2">
                 <h3
-                  class="m-0 text-[12px] font-semibold tracking-[0.01em] text-[var(--z-fg-secondary)]"
+                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
                   模型
                 </h3>
@@ -1050,7 +1050,7 @@ function handleSave(): void {
       max-width="620px"
       @close="closeModelDialog"
     >
-      <div class="min-w-0 space-y-3">
+      <div class="flex min-w-0 flex-col gap-3">
         <ZInput
           v-model="remoteModelQuery"
           icon="search"

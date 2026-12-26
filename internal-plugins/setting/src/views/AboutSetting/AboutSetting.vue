@@ -248,7 +248,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
             >
               ZTools
             </h2>
-            <ZBadge class="px-2 py-0.5 text-[12px] tabular-nums"> v{{ appVersion }} </ZBadge>
+            <ZBadge class="px-2 py-0.5 text-[12px]/tight tabular-nums">v{{ appVersion }}</ZBadge>
           </div>
           <p class="m-0 text-[13px] leading-[1.45] text-[var(--z-fg-secondary)]">
             跨平台轻量级效率启动器与插件工具箱
@@ -268,7 +268,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
     </ZCard>
 
     <!-- 社区与支持卡片网格 -->
-    <section class="space-y-2">
+    <section class="flex flex-col gap-2">
       <h3
         class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
       >
@@ -362,13 +362,13 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
     <!-- 核心技术栈（L1 分组卡片，保留 .about-techs .tech-tag 契约） -->
     <ZSettingGroup title="运行环境与核心技术">
       <div class="about-techs flex flex-wrap gap-2 px-3.5 py-3">
-        <ZBadge class="tech-tag px-2.5 py-1 text-[12px] tabular-nums">
+        <ZBadge size="md" class="tech-tag tabular-nums">
           {{ electronVersion ? `Electron ${electronVersion}` : 'Electron' }}
         </ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">Vue 3</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">TypeScript</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">LMDB</ZBadge>
-        <ZBadge class="tech-tag px-2.5 py-1 text-[12px]">Fuse.js</ZBadge>
+        <ZBadge size="md" class="tech-tag">Vue 3</ZBadge>
+        <ZBadge size="md" class="tech-tag">TypeScript</ZBadge>
+        <ZBadge size="md" class="tech-tag">LMDB</ZBadge>
+        <ZBadge size="md" class="tech-tag">Fuse.js</ZBadge>
       </div>
     </ZSettingGroup>
 
