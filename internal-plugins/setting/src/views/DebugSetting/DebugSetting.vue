@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { useClipboard } from '@vueuse/core'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import {
+  useClipboardCopy,
   ZBadge,
   ZButton,
   ZEmpty,
@@ -36,9 +36,11 @@ interface LogEntry {
 
 const MAX_LOGS = 5000
 const BOTTOM_SNAP_THRESHOLD = 30
+// 滚动淘汰旧日志累计达到该阈值后触发一次全量重测，清理 itemSizeCache 中已淘汰键防止无界增长。
+const EVICTED_REMEASURE_THRESHOLD = 500
 
 const { success, error } = useToast()
-const { copy, copied } = useClipboard({ legacy: true, copiedDuring: 1500 })
+const { copy, copied } = useClipboardCopy({ copiedDuring: 1500 })
 
 const logContainer = ref<HTMLElement | null>(null)
 const enabled = ref(false)
@@ -47,7 +49,15 @@ const autoScroll = ref(true)
 const searchText = ref('')
 const allLogs = ref<LogEntry[]>([])
 const activeLevel = ref<'all' | 'error' | 'warn' | 'info' | 'debug' | 'verbose'>('all')
-let programmaticScrollToken = 0
+let snapGeneration = 0
+let programmaticScrollActive = false
+let snapRafId1: number | null = null
+let snapRafId2: number | null = null
+let evictedSinceLastMeasure = 0
+// 记录上一次观测到的滚动纵坐标，用于区分用户主动上滚与下滚回底。
+let lastScrollTop = 0
+// 记录用户通过上滚手势/按键/滚动条主动暂停吸底，在真正向下滚动前阻止同帧残余事件误恢复。
+let userPausedUpward = false
 
 const levelOptions = [
   { key: 'all', label: 'ALL' },
@@ -153,31 +163,101 @@ function measureLogRow(el: Element | ComponentPublicInstance | null): void {
 }
 
 /**
+ * 清理虚拟滚动器的行高测量缓存并归零淘汰计数，防止长期运行产生已淘汰日志 ID 的缓存泄漏。
+ *
+ * @returns 无返回值。
+ */
+function resetVirtualizerCache(): void {
+  // 清空 itemSizeCache 与车道缓存并重新测量当前可见条目。
+  evictedSinceLastMeasure = 0
+  rowVirtualizer.value.measure()
+}
+
+/**
+ * 同步记录日志容器当前的滚动偏移，确保程序滚底或中断后方向判定基线准确。
+ *
+ * @returns 无返回值。
+ */
+function syncLastScrollTop(): void {
+  lastScrollTop = logContainer.value?.scrollTop ?? 0
+}
+
+/**
+ * 判断日志容器是否确实存在可向上滚动的空间，避免内容不足一屏或已到顶时误暂停吸底。
+ *
+ * @param el 日志滚动容器元素。
+ * @returns 容器内容溢出且当前 scrollTop 大于 0 时返回 true。
+ */
+function canScrollUp(el: HTMLElement | null): boolean {
+  return Boolean(el && el.scrollHeight > el.clientHeight + 1 && el.scrollTop > 0)
+}
+
+/**
+ * 立即取消在途的程序自动滚底动作与定时帧，归还滚动控制权给用户。
+ *
+ * @returns 无返回值。
+ */
+function cancelPendingSnap(): void {
+  // 递增世代使尚未恢复的 nextTick / rAF 回调全部失效，并立刻关闭程序滚动忽略标记。
+  snapGeneration += 1
+  programmaticScrollActive = false
+  if (snapRafId1 !== null) {
+    cancelAnimationFrame(snapRafId1)
+    snapRafId1 = null
+  }
+  if (snapRafId2 !== null) {
+    cancelAnimationFrame(snapRafId2)
+    snapRafId2 = null
+  }
+  syncLastScrollTop()
+}
+
+/**
+ * 响应用户主动向上浏览意图，立刻中断自动吸底避免被高频日志强行拉回底部。
+ *
+ * @returns 无返回值。
+ */
+function pauseAutoScrollByUser(): void {
+  cancelPendingSnap()
+  userPausedUpward = true
+  if (autoScroll.value) {
+    autoScroll.value = false
+  }
+}
+
+/**
  * 将虚拟日志列表平滑定位到底部，并在动态测高完成后修正最终滚动偏移。
  *
  * @returns 完成底端定位后结束的 Promise。
  */
 async function snapToBottom(): Promise<void> {
   const count = filteredLogs.value.length
-  if (count === 0) return
+  if (count === 0 || !autoScroll.value) return
 
-  // 使用递增令牌标记程序触发的滚动，防止中途测高抖动误判为用户手动上滑。
-  const token = ++programmaticScrollToken
+  // 合并在途滚底任务，避免高频日志堆积多条并行 rAF 链。
+  cancelPendingSnap()
+  const generation = snapGeneration
+  programmaticScrollActive = true
   await nextTick()
-  if (token !== programmaticScrollToken) return
+  if (!autoScroll.value || generation !== snapGeneration) return
 
   rowVirtualizer.value.scrollToIndex(count - 1, { align: 'end' })
+  syncLastScrollTop()
 
   // 末行若发生多行折行，需要在测高回写后的下一帧再次贴底。
-  requestAnimationFrame(() => {
-    if (token !== programmaticScrollToken) return
+  snapRafId1 = requestAnimationFrame(() => {
+    snapRafId1 = null
+    if (!autoScroll.value || generation !== snapGeneration) return
     const el = logContainer.value
     if (el) {
       el.scrollTop = el.scrollHeight
+      lastScrollTop = el.scrollTop
     }
-    requestAnimationFrame(() => {
-      if (token === programmaticScrollToken) {
-        programmaticScrollToken = 0
+    snapRafId2 = requestAnimationFrame(() => {
+      snapRafId2 = null
+      if (generation === snapGeneration) {
+        syncLastScrollTop()
+        programmaticScrollActive = false
       }
     })
   })
@@ -192,9 +272,18 @@ async function snapToBottom(): Promise<void> {
 function handleLogEntries(entries: LogEntry[]): void {
   if (paused.value || entries.length === 0) return
 
-  // 追加新日志并保留最近 MAX_LOGS 条，控制内存与过滤耗时。
+  // 追加新日志并保留最近 MAX_LOGS 条，超限时累计淘汰量并在达到阈值后重建测量缓存。
   const nextLogs = allLogs.value.concat(entries)
-  allLogs.value = nextLogs.length > MAX_LOGS ? nextLogs.slice(-MAX_LOGS) : nextLogs
+  if (nextLogs.length > MAX_LOGS) {
+    const evictedCount = nextLogs.length - MAX_LOGS
+    allLogs.value = nextLogs.slice(-MAX_LOGS)
+    evictedSinceLastMeasure += evictedCount
+    if (evictedSinceLastMeasure >= EVICTED_REMEASURE_THRESHOLD) {
+      resetVirtualizerCache()
+    }
+  } else {
+    allLogs.value = nextLogs
+  }
 
   if (autoScroll.value) {
     void snapToBottom()
@@ -210,24 +299,29 @@ async function handleToggle(): Promise<void> {
   if (enabled.value) {
     await window.ztools.internal.logEnable()
     const buffer = await window.ztools.internal.logGetBuffer()
+    evictedSinceLastMeasure = 0
     allLogs.value = buffer
     window.ztools.internal.onLogEntries(handleLogEntries)
     autoScroll.value = true
     await snapToBottom()
   } else {
+    cancelPendingSnap()
     window.ztools.internal.offLogEntries(handleLogEntries)
     await window.ztools.internal.logDisable()
     allLogs.value = []
+    resetVirtualizerCache()
   }
 }
 
 /**
- * 清空当前缓冲日志列表。
+ * 清空当前缓冲日志列表并释放历史虚拟行高缓存。
  *
  * @returns 无返回值。
  */
 function clearLogs(): void {
+  cancelPendingSnap()
   allLogs.value = []
+  resetVirtualizerCache()
 }
 
 /**
@@ -254,30 +348,110 @@ async function copyFilteredLogs(): Promise<void> {
     )
     .join('\n')
 
-  try {
-    await copy(content)
-    if (copied.value) {
-      success(`已复制 ${filteredLogs.value.length} 条日志`)
-    } else {
-      error('复制日志失败')
-    }
-  } catch {
+  // 仅当剪贴板 API 或 execCommand('copy') 明确返回 true 时提示复制成功。
+  const ok = await copy(content)
+  if (ok) {
+    success(`已复制 ${filteredLogs.value.length} 条日志`)
+  } else {
     error('复制日志失败')
   }
 }
 
 /**
- * 监听容器滚动位置，用户手动上滑时暂停吸底，回到底部时自动恢复吸底。
+ * 响应用户鼠标滚轮上滚手势，仅在容器确有向上滚动空间时暂停吸底。
+ *
+ * @param event 原生滚轮事件。
+ * @returns 无返回值。
+ */
+function handleUserWheel(event: WheelEvent): void {
+  // 内容不足一屏或已处于顶部时忽略上滚手势，防止误暂停自动吸底。
+  if (event.deltaY < 0 && canScrollUp(logContainer.value)) {
+    pauseAutoScrollByUser()
+  }
+}
+
+/**
+ * 响应用户在日志滚动条区域按下指针，立即释放程序吸底以便自由拖动滚动条。
+ *
+ * @param event 原生指针按下事件。
+ * @returns 无返回值。
+ */
+function handleUserPointerDown(event: PointerEvent): void {
+  const el = logContainer.value
+  if (!el || el.scrollHeight <= el.clientHeight + 1) return
+  // 命中容器右侧垂直滚动条轨道或滑块时立即暂停吸底，防止拖动期间被拉回底部。
+  const rect = el.getBoundingClientRect()
+  if (el.clientWidth > 0 && event.clientX >= rect.left + el.clientWidth) {
+    pauseAutoScrollByUser()
+  }
+}
+
+/**
+ * 响应日志容器内的向上翻页或上移按键，在存在向上滚动空间时立即取消程序吸底。
+ *
+ * @param event 原生键盘事件。
+ * @returns 无返回值。
+ */
+function handleContainerKeydown(event: KeyboardEvent): void {
+  if (
+    (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') &&
+    canScrollUp(logContainer.value)
+  ) {
+    pauseAutoScrollByUser()
+  }
+}
+
+/**
+ * 监听容器滚动位置与方向：用户向上滚离底部时保持暂停，仅在向下滚回阈值内或非上滚贴底时恢复吸底。
  *
  * @returns 无返回值。
  */
 function handleScroll(): void {
-  // 忽略程序自动滚底期间触发的中间滚动事件。
-  if (programmaticScrollToken !== 0) return
   const el = logContainer.value
   if (!el) return
-  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  autoScroll.value = distanceToBottom < BOTTOM_SNAP_THRESHOLD
+  const currentScrollTop = el.scrollTop
+
+  // 程序自动滚底期间仅同步最新滚动基线，不触发用户滚动状态切换。
+  if (programmaticScrollActive) {
+    lastScrollTop = currentScrollTop
+    return
+  }
+
+  const previousScrollTop = lastScrollTop
+  lastScrollTop = currentScrollTop
+
+  const isScrollingUp = currentScrollTop < previousScrollTop
+  const isScrollingDown = currentScrollTop > previousScrollTop
+  const distanceToBottom = Math.max(0, el.scrollHeight - currentScrollTop - el.clientHeight)
+
+  // 用户主动向上滚动时绝不立即恢复吸底，即使离底距离尚小于 30px 也保持暂停。
+  if (isScrollingUp) {
+    userPausedUpward = true
+    if (autoScroll.value && distanceToBottom > 2) {
+      autoScroll.value = false
+    }
+    return
+  }
+
+  if (isScrollingDown) {
+    userPausedUpward = false
+  }
+
+  // 处于暂停态时，仅当向下滚动回到阈值内，或非主动上滚状态下已紧贴底部（<= 2px）才恢复吸底。
+  if (!autoScroll.value) {
+    if (
+      (isScrollingDown && distanceToBottom < BOTTOM_SNAP_THRESHOLD) ||
+      (!userPausedUpward && distanceToBottom <= 2)
+    ) {
+      autoScroll.value = true
+    }
+    return
+  }
+
+  // 当前处于吸底态但因非上滚方式离开底部阈值外时同步暂停。
+  if (distanceToBottom >= BOTTOM_SNAP_THRESHOLD) {
+    autoScroll.value = false
+  }
 }
 
 /**
@@ -286,6 +460,7 @@ function handleScroll(): void {
  * @returns 无返回值。
  */
 function scrollToBottom(): void {
+  userPausedUpward = false
   autoScroll.value = true
   void snapToBottom()
 }
@@ -300,8 +475,12 @@ function formatTime(ts: number): string {
   )
 }
 
-// 筛选条件变化时，如仍处于吸底模式则自动对齐到过滤结果底部。
+// 筛选条件变化时，若结果归零则清理缓存，否则在吸底模式下自动对齐底部。
 watch([activeLevel, searchText], () => {
+  if (filteredLogs.value.length === 0) {
+    resetVirtualizerCache()
+    return
+  }
   if (autoScroll.value) {
     void snapToBottom()
   }
@@ -315,14 +494,16 @@ onMounted(async () => {
     // 重新订阅推送（WebContents 可能是同一个，但 preload 回调列表已重置或保留）
     await window.ztools.internal.logSubscribe()
     const buffer = await window.ztools.internal.logGetBuffer()
+    evictedSinceLastMeasure = 0
     allLogs.value = buffer
     window.ztools.internal.onLogEntries(handleLogEntries)
     await snapToBottom()
   }
 })
 
-// 组件卸载时：解绑前端回调，但不关闭后端日志收集
+// 组件卸载时：取消挂起的自动滚底帧并解绑前端回调，但不关闭后端日志收集
 onUnmounted(() => {
+  cancelPendingSnap()
   window.ztools.internal.offLogEntries(handleLogEntries)
 })
 </script>
@@ -407,8 +588,12 @@ onUnmounted(() => {
       <!-- 虚拟化日志列表 -->
       <div
         ref="logContainer"
-        class="flex-1 overflow-y-auto font-mono text-[12px] leading-[1.6] tabular-nums [contain:strict]"
+        tabindex="0"
+        class="flex-1 overflow-y-auto font-mono text-[12px] leading-[1.6] tabular-nums outline-none [contain:strict]"
         @scroll="handleScroll"
+        @wheel.passive="handleUserWheel"
+        @pointerdown="handleUserPointerDown"
+        @keydown="handleContainerKeydown"
       >
         <div
           v-if="filteredLogs.length > 0"

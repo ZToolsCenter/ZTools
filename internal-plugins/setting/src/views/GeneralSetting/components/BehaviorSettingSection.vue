@@ -7,15 +7,17 @@ import {
   ZSettingGroup,
   ZSettingRow,
   ZSwitch,
-  ZTooltip
+  ZTooltip,
+  type ZNumberInputInvalidReason
 } from '@ui'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useToast } from '@/components'
 import { MAX_PLUGIN_CLOSE_DELAY_MS, PLUGIN_CLOSE_DELAY_UNIT_MS } from '@shared/pluginCloseDelay'
 import { useGeneralSettingsContext } from '../useGeneralSettings'
 
 const { error } = useToast()
 const {
+  loading,
   autoPaste,
   mainWindowSleepEnabled,
   mainWindowSleepSeconds,
@@ -28,6 +30,21 @@ const {
   clipboardRetentionDays,
   saveSettings
 } = useGeneralSettingsContext()
+
+// 记录最近一次确认落库的剪贴板保留天数，并在并发保存时串行执行，避免失败值污染运行时或其他设置保存。
+let confirmedClipboardRetentionDays = clipboardRetentionDays.value
+let pendingClipboardRetentionSaves = 0
+let clipboardRetentionSaveChain: Promise<void> = Promise.resolve()
+
+watch(
+  loading,
+  (isLoading) => {
+    if (!isLoading && pendingClipboardRetentionSaves === 0) {
+      confirmedClipboardRetentionDays = clipboardRetentionDays.value
+    }
+  },
+  { immediate: true }
+)
 
 const autoPasteOptions = [
   { label: '关闭', value: 'off' },
@@ -252,6 +269,26 @@ async function handleWindowDefaultHeightChange(): Promise<void> {
 }
 
 /**
+ * 处理插件默认高度的手动越界或非法输入：空白或小于 200 时恢复默认 541px，非整数则保留原值并提示。
+ *
+ * @param _rawValue 用户手动键入的原始数值或 undefined。
+ * @param reason ZNumberInput 判定的校验失败原因。
+ * @returns 无返回值。
+ */
+function handleInvalidWindowDefaultHeight(
+  _rawValue: number | undefined,
+  reason: ZNumberInputInvalidReason
+): void {
+  // 与既有语义一致：清空或小于 200px 时回退默认 541px 并持久化，而非被静默钳制为 200px。
+  if (reason === 'empty' || reason === 'below-min') {
+    windowDefaultHeight.value = 541
+    void handleWindowDefaultHeightChange()
+    return
+  }
+  error('请输入不小于 200 的整数高度')
+}
+
+/**
  * 将插件默认窗口高度恢复为 541px 并同步到主进程。
  *
  * @returns 重置与同步完成后结束的 Promise。
@@ -268,24 +305,78 @@ async function resetWindowDefaultHeight(): Promise<void> {
 }
 
 /**
- * 校验并保存剪贴板历史保存天数，并通知主进程更新剪贴板配置。
+ * 校验并串行保存剪贴板历史保存天数：使用本次提交的不可变天数快照先写数据库，确认成功后再同步运行时配置，
+ * 写入失败时回滚到最近一次确认成功的值，防止并发提交导致数据库与运行时状态分裂或被其他保存夹带。
  *
- * @returns 设置保存与配置更新完成后结束的 Promise。
+ * @param explicitDays 可选的显式目标天数（如非法输入回退或重置时传入）。
+ * @returns 本次提交排队执行完成后结束的 Promise。
  */
-async function handleClipboardRetentionDaysChange(): Promise<void> {
-  try {
-    // 非法或小于 1 天时回退默认 180 天。
-    if (!clipboardRetentionDays.value || clipboardRetentionDays.value < 1) {
-      clipboardRetentionDays.value = 180
-    }
-    await saveSettings()
-    await window.ztools.internal.updateClipboardConfig({
-      retentionDays: clipboardRetentionDays.value
+function handleClipboardRetentionDaysChange(explicitDays?: number): Promise<void> {
+  // 立即捕获本次提交的不可变目标天数，非法或小于 1 天时回退默认 180 天。
+  const rawTarget = explicitDays ?? clipboardRetentionDays.value
+  const targetDays = !rawTarget || rawTarget < 1 ? 180 : rawTarget
+  clipboardRetentionDays.value = targetDays
+  pendingClipboardRetentionSaves += 1
+
+  const task = clipboardRetentionSaveChain
+    .then(async () => {
+      try {
+        // 仅原子写入本次目标天数，避免并发修改期间把后续尚未确认的值提前落库。
+        const dbResult = await window.ztools.internal.patchGeneralSettings({
+          clipboardRetentionDays: targetDays
+        })
+        if (!dbResult?.ok || dbResult.error) {
+          console.error('保存剪贴板历史保存天数失败:', dbResult?.message || dbResult)
+          error('保存剪贴板历史保存天数失败')
+          // 若当前是队列中最后一次待处理提交，将界面与共享 ref 恢复到最后确认成功的天数。
+          if (pendingClipboardRetentionSaves === 1) {
+            clipboardRetentionDays.value = confirmedClipboardRetentionDays
+          }
+          return
+        }
+
+        confirmedClipboardRetentionDays = targetDays
+        // 使用本次已确认落库的不可变快照同步运行中的 clipboardManager，不重新读取响应式变量。
+        const result = await window.ztools.clipboard.updateConfig({
+          retentionDays: targetDays
+        })
+        if (result && !result.success) {
+          throw new Error('更新剪贴板历史保存天数配置失败')
+        }
+        console.log('剪贴板历史保存天数已更新:', targetDays)
+      } catch (err) {
+        console.error('保存剪贴板历史保存天数失败:', err)
+        error('保存剪贴板历史保存天数失败')
+        if (pendingClipboardRetentionSaves === 1) {
+          clipboardRetentionDays.value = confirmedClipboardRetentionDays
+        }
+      }
     })
-    console.log('剪贴板历史保存天数已更新:', clipboardRetentionDays.value)
-  } catch (err) {
-    console.error('保存剪贴板历史保存天数失败:', err)
+    .finally(() => {
+      pendingClipboardRetentionSaves = Math.max(0, pendingClipboardRetentionSaves - 1)
+    })
+
+  clipboardRetentionSaveChain = task
+  return task
+}
+
+/**
+ * 处理剪贴板历史保存天数的手动越界或非法输入：输入 0、负数或清空时恢复默认 180 天，禁止被钳制为 1 天导致误删历史。
+ *
+ * @param _rawValue 用户手动键入的原始数值或 undefined。
+ * @param reason ZNumberInput 判定的校验失败原因。
+ * @returns 无返回值。
+ */
+function handleInvalidClipboardRetentionDays(
+  _rawValue: number | undefined,
+  reason: ZNumberInputInvalidReason
+): void {
+  // 空白、0 或负数时恢复默认 180 天并同步，避免落盘为 1 天触发误清理。
+  if (reason === 'empty' || reason === 'below-min') {
+    void handleClipboardRetentionDaysChange(180)
+    return
   }
+  error('请输入 1 到 3650 之间的整数天数')
 }
 
 /**
@@ -295,8 +386,7 @@ async function handleClipboardRetentionDaysChange(): Promise<void> {
  */
 async function resetClipboardRetentionDays(): Promise<void> {
   try {
-    clipboardRetentionDays.value = 180
-    await handleClipboardRetentionDaysChange()
+    await handleClipboardRetentionDaysChange(180)
   } catch (err) {
     console.error('重置剪贴板历史保存天数失败:', err)
   }
@@ -332,6 +422,7 @@ async function resetClipboardRetentionDays(): Promise<void> {
           :model-value="mainWindowSleepSeconds"
           :min="1"
           :step="1"
+          integer
           aria-label="隐藏后等待时间"
           class="w-[120px]"
           @change="changeMainWindowSleepSeconds"
@@ -383,6 +474,7 @@ async function resetClipboardRetentionDays(): Promise<void> {
           :min="0"
           :max="pluginCloseDelayMax"
           :step="1"
+          integer
           aria-label="插件延时关闭时间"
           class="w-[96px] min-w-0"
           @change="changePluginCloseDelayValue"
@@ -413,10 +505,12 @@ async function resetClipboardRetentionDays(): Promise<void> {
           v-model="windowDefaultHeight"
           :min="200"
           :step="1"
+          integer
           aria-label="插件默认高度"
           class="w-[120px]"
           placeholder="600"
           @change="handleWindowDefaultHeightChange"
+          @invalid="handleInvalidWindowDefaultHeight"
         />
         <ZTooltip v-if="windowDefaultHeight !== 541" content="重置">
           <ZButton size="icon" aria-label="重置插件默认高度" @click="resetWindowDefaultHeight">
@@ -433,10 +527,12 @@ async function resetClipboardRetentionDays(): Promise<void> {
           :min="1"
           :max="3650"
           :step="1"
+          integer
           aria-label="剪贴板历史保存天数"
           class="w-[120px]"
           placeholder="180"
-          @change="handleClipboardRetentionDaysChange"
+          @change="() => handleClipboardRetentionDaysChange()"
+          @invalid="handleInvalidClipboardRetentionDays"
         />
         <ZTooltip v-if="clipboardRetentionDays !== 180" content="重置">
           <ZButton

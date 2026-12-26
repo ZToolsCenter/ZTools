@@ -170,6 +170,31 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(firstCommandName)
     await expect(list.locator('.pinned-row .item-name').nth(1)).toHaveText(secondCommandName)
 
+    // 拖拽重排过程中按 Escape 取消：先确认拖拽期间临时 DOM 顺序确已变化，再按 Escape 验证回滚且不持久化。
+    const cancelSourceBox = (await list.locator('.pinned-row').nth(1).boundingBox())!
+    const cancelTargetBox = (await list.locator('.pinned-row').nth(0).boundingBox())!
+    await settings.mouse.move(
+      cancelSourceBox.x + cancelSourceBox.width / 2,
+      cancelSourceBox.y + cancelSourceBox.height / 2
+    )
+    await settings.mouse.down()
+    await settings.mouse.move(
+      cancelTargetBox.x + cancelTargetBox.width / 2,
+      cancelTargetBox.y + cancelTargetBox.height / 2,
+      { steps: 10 }
+    )
+    await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(secondCommandName)
+    await settings.keyboard.press('Escape')
+    await settings.mouse.up()
+    await expect(list.locator('.pinned-row .item-name').nth(0)).toHaveText(firstCommandName)
+    await expect(list.locator('.pinned-row .item-name').nth(1)).toHaveText(secondCommandName)
+    await settings.waitForTimeout(300)
+    await expect
+      .poll(() =>
+        executeInSettings<any[]>(app!, `window.ztools.internal.dbGet('super-panel-pinned')`)
+      )
+      .toMatchObject([{ name: firstCommandName }, { name: secondCommandName }])
+
     // 删除内容需要确认，确认后持久化列表清空。
     await list.locator('.pinned-row').last().locator('.delete-btn').click()
     const dialog = settings.locator('[role="alertdialog"]')
@@ -249,6 +274,32 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     await expectOverlayMenuClosed(app)
     await expect(list.locator('.pinned-row')).toHaveCount(0)
     await expect(list.locator('.folder-card .folder-item')).toHaveCount(3)
+
+    // 文件夹内部真实鼠标拖拽排序：将第 2 个子项拖到第 1 个子项位置，验证 UI 顺序与数据库持久化一致。
+    const folderItems = list.locator('.folder-card .folder-item')
+    const beforeFolderOrder = (await folderItems.locator('.item-name').allTextContents()).map(
+      (text) => text.trim()
+    )
+    expect(beforeFolderOrder).toHaveLength(3)
+    await folderItems.nth(1).dragTo(folderItems.nth(0))
+    const expectedFolderOrder = [beforeFolderOrder[1], beforeFolderOrder[0], beforeFolderOrder[2]]
+    await expect
+      .poll(async () =>
+        (await list.locator('.folder-card .folder-item .item-name').allTextContents()).map((text) =>
+          text.trim()
+        )
+      )
+      .toEqual(expectedFolderOrder)
+    await expect
+      .poll(async () => {
+        const pinned = await executeInSettings<any[]>(
+          app!,
+          `window.ztools.internal.dbGet('super-panel-pinned')`
+        )
+        const folder = pinned?.find((entry) => entry.isFolder && entry.name === '常用工具')
+        return folder?.items?.map((child: any) => child.name)
+      })
+      .toEqual(expectedFolderOrder)
 
     // 顶层两个普通指令通过菜单合并为一个新文件夹。
     const mergedPairNames: string[] = []
@@ -375,6 +426,128 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
     const topNames = await list.locator('.pinned-row .item-name').allTextContents()
     expect(topNames.at(-1)).toBe(secondOutName)
     expect(topNames.indexOf(secondOutName)).toBeGreaterThan(topNames.indexOf(folderAFirstName))
+
+    // 顶层指令真实鼠标拖拽到文件夹标题区：先验证 dragenter 阶段文件夹不提前跳位，再松手合并持久化。
+    const mergeTargetFolder = list.locator('.folder-card', { hasText: '常用工具' })
+    const beforeHeaderMergeFolderCount = await mergeTargetFolder.locator('.folder-item').count()
+    const beforeHeaderMergeTopCount = await list.locator('.pinned-row').count()
+    const topRowToMerge = list.locator('.pinned-row').last()
+    const mergedToHeaderName = (await topRowToMerge.locator('.item-name').textContent())!.trim()
+
+    // 验证可合并指令进入 .folder-header 时的 dragenter 被拦截并高亮，且不触发 Sortable 提前重排文件夹。
+    const folderHeader = mergeTargetFolder.locator('.folder-header')
+    const folderIndexBeforeDragEnter = await settings.evaluate(() => {
+      const listEl = document.querySelector('.pinned-list')
+      if (!listEl) return -1
+      return Array.from(listEl.children).findIndex((child) =>
+        child.textContent?.includes('常用工具')
+      )
+    })
+    await settings.evaluate((sourceName) => {
+      const sourceRow = Array.from(document.querySelectorAll('.pinned-row')).find(
+        (el) => el.querySelector('.item-name')?.textContent?.trim() === sourceName
+      )
+      const header = Array.from(document.querySelectorAll('.folder-card'))
+        .find((card) => card.textContent?.includes('常用工具'))
+        ?.querySelector('.folder-header')
+      const dataTransfer = new DataTransfer()
+      sourceRow?.dispatchEvent(
+        new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer })
+      )
+      header?.dispatchEvent(
+        new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer })
+      )
+    }, mergedToHeaderName)
+    await expect(folderHeader).toHaveClass(/(?:^|\s)drag-over(?:\s|$)/)
+    const folderIndexAfterDragEnter = await settings.evaluate(() => {
+      const listEl = document.querySelector('.pinned-list')
+      if (!listEl) return -1
+      return Array.from(listEl.children).findIndex((child) =>
+        child.textContent?.includes('常用工具')
+      )
+    })
+    expect(folderIndexAfterDragEnter).toBe(folderIndexBeforeDragEnter)
+    // 清理上述合成 dragenter 会话后再执行真实鼠标拖拽合并。
+    await settings.evaluate((sourceName) => {
+      const sourceRow = Array.from(document.querySelectorAll('.pinned-row')).find(
+        (el) => el.querySelector('.item-name')?.textContent?.trim() === sourceName
+      )
+      sourceRow?.dispatchEvent(
+        new DragEvent('dragend', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: new DataTransfer()
+        })
+      )
+    }, mergedToHeaderName)
+
+    await topRowToMerge.dragTo(folderHeader)
+    await expect(list.locator('.pinned-row')).toHaveCount(beforeHeaderMergeTopCount - 1)
+    await expect(mergeTargetFolder.locator('.folder-item')).toHaveCount(
+      beforeHeaderMergeFolderCount + 1
+    )
+    await expect(mergeTargetFolder.locator('.folder-item .item-name')).toContainText([
+      mergedToHeaderName
+    ])
+    await expect
+      .poll(async () => {
+        const pinned = await executeInSettings<any[]>(
+          app!,
+          `window.ztools.internal.dbGet('super-panel-pinned')`
+        )
+        const folder = pinned?.find((entry) => entry.isFolder && entry.name === '常用工具')
+        return (
+          Array.isArray(folder?.items) &&
+          folder.items.length === beforeHeaderMergeFolderCount + 1 &&
+          folder.items.some((child: any) => child.name === mergedToHeaderName)
+        )
+      })
+      .toBe(true)
+
+    // 触摸中断（touchcancel）取消拖拽回归：真实鼠标拖拽使 Sortable 产生临时重排后，
+    // 在有效落点上派发 touchcancel 再松手；若无 touchcancel 守卫，该次有效 drop 会持久化新顺序。
+    const orderBeforeTouchCancel = (
+      await mergeTargetFolder.locator('.folder-item .item-name').allTextContents()
+    ).map((text) => text.trim())
+    expect(orderBeforeTouchCancel.length).toBeGreaterThanOrEqual(2)
+    const touchSourceBox = (await mergeTargetFolder.locator('.folder-item').nth(1).boundingBox())!
+    const touchTargetBox = (await mergeTargetFolder.locator('.folder-item').nth(0).boundingBox())!
+    await settings.mouse.move(
+      touchSourceBox.x + touchSourceBox.width / 2,
+      touchSourceBox.y + touchSourceBox.height / 2
+    )
+    await settings.mouse.down()
+    await settings.mouse.move(
+      touchTargetBox.x + touchTargetBox.width / 2,
+      touchTargetBox.y + touchTargetBox.height / 2,
+      { steps: 10 }
+    )
+    // 确认 Sortable 已将第 2 项临时重排至首位。
+    await expect(mergeTargetFolder.locator('.folder-item .item-name').nth(0)).toHaveText(
+      orderBeforeTouchCancel[1]
+    )
+    await settings.evaluate(() => {
+      window.dispatchEvent(new Event('touchcancel', { bubbles: true, cancelable: true }))
+    })
+    await settings.mouse.up()
+    await expect
+      .poll(async () =>
+        (await mergeTargetFolder.locator('.folder-item .item-name').allTextContents()).map((text) =>
+          text.trim()
+        )
+      )
+      .toEqual(orderBeforeTouchCancel)
+    await settings.waitForTimeout(300)
+    const pinnedAfterTouchCancel = await executeInSettings<any[]>(
+      app!,
+      `window.ztools.internal.dbGet('super-panel-pinned')`
+    )
+    const folderAfterTouchCancel = pinnedAfterTouchCancel?.find(
+      (entry) => entry.isFolder && entry.name === '常用工具'
+    )
+    expect(folderAfterTouchCancel?.items.map((child: any) => child.name)).toEqual(
+      orderBeforeTouchCancel
+    )
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

@@ -45,7 +45,6 @@
     <!-- 列表模式 -->
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
-        ref="verticalListRef"
         :apps="allListModeResults"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
@@ -136,7 +135,6 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 
 // 内部状态
 const scrollContainerRef = ref<HTMLElement>()
-const verticalListRef = ref<{ scrollToIndex: (index: number) => void } | null>(null)
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
 let contextMenuRequestId = 0
 const showGlassContextMenu = (window.ztools as Partial<GlassContextMenuBridge> | undefined)
@@ -348,37 +346,24 @@ watch(
 )
 
 /**
- * 滚动到键盘选中项，列表模式委托虚拟列表 scrollToIndex 定位未挂载项目。
- * @returns 无返回值
+ * 滚动聚合/网格模式的键盘选中项至可视区域；列表模式交由 VerticalList 内部 post 监听统一处理。
+ *
+ * @returns 无返回值。
  */
 function scrollToSelectedItem(): void {
+  // 列表模式由 VerticalList 的 post 阶段 selectedIndex 监听触发 scrollToIndex，避免重复滚动。
+  if (searchMode.value === 'list') {
+    return
+  }
+
   const container = scrollContainerRef.value
   if (!container) {
     return
   }
-  if (searchMode.value === 'list') {
-    // 列表模式由 @tanstack/vue-virtual 统一计算虚拟偏移并滚入视口。
-    verticalListRef.value?.scrollToIndex(listModeSelectedIndex.value)
-    return
-  }
 
   nextTick(() => {
-    let selectedElement: HTMLElement | null = null
-
-    // 列表模式：查找 .list-item.selected
-    if (searchMode.value === 'list') {
-      const listItems = container.querySelectorAll('.list-item.selected')
-      if (listItems && listItems.length > 0) {
-        selectedElement = listItems[0] as HTMLElement
-      }
-    } else {
-      // 聚合模式：查找 .app-item.selected
-      const appItems = container.querySelectorAll('.app-item.selected')
-      if (appItems && appItems.length > 0) {
-        selectedElement = appItems[0] as HTMLElement
-      }
-    }
-
+    // 聚合模式：查找 .app-item.selected
+    const selectedElement = container.querySelector<HTMLElement>('.app-item.selected')
     if (!selectedElement) {
       return
     }
@@ -410,8 +395,9 @@ function scrollToSelectedItem(): void {
   })
 }
 
-// 监听选中项变化，自动滚动
+// 监听选中项变化，仅在聚合/网格模式下自动滚动（列表模式由 VerticalList 内部监听负责）
 watch([selectedRow, selectedCol], () => {
+  if (searchMode.value === 'list') return
   scrollToSelectedItem()
 })
 

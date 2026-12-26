@@ -28,6 +28,19 @@ export {
   type WindowMaterialType
 } from './utils/theme'
 
+export {
+  validateNumberInputValue,
+  type ZNumberInputInvalidReason,
+  type ZNumberInputValidationConstraints,
+  type ZNumberInputValidationResult
+} from './utils/numberInput'
+
+export {
+  copyTextToClipboard,
+  useClipboardCopy,
+  type UseClipboardCopyOptions,
+  type UseClipboardCopyReturn
+} from './composables/useClipboardCopy'
 export { useColorScheme } from './composables/useColorScheme'
 export { useWindowBootstrap, type WindowBootstrapOptions } from './composables/useWindowBootstrap'
 export { vImgFade } from './directives/imgFade'

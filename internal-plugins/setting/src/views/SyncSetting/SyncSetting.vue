@@ -467,7 +467,7 @@ async function refreshVisibleConflictPanel(): Promise<void> {
   if (currentLevel.value === 'conflictDetail' && selectedConflictDocId.value) {
     const result = await window.ztools.internal.syncGetConflictDetail(selectedConflictDocId.value)
     if (result.success) {
-      conflictDiffCache = new WeakMap<object, ConflictDiffView>()
+      conflictDiffCache = new WeakMap<object, ConflictDiffResult>()
       conflictDetail.value = result.detail || null
     }
   }
@@ -494,7 +494,7 @@ async function openConflictDetail(docId: string): Promise<void> {
   try {
     const result = await window.ztools.internal.syncGetConflictDetail(docId)
     if (result.success) {
-      conflictDiffCache = new WeakMap<object, ConflictDiffView>()
+      conflictDiffCache = new WeakMap<object, ConflictDiffResult>()
       conflictDetail.value = result.detail || null
       currentLevel.value = 'conflictDetail'
     }

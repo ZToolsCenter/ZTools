@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
 import {
+  useClipboardCopy,
   ZBadge,
   ZButton,
   ZInput,
@@ -15,7 +15,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 
 const { success, error, warning, confirm } = useToast()
-const { copy, copied } = useClipboard({ legacy: true })
+const { copy } = useClipboardCopy()
 
 const enabled = ref(false)
 const port = ref(36578)
@@ -85,15 +85,11 @@ function buildCurl(item: ApiEndpoint): string {
  * @returns 复制流程完成后结束的 Promise。
  */
 async function copyWithToast(text: string, successMessage: string): Promise<void> {
-  try {
-    await copy(text)
-    // 确认复制结果生效后再给出成功反馈，避免静默失败。
-    if (copied.value) {
-      success(successMessage)
-    } else {
-      error('复制失败')
-    }
-  } catch {
+  // 仅当 Clipboard API 或 execCommand('copy') 明确返回成功时提示已复制。
+  const ok = await copy(text)
+  if (ok) {
+    success(successMessage)
+  } else {
     error('复制失败')
   }
 }
@@ -273,6 +269,7 @@ onMounted(() => {
             :min="1024"
             :max="65535"
             :step="1"
+            integer
             aria-label="端口号"
             class="w-[120px]"
             @change="handlePortChange"

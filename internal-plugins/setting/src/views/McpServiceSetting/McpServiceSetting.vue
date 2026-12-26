@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
 import {
+  useClipboardCopy,
   ZAccordion,
   ZBadge,
   ZButton,
@@ -17,7 +17,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useToast, DetailPanel } from '@/components'
 
 const { success, error } = useToast()
-const { copy, copied } = useClipboard({ legacy: true })
+const { copy } = useClipboardCopy()
 
 const MCP_PORT = 36579
 const MCP_DISABLED_PLUGINS_KEY = 'settings-mcp-disabled-plugins'
@@ -101,15 +101,11 @@ const pluginAccordionItems = computed<ZAccordionItem<McpPluginGroup>[]>(() =>
  * @returns 复制流程完成后结束的 Promise。
  */
 async function copyText(text: string, message: string): Promise<void> {
-  try {
-    await copy(text)
-    // 校验剪贴板写入状态后再提示成功，避免异常场景误报。
-    if (copied.value) {
-      success(message)
-    } else {
-      error('复制失败')
-    }
-  } catch {
+  // 仅在剪贴板 API 或 execCommand('copy') 明确返回 true 时提示成功。
+  const ok = await copy(text)
+  if (ok) {
+    success(message)
+  } else {
     error('复制失败')
   }
 }

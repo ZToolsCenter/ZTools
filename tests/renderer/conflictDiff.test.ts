@@ -117,4 +117,132 @@ describe('conflictDiff', () => {
     expect(editLimited.rows.length).toBeLessThanOrEqual(12)
     expect(editLimited.degradedNotice).toContain('差异过大')
   })
+
+  it('降级摘要对超长单行和总字符预算执行截断并保留远端差异检测', () => {
+    // 模拟 200 万字符单行字段，且差异仅出现在截断点之后（第 150 万字符附近）。
+    const sharedPrefix = 'A'.repeat(1_500_000)
+    const sharedSuffix = 'B'.repeat(500_000)
+    const winner = { payload: `${sharedPrefix}LEFT${sharedSuffix}` }
+    const loser = { payload: `${sharedPrefix}RIGHT${sharedSuffix}` }
+
+    const diff = buildJsonSideBySideDiff(winner, loser, {
+      maxChars: 120_000,
+      maxDegradedLineLength: 300,
+      maxDegradedTotalChars: 4000
+    })
+
+    expect(diff.degraded).toBe(true)
+    expect(diff.degradedReason).toBe('char-limit')
+    expect(diff.degradedNotice).toContain('截断')
+    // 差异出现在截断点之后，仍应准确标记为 1 行修改并整行强调。
+    expect(diff.changed).toBe(1)
+
+    const payloadRow = diff.rows.find((row) => row.left.text.includes('"payload"'))
+    expect(payloadRow).toBeDefined()
+    expect(payloadRow!.left.type).toBe('changed')
+    expect(payloadRow!.right.type).toBe('changed')
+    expect(payloadRow!.left.text).toContain('已省略')
+    expect(payloadRow!.right.text).toContain('已省略')
+    // 单行渲染字符数（含省略标识）严格受预算限制，不会渲染完整 200 万字符。
+    expect(payloadRow!.left.text.length).toBeLessThanOrEqual(300)
+    expect(payloadRow!.right.text.length).toBeLessThanOrEqual(300)
+    expect(payloadRow!.left.segments.some((seg) => seg.emphasized)).toBe(true)
+    expect(payloadRow!.right.segments.some((seg) => seg.emphasized)).toBe(true)
+
+    // 验证多行大文档在降级模式下同样受总展示字符预算严格约束（计入省略标识）。
+    const multiLineLeft = Object.fromEntries(
+      Array.from({ length: 80 }, (_, idx) => [`k_${idx}`, 'x'.repeat(200)])
+    )
+    const multiLineRight = Object.fromEntries(
+      Array.from({ length: 80 }, (_, idx) => [`k_${idx}`, 'y'.repeat(200)])
+    )
+    const totalBudgetDiff = buildJsonSideBySideDiff(multiLineLeft, multiLineRight, {
+      maxChars: 1000,
+      previewLines: 80,
+      maxDegradedLineLength: 150,
+      maxDegradedTotalChars: 1200
+    })
+    expect(totalBudgetDiff.degraded).toBe(true)
+    const totalRenderedChars = totalBudgetDiff.rows.reduce(
+      (sum, row) => sum + row.left.text.length + row.right.text.length,
+      0
+    )
+    expect(totalRenderedChars).toBeLessThanOrEqual(1200)
+    expect(
+      totalBudgetDiff.rows.every(
+        (row) => row.left.text.length <= 150 && row.right.text.length <= 150
+      )
+    ).toBe(true)
+    expect(totalBudgetDiff.rows.length).toBeLessThan(80)
+  })
+
+  it('降级模式严格遵守含省略标识的字符预算上限，且剩余 1 字符等边界下 equal 行左右完全对称', () => {
+    // 构造第 1 行 `{`（左右各 1 字符，共消耗 2 字符），紧随多行等值长文本，遍历多种奇数/紧预算边界。
+    const sharedDoc = {
+      a: 'same-alpha-'.repeat(20),
+      b: 'same-beta-'.repeat(20),
+      c: 'same-gamma-'.repeat(20)
+    }
+
+    // maxDegradedTotalChars=3 时：第 1 行 `{` 消耗 2 字符，第 2 行等值行仅剩 1 字符预算。
+    for (const totalBudget of [1, 2, 3, 5, 11, 25, 41, 99]) {
+      for (const lineBudget of [1, 4, 12, 60]) {
+        const diff = buildJsonSideBySideDiff(
+          sharedDoc,
+          { ...sharedDoc },
+          {
+            maxChars: 10,
+            previewLines: 20,
+            maxDegradedLineLength: lineBudget,
+            maxDegradedTotalChars: totalBudget
+          }
+        )
+
+        expect(diff.degraded).toBe(true)
+        expect(diff.degradedNotice).toContain('截断')
+
+        const renderedTotal = diff.rows.reduce(
+          (sum, row) => sum + row.left.text.length + row.right.text.length,
+          0
+        )
+        // 总展示字符（含省略标识）严格不得超过 maxDegradedTotalChars。
+        expect(renderedTotal).toBeLessThanOrEqual(totalBudget)
+
+        // 单行展示长度严格不得超过 maxDegradedLineLength，且所有 equal 行左右必须完全对称。
+        for (const row of diff.rows) {
+          expect(row.left.text.length).toBeLessThanOrEqual(lineBudget)
+          expect(row.right.text.length).toBeLessThanOrEqual(lineBudget)
+          if (row.left.type === 'equal' || row.right.type === 'equal') {
+            expect(row.left.type).toBe('equal')
+            expect(row.right.type).toBe('equal')
+            expect(row.left.text).toBe(row.right.text)
+          }
+        }
+      }
+    }
+
+    // 混合 equal + changed 文档在奇数与极小预算下同样不超限且保持 equal 行对称。
+    const mixedLeft = { a: 'shared-line-content', b: 'left-only-diff-payload', c: 'tail-equal' }
+    const mixedRight = { a: 'shared-line-content', b: 'right-only-diff-payload', c: 'tail-equal' }
+    for (const totalBudget of [3, 7, 19, 55, 81]) {
+      const diff = buildJsonSideBySideDiff(mixedLeft, mixedRight, {
+        maxChars: 10,
+        previewLines: 20,
+        maxDegradedLineLength: 30,
+        maxDegradedTotalChars: totalBudget
+      })
+      const renderedTotal = diff.rows.reduce(
+        (sum, row) => sum + row.left.text.length + row.right.text.length,
+        0
+      )
+      expect(renderedTotal).toBeLessThanOrEqual(totalBudget)
+      for (const row of diff.rows) {
+        expect(row.left.text.length).toBeLessThanOrEqual(30)
+        expect(row.right.text.length).toBeLessThanOrEqual(30)
+        if (row.left.type === 'equal') {
+          expect(row.right.text).toBe(row.left.text)
+        }
+      }
+    }
+  })
 })

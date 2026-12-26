@@ -116,7 +116,7 @@ export interface GeneralSettingsContext {
   disableGpuAcceleration: Ref<boolean>
 
   // 持久化
-  saveSettings: () => Promise<void>
+  saveSettings: () => Promise<boolean>
 }
 
 const GENERAL_SETTINGS_KEY: InjectionKey<GeneralSettingsContext> = Symbol('GeneralSettingsContext')
@@ -352,15 +352,15 @@ export function useGeneralSettings(): GeneralSettingsContext {
   /**
    * 合并保存通用设置，保留其他页面或专用入口管理的字段。
    *
-   * @returns 设置保存完成后结束的 Promise。
+   * @returns 数据库确认写入成功时返回 true，返回失败结果或抛出异常时返回 false。
    */
-  async function saveSettings(): Promise<void> {
+  async function saveSettings(): Promise<boolean> {
     try {
       // 只有自定义头像才保存到数据库，默认头像不写入。
       const avatarToSave = avatar.value === DEFAULT_AVATAR ? undefined : avatar.value
 
       // 主进程合并本次字段，保留悬浮球专用入口和其他设置页写入的值。
-      await window.ztools.internal.patchGeneralSettings({
+      const result = await window.ztools.internal.patchGeneralSettings({
         windowBlur: { enabled: windowBlurEnabled.value, radius: windowBlurRadius.value },
         opacity: opacity.value,
         compactMainWindowHeader: compactMainWindowHeader.value,
@@ -408,8 +408,15 @@ export function useGeneralSettings(): GeneralSettingsContext {
         terminal: terminal.value,
         terminalCustomCommand: terminalCustomCommand.value
       })
+      // 显式校验 LMDB 返回契约，避免数据库写入失败时调用方误以为保存成功并继续更新运行时状态。
+      if (!result?.ok || result.error) {
+        console.error('保存设置失败:', result?.message || result)
+        return false
+      }
+      return true
     } catch (err) {
       console.error('保存设置失败:', err)
+      return false
     }
   }
 

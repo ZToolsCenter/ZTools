@@ -228,6 +228,7 @@ test('生命周期直接通知在切换、缓存重入、分离和终止时保�
   }
 })
 
+// eslint-disable-next-line no-empty-pattern
 test('插件退出或主窗口隐藏后延时关闭，重新使用时保留原实例', async ({}, testInfo) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-plugin-close-delay-'))
   const eventFile = path.join(dataRoot, 'events.jsonl')
@@ -340,7 +341,14 @@ test('插件退出或主窗口隐藏后延时关闭，重新使用时保留原�
     await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'minutes' })
     await chooseCloseDelayUnit('秒')
     await expect.poll(() => settings(readDelay)).toEqual({ value: 30, unit: 'seconds' })
-    await settings(`${input}.value = '2'; ${input}.dispatchEvent(new Event('change'))`)
+    // 通过真实 spinbutton 输入并回车提交，触发 ZNumberInput 的标准确认与持久化链路。
+    const settingsView = page
+      .context()
+      .pages()
+      .find((item) => item.url().startsWith('http://127.0.0.1:15177'))!
+    const closeDelayInput = settingsView.getByRole('spinbutton', { name: '插件延时关闭时间' })
+    await closeDelayInput.fill('2')
+    await closeDelayInput.press('Enter')
     await expect.poll(() => settings(readDelay)).toEqual({ value: 2, unit: 'seconds' })
     await page.locator('.plugin-tag-close').click()
     await page.evaluate(async (plugin) => {

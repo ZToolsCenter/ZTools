@@ -44,6 +44,10 @@ export interface ConflictDiffOptions {
   maxInlineLineLength?: number
   /** 降级模式下最多保留的对比预览行数。 */
   previewLines?: number
+  /** 降级模式下单行允许保留的最大内容字符数，超出后截断并附带省略标记。 */
+  maxDegradedLineLength?: number
+  /** 降级模式下左右两侧预览文本允许保留的最大总字符预算。 */
+  maxDegradedTotalChars?: number
 }
 
 const DEFAULT_MAX_LINES = 2000
@@ -51,6 +55,8 @@ const DEFAULT_MAX_CHARS = 120_000
 const DEFAULT_MAX_EDIT_LENGTH = 1500
 const DEFAULT_MAX_INLINE_LINE_LENGTH = 800
 const DEFAULT_PREVIEW_LINES = 200
+const DEFAULT_MAX_DEGRADED_LINE_LENGTH = 500
+const DEFAULT_MAX_DEGRADED_TOTAL_CHARS = 40_000
 
 /**
  * 判断未知值是否为普通对象字面量（排除数组、日期、正则等）。
@@ -299,7 +305,58 @@ function splitChunkLines(chunkValue: string): string[] {
 }
 
 /**
- * 在大文档或超出编辑预算时构建安全的降级摘要对比，避免阻塞渲染进程。
+ * 按给定最大展示字符预算截断降级预览文本，确保返回字符串总长度（含省略标识）严格不超过预算。
+ *
+ * @param text 原始单行文本。
+ * @param maxLength 该行允许展示的最大总字符数（包含省略标识）。
+ * @returns 截断后的展示文本、实际消耗的最终展示字符数及是否发生截断。
+ */
+function truncateDegradedLine(
+  text: string,
+  maxLength: number
+): { text: string; consumedChars: number; truncated: boolean } {
+  const safeLimit = Math.max(0, Math.floor(maxLength))
+  // 未超预算时直接保留完整行文本。
+  if (text.length <= safeLimit) {
+    return { text, consumedChars: text.length, truncated: false }
+  }
+  if (safeLimit === 0) {
+    return { text: '', consumedChars: 0, truncated: true }
+  }
+
+  // 预算不足以容纳完整省略标识时，直接按预算截断省略标识本身以严格遵守上限。
+  const baseSuffix = `…（已省略 ${text.length} 字符）`
+  if (safeLimit < baseSuffix.length) {
+    const clippedMarker = baseSuffix.slice(0, safeLimit)
+    return {
+      text: clippedMarker,
+      consumedChars: clippedMarker.length,
+      truncated: true
+    }
+  }
+
+  // 计算在完整省略标识前提下可保留的最大原文前缀长度，处理省略数字位数缩减边界。
+  let prefixLen = Math.max(0, safeLimit - baseSuffix.length)
+  while (prefixLen < text.length) {
+    const nextPrefixLen = prefixLen + 1
+    const nextSuffix = `…（已省略 ${text.length - nextPrefixLen} 字符）`
+    if (nextPrefixLen + nextSuffix.length <= safeLimit) {
+      prefixLen = nextPrefixLen
+    } else {
+      break
+    }
+  }
+  const omitted = text.length - prefixLen
+  const truncatedText = `${text.slice(0, prefixLen)}…（已省略 ${omitted} 字符）`
+  return {
+    text: truncatedText,
+    consumedChars: truncatedText.length,
+    truncated: true
+  }
+}
+
+/**
+ * 在大文档或超出编辑预算时构建安全的降级摘要对比，严格按最终展示字符串长度控制单行与总字符预算。
  *
  * @param leftLines 左侧全部行文本。
  * @param rightLines 右侧全部行文本。
@@ -307,6 +364,8 @@ function splitChunkLines(chunkValue: string): string[] {
  * @param notice 展示给用户的中文降级提示文案。
  * @param previewLines 降级预览保留的最大行数。
  * @param maxInlineLineLength 词级 Diff 长度上限。
+ * @param maxDegradedLineLength 降级模式下单行最大最终展示字符数（含省略标识）。
+ * @param maxDegradedTotalChars 降级模式下左右合计最大最终展示字符数（含省略标识）。
  * @returns 降级后的并排 Diff 结果。
  */
 function buildDegradedDiff(
@@ -315,49 +374,159 @@ function buildDegradedDiff(
   reason: Exclude<ConflictDiffDegradedReason, null>,
   notice: string,
   previewLines: number,
-  maxInlineLineLength: number
+  maxInlineLineLength: number,
+  maxDegradedLineLength: number,
+  maxDegradedTotalChars: number
 ): ConflictDiffResult {
-  // 仅截取前 previewLines 行做 O(N) 按位对比，保证大文档瞬时渲染。
+  // 仅截取前 previewLines 行做 O(N) 按位对比，同时对超长单行和总展示字符数施加硬上限。
   const leftSlice = leftLines.slice(0, previewLines)
   const rightSlice = rightLines.slice(0, previewLines)
   const limit = Math.max(leftSlice.length, rightSlice.length)
   const rows: DiffRow[] = []
+  const safeLineLimit = Math.max(0, Math.floor(maxDegradedLineLength))
+  let remainingTotalChars = Math.max(0, Math.floor(maxDegradedTotalChars))
+  let anyLineTruncated = false
 
   for (let index = 0; index < limit; index += 1) {
-    const leftText = leftSlice[index]
-    const rightText = rightSlice[index]
-    if (leftText !== undefined && rightText !== undefined) {
-      if (leftText === rightText) {
+    const leftRaw = leftSlice[index]
+    const rightRaw = rightSlice[index]
+
+    if (leftRaw !== undefined && rightRaw !== undefined) {
+      // 先用完整原文判等，防止差异出现在单行截断点之后时被误判为无变更。
+      const isEqual = leftRaw === rightRaw
+
+      if (leftRaw.length === 0 && rightRaw.length === 0) {
         rows.push({
-          left: createDiffSideLine(null, leftText, 'equal'),
-          right: createDiffSideLine(null, rightText, 'equal')
+          left: createDiffSideLine(null, '', 'equal'),
+          right: createDiffSideLine(null, '', 'equal')
+        })
+        continue
+      }
+
+      if (isEqual) {
+        // 等值行必须左右完全对称，因此按剩余总预算的一半计算共享单侧预算；不足 2 字符时停止追加。
+        const symmetricBudget = Math.min(safeLineLimit, Math.floor(remainingTotalChars / 2))
+        if (symmetricBudget <= 0) {
+          anyLineTruncated = true
+          break
+        }
+        const sharedDisplay = truncateDegradedLine(leftRaw, symmetricBudget)
+        remainingTotalChars -= sharedDisplay.consumedChars * 2
+        if (sharedDisplay.truncated) {
+          anyLineTruncated = true
+        }
+        rows.push({
+          left: createDiffSideLine(null, sharedDisplay.text, 'equal'),
+          right: createDiffSideLine(null, sharedDisplay.text, 'equal')
+        })
+        continue
+      }
+
+      // 变更行两侧均有内容时需至少保留 2 字符预算以供左右各展示截断标识，否则终止预览。
+      const bothNonEmpty = leftRaw.length > 0 && rightRaw.length > 0
+      if (safeLineLimit <= 0 || remainingTotalChars < (bothNonEmpty ? 2 : 1)) {
+        anyLineTruncated = true
+        break
+      }
+
+      let leftDisplay: { text: string; consumedChars: number; truncated: boolean }
+      let rightDisplay: { text: string; consumedChars: number; truncated: boolean }
+      if (!bothNonEmpty) {
+        leftDisplay = truncateDegradedLine(leftRaw, Math.min(safeLineLimit, remainingTotalChars))
+        rightDisplay = truncateDegradedLine(
+          rightRaw,
+          Math.min(safeLineLimit, remainingTotalChars - leftDisplay.consumedChars)
+        )
+      } else {
+        // 较短一侧先按半数预算截断，将未用完的余量让渡给较长一侧以提升可读性。
+        const halfBudget = Math.floor(remainingTotalChars / 2)
+        if (leftRaw.length <= rightRaw.length) {
+          leftDisplay = truncateDegradedLine(leftRaw, Math.min(safeLineLimit, halfBudget))
+          rightDisplay = truncateDegradedLine(
+            rightRaw,
+            Math.min(safeLineLimit, remainingTotalChars - leftDisplay.consumedChars)
+          )
+        } else {
+          rightDisplay = truncateDegradedLine(rightRaw, Math.min(safeLineLimit, halfBudget))
+          leftDisplay = truncateDegradedLine(
+            leftRaw,
+            Math.min(safeLineLimit, remainingTotalChars - rightDisplay.consumedChars)
+          )
+        }
+      }
+
+      remainingTotalChars -= leftDisplay.consumedChars + rightDisplay.consumedChars
+      if (leftDisplay.truncated || rightDisplay.truncated) {
+        anyLineTruncated = true
+      }
+
+      if (leftDisplay.text === rightDisplay.text) {
+        // 截断前缀一致但后段存在差异时整行高亮，确保用户仍能识别该行发生了变化。
+        rows.push({
+          left: createDiffSideLine(
+            null,
+            leftDisplay.text,
+            'changed',
+            leftDisplay.text ? [{ text: leftDisplay.text, emphasized: true }] : []
+          ),
+          right: createDiffSideLine(
+            null,
+            rightDisplay.text,
+            'changed',
+            rightDisplay.text ? [{ text: rightDisplay.text, emphasized: true }] : []
+          )
         })
       } else {
-        const inline = buildInlineDiffSegments(leftText, rightText, maxInlineLineLength)
+        const inline = buildInlineDiffSegments(
+          leftDisplay.text,
+          rightDisplay.text,
+          maxInlineLineLength
+        )
         rows.push({
-          left: createDiffSideLine(null, leftText, 'changed', inline.left),
-          right: createDiffSideLine(null, rightText, 'changed', inline.right)
+          left: createDiffSideLine(null, leftDisplay.text, 'changed', inline.left),
+          right: createDiffSideLine(null, rightDisplay.text, 'changed', inline.right)
         })
       }
-    } else if (leftText !== undefined) {
+    } else if (leftRaw !== undefined) {
+      if (leftRaw.length > 0 && (safeLineLimit <= 0 || remainingTotalChars <= 0)) {
+        anyLineTruncated = true
+        break
+      }
+      const leftDisplay = truncateDegradedLine(
+        leftRaw,
+        Math.min(safeLineLimit, remainingTotalChars)
+      )
+      remainingTotalChars -= leftDisplay.consumedChars
+      if (leftDisplay.truncated) anyLineTruncated = true
       rows.push({
-        left: createDiffSideLine(null, leftText, 'removed'),
+        left: createDiffSideLine(null, leftDisplay.text, 'removed'),
         right: createDiffSideLine(null, '', 'empty', [])
       })
-    } else if (rightText !== undefined) {
+    } else if (rightRaw !== undefined) {
+      if (rightRaw.length > 0 && (safeLineLimit <= 0 || remainingTotalChars <= 0)) {
+        anyLineTruncated = true
+        break
+      }
+      const rightDisplay = truncateDegradedLine(
+        rightRaw,
+        Math.min(safeLineLimit, remainingTotalChars)
+      )
+      remainingTotalChars -= rightDisplay.consumedChars
+      if (rightDisplay.truncated) anyLineTruncated = true
       rows.push({
         left: createDiffSideLine(null, '', 'empty', []),
-        right: createDiffSideLine(null, rightText, 'added')
+        right: createDiffSideLine(null, rightDisplay.text, 'added')
       })
     }
   }
 
   const finalized = finalizeDiffRows(rows)
+  const finalNotice = anyLineTruncated ? `${notice}（超长单行或超出预览预算部分已截断）` : notice
   return {
     ...finalized,
     degraded: true,
     degradedReason: reason,
-    degradedNotice: notice,
+    degradedNotice: finalNotice,
     leftTotalLines: leftLines.length,
     rightTotalLines: rightLines.length
   }
@@ -381,6 +550,8 @@ export function buildJsonSideBySideDiff(
   const maxEditLength = options.maxEditLength ?? DEFAULT_MAX_EDIT_LENGTH
   const maxInlineLineLength = options.maxInlineLineLength ?? DEFAULT_MAX_INLINE_LINE_LENGTH
   const previewLines = options.previewLines ?? DEFAULT_PREVIEW_LINES
+  const maxDegradedLineLength = options.maxDegradedLineLength ?? DEFAULT_MAX_DEGRADED_LINE_LENGTH
+  const maxDegradedTotalChars = options.maxDegradedTotalChars ?? DEFAULT_MAX_DEGRADED_TOTAL_CHARS
 
   // 先做稳定键序序列化，消除键序差异造成的伪冲突。
   const leftText = stringifyForDiff(winner)
@@ -396,7 +567,9 @@ export function buildJsonSideBySideDiff(
       'char-limit',
       `文档体积较大（左 ${leftText.length} 字符 / 右 ${rightText.length} 字符），已自动降级为前 ${previewLines} 行摘要对比以避免界面卡顿。`,
       previewLines,
-      maxInlineLineLength
+      maxInlineLineLength,
+      maxDegradedLineLength,
+      maxDegradedTotalChars
     )
   }
 
@@ -407,7 +580,9 @@ export function buildJsonSideBySideDiff(
       'line-limit',
       `文档行数较多（左 ${leftLines.length} 行 / 右 ${rightLines.length} 行），已自动降级为前 ${previewLines} 行摘要对比以避免界面卡顿。`,
       previewLines,
-      maxInlineLineLength
+      maxInlineLineLength,
+      maxDegradedLineLength,
+      maxDegradedTotalChars
     )
   }
 
@@ -424,7 +599,9 @@ export function buildJsonSideBySideDiff(
       'edit-budget',
       `两个版本差异过大（超出精确对比预算），已自动降级为前 ${previewLines} 行摘要对比以避免界面卡顿。`,
       previewLines,
-      maxInlineLineLength
+      maxInlineLineLength,
+      maxDegradedLineLength,
+      maxDegradedTotalChars
     )
   }
 

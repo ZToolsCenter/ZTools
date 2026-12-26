@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
-import { ZBadge, ZButton, ZCollapsible, ZIcon, ZJsonViewer } from '@ui'
+import { useClipboardCopy, ZBadge, ZButton, ZCollapsible, ZIcon, ZJsonViewer } from '@ui'
 import { computed, ref } from 'vue'
 import { BaseDialog } from '../BaseDialog'
 
@@ -40,7 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const rawExpanded = ref(false)
-const { copy, copied } = useClipboard({ legacy: true, copiedDuring: 1200 })
+const { copy, copied } = useClipboardCopy({ copiedDuring: 1200 })
 
 const typeMeta = computed(() => {
   // 使用已知类型的显示信息，未知类型回退到通用图标。
@@ -152,12 +151,11 @@ function close(): void {
  * @returns 复制流程结束的 Promise。
  */
 async function copyRule(): Promise<void> {
-  // 无可复制文本时直接跳过，复制状态与 1200ms 复位由 useClipboard 自动维护。
+  // 无可复制文本时直接跳过；仅真实写入成功时由 useClipboardCopy 置位 1200ms 反馈。
   if (!copyText.value) return
-  try {
-    await copy(copyText.value)
-  } catch (error) {
-    console.error('复制匹配规则失败:', error)
+  const ok = await copy(copyText.value)
+  if (!ok) {
+    console.error('复制匹配规则失败')
   }
 }
 </script>

@@ -56,13 +56,34 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
       showMainWindow: () => boolean
 
+      // 剪贴板历史管理 API（对应 resources/preload.js 暴露的 window.ztools.clipboard）
+      clipboard: {
+        getHistory: (page?: number, pageSize?: number, filter?: string) => Promise<any>
+        search: (keyword: string) => Promise<any[]>
+        delete: (id: string) => Promise<{ success: boolean }>
+        clear: (type?: string) => Promise<{ success: boolean; count: number }>
+        getStatus: () => Promise<{
+          isRunning: boolean
+          itemCount: number
+          imageCount: number
+          imageStorageSize: number
+        }>
+        write: (id: string, shouldPaste?: boolean) => Promise<{ success: boolean }>
+        writeContent: (
+          data: { type: 'text' | 'image' | 'file'; content: string | string[] },
+          shouldPaste?: boolean
+        ) => Promise<{ success: boolean }>
+        updateConfig: (config: { retentionDays: number }) => Promise<{ success: boolean }>
+        onChange: (callback: (...args: any[]) => void) => Promise<void>
+      }
+
       internal: {
         // 数据库操作（主程序专用，直接操作 ZTOOLS 命名空间）
         dbPut: (key: string, data: any) => Promise<any>
         dbGet: (key: string) => Promise<any>
         patchGeneralSettings: (
           patch: Record<string, unknown>
-        ) => Promise<{ ok?: boolean; message?: string }>
+        ) => Promise<{ ok?: boolean; error?: boolean; message?: string }>
 
         // 插件管理
         getPlugins: () => Promise<
@@ -450,7 +471,6 @@ declare global {
         updateLocalAppSearch: (enabled: boolean) => Promise<void>
         updateRecentRows: (rows: number) => Promise<void>
         updatePinnedRows: (rows: number) => Promise<void>
-        updateClipboardConfig: (config: { retentionDays: number }) => Promise<void>
         updateSearchMode: (searchMode: 'aggregate' | 'list') => Promise<void>
         updateTabKeyFunction: (mode: 'navigate' | 'target-command') => Promise<void>
         updateTabTarget: (target: string) => Promise<void>

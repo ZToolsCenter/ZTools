@@ -1,21 +1,17 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
-import { computed, onMounted, onUnmounted, ref, watch, type HTMLAttributes } from 'vue'
+import { computed, onMounted, onUnmounted, ref, type HTMLAttributes } from 'vue'
 import VueJsonPretty from 'vue-json-pretty'
 import 'vue-json-pretty/lib/styles.css'
+import { useClipboardCopy } from '../composables/useClipboardCopy'
 import { useColorScheme } from '../composables/useColorScheme'
+import {
+  JSON_VIEWER_VIRTUAL_ITEM_HEIGHT,
+  normalizeJsonViewerVirtualHeight,
+  useJsonViewerState
+} from '../composables/useJsonViewerState'
 import { cn } from '../utils/cn'
 import ZButton from './ZButton.vue'
 import ZIcon from './ZIcon.vue'
-
-type JsonPrimitive = string | number | boolean | null
-type JsonTreeValue = JsonPrimitive | JsonTreeValue[] | { [key: string]: JsonTreeValue }
-
-interface ResolvedJsonContent {
-  mode: 'empty' | 'json' | 'fallback'
-  parsed: JsonTreeValue | null
-  rawText: string
-}
 
 const props = withDefaults(
   defineProps<{
@@ -70,9 +66,6 @@ const props = withDefaults(
   }
 )
 
-const EXPANDED_DEEP = 99
-const COLLAPSED_DEEP = 1
-
 const { isDark: systemDark } = useColorScheme()
 const rootThemeClass = ref<'dark' | 'light' | null>(null)
 let themeClassObserver: MutationObserver | null = null
@@ -116,135 +109,34 @@ const isDarkTheme = computed(() => {
   return systemDark.value
 })
 
-/**
- * 将输入数据规范化为 JSON 树数据或纯文本降级结果。
- *
- * @param raw 外部传入的原始数据。
- * @returns 解析模式、JSON 树数据及用于复制/降级展示的格式化文本。
- */
-function resolveJsonContent(raw: unknown): ResolvedJsonContent {
-  if (raw === undefined) {
-    return { mode: 'empty', parsed: null, rawText: '' }
-  }
-
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    if (!trimmed) {
-      return { mode: 'empty', parsed: null, rawText: '' }
-    }
-    // 尝试将 JSON 字符串解析为结构化树；非合法 JSON 时优雅回退为等宽纯文本。
-    try {
-      const parsed = JSON.parse(trimmed) as JsonTreeValue
-      return {
-        mode: 'json',
-        parsed,
-        rawText: JSON.stringify(parsed, null, 2) ?? trimmed
-      }
-    } catch {
-      return { mode: 'fallback', parsed: null, rawText: raw }
-    }
-  }
-
-  try {
-    const serialized = JSON.stringify(raw, null, 2)
-    if (serialized === undefined) {
-      return { mode: 'fallback', parsed: null, rawText: String(raw) }
-    }
-    return {
-      mode: 'json',
-      parsed: raw as JsonTreeValue,
-      rawText: serialized
-    }
-  } catch {
-    return { mode: 'fallback', parsed: null, rawText: String(raw) }
-  }
-}
-
-/**
- * 有界估算 JSON 数据的节点总数，用于决定是否自动开启虚拟滚动。
- *
- * @param value 已解析的 JSON 节点值。
- * @param limit 提前终止遍历的节点数上限。
- * @returns 估算节点数（超过上限时返回 limit）。
- */
-function estimateNodeCount(value: unknown, limit: number): number {
-  if (value === null || typeof value !== 'object') return 1
-
-  const stack: unknown[] = [value]
-  const seen = new WeakSet<object>()
-  let count = 0
-
-  while (stack.length > 0) {
-    const current = stack.pop()
-    count += 1
-    if (count >= limit) return limit
-
-    if (current !== null && typeof current === 'object') {
-      if (seen.has(current)) continue
-      seen.add(current)
-      if (Array.isArray(current)) {
-        for (let i = 0; i < current.length; i += 1) {
-          stack.push(current[i])
-        }
-      } else {
-        for (const child of Object.values(current as Record<string, unknown>)) {
-          stack.push(child)
-        }
-      }
-    }
-  }
-
-  return count
-}
-
-const resolved = computed(() => resolveJsonContent(props.data))
-
-const hasCollapsibleChildren = computed(() => {
-  if (resolved.value.mode !== 'json') return false
-  const value = resolved.value.parsed
-  if (value === null || typeof value !== 'object') return false
-  return Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0
+const {
+  resolved,
+  hasCollapsibleChildren,
+  shouldVirtualize,
+  currentDeep,
+  isFullyExpanded,
+  treeResetKey,
+  toggleExpandAll
+} = useJsonViewerState({
+  getData: () => props.data,
+  getDeep: () => props.deep,
+  getVirtual: () => props.virtual,
+  getVirtualThreshold: () => props.virtualThreshold
 })
 
-const shouldVirtualize = computed(() => {
-  if (resolved.value.mode !== 'json') return false
-  if (props.virtual !== undefined) return props.virtual
-  return estimateNodeCount(resolved.value.parsed, props.virtualThreshold) >= props.virtualThreshold
-})
-
-const currentDeep = ref(props.deep)
-const isFullyExpanded = computed(() => currentDeep.value >= EXPANDED_DEEP)
-
-watch(
-  () => props.deep,
-  (nextDeep) => {
-    currentDeep.value = nextDeep
-  }
-)
+const { copy, copied } = useClipboardCopy({ copiedDuring: 1500 })
 
 /**
- * 在全部展开与收起至首层之间切换树节点展开深度。
- *
- * @returns 无返回值。
- */
-function toggleExpandAll(): void {
-  // vue-json-pretty 依赖 truthy deep 值触发重新计算，收起态使用 1 而非 0。
-  currentDeep.value = isFullyExpanded.value ? COLLAPSED_DEEP : EXPANDED_DEEP
-}
-
-const { copy, copied } = useClipboard({ legacy: true, copiedDuring: 1500 })
-
-/**
- * 将格式化后的 JSON 原文或降级纯文本写入系统剪贴板。
+ * 将格式化后的 JSON 原文或降级纯文本写入系统剪贴板，仅在实际复制成功时显示反馈。
  *
  * @returns 复制流程完成后结束的 Promise。
  */
 async function handleCopy(): Promise<void> {
   if (!resolved.value.rawText) return
-  try {
-    await copy(resolved.value.rawText)
-  } catch (err) {
-    console.error('[ZJsonViewer] 复制内容失败:', err)
+  // 校验真实复制结果，失败时记录日志且不置位已复制状态。
+  const ok = await copy(resolved.value.rawText)
+  if (!ok) {
+    console.error('[ZJsonViewer] 复制内容失败')
   }
 }
 
@@ -260,6 +152,11 @@ const contentScrollStyle = computed(() => {
   if (shouldVirtualize.value || !props.maxHeight) return undefined
   return { maxHeight: props.maxHeight }
 })
+
+// 规整虚拟滚动高度为行高整数倍，确保 vue-json-pretty 滚至底部时能够完整挂载最后一行。
+const normalizedVirtualHeight = computed(() =>
+  normalizeJsonViewerVirtualHeight(props.virtualHeight, JSON_VIEWER_VIRTUAL_ITEM_HEIGHT)
+)
 </script>
 
 <template>
@@ -267,6 +164,7 @@ const contentScrollStyle = computed(() => {
     :class="
       cn(
         'z-json-viewer group relative overflow-hidden rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]',
+        isDarkTheme && 'is-dark',
         props.class
       )
     "
@@ -335,6 +233,7 @@ const contentScrollStyle = computed(() => {
       :style="contentScrollStyle"
     >
       <VueJsonPretty
+        :key="treeResetKey"
         :data="resolved.parsed"
         :deep="currentDeep"
         :theme="isDarkTheme ? 'dark' : 'light'"
@@ -345,8 +244,9 @@ const contentScrollStyle = computed(() => {
         :show-double-quotes="true"
         :show-key-value-space="true"
         :virtual="shouldVirtualize"
-        :height="virtualHeight"
-        :item-height="22"
+        :dynamic-height="false"
+        :height="normalizedVirtualHeight"
+        :item-height="JSON_VIEWER_VIRTUAL_ITEM_HEIGHT"
       />
     </div>
 
@@ -375,15 +275,7 @@ const contentScrollStyle = computed(() => {
   --z-json-punct: var(--z-fg-secondary);
 }
 
-@media (prefers-color-scheme: dark) {
-  :global(:root:where(:not(.light))) .z-json-viewer {
-    --z-json-string: #6ee7b7;
-    --z-json-number: #7dd3fc;
-    --z-json-boolean: #fcd34d;
-  }
-}
-
-:global(:root:where(.dark)) .z-json-viewer {
+.z-json-viewer.is-dark {
   --z-json-string: #6ee7b7;
   --z-json-number: #7dd3fc;
   --z-json-boolean: #fcd34d;
@@ -401,6 +293,19 @@ const contentScrollStyle = computed(() => {
   line-height: 22px;
   border-radius: 4px;
   transition: background-color 0.12s ease;
+}
+
+.z-json-body :deep(.vjs-tree.is-virtual .vjs-tree-node) {
+  height: 22px;
+  line-height: 22px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.z-json-body :deep(.vjs-tree.is-virtual .vjs-tree-node > span),
+.z-json-body :deep(.vjs-tree.is-virtual .vjs-value) {
+  white-space: nowrap;
+  word-break: normal;
 }
 
 .z-json-body :deep(.vjs-tree-node:hover),

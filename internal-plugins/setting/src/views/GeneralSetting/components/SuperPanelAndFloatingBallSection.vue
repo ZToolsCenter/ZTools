@@ -8,7 +8,8 @@ import {
   ZSettingGroup,
   ZSettingRow,
   ZSwitch,
-  ZTooltip
+  ZTooltip,
+  type ZNumberInputInvalidReason
 } from '@ui'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
@@ -149,6 +150,32 @@ async function handleSuperPanelLongPressMsChange(): Promise<void> {
   } catch (err) {
     console.error('更新超级面板长按响应时间失败:', err)
   }
+}
+
+/**
+ * 处理超级面板长按响应时间的手动越界或非法输入：
+ * 延续重构前钳制到 200 ~ 3000ms 并保存的语义，非整数时保留原值并提示错误。
+ *
+ * @param _rawValue 用户手动键入的原始数值或 undefined。
+ * @param reason ZNumberInput 判定的校验失败原因。
+ * @returns 无返回值。
+ */
+function handleInvalidSuperPanelLongPressMs(
+  _rawValue: number | undefined,
+  reason: ZNumberInputInvalidReason
+): void {
+  // 空白或低于 200ms 时回退下限 200ms，高于 3000ms 时回退上限 3000ms，与原实现保持一致。
+  if (reason === 'empty' || reason === 'below-min') {
+    superPanelLongPressMs.value = 200
+    void handleSuperPanelLongPressMsChange()
+    return
+  }
+  if (reason === 'above-max') {
+    superPanelLongPressMs.value = 3000
+    void handleSuperPanelLongPressMsChange()
+    return
+  }
+  error('请输入 200 到 3000 之间的整数毫秒数')
 }
 
 /**
@@ -299,10 +326,12 @@ async function handleClearFloatingBallDoubleClick(): Promise<void> {
         :min="200"
         :max="3000"
         :step="1"
+        integer
         aria-label="长按响应时间"
         class="w-[120px]"
         placeholder="500"
         @change="handleSuperPanelLongPressMsChange"
+        @invalid="handleInvalidSuperPanelLongPressMs"
       />
     </ZSettingRow>
 

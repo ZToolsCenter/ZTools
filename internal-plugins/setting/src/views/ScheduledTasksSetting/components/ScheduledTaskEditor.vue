@@ -15,6 +15,7 @@ import {
   type ZToggleGroupValue
 } from '@ui'
 import { computed, ref, watch } from 'vue'
+import { useToast } from '@/components'
 import CommandEditorLayout from '@/views/ShortcutsSetting/components/CommandEditorLayout.vue'
 import CommandTargetSelector from '@/views/ShortcutsSetting/components/CommandTargetSelector.vue'
 import type { ShortcutsSettingShortcutTargetOption } from '@/views/ShortcutsSetting/ShortcutsSetting'
@@ -48,6 +49,8 @@ const props = defineProps<{
   targetOptions: ShortcutsSettingShortcutTargetOption[]
   saving?: boolean
 }>()
+
+const { warning } = useToast()
 
 const emit = defineEmits<{
   (e: 'back'): void
@@ -170,6 +173,16 @@ function handleDaysChange(value: ZToggleGroupValue | ZToggleGroupValue[] | undef
   days.value = Array.isArray(value)
     ? value.filter((item): item is number => typeof item === 'number')
     : []
+}
+
+/**
+ * 当用户手动输入非法的间隔分钟数时提示合法范围，避免静默钳制为 1 分钟导致高频误触发。
+ *
+ * @returns 无返回值。
+ */
+function handleInvalidMinutes(): void {
+  // 与 scheduledTaskDraftSchema 保持同一范围提示，由 ZNumberInput 自动回滚至上次合法值。
+  warning('间隔需为 1 到 525600 之间的整数分钟')
 }
 
 /**
@@ -332,9 +345,12 @@ function handleSave(): void {
         <ZNumberInput
           v-model="minutes"
           :min="1"
+          :max="525600"
           :step="1"
+          integer
           aria-label="间隔分钟数"
           class="box-border w-[104px]"
+          @invalid="handleInvalidMinutes"
         />
         分钟运行一次
       </label>
