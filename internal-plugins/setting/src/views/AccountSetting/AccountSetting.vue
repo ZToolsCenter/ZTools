@@ -424,7 +424,7 @@ function formatBytes(value?: number): string {
   <ZPageShell
     v-else-if="loadingProfile"
     title="个人中心"
-    description="管理账号资料、安全设置与云同步用量"
+    description="管理账号资料、安全与云同步"
     max-width="md"
   >
     <div role="status" class="flex flex-col gap-5">
@@ -476,7 +476,7 @@ function formatBytes(value?: number): string {
   <ZPageShell
     v-else-if="accountProfile.loggedIn"
     title="个人中心"
-    description="管理账号资料、安全设置与云同步用量"
+    description="管理账号资料、安全与云同步"
     max-width="md"
   >
     <!-- 账号概览卡片 -->

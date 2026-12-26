@@ -362,7 +362,7 @@ function handleSave(): void {
         <ZSwitch id="scheduled-task-catch-up" v-model="catchUp" aria-label="错过后补跑" />
       </div>
       <span class="form-hint">
-        到点时设备休眠或 ZTools 未运行，则在下次恢复后运行一次；关闭时超过 2 分钟即跳过
+        到点时设备休眠或应用未运行，下次恢复后补执行一次；关闭时超过 2 分钟即跳过
       </span>
     </div>
 

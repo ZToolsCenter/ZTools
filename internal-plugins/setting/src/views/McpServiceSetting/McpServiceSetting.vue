@@ -205,7 +205,7 @@ onMounted(() => {
       <ZPageShell
         v-show="!selectedTool"
         title="MCP 服务"
-        :description="`使用固定端口 ${MCP_PORT} 对外暴露插件工具，复制后的地址会自动拼上访问密钥。`"
+        :description="`通过端口 ${MCP_PORT} 暴露插件 MCP 工具`"
         class="absolute inset-0"
       >
         <ZSettingGroup title="服务配置">

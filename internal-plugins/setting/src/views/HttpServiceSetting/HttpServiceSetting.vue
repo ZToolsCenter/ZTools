@@ -44,11 +44,11 @@ const apiEndpoints: ApiEndpoint[] = [
     auth: true,
     body: { text: '设置' }
   },
-  { method: 'POST', path: '/api/window/hide', desc: '隐藏 ZTools 主窗口', auth: true },
+  { method: 'POST', path: '/api/window/hide', desc: '隐藏主窗口', auth: true },
   {
     method: 'POST',
     path: '/api/window/toggle',
-    desc: '切换 ZTools 主窗口显示/隐藏状态',
+    desc: '切换主窗口显示/隐藏状态',
     auth: true
   },
   {
@@ -233,12 +233,9 @@ onMounted(() => {
 })
 </script>
 <template>
-  <ZPageShell title="HTTP 服务" description="为第三方应用提供 HTTP API，可远程控制 ZTools">
+  <ZPageShell title="HTTP 服务" description="提供本地 HTTP API 供外部调用">
     <ZSettingGroup title="服务配置">
-      <ZSettingRow
-        label="启用 HTTP 服务"
-        description="开启后第三方应用可通过 HTTP 接口调用 ZTools 功能"
-      >
+      <ZSettingRow label="启用 HTTP 服务" description="开启后外部应用可通过 HTTP 接口调用功能">
         <template #badge>
           <ZBadge v-if="enabled" :tone="running ? 'success' : 'neutral'">
             <span

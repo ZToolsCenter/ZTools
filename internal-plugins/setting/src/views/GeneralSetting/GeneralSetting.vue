@@ -13,11 +13,7 @@ const { settingsLoaded } = useGeneralSettings()
 </script>
 
 <template>
-  <ZPageShell
-    v-if="settingsLoaded"
-    title="通用设置"
-    description="自定义启动器外观、窗口材质、快捷键与基础行为"
-  >
+  <ZPageShell v-if="settingsLoaded" title="通用设置" description="配置外观、快捷键与基础行为">
     <BasicSettingSection />
     <AppearanceSettingSection />
     <TerminalAndSearchSection />

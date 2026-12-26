@@ -552,9 +552,7 @@ onMounted(() => {
         max-width="xl"
         title="插件市场"
         :description="
-          isSearchMode
-            ? `搜索“${searchQuery.trim()}”的结果 · 共 ${filteredPlugins.length} 个插件`
-            : '发现并一键安装社区与官方效率插件'
+          isSearchMode ? `找到 ${filteredPlugins.length} 个插件` : '发现并安装社区与官方插件'
         "
         class="scrollable-content absolute inset-0"
         :aria-busy="isLoading"

@@ -216,7 +216,7 @@ onUnmounted(() => unsubscribe?.())
       <ZPageShell
         v-show="!showEditor"
         title="定时任务"
-        description="按计划自动执行插件指令与脚本，无需插件保持打开"
+        description="按计划自动执行插件指令与脚本"
         class="scrollable-content absolute inset-0"
         :inert="showEditor"
       >

@@ -194,7 +194,7 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
 <template>
   <ZPageShell
     title="安装本地插件"
-    description="核对本地插件包信息并确认安全风险后完成安装"
+    description="核对插件信息并确认安装"
     max-width="md"
     content-class="min-h-full py-2"
   >

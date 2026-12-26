@@ -477,7 +477,7 @@ onUnmounted(() => {
       <ZPageShell
         v-show="currentLevel === 'main'"
         title="数据管理"
-        description="查看、导出或清理各插件存储的文档与附件数据"
+        description="管理插件存储的文档与附件"
         class="absolute inset-0"
       >
         <div

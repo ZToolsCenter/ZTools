@@ -116,7 +116,7 @@ export class TrayController {
       : []
 
     return [
-      { id: 'toggle-window', label: '显示 / 隐藏 ZTools', icon: 'search', shortcut },
+      { id: 'toggle-window', label: '显示 / 隐藏', icon: 'search', shortcut },
       { id: 'open-settings', label: '打开设置', icon: 'settings' },
       ...linuxShortcutItems,
       { type: 'separator' },
@@ -134,8 +134,8 @@ export class TrayController {
       },
       { type: 'separator' },
       { id: 'check-update', label: '检查更新', icon: 'refresh' },
-      { id: 'relaunch', label: '重启 ZTools', icon: 'reset' },
-      { id: 'quit', label: '退出 ZTools', icon: 'power', danger: true }
+      { id: 'relaunch', label: '重启', icon: 'reset' },
+      { id: 'quit', label: '退出', icon: 'power', danger: true }
     ]
   }
 

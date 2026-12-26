@@ -74,7 +74,7 @@ function handleAiEditorVisibleChange(visible: boolean): void {
       <ZPageShell
         v-show="!aiEditorVisible"
         title="提供商"
-        description="管理 AI 模型、OCR 与翻译服务提供商"
+        description="管理 AI、OCR 与翻译服务"
         class="absolute inset-0"
       >
         <template #actions>

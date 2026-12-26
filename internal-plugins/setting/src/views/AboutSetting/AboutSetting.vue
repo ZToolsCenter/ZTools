@@ -85,7 +85,7 @@ async function handleCheckUpdate(): Promise<void> {
     const result = await window.ztools.internal.updaterCheckUpdate()
     if (result.migrationRequired) {
       const shouldOpenRelease = await confirm({
-        title: '需要更新 ZTools',
+        title: '需要更新',
         message:
           '当前版本使用的是较早的更新方式，请安装一次最新完整版本。您的数据、设置和插件都会保留。',
         type: 'info',

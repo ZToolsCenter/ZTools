@@ -780,7 +780,7 @@ onUnmounted(() => {
     <ZPageShell
       v-show="currentLevel === 'main'"
       title="数据同步"
-      description="跨设备实时同步插件数据与系统配置"
+      description="跨设备同步插件数据与配置"
       class="absolute inset-0"
     >
       <template #actions>
@@ -825,9 +825,7 @@ onUnmounted(() => {
                 >20 Z 币（约 2 元）</strong
               >。
             </p>
-            <p class="m-0">
-              随着服务器开销增加，免费服务已难以持续。感谢你对 ZTools 的理解与支持。
-            </p>
+            <p class="m-0">随着服务器开销增加，免费服务已难以持续。感谢你的理解与支持。</p>
           </ZAlert>
           <OfficialSyncSubscription :key="loggedUser" :uid="loggedIn ? loggedUser : ''" />
         </div>

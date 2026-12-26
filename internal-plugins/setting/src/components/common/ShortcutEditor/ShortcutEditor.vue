@@ -28,7 +28,7 @@
         <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
           {{
             isAppShortcut
-              ? '仅在 ZTools 窗口激活时生效，不会与其他应用冲突'
+              ? '仅在主窗口激活时生效，不会与其他应用冲突'
               : '支持组合键或双击单个修饰键触发目标指令'
           }}
         </p>

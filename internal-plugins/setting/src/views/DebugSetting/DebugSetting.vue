@@ -511,7 +511,7 @@ onUnmounted(() => {
 <template>
   <ZPageShell
     title="调试控制台"
-    description="实时查看应用日志，用于调试和问题排查"
+    description="实时查看应用运行日志"
     max-width="full"
     class="flex flex-col overflow-hidden"
     content-class="min-h-0 flex-1 gap-3"

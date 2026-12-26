@@ -1064,7 +1064,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
       <ZPageShell
         v-show="!showDetailPanel"
         title="快捷键与别名"
-        description="配置全局呼出热键、应用内快捷键、指令别名与超级面板内容"
+        description="配置快捷键、指令别名与超级面板"
         class="scrollable-content absolute inset-0"
         :inert="showDetailPanel"
       >

@@ -18,9 +18,7 @@
         <h1 class="truncate text-[16px] leading-snug font-semibold tracking-[-0.015em] text-fg">
           需要开启辅助功能权限
         </h1>
-        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">
-          ZTools 启动权限检查
-        </p>
+        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">启动权限检查</p>
       </div>
     </header>
 
@@ -30,7 +28,7 @@
         class="rounded-[10px] border border-solid border-divider bg-surface px-4 py-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
       >
         <div class="flex flex-col gap-1.5 text-[13.5px] leading-[1.62] text-fg">
-          <p>ZTools 需要辅助功能权限来响应快捷键并完成键盘与窗口操作。</p>
+          <p>需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
           <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
         </div>
         <p
@@ -151,7 +149,7 @@ let checkingTimer: number | undefined
 let resetConfirmTimer: number | undefined
 
 const statusMessage = computed(() => {
-  if (resetSucceeded.value) return '权限记录已重置，正在重新启动 ZTools...'
+  if (resetSucceeded.value) return '权限记录已重置，正在重启...'
   if (resetError.value) return resetError.value
   if (isResetting.value) return '正在重置辅助功能权限...'
   if (isConfirmingReset.value) return '再次点击“确认重置”将清除当前授权记录'

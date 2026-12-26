@@ -261,7 +261,7 @@ function formatDetailTime(value: number): string {
       <ZPageShell
         v-show="!selectedAnnouncement"
         title="消息中心"
-        description="查看系统公告、插件审核通知与评论回复"
+        description="查看系统公告与互动消息"
         class="absolute inset-0"
       >
         <template #actions>

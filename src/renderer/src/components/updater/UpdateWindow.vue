@@ -232,7 +232,7 @@ interface GeneralAppearanceSettings {
 }
 
 const QUARK_SOURCE_TOOLTIP =
-  '通过夸克网盘下载并转存时，ZTools 可能获得少量渠道收益，用于分担服务器和持续维护成本。感谢你的支持。'
+  '通过夸克网盘下载并转存时，项目可能获得少量渠道收益，用于分担服务器和维护成本。感谢你的支持。'
 
 const version = ref('')
 const changelog = ref('')
@@ -295,7 +295,7 @@ const headerSubtitle = computed(() => {
   if (status.value === 'downloaded') return '安装包已就绪，点击立即安装并重启'
   if (status.value === 'installing') return '正在应用更新，请稍候...'
   if (status.value === 'error') return '更新遇到问题，可重试或切换下载渠道'
-  return 'ZTools 更新向导'
+  return '更新向导'
 })
 
 const isBusy = computed(() => status.value === 'downloading' || status.value === 'installing')

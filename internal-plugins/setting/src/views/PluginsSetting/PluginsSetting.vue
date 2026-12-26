@@ -886,7 +886,7 @@ async function handleInstallFromNpm(data: {
       <ZPageShell
         v-show="!isDetailVisible"
         title="已安装插件"
-        description="管理本机插件、运行状态与版本更新"
+        description="管理已安装插件与版本更新"
         class="scrollable-content absolute inset-0"
       >
         <template #actions>

@@ -777,7 +777,7 @@ onMounted(async () => {
 <template>
   <ZPageShell
     title="所有指令"
-    description="浏览并管理所有应用、插件与系统指令"
+    description="管理应用、插件与系统指令"
     max-width="full"
     class="flex flex-col overflow-hidden"
     content-class="min-h-0 flex-1 gap-3"

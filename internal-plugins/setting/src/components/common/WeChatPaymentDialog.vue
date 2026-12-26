@@ -148,7 +148,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
   if (next.status === 'pending') return false
   localStorage.removeItem(requestStorageKey)
   if (next.status === 'credited') {
-    success(isRecharge ? `${next.zCoinAmount} Z 币已到账` : '微信支付成功，感谢支持 ZTools')
+    success(isRecharge ? `${next.zCoinAmount} Z 币已到账` : '微信支付成功，感谢支持')
     emit('credited')
     emit('close')
   }
@@ -159,7 +159,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
 <template>
   <BaseDialog
     :visible="true"
-    :title="isRecharge ? '充值 Z 币' : '赞助支持 ZTools'"
+    :title="isRecharge ? '充值 Z 币' : '赞助支持'"
     :subtitle="isRecharge ? '10 Z 币 = 1 元' : undefined"
     :close-on-overlay="!submitting"
     :close-on-escape="!submitting"

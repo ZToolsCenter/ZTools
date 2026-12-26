@@ -534,7 +534,7 @@ export class PluginInstallerAPI {
       } catch {
         // 清理临时文件
         await fs.rm(tempDir, { recursive: true, force: true })
-        return { success: false, error: '这不是一个有效的 ZTools 插件包（缺少 plugin.json）' }
+        return { success: false, error: '这不是一个有效的插件包（缺少 plugin.json）' }
       }
 
       // 7. 读取并验证 plugin.json

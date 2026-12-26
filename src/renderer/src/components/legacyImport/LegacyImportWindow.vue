@@ -16,19 +16,15 @@
 
       <div class="min-w-0 flex-1">
         <h1 class="truncate text-[16px] leading-snug font-semibold tracking-[-0.015em] text-fg">
-          检测到旧版本 ZTools 数据
+          检测到旧版本数据
         </h1>
-        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">
-          ZTools 3.0 数据初始化
-        </p>
+        <p class="mt-0.5 truncate text-[12px] leading-snug text-fg-secondary">3.0 数据初始化</p>
       </div>
     </header>
 
     <!-- 正文：迁移模式选择与 L1 毛玻璃详情卡片 -->
     <main class="content flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 pb-3.5">
-      <p class="text-[13px] leading-[1.6] text-fg-secondary">
-        选择要从 ZTools 2.x 迁移的数据范围。
-      </p>
+      <p class="text-[13px] leading-[1.6] text-fg-secondary">选择要从 2.x 迁移的数据范围。</p>
 
       <ZRadioGroup
         :model-value="mode"
@@ -130,7 +126,7 @@ const migrationModeOptions: ZRadioOption[] = [
   {
     value: 'fresh',
     label: '全新开始',
-    description: '不迁移旧版本数据，使用全新的 ZTools 3.0 数据。'
+    description: '不迁移旧版本数据，使用全新的 3.0 数据。'
   }
 ]
 

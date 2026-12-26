@@ -352,10 +352,7 @@ onMounted(() => {
       <div class="text-[16px] font-semibold text-[var(--z-accent)]">释放以添加文件</div>
     </div>
 
-    <ZPageShell
-      title="本地启动"
-      description="添加常用文件、文件夹或应用，在搜索框中直接键入名称或别名快速启动"
-    >
+    <ZPageShell title="本地启动" description="添加常用文件或应用，支持别名快启">
       <template #actions>
         <ZButton variant="solid" size="sm" :disabled="isAdding" @click="handleAdd('file')">
           <ZIcon name="file" :size="14" />

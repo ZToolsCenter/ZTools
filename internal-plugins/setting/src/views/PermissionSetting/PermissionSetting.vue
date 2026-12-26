@@ -302,7 +302,7 @@ async function handleApproveRequest(request: PendingRequestView): Promise<void> 
 
   const confirmed = await confirm({
     title: '授权高级 API 风险提示',
-    message: `即将允许插件 "${request.pluginName}" 调用以下 ${selectedApis.length} 个高级 API：\n${selectedApis.join('\n')}\n\n高级 API 可读写 ZTools 设置、管理插件或执行其他高权限操作，请仅授权你信任的插件。授权后立即生效，可随时在本页移除。`,
+    message: `即将允许插件 "${request.pluginName}" 调用以下 ${selectedApis.length} 个高级 API：\n${selectedApis.join('\n')}\n\n高级 API 可读写应用设置、管理插件或执行其他高权限操作，请仅授权你信任的插件。授权后立即生效，可随时在本页移除。`,
     type: 'danger',
     confirmText: '已知风险，批准',
     cancelText: '取消'
@@ -476,7 +476,7 @@ async function handleManualAddGrant(): Promise<void> {
   if (manualFullAccess.value) {
     const confirmed = await confirm({
       title: '授权高级 API 风险提示',
-      message: `即将允许插件 "${pluginName}" 调用全部高级 API（${availableChannels.value.length} 个）。\n\n高级 API 可读写 ZTools 设置、管理插件或执行其他高权限操作，请仅授权你完全信任的插件。`,
+      message: `即将允许插件 "${pluginName}" 调用全部高级 API（${availableChannels.value.length} 个）。\n\n高级 API 可读写应用设置、管理插件或执行其他高权限操作，请仅授权你完全信任的插件。`,
       type: 'danger',
       confirmText: '已知风险，继续授权',
       cancelText: '取消'
@@ -589,10 +589,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ZPageShell
-    title="高级 API 权限"
-    description="插件调用宿主高级 API（internal）需先获得授权。插件提交申请时会立即弹出授权窗口；未当场处理的申请与已发放的授权都在本页集中管理。"
-  >
+  <ZPageShell title="高级 API 权限" description="管理插件的高级 API 授权申请与权限">
     <template #actions>
       <ZButton variant="solid" size="sm" data-testid="manual-grant-open" @click="openManualDialog">
         手动授权

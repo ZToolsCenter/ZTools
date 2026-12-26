@@ -426,7 +426,7 @@ class FloatingBallManager {
 
     // 由独立弹窗接收输入，悬浮球窗口仍可维持不可聚焦状态。
     const selectedId = await floatingOverlayWindowManager.showMenu(win.webContents, [
-      { id: 'toggle-main', label: '显示 / 隐藏 ZTools', icon: 'search' },
+      { id: 'toggle-main', label: '显示 / 隐藏', icon: 'search' },
       { id: 'open-settings', label: '打开设置', icon: 'settings' },
       { type: 'separator' },
       { id: 'hide-ball', label: '隐藏悬浮球', icon: 'eye-off', danger: true }
