@@ -342,7 +342,7 @@ async function startMockAiServer(): Promise<MockAiServer> {
 async function createTestPlugin(pluginRoot: string): Promise<string> {
   await fs.mkdir(pluginRoot, { recursive: true })
   await fs.copyFile(
-    path.join(projectRoot, 'resources/icons/icon.png'),
+    path.join(projectRoot, 'resources/icons/icon-ztools.png'),
     path.join(pluginRoot, 'logo.png')
   )
   await fs.writeFile(
@@ -434,7 +434,7 @@ window.startAiCase = (prompt) => {
 async function createIdleTestPlugin(pluginRoot: string): Promise<string> {
   await fs.mkdir(pluginRoot, { recursive: true })
   await fs.copyFile(
-    path.join(projectRoot, 'resources/icons/icon.png'),
+    path.join(projectRoot, 'resources/icons/icon-ztools.png'),
     path.join(pluginRoot, 'logo.png')
   )
   await fs.writeFile(
