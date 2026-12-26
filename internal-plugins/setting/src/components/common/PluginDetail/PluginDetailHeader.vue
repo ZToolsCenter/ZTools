@@ -168,7 +168,7 @@ function openRepository(): void {
           <ZTooltip v-if="repositoryUrl" content="查看插件仓库" side="bottom">
             <ZButton
               variant="icon"
-              class="size-9 rounded-full"
+              class="size-9 rounded-[8px]"
               aria-label="查看插件仓库"
               @click="openRepository"
             >
@@ -178,6 +178,8 @@ function openRepository(): void {
           <template v-if="plugin.installed">
             <PluginUpgradeButton
               v-if="canUpgrade"
+              :size="36"
+              button-class="rounded-[8px]"
               :version="plugin.version"
               :loading="isLoading"
               :download-state="downloadState"
@@ -186,7 +188,7 @@ function openRepository(): void {
           </template>
           <ZProgressCircleButton
             v-else
-            class="shrink-0"
+            class="shrink-0 rounded-[8px]"
             title="下载"
             :active-title="downloadState?.status === 'installing' ? '安装中' : '取消下载'"
             :size="36"
@@ -195,7 +197,7 @@ function openRepository(): void {
             :disabled="downloadState?.status === 'installing' || (isLoading && !downloadState)"
             @click="emit('download')"
           >
-            <ZIcon name="download" :size="20" :stroke-width="2" />
+            <ZIcon name="download" :size="18" :stroke-width="2" />
           </ZProgressCircleButton>
         </div>
       </div>

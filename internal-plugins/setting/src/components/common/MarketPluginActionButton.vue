@@ -18,7 +18,7 @@ defineEmits<{ open: []; download: [] }>()
     <ZButton
       variant="icon"
       aria-label="打开"
-      class="icon-btn open-btn"
+      class="icon-btn open-btn text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-active)]"
       v-bind="$attrs"
       @click.stop="$emit('open')"
     >
@@ -42,22 +42,3 @@ defineEmits<{ open: []; download: [] }>()
     <ZIcon name="download" :size="14" :stroke-width="2" />
   </ZProgressCircleButton>
 </template>
-
-<style scoped>
-/* 图标按钮颜色样式（无边框控件统一采用 --z-hover 极性） */
-.open-btn {
-  color: var(--z-accent);
-}
-
-.open-btn:hover:not(:disabled) {
-  background: var(--z-hover);
-}
-
-.download-btn {
-  color: var(--z-accent);
-}
-
-.download-btn:hover:not(:disabled) {
-  background: var(--z-hover);
-}
-</style>

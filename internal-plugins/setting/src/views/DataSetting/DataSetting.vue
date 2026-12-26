@@ -543,7 +543,7 @@ onUnmounted(() => {
             "
             @click.stop="downloadPlugin(pluginData)"
           >
-            <ZIcon name="download" :size="16" />
+            <ZIcon name="download" :size="14" :stroke-width="2" />
           </ZProgressCircleButton>
         </ZSettingRow>
       </ZSettingGroup>

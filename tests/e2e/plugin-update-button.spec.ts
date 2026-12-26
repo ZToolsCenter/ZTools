@@ -174,16 +174,18 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
         `(() => {
       const button = document.querySelector('.upgrade-btn button')
       const icon = button.querySelector('.center-icon svg')
-      return { label: button.getAttribute('aria-label'), width: getComputedStyle(button).width,
-        height: getComputedStyle(button).height, iconWidth: icon.getAttribute('width'),
+      const style = getComputedStyle(button)
+      return { label: button.getAttribute('aria-label'), width: style.width,
+        height: style.height, borderRadius: style.borderRadius, iconWidth: icon.getAttribute('width'),
         paths: Array.from(icon.querySelectorAll('path')).map((item) => item.getAttribute('d')) }
     })()`
       )
     ).toMatchObject({
       label: '升级到 v2.0.0',
-      width: '36px',
-      height: '36px',
-      iconWidth: '18',
+      width: '28px',
+      height: '28px',
+      borderRadius: '6px',
+      iconWidth: '15',
       paths: ['M12 16V8.5M12 8.5L8.75 11.75M12 8.5L15.25 11.75']
     })
     await captureSettingsScreenshot(electronApp, testInfo.outputPath('plugin-update-buttons.png'))
@@ -303,7 +305,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
           && label.top >= ring.top && label.bottom <= ring.bottom }
     })()`
       )
-    ).toEqual({ width: 36, cancelStrokes: 2, text: '', centered: true, inside: true })
+    ).toEqual({ width: 28, cancelStrokes: 2, text: '', centered: true, inside: true })
     await captureSettingsScreenshot(electronApp, testInfo.outputPath('plugin-update-progress.png'))
 
     // 点击叉号真正发出取消 IPC，保留旧版本且不显示升级失败提示。

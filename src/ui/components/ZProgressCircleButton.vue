@@ -24,12 +24,14 @@ const props = withDefaults(
     disabled: false,
     title: '',
     activeTitle: '',
-    size: 32
+    size: 28
   }
 )
 
 const radius = 10
 const circumference = 2 * Math.PI * radius
+// 进度环尺寸随按钮外框按固定 3px 四周留白自适应，确保 28px 列表态与 36px 详情头部态均清晰不贴边。
+const ringSize = computed(() => Math.max(20, props.size - 6))
 
 const normalizedProgress = computed(() => {
   // 过滤非有限数值并将有效百分比钳制到 0-100 区间。
@@ -48,7 +50,7 @@ const resolvedTitle = computed(() =>
 
 const buttonClass = computed(() =>
   cn(
-    'progress-circle-button relative rounded-full border-0 p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-active)]',
+    'progress-circle-button relative border-0 p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-active)]',
     {
       active: props.active,
       indeterminate: props.active && normalizedProgress.value === null
@@ -69,7 +71,13 @@ const buttonClass = computed(() =>
       :disabled="disabled"
       v-bind="$attrs"
     >
-      <svg class="progress-ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <svg
+        class="progress-ring"
+        :width="ringSize"
+        :height="ringSize"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
         <circle class="progress-track" cx="12" cy="12" :r="radius" fill="none" stroke-width="2" />
         <circle
           class="progress-value"
@@ -96,7 +104,7 @@ const buttonClass = computed(() =>
 
 <style scoped>
 .progress-circle-button {
-  --button-size: 32px;
+  --button-size: 28px;
   width: var(--button-size);
   height: var(--button-size);
   min-width: var(--button-size);
@@ -146,23 +154,11 @@ const buttonClass = computed(() =>
 }
 
 .center-icon {
-  width: 16px;
-  height: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: relative;
   z-index: 1;
-}
-
-.center-icon :deep(svg) {
-  width: 14px;
-  height: 14px;
-}
-
-.cancel-icon :deep(svg) {
-  width: 12px;
-  height: 12px;
 }
 
 @keyframes ring-spin {
