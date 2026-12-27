@@ -1,4 +1,4 @@
-import type { FeatureCatalog, FeatureCmd } from './catalog'
+import { exactTargetCommands, type FeatureCatalog, type FeatureCmd } from './catalog'
 import {
   getRecommendationPinKey,
   type CatalogCommand,
@@ -308,13 +308,8 @@ export class CommandSearchEngine {
     this.nameDiagnostics.visited = 0
     this.nameDiagnostics.degraded = 0
     if (request.target) {
-      const parts = request.target.split('/').map((part) => part.trim())
-      const candidates = [...this.catalog.commands, ...this.catalog.rules].filter((item) =>
-        parts.length === 2
-          ? (item.pluginName === parts[0] || item.feature.pluginTitle === parts[0]) &&
-            item.name === parts[1]
-          : item.name === parts[0]
-      )
+      // 旧名称与常规候选必须通过相同的输入校验。
+      const candidates = exactTargetCommands(this.catalog, request.target)
       const priority = { files: 500, img: 450, regex: 400, over: 350, window: 300, text: 0 }
       result.panelResults = candidates
         .filter(matchesContext)

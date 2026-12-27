@@ -34,7 +34,7 @@ import windowManager from './managers/windowManager'
 import superPanelManager from './core/superPanelManager'
 import { publishCurrentWindowBackground } from './bootstrap/windowBackground'
 import { wireHosts } from './bootstrap/wireHosts'
-import { refreshWindowBlur } from './utils/windowBlur'
+import { syncWindowBlurSettings } from './utils/windowBlur'
 
 const isE2ETest = process.env.ZTOOLS_E2E === '1'
 // 待打开的 .zpx 文件路径（在 app.ready 之前收到的文件打开事件）
@@ -274,11 +274,11 @@ app.whenReady().then(async () => {
       windowManager.scheduleMainWindowSleep()
       superPanelManager.refreshSleepSettings()
       publishCurrentWindowBackground()
-      // 将新设置应用到当前主窗口，包括休眠后重建的实例；关闭模糊时也清理旧快照。
+      // 始终取休眠唤醒后的当前实例，只同步已有快照的模糊参数，避免拍到可见主窗。
       if (platform.isLinux) {
         const currentMainWindow = windowManager.getMainWindow()
         if (currentMainWindow) {
-          void refreshWindowBlur(currentMainWindow, () => api.dbGet('settings-general'))
+          syncWindowBlurSettings(currentMainWindow, () => api.dbGet('settings-general'))
         }
       }
     })
@@ -298,8 +298,8 @@ app.whenReady().then(async () => {
   // 注册全局快捷键
   if (!isE2ETest) windowManager.registerShortcut()
 
-  // 初始化悬浮球（从配置决定是否显示）
-  if (!isE2ETest) await floatingBallManager.init()
+  // 隔离测试同样注册真实悬浮球 IPC，空配置不会创建额外窗口。
+  await floatingBallManager.init()
 
   // 自动启动已配置的"跟随主程序同时启动运行"的插件
   if (mainWindow && !isE2ETest) {
@@ -382,8 +382,11 @@ app.on('before-quit', (event) => {
     return
   }
 
-  // 其余自动化退出由 Electron 关闭窗口。
-  if (isE2ETest) return
+  // 自动化实例也可能启用悬浮球，先解除其关闭拦截，再交给 Electron 退出。
+  if (isE2ETest) {
+    floatingBallManager.cleanup()
+    return
+  }
 
   if (!windowManager.getQuitting()) {
     // Linux 的系统注销、软件包升级和 kill 都通过退出请求传达，

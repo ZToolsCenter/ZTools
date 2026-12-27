@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { ipcMain } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockState = vi.hoisted(() => {
@@ -98,6 +99,7 @@ vi.mock('../../src/main/managers/windowManager', () => ({
     getMainWindow: vi.fn(() => null),
     isMainWindowSleeping: vi.fn(() => false),
     showWindow: vi.fn(),
+    showSearch: vi.fn(async () => true),
     hideWindow: vi.fn(),
     ensureMainWindowReady: vi.fn(async () => null),
     showSettings: vi.fn(async () => {})
@@ -115,6 +117,7 @@ vi.mock('../../src/main/core/account/userProfileStore', () => ({
 }))
 
 import floatingBallManager from '../../src/main/core/floatingBallManager'
+import windowManager from '../../src/main/managers/windowManager'
 import { getCurrentUserInfo } from '../../src/main/core/account/userProfileStore'
 
 describe('FloatingBallManager 头像同步与配置清理', () => {
@@ -128,6 +131,31 @@ describe('FloatingBallManager 头像同步与配置清理', () => {
 
   afterEach(() => {
     floatingBallManager.cleanup()
+    ipcMain.removeAllListeners()
+  })
+
+  it('拖入文件使用显式搜索，未配置双击仍普通唤出，已配置时只投递指令', async () => {
+    mockState.dbStore.set('settings-general', { floatingBallEnabled: true })
+    await floatingBallManager.init()
+    const sender = mockState.createdWindows[0].webContents
+    const files = [{ name: 'test.txt', path: '/test.txt', isDirectory: false }]
+    ipcMain.emit('floating-ball-file-drop', { sender }, files)
+    expect(windowManager.showSearch).toHaveBeenCalledExactlyOnceWith({ type: 'files', files })
+    expect(windowManager.showWindow).not.toHaveBeenCalled()
+
+    ipcMain.emit('floating-ball-double-click', { sender })
+    expect(windowManager.showWindow).toHaveBeenCalledOnce()
+    const send = vi.fn()
+    vi.mocked(windowManager.ensureMainWindowReady).mockResolvedValueOnce({
+      isDestroyed: () => false,
+      webContents: { send }
+    } as unknown as Electron.BrowserWindow)
+    floatingBallManager.setDoubleClickCommand('示例/启动')
+    ipcMain.emit('floating-ball-double-click', { sender })
+    await Promise.resolve()
+    expect(send).toHaveBeenCalledExactlyOnceWith('floating-ball-double-click-command', '示例/启动')
+    expect(windowManager.showWindow).toHaveBeenCalledOnce()
+    expect(windowManager.showSearch).toHaveBeenCalledOnce()
   })
 
   it('初始化仅注册有效 IPC 且窗口加载完成后下发默认图标与主题', async () => {

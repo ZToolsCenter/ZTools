@@ -109,6 +109,36 @@ function isEnabled(item: GlassContextMenuItem | undefined): item is GlassContext
 }
 
 /**
+ * 为当前菜单层中指定下标的交互条目生成稳定的无障碍 DOM ID。
+ *
+ * @param index 条目在当前菜单列表中的下标。
+ * @returns 对应的节点 ID；菜单键未就绪或对应分割线时返回 undefined。
+ */
+function getRowId(index: number): string | undefined {
+  // 分割线和已清空菜单不分配交互节点 ID，避免无障碍引用落到非选项元素。
+  if (!menuKey.value) return undefined
+  const entry = entries.value[index]
+  if (!entry || entry.type === 'separator') return undefined
+  return `context-menu-${menuKey.value}-row-${index}`
+}
+
+const activeDescendantIndex = computed<number>(() => {
+  // 优先暴露当前高亮的可用项；多级子菜单展开且当前层无显式高亮时回退到展开中的父条目。
+  if (isEnabled(entries.value[active.value])) {
+    return active.value
+  }
+  if (childIndex.value !== null && isEnabled(entries.value[childIndex.value])) {
+    return childIndex.value
+  }
+  return -1
+})
+
+const activeDescendantId = computed<string | undefined>(() => {
+  const index = activeDescendantIndex.value
+  return index >= 0 ? getRowId(index) : undefined
+})
+
+/**
  * 渲染当前菜单层级并在窗口显示前测量实际尺寸，确保新帧已完成绘制。
  *
  * @param data 本次请求的菜单项、工作区、宽度限制与角色信息。
@@ -126,7 +156,7 @@ async function openMenu(data: ContextMenuOpen): Promise<void> {
   childIndex.value = null
   limits.value = data.workArea
   widthLimits.value = { minWidth: data.minWidth, maxWidth: data.maxWidth }
-  menuKey.value = `${data.requestId}-${data.levelId}`
+  menuKey.value = `${data.requestId}-${data.depth}-${data.levelId}`
 
   entries.value = normalizeEntries(data.items)
   hasLeadingSlot.value = entries.value.some(
@@ -158,7 +188,7 @@ async function openMenu(data: ContextMenuOpen): Promise<void> {
   if (initialActiveIndex >= 0) {
     element
       .querySelector(`[data-row="${initialActiveIndex}"]`)
-      ?.scrollIntoView({ block: 'nearest' })
+      ?.scrollIntoView?.({ block: 'nearest' })
     // 隐藏窗口尚未缩放到最终尺寸，重置根节点滚动避免外层视口发生偏移。
     document.documentElement.scrollTop = 0
     document.body.scrollTop = 0
@@ -186,9 +216,10 @@ function positionMenu(data: ContextMenuPositioned): void {
   if (firstPosition) {
     positioned.value = true
   }
+  // 键盘展开且尚无有效高亮时，先解析首个可用活动项，再将 DOM 焦点落到容器以同步 aria-activedescendant。
+  if (data.focusFirst && activeDescendantIndex.value < 0) moveActive(1)
   // DOM 焦点用于监听按键，窗口焦点由主进程按展开方式决定。
   surface.value?.focus({ preventScroll: true })
-  if (data.focusFirst && active.value < 0) moveActive(1)
   if (!firstPosition) return
   // 下一帧再放行菜单行交互过渡，避免初始键盘高亮触发多余的颜色渐变。
   window.requestAnimationFrame(() => {
@@ -199,14 +230,17 @@ function positionMenu(data: ContextMenuPositioned): void {
 }
 
 /**
- * 同步主进程确认的子菜单展开条目。
+ * 同步主进程确认的子菜单展开条目，过滤越界、禁用项或分割线。
  * @param data 父菜单标识和展开的条目索引。
  * @returns 无返回值。
  */
 function updateSubmenuState(data: ContextMenuSubmenuState): void {
-  if (isCurrentRequest(data)) {
-    childIndex.value = data.parentIndex
-  }
+  if (!isCurrentRequest(data)) return
+  // 仅当目标下标指向当前层可用条目时记录展开态，避免 aria-activedescendant 指向无效节点。
+  childIndex.value =
+    data.parentIndex !== null && isEnabled(entries.value[data.parentIndex])
+      ? data.parentIndex
+      : null
 }
 
 /**
@@ -289,14 +323,15 @@ function activateRow(index: number): void {
  */
 function moveActive(step: 1 | -1): void {
   const count = entries.value.length
-  let index = active.value < 0 && step < 0 ? 0 : active.value
+  const baseIndex = activeDescendantIndex.value
+  let index = baseIndex < 0 && step < 0 ? 0 : baseIndex
   // 跳过禁用项和分割线，在菜单受限滚动时将高亮项带回可见区域。
   for (let i = 0; i < count; i++) {
     index = (index + step + count) % count
     if (!isEnabled(entries.value[index])) continue
     if (childIndex.value !== index) closeSubmenus()
     active.value = index
-    surface.value?.querySelector(`[data-row="${index}"]`)?.scrollIntoView({ block: 'nearest' })
+    surface.value?.querySelector(`[data-row="${index}"]`)?.scrollIntoView?.({ block: 'nearest' })
     return
   }
 }
@@ -333,7 +368,7 @@ function handleKeydown(event: KeyboardEvent): void {
       moveActive(event.key === 'ArrowDown' ? 1 : -1)
       break
     case 'ArrowRight':
-      openSubmenu(active.value, true)
+      openSubmenu(activeDescendantIndex.value, true)
       break
     case 'ArrowLeft':
     case 'Escape': {
@@ -344,7 +379,7 @@ function handleKeydown(event: KeyboardEvent): void {
     }
     case 'Enter':
     case ' ':
-      activateRow(active.value)
+      activateRow(activeDescendantIndex.value)
       break
     case 'Tab':
       closeMenu(true)
@@ -380,6 +415,7 @@ onBeforeUnmount(() => {
     :key="menuKey"
     ref="surface"
     :role="menuRole"
+    :aria-activedescendant="activeDescendantId"
     class="glass-context-menu absolute top-0 left-0 box-border w-max select-none overflow-x-hidden overflow-y-auto rounded-[8px] border border-solid border-[var(--z-card-border)] font-sans text-[var(--z-fg)] outline-none"
     :class="{
       'is-preparing': !positioned || !transitionsReady
@@ -401,6 +437,7 @@ onBeforeUnmount(() => {
         />
         <button
           v-else
+          :id="getRowId(index)"
           type="button"
           tabindex="-1"
           :data-row="index"
@@ -415,6 +452,7 @@ onBeforeUnmount(() => {
           :aria-checked="
             menuRole === 'menu' && item.type === 'checkbox' ? Boolean(item.checked) : undefined
           "
+          :aria-disabled="!isEnabled(item) ? 'true' : undefined"
           :aria-haspopup="item.submenu?.length ? 'menu' : undefined"
           :aria-expanded="item.submenu?.length ? childIndex === index : undefined"
           :disabled="!isEnabled(item)"

@@ -27,6 +27,7 @@ export interface CommandLaunchOptions {
 /** 编排应用、系统设置、插件和本地启动项的启动及宿主可见性。 */
 export class LaunchController {
   private pluginManager: PluginManager | null = null
+  private launchVersion = 0
   private launchParam: any = null
   private pluginLaunchParams = new Map<string, any>()
   /** 由外部注入，用于在多屏场景下正确显示窗口（跟随光标所在屏幕） */
@@ -90,6 +91,7 @@ export class LaunchController {
    * 编排插件启动，在唤起主窗口前统一确定搜索状态和进入行为，并处理自动分离。
    * @param options 插件路径、功能代码、显示名称和启动来源。
    * @param pluginConfig 已读取的插件配置。
+   * @param exitVersion 开始解析指令时的主窗口退出版本。
    * @returns 插件启动结果。
    * @throws 插件视图创建或独立窗口启动失败时抛出错误。
    */
@@ -101,7 +103,8 @@ export class LaunchController {
       launchSource?: PluginLaunchSource
       param?: any
     },
-    pluginConfig: any
+    pluginConfig: any,
+    exitVersion: number | undefined
   ): Promise<{ success: boolean; error?: string }> {
     if (!this.pluginManager) {
       return { success: false, error: 'Plugin Manager 未初始化' }
@@ -147,65 +150,52 @@ export class LaunchController {
         param
       )
 
-      if (!result.success) {
-        console.error('[Commands] 在独立窗口中创建插件失败:', result.error)
-        // 降级时也使用同一启动快照，避免顶部栏清空与插件跳过进入不一致。
-        if (this.ensureHost && !(await this.ensureHost()))
-          return { success: false, error: '主搜索窗口未就绪' }
-        const launchState = this.pluginManager.getMainWindowLaunchState(appPath, featureCode, param)
-        this.notifyRenderer('show-plugin-placeholder', launchState)
-        await this.pluginManager.createPluginView(
-          appPath,
-          featureCode,
-          name,
-          param,
-          launchState.mode
-        )
-      } else {
-        // 创建成功，隐藏主窗口
-        this.getMainWindow()?.hide()
-      }
-    } else {
-      if (this.ensureHost && !(await this.ensureHost()))
-        return { success: false, error: '主搜索窗口未就绪' }
-      // 在 show() 改变可见性前固定进入行为，并先切换宿主模式，避免 focus-search 重置插件。
-      const launchState = this.pluginManager.getMainWindowLaunchState(appPath, featureCode, param)
-      this.notifyRenderer('show-plugin-placeholder', launchState)
-
-      // 全局快捷键和超级面板触发 mainHide feature 时，保持主窗口隐藏，避免先显示搜索窗口再收起插件区域。
-      const shouldKeepMainWindowHidden = shouldKeepMainWindowHiddenForLaunch(
-        launchSource,
-        this.pluginManager.shouldKeepMainWindowHidden(appPath, featureCode)
-      )
-
-      // 检查主窗口是否可见
-      if (!shouldKeepMainWindowHidden && !this.getMainWindow()?.isVisible()) {
-        // 使用注入的回调（会跟随光标所在屏幕），降级到直接 show()
-        if (this.showWindowCallback) {
-          this.showWindowCallback()
-        } else {
-          this.getMainWindow()?.show()
+      if (result.success) {
+        // 创建独立窗口期间若已返回搜索，保留新输入的可见性。
+        if (exitVersion === this.pluginManager.getMainWindowExitVersion()) {
+          this.getMainWindow()?.hide()
         }
+        return { success: true }
       }
-
-      // 在主窗口中创建插件
-      await this.pluginManager.createPluginView(appPath, featureCode, name, param, launchState.mode)
+      console.error('[Commands] 在独立窗口中创建插件失败:', result.error)
     }
 
+    // 自动分离失败也走普通主窗口启动，避免降级视图挂在隐藏的宿主上。
+    if (this.ensureHost && !(await this.ensureHost()))
+      return { success: false, error: '主搜索窗口未就绪' }
+    if (exitVersion !== this.pluginManager.getMainWindowExitVersion())
+      return { success: false, error: '主窗口已返回搜索' }
+    // 在 show() 改变可见性前固定进入行为，并先切换宿主模式，避免 focus-search 重置插件。
+    const launchState = this.pluginManager.getMainWindowLaunchState(appPath, featureCode, param)
+    this.notifyRenderer('show-plugin-placeholder', launchState)
+
+    // 全局快捷键和超级面板触发 mainHide 功能时保留原来的后台启动语义。
+    const shouldKeepMainWindowHidden = shouldKeepMainWindowHiddenForLaunch(
+      launchSource,
+      this.pluginManager.shouldKeepMainWindowHidden(appPath, featureCode)
+    )
+
+    if (!shouldKeepMainWindowHidden && !this.getMainWindow()?.isVisible()) {
+      if (this.showWindowCallback) this.showWindowCallback()
+      else this.getMainWindow()?.show()
+    }
+
+    await this.pluginManager.createPluginView(appPath, featureCode, name, param, launchState.mode)
     return { success: true }
   }
 
   /**
-   * 收起搜索界面：关闭插件视图、通知渲染进程清空搜索状态并隐藏主窗口。
+   * 应用或系统指令完成后释放插件视图，再重置搜索页并按需隐藏主窗口。
+   * @param hideWindow 是否隐藏主窗口，清理全部插件时保留当前可见性。
    * @returns 无返回值；隐藏动作同步完成，不等待窗口动画或前台切换。
    */
-  private hideSearchUi(): void {
+  private finishLaunch(hideWindow = true): void {
     // 先关闭可能存在的插件视图，避免隐藏主窗口后插件仍驻留
     this.pluginManager?.hidePluginView()
     // 通知渲染进程应用已启动（清空搜索框等）
     this.notifyRenderer('app-launched')
     // 直接隐藏，不触发 windowManager 的前台恢复，避免抢走刚启动应用的前台
-    this.getMainWindow()?.hide()
+    if (hideWindow) this.getMainWindow()?.hide()
   }
 
   /**
@@ -215,6 +205,8 @@ export class LaunchController {
    * @throws 底层应用或插件启动失败时抛出错误。
    */
   public async launch(options: CommandLaunchOptions): Promise<any> {
+    // 新指令开始后，旧系统操作即使稍后成功也不能再接管宿主。
+    const launchVersion = ++this.launchVersion
     const { path: appPath, type, name, cmdType, confirmDialog, launchSource } = options
     const param = structuredClone(options.param || {})
     let { featureCode } = options
@@ -223,6 +215,8 @@ export class LaunchController {
     try {
       // 判断是插件还是直接启动
       if (type === 'plugin') {
+        // 在首次异步读取之前记住退出版本，覆盖 activeLaunch 尚未登记的时段。
+        const exitVersion = this.pluginManager?.getMainWindowExitVersion()
         const disabled = databaseAPI.dbGet('disabled-plugins')
         const plugin = getPluginsFromDB().find((item) => item.path === appPath)
         // 执行时读取最新稳定标识，设置变更不能被旧路径缓存覆盖。
@@ -262,6 +256,8 @@ export class LaunchController {
         } catch (error) {
           console.error('[Commands] 读取 plugin.json 失败:', error)
         }
+        if (exitVersion !== this.pluginManager?.getMainWindowExitVersion())
+          return { success: false, error: '主窗口已返回搜索' }
 
         // 检查是否为 system 插件（特殊处理：执行系统命令而不是创建视图）
         if (pluginConfig?.name === 'system') {
@@ -278,6 +274,16 @@ export class LaunchController {
             {
               mainWindow: this.getMainWindow(),
               pluginManager: this.pluginManager,
+              /**
+               * 系统指令结束时只交接原有宿主，保留期间已接管窗口的搜索输入。
+               * @param hideWindow 是否隐藏主窗口。
+               * @returns 无返回值。
+               */
+              finishLaunch: (hideWindow) => {
+                if (launchVersion !== this.launchVersion) return
+                if (exitVersion !== this.pluginManager?.getMainWindowExitVersion()) return
+                this.finishLaunch(hideWindow)
+              },
               isSuperPanelLaunch,
               hostWindow
             },
@@ -301,7 +307,8 @@ export class LaunchController {
             launchSource,
             param
           },
-          pluginConfig
+          pluginConfig,
+          exitVersion
         )
         if (result.success)
           await this.history.recordSuccessfulPluginLaunch(
@@ -314,7 +321,7 @@ export class LaunchController {
         return result
       } else if (type === 'file') {
         // 先收起搜索界面，再定位文件，避免等待资源管理器响应
-        this.hideSearchUi()
+        this.finishLaunch()
         // 文件/文件夹类型：在文件管理器中定位
         console.log('[Commands] 在文件管理器中定位:', appPath)
         shell.showItemInFolder(appPath)
@@ -350,7 +357,7 @@ export class LaunchController {
           await launchApp(appPath, confirmDialog)
         })()
 
-        if (shouldHideBeforeLaunch) this.hideSearchUi()
+        if (shouldHideBeforeLaunch) this.finishLaunch()
 
         await launchPromise
 
@@ -363,7 +370,7 @@ export class LaunchController {
         })
         this.history.updateUsageStats({ path: appPath, type: 'app', name })
 
-        if (!shouldHideBeforeLaunch) this.hideSearchUi()
+        if (!shouldHideBeforeLaunch) this.finishLaunch()
       }
     } catch (error) {
       console.error('[Commands] 启动失败:', error)
@@ -422,11 +429,8 @@ export class LaunchController {
       // 添加到历史记录
       this.history.addToHistory({ path: appPath, type: 'direct', name, cmdType: 'text' })
 
-      // 隐藏当前插件视图（如果有）
-      this.pluginManager?.hidePluginView()
-      // 通知渲染进程应用已启动
-      this.notifyRenderer('app-launched')
-      this.getMainWindow()?.hide()
+      // 管理员启动沿用普通应用的视图交接顺序。
+      this.finishLaunch()
     } catch (error) {
       console.error('[Commands] 管理员启动失败:', error)
       throw error

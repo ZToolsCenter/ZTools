@@ -33,6 +33,7 @@ export type FloatingPopoverPayload =
       values: FloatingPopoverPrimitiveValue[]
       options: FloatingPopoverSelectOption[]
       emptyText?: string
+      mono?: boolean
       minWidth?: number
       maxWidth?: number
       maxHeight?: number

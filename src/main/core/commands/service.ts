@@ -26,6 +26,7 @@ import {
   type CommandCatalogListing
 } from './catalogRead'
 import { buildCommandCatalog } from './catalog'
+import { migrateWindowsCommandConfig, repairWindowsRecords } from './windowsCommandCompat'
 import { findLegacyWindowsSetting, type WindowsSetting } from '../systemSettings/windowsSettings'
 import { applyPanelMutation, normalizePanelState } from './panelState'
 import type { PanelMutation, PanelMutationResult } from '../../../shared/commandService'
@@ -124,6 +125,17 @@ export class CommandService {
         await this.dependencies.worker.publish(input)
         // 只有当前版本的索引就绪时才结束重建。
         if (generation !== this.catalogGeneration) continue
+        // 本机索引会补齐动态旧身份。配置变更可能同步使目录失效，不能覆盖新一轮重建。
+        if (input.disabledCommands?.length || Object.keys(input.aliases || {}).length) {
+          migrateWindowsCommandConfig(
+            input.settings,
+            input.apps,
+            this.dependencies.read,
+            this.dependencies.write
+          )
+          if (generation !== this.catalogGeneration) continue
+        }
+        this.repairWindowsHome(input)
         this.dirty = false
         this.hasPublishedCatalog = true
         if (this.homeNeedsCalibration) {
@@ -570,6 +582,33 @@ export class CommandService {
   }
 
   /**
+   * 使用与首页相同的目录修复合并入口，避免规范名称和旧路径混用。
+   * @param input 本次发布的系统设置及工具别名配置。
+   * @returns 无返回值。
+   */
+  private repairWindowsHome(input: CommandCatalogInput): void {
+    if (process.platform !== 'win32') return
+    for (const key of ['pinned-commands', 'command-history']) {
+      // 异步读取目录期间可能已发生拖动或删除，写入前重新读取最新记录。
+      const stored = this.dependencies.read(key)
+      const repaired = repairWindowsRecords(
+        stored,
+        input.settings,
+        key === 'command-history',
+        input.aliases
+      )
+      if (repaired === stored) continue
+      try {
+        this.dependencies.write(key, repaired)
+        this.userState = undefined
+      } catch (error) {
+        // 单个文档写失败不能阻塞首页或其他启动目标。
+        console.warn('[Commands] 修复旧版 Windows 指令失败', key, error)
+      }
+    }
+  }
+
+  /**
    * 从持久化来源恢复当前主页涉及的目标，保留旧路径指向的规范设置及禁用规则。
    * @param input 持久化来源及当前配置。
    * @param operation 需要恢复的历史、固定和面板记录。
@@ -587,7 +626,7 @@ export class CommandService {
       ...pinned,
       ...superPanelPinned.flatMap((item) => (item.isFolder ? item.items || [] : [item]))
     ]) {
-      if (record.type === 'file' || record.path === 'special:last-match') continue
+      if (!record || record.type === 'file' || record.path === 'special:last-match') continue
       paths.add(record.path)
       // 初次启动可能尚未发布动态索引，也可能仍有未写回的旧版记录。
       if (record.type === 'direct') {
@@ -633,6 +672,8 @@ export class CommandService {
         if (history.length || pinned.length || superPanelPinned.length) {
           const input = await homeSources()
           if (this.hasPublishedCatalog || generation !== this.catalogGeneration) continue
+          this.repairWindowsHome(input)
+          if (state !== this.userState) continue
           records = this.readStartupHome(input, operation)
         } else {
           // 新用户没有可恢复记录，无需在首帧读取应用与插件来源。

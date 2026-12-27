@@ -6,6 +6,7 @@ import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
+import type { MainSearchInput } from '@shared/mainSearch'
 import type { GlassContextMenuBridge } from '@shared/contextMenu'
 
 type FloatingOverlayBridge = FloatingPopoverBridge & GlassContextMenuBridge
@@ -195,7 +196,8 @@ declare global {
             appPath?: string
             className?: string
             hwnd?: number
-          } | null
+          } | null,
+          input?: MainSearchInput
         ) => void
       ) => void
       onBackToSearch: (callback: () => void) => void
@@ -283,7 +285,6 @@ declare global {
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       setSubInputValue: (text: string) => Promise<boolean>
-      onSetSearchText: (callback: (text: string) => void) => void
       onSetSubInputValue: (callback: (text: string) => void) => void
       onFocusSubInput: (callback: () => void) => void
       onSelectSubInput: (callback: () => void) => void
@@ -439,9 +440,6 @@ declare global {
       ) => void
       onSuperPanelTranslation: (
         callback: (data: { text: string; sourceText?: string }) => void
-      ) => void
-      onFloatingBallFiles: (
-        callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
       ) => void
       onFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
       /** 宿主渲染窗口展示非阻塞全局 Toast 提示。 */

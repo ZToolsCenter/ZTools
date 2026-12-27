@@ -36,12 +36,14 @@ const bridge = window.ztools as Window['ztools'] & GlassContextMenuBridge
 const platform = bridge.getPlatform()
 const menuData = shallowRef<ContextMenuOpen>()
 const surface = useTemplateRef<HTMLElement>('surface')
+const multiSelectPanel = useTemplateRef<InstanceType<typeof ZMultiSelectPanel>>('multiSelectPanel')
 const measuredSurface = shallowRef<HTMLElement | null>(null)
 const session = shallowRef<FloatingPopoverWindowOpen>()
 const prefersDark = usePreferredDark()
 let appearance: OverlayAppearance | null = null
 let subscriptions: Array<() => void> = []
 let activeMeasurement: { sessionId: string; lastWidth: number; lastHeight: number } | null = null
+let pendingInitialFocusSessionId: string | null = null
 const paintWaiter = createPaintWaiter()
 
 /**
@@ -50,8 +52,47 @@ const paintWaiter = createPaintWaiter()
  * @returns 无返回值。
  */
 function resetPopoverState(): void {
-  // 取消上一会话挂起的绘制等待，防止窗口复用后触发过期尺寸上报。
+  // 取消上一会话挂起的绘制等待与待执行初始聚焦，防止窗口复用后触发过期回调。
   paintWaiter.cancel()
+  pendingInitialFocusSessionId = null
+}
+
+/**
+ * 在独立多选面板首次打开时将焦点落到已选或首个可用选项，且同一会话仅执行一次，避免后续同步和测量抢焦点。
+ *
+ * @param sessionId 需要执行首次聚焦的目标会话 ID。
+ * @param consumePending 是否在本次调用后立即结束该会话的首次聚焦阶段。
+ * @returns 无返回值。
+ */
+function focusInitialMultiSelectOption(sessionId: string, consumePending: boolean): void {
+  if (
+    pendingInitialFocusSessionId !== sessionId ||
+    session.value?.sessionId !== sessionId ||
+    session.value.payload.kind !== 'multi-select'
+  ) {
+    return
+  }
+
+  // 若面板内已有可用选项持有焦点，保留当前用户焦点并在合适时机结束首次聚焦阶段。
+  const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+  const hasFocusedOption =
+    activeEl !== null &&
+    Boolean(surface.value?.contains?.(activeEl)) &&
+    activeEl.getAttribute?.('role') === 'option' &&
+    activeEl.getAttribute?.('data-disabled') === null &&
+    activeEl.getAttribute?.('aria-disabled') !== 'true'
+  if (hasFocusedOption) {
+    if (consumePending || typeof document === 'undefined' || document.hasFocus?.()) {
+      pendingInitialFocusSessionId = null
+    }
+    return
+  }
+
+  multiSelectPanel.value?.focusInitialOption()
+  // 文档已持有窗口焦点或本次来自首次 window focus 兜底时立即消费标记，防止后续同步和尺寸重测抢焦点。
+  if (consumePending || typeof document === 'undefined' || document.hasFocus?.()) {
+    pendingInitialFocusSessionId = null
+  }
 }
 
 /**
@@ -106,16 +147,18 @@ function applyWindowTheme(isDark: boolean, primaryColor?: string, customColor?: 
   root.style.colorScheme = isDark ? 'dark' : 'light'
   applyPrimaryColor(normalized, customColor, isDark)
 
-  // 统一同步亮/暗强调色与沉稳实心强调色变量，保证菜单与组件浮层观感一致。
+  // 统一同步亮/暗强调色、沉稳实心强调色及随前景明暗自适应的 hover/active 混色方向。
   const resolvedAccent = resolvePrimaryColorHex(normalized, customColor, isDark)
   const resolvedAccentFg = resolveContrastForeground(resolvedAccent)
   const resolvedAccentSolid = resolvePrimarySolidColorHex(normalized, customColor, isDark)
   const resolvedAccentSolidFg = resolvePrimarySolidForeground(normalized, customColor, isDark)
+  const resolvedAccentSolidMix = resolvedAccentSolidFg === '#111827' ? 'white' : 'black'
   const { style } = root
   style.setProperty('--z-accent', resolvedAccent)
   style.setProperty('--z-accent-fg', resolvedAccentFg)
   style.setProperty('--z-accent-solid', resolvedAccentSolid)
   style.setProperty('--z-accent-solid-fg', resolvedAccentSolidFg)
+  style.setProperty('--z-accent-solid-mix', resolvedAccentSolidMix)
 }
 
 /**
@@ -191,6 +234,7 @@ async function openPopover(data: FloatingPopoverWindowOpen): Promise<void> {
   stopSurfaceMeasurement()
   resetPopoverState()
   menuData.value = undefined
+  pendingInitialFocusSessionId = data.payload.kind === 'multi-select' ? data.sessionId : null
   document.documentElement.dataset.overlayMode = 'popover'
   applyWindowAppearance(data)
   session.value = data
@@ -202,6 +246,10 @@ async function openPopover(data: FloatingPopoverWindowOpen): Promise<void> {
   if (document.fonts.status !== 'loaded') {
     await document.fonts.ready
     if (session.value?.sessionId !== data.sessionId) return
+  }
+  // 独立多选面板在首帧绘制前先对齐并聚焦初始选项；若此时隐藏窗口尚未获焦，则在首次窗口 focus 时兜底一次。
+  if (data.payload.kind === 'multi-select') {
+    focusInitialMultiSelectOption(data.sessionId, false)
   }
   await paintWaiter.wait()
   const element = surface.value
@@ -342,6 +390,17 @@ function onPrimaryColorChange(colors: { primaryColor: string; customColor?: stri
 }
 
 /**
+ * 在独立多选面板首次获得窗口系统焦点时补做一次初始聚焦，确保键盘可直接上下导航。
+ *
+ * @returns 无返回值。
+ */
+function handleWindowFocus(): void {
+  const current = session.value
+  if (!current || current.payload.kind !== 'multi-select') return
+  focusInitialMultiSelectOption(current.sessionId, true)
+}
+
+/**
  * 在 Escape 上报关闭意图，由主进程恢复调用方焦点。
  *
  * @param event 当前键盘事件。
@@ -353,8 +412,9 @@ function onKeyDown(event: KeyboardEvent): void {
   bridge.sendFloatingPopoverClose({ sessionId: session.value.sessionId, reason: 'escape' })
 }
 
-// 使用 VueUse 托管明暗变化与 Escape 键监听，卸载时自动清理。
+// 使用 VueUse 托管明暗变化、首次窗口获焦与 Escape 键监听，卸载时自动清理。
 watch(prefersDark, onColorSchemeChange)
+useEventListener(window, 'focus', handleWindowFocus)
 useEventListener(window, 'keydown', onKeyDown)
 
 /**
@@ -383,7 +443,7 @@ function subscribe(): void {
  */
 function unsubscribe(): void {
   // 卸载页面后停止跨窗上报与绘制等待，再释放通信监听。
-  paintWaiter.cancel()
+  resetPopoverState()
   stopSurfaceMeasurement()
   for (const dispose of subscriptions) dispose()
   subscriptions = []
@@ -423,9 +483,11 @@ onBeforeUnmount(unsubscribe)
       />
       <ZMultiSelectPanel
         v-else-if="session.payload.kind === 'multi-select'"
+        ref="multiSelectPanel"
         :values="session.payload.values"
         :options="session.payload.options"
         :empty-text="session.payload.emptyText"
+        :mono="session.payload.mono"
         :min-width="session.payload.minWidth"
         :max-width="session.payload.maxWidth"
         :max-height="session.payload.maxHeight"

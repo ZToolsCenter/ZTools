@@ -2,9 +2,11 @@ import { platform } from '@electron-toolkit/utils'
 import { app, dialog, Menu, nativeImage, screen, Tray } from 'electron'
 import trayIcon from '../../../../resources/icons/trayTemplate@2x.png?asset'
 import windowsIcon from '../../../../resources/icons/windows-icon.png?asset'
+import databaseAPI from '../../api/shared/database'
 import dndManager from '../../core/dndManager.js'
 import floatingOverlayWindowManager from '../../core/floatingOverlayWindowManager'
 import { formatShortcutForDisplay } from '../../../shared/shortcut'
+import { DEFAULT_MAIN_WINDOW_SHORTCUT } from './mainWindowShortcut'
 import type { GlassContextMenuItem } from '@shared/contextMenu'
 
 interface TrayHost {
@@ -243,13 +245,18 @@ export class TrayController {
   }
 
   /**
-   * 将当前唤出快捷键安装为 GNOME 自定义快捷键并展示结果。
+   * 将当前唤出快捷键安装为 GNOME 自定义快捷键，未注册时沿用用户配置或默认值。
    * @returns 提示框关闭后结束的 Promise。
-   * @throws 系统快捷键集成加载或提示框创建失败时拒绝 Promise。
+   * @throws 系统快捷键集成加载、配置读取或提示框创建失败时拒绝 Promise。
    */
   private async installLinuxShortcut(): Promise<void> {
     const { installGnomeShortcut } = await import('../../core/linuxShortcutIntegration')
-    const result = installGnomeShortcut(this.actions.getShortcut())
+    // Wayland 拒绝应用注册时托盘不显示快捷键，但仍允许用户将其交给系统。
+    const shortcut =
+      this.actions.getShortcut() ||
+      databaseAPI.dbGet('settings-general')?.hotkey ||
+      DEFAULT_MAIN_WINDOW_SHORTCUT
+    const result = installGnomeShortcut(shortcut)
 
     await dialog.showMessageBox({
       type: result.success ? 'info' : 'warning',

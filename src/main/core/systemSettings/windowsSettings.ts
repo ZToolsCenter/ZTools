@@ -268,7 +268,7 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
 export const WINDOWS_SETTINGS: SystemSetting[] = allSettings
 
 // 启动首帧尚无本机索引。只迁移已知的旧路径与任务名组合，避免误替换同页其他任务。
-const legacySettings = [
+export const legacySettings = [
   ['rundll32 shell32.dll,#61', '打开运行', '打开运行'],
   ['rundll32 sysdm.cpl,EditEnvironmentVariables', '编辑用户环境变量', '编辑用户环境变量'],
   ['SystemPropertiesAdvanced.exe', '系统属性', '编辑系统环境变量'],
@@ -285,7 +285,7 @@ const legacySettings = [
  */
 export function findLegacyWindowsSetting(uri: string, name: string): SystemSetting | undefined {
   // 旧版存储中可能残留缺少路径的记录，不能影响其他指令恢复。
-  if (typeof uri !== 'string') return undefined
+  if (process.platform !== 'win32' || typeof uri !== 'string') return undefined
   // 账户环境变量的索引 ID 随系统版本变化，仍须同时匹配任务名和索引协议。
   const path = uri.startsWith(INDEXED_SETTING_PREFIX) ? INDEXED_SETTING_PREFIX : uri
   const entry = legacySettings.find(([oldPath, oldName]) => oldPath === path && oldName === name)

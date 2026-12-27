@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import path from 'path'
 import { pathToFileURL } from 'url'
+import { normalizePanelState } from '../../src/main/core/commands/panelState'
+import { LEGACY_EMPTY_RECYCLE_BIN_URI } from '../../src/main/core/trashConstants'
+import { getCommandId } from '../../src/shared/commandShared'
+import { buildCommandCatalog } from '../../src/main/core/commands/catalog'
+import { WINDOWS_SETTINGS } from '../../src/main/core/systemSettings/windowsSettings'
 
 const mockDbGet = vi.hoisted(() => vi.fn())
 const mockDbPut = vi.hoisted(() => vi.fn())
@@ -72,8 +77,9 @@ describe('startupDataMigrations', () => {
       { name: '编辑系统环境变量', path: 'SystemPropertiesAdvanced.exe' },
       commands[7]
     ]
-    expect(stores['command-history']).toMatchObject(expected)
-    expect(stores['pinned-commands']).toMatchObject(expected)
+    const unique = expected.filter((_, i) => i !== 5)
+    expect(stores['command-history']).toMatchObject(unique)
+    expect(stores['pinned-commands']).toMatchObject(unique)
     expect(stores['pinned-commands'][4]).not.toHaveProperty('ruleId')
     expect(stores['pinned-commands'][4].settingUri).toBe('ms-settings:nightlight')
     // 两个环境变量入口指向同一指令，保留后者原始键，避免面板重复校验失败。
@@ -84,6 +90,144 @@ describe('startupDataMigrations', () => {
     mockDbPut.mockClear()
     migrateLegacyWindowsCommands()
     expect(mockDbPut).not.toHaveBeenCalled()
+  })
+
+  it.runIf(process.platform === 'win32')('旧迁移已写回时仍修复重复日期、空槽和历史时间', () => {
+    const date = { type: 'direct', path: 'ms-settings:dateandtime', name: '日期和时间' }
+    const old = { ...date, path: 'timedate.cpl' }
+    const hidden = { type: 'direct', path: '/hidden', name: '暂不可用' }
+    const stores: Record<string, any> = {
+      'pinned-commands': [date, null, hidden, date],
+      'command-history': [
+        { ...old, lastUsed: 1 },
+        null,
+        { ...hidden, lastUsed: 3 },
+        { ...date, lastUsed: 2, useCount: 4 }
+      ]
+    }
+    mockDbGet.mockImplementation((key: string) => structuredClone(stores[key]))
+    mockDbPut.mockImplementation((key: string, value: any) => {
+      stores[key] = value
+    })
+
+    migrateLegacyWindowsCommands()
+    expect(stores['pinned-commands']).toEqual([date, hidden])
+    expect(stores['command-history']).toEqual([
+      { ...hidden, lastUsed: 3 },
+      { ...date, lastUsed: 2, useCount: 4 }
+    ])
+    mockDbPut.mockClear()
+    migrateLegacyWindowsCommands()
+    expect(mockDbPut).not.toHaveBeenCalled()
+  })
+
+  it.runIf(process.platform === 'win32')('旧禁用键与别名可在设置页移除，重建目录后不会恢复', () => {
+    const system = {
+      type: 'direct',
+      subType: 'system-setting',
+      path: 'SystemPropertiesAdvanced.exe',
+      name: '编辑系统环境变量'
+    }
+    const current = getCommandId(system)
+    const other = getCommandId({ ...system, path: 'other' })
+    const trash = 'system:empty-recycle-bin:清空回收站:text'
+    const stores: Record<string, any> = {
+      'disable-commands': ['::系统属性:text', '::清空回收站:text', trash, other],
+      'command-aliases': {
+        '::系统属性:text': ['旧属性'],
+        '::清空回收站:text': ['清理'],
+        [current]: [{ alias: '新属性' }]
+      }
+    }
+    mockDbGet.mockImplementation((key: string) => structuredClone(stores[key]))
+    mockDbPut.mockImplementation((key: string, value: unknown) => {
+      stores[key] = value
+    })
+
+    migrateLegacyWindowsCommands()
+    expect(stores['disable-commands']).toEqual([current, trash, other])
+    expect(stores['command-aliases']).toEqual({
+      [current]: [{ alias: '新属性' }],
+      [trash]: ['清理']
+    })
+
+    // 模拟设置页仅按当前身份启用和删除别名，同名不同路径的任务仍应禁用。
+    stores['disable-commands'] = [other]
+    stores['command-aliases'] = {}
+    mockDbPut.mockClear()
+    migrateLegacyWindowsCommands()
+    expect(mockDbPut).not.toHaveBeenCalled()
+    const catalog = buildCommandCatalog({
+      settings: [...WINDOWS_SETTINGS, { name: system.name, uri: 'other', category: '系统' }],
+      apps: [],
+      localShortcuts: [],
+      plugins: [
+        {
+          name: 'system',
+          path: '/system',
+          features: [{ code: 'empty-recycle-bin', cmds: ['清空回收站'] }]
+        }
+      ],
+      aliases: stores['command-aliases'],
+      disabledCommands: stores['disable-commands'],
+      disabledPlugins: [],
+      enabledMainPushPlugins: []
+    })
+    expect(catalog.canonical.find((item) => item.path === system.path)?.disabled).toBe(false)
+    expect(catalog.canonical.find((item) => item.path === 'other')?.disabled).toBe(true)
+    expect(catalog.canonical.find((item) => item.name === '清空回收站')?.disabled).toBe(false)
+    const removed = ['旧属性', '新属性', '清理']
+    expect(catalog.commands.some((item) => removed.includes(item.name))).toBe(false)
+  })
+
+  it.runIf(process.platform === 'win32').each(['顶层', '文件夹', '已迁移'])(
+    '回收站原生指令位于%s时，清理冲突且面板可再次读取',
+    (position) => {
+      const native = {
+        name: '清空回收站',
+        path: '/system',
+        type: 'plugin',
+        pluginName: 'system',
+        featureCode: 'empty-recycle-bin'
+      }
+      const old = { name: native.name, path: LEGACY_EMPTY_RECYCLE_BIN_URI, type: 'direct' }
+      const other = { name: '其他项', path: '/other', type: 'direct' }
+      const folder = {
+        id: 'folder',
+        name: '工具',
+        isFolder: true,
+        items: [position === '顶层' ? old : native, other]
+      }
+      let panel: any[] = [position === '文件夹' ? old : native, folder]
+      mockDbGet.mockImplementation((key: string) =>
+        key === 'super-panel-pinned' ? structuredClone(panel) : undefined
+      )
+      mockDbPut.mockImplementation((_key: string, value: any[]) => {
+        panel = value
+      })
+      migrateLegacyWindowsCommands()
+      const restored = normalizePanelState(panel)
+      expect(restored.flatMap((item) => (item.isFolder ? item.items : [item]))).toEqual([
+        native,
+        other
+      ])
+      expect(restored.at(-1).items).toEqual(position === '文件夹' ? [native, other] : [other])
+      mockDbPut.mockClear()
+      migrateLegacyWindowsCommands()
+      expect(mockDbPut).not.toHaveBeenCalled()
+    }
+  )
+
+  it('非 Windows 不读取或回写 Windows 迁移数据', () => {
+    const platform = process.platform
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' })
+      migrateLegacyWindowsCommands()
+      expect(mockDbGet).not.toHaveBeenCalled()
+      expect(mockDbPut).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform })
+    }
   })
 
   it('removes legacy web search command references from flat command lists', () => {

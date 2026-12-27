@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     const handlers = new Map<string, () => void>()
     const win = {
       options,
+      getNativeWindowHandle: vi.fn(() => Buffer.alloc(8)),
       webContents: {
         send: vi.fn(),
         once: vi.fn(),
@@ -92,6 +93,10 @@ vi.mock('../../src/main/api/shared/database.js', () => ({
   default: {
     dbGet: vi.fn(() => null)
   }
+}))
+
+vi.mock('../../src/main/core/native/index.js', () => ({
+  WindowManager: { setNativeWindowRoundedCorners: vi.fn() }
 }))
 
 vi.mock('../../src/main/utils/windowMaterial', () => ({

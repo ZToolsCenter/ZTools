@@ -125,7 +125,7 @@ export function adjustColorForTheme(color: string, dark: boolean = isDarkColorSc
 }
 
 /**
- * 将自定义主题色写入根节点 CSS 变量，并同步更新强调色与实心控件高对比度前景色。
+ * 将自定义主题色写入根节点 CSS 变量，并同步更新强调色、高对比度前景色与悬停/按压混色方向。
  *
  * @param color 十六进制自定义颜色。
  * @param dark 可选明暗模式覆盖，缺省时跟随系统媒体查询。
@@ -133,13 +133,15 @@ export function adjustColorForTheme(color: string, dark: boolean = isDarkColorSc
  */
 export function applyCustomColor(color: string, dark: boolean = isDarkColorScheme()): void {
   if (!color) return
-  // 同步写入标准强调色与沉稳实心强调色变量，确保所有设计系统组件表现一致。
+  // 同步写入标准强调色与沉稳实心强调色变量，并按前景色明暗选择混入白或黑，避免悬停/按压对比度退化。
   const adjusted = adjustColorForTheme(color, dark)
   const foreground = resolveContrastForeground(adjusted)
+  const solidMix = foreground === '#111827' ? 'white' : 'black'
   document.documentElement.style.setProperty('--z-accent', adjusted)
   document.documentElement.style.setProperty('--z-accent-fg', foreground)
   document.documentElement.style.setProperty('--z-accent-solid', adjusted)
   document.documentElement.style.setProperty('--z-accent-solid-fg', foreground)
+  document.documentElement.style.setProperty('--z-accent-solid-mix', solidMix)
 }
 
 /**
@@ -148,11 +150,12 @@ export function applyCustomColor(color: string, dark: boolean = isDarkColorSchem
  * @returns 无返回值。
  */
 export function clearCustomColorOverride(): void {
-  // 切回预设主题色时必须清除内联属性，否则内联样式会永久盖住 .theme-* 类。
+  // 切回预设主题色时必须清除内联属性，否则内联样式会永久盖住 .theme-* 类与默认混色方向。
   document.documentElement.style.removeProperty('--z-accent')
   document.documentElement.style.removeProperty('--z-accent-fg')
   document.documentElement.style.removeProperty('--z-accent-solid')
   document.documentElement.style.removeProperty('--z-accent-solid-fg')
+  document.documentElement.style.removeProperty('--z-accent-solid-mix')
 }
 
 /**

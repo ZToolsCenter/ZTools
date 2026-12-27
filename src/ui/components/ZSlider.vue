@@ -36,13 +36,25 @@ const emit = defineEmits<{
 const tooltipVisible = ref(false)
 const arrayValue = computed(() => [props.modelValue])
 
-const tooltipPosition = computed(() => {
-  // 16px 手柄中心在轨道两端各内缩 8px，与 Reka UI 的 thumb 定位保持一致。
-  const range = props.max - props.min
-  const rawPercent = range > 0 ? (props.modelValue - props.min) / range : 0
-  const percent = Math.min(1, Math.max(0, rawPercent))
-  return `calc(${percent * 100}% * (100% - 16px) / 100% + 8px)`
-})
+/**
+ * 计算悬浮数值提示的水平偏移表达式，使用无单位比例兼容 Chromium 133 的 CSS calc 语法。
+ *
+ * @param modelValue 当前滑块数值。
+ * @param min 滑块最小值。
+ * @param max 滑块最大值。
+ * @returns 与 16px 手柄中心对齐的 CSS left 表达式。
+ */
+function resolveTooltipPosition(modelValue: number, min: number, max: number): string {
+  // 16px 手柄中心在轨道两端各内缩 8px，按无单位比例 [0, 1] 与可移动区间 (100% - 16px) 相乘。
+  const range = max - min
+  const rawRatio = range > 0 ? (modelValue - min) / range : 0
+  const ratio = Number.isFinite(rawRatio) ? Math.min(1, Math.max(0, rawRatio)) : 0
+  return `calc(${ratio} * (100% - 16px) + 8px)`
+}
+
+const tooltipPosition = computed(() =>
+  resolveTooltipPosition(props.modelValue, props.min, props.max)
+)
 
 /**
  * 将 Reka UI 滑块数组值解包为单数值并向上抛出。

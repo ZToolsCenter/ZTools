@@ -1,4 +1,5 @@
 import { is } from '@electron-toolkit/utils'
+import { normalizePrimaryColor } from '@shared/theme'
 import { execFile } from 'child_process'
 import { app, BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
@@ -38,7 +39,7 @@ export async function ensureMacAccessibilityPermission(): Promise<void> {
 }
 
 /**
- * 加载迁移前的引导页，仅传递尚无通用 IPC 可用的材质和主题色。
+ * 加载迁移前的引导页，仅传递窗口材质和校验通过的主题色。
  * @param window 已完成原生材质初始化的引导窗口。
  * @param page 随应用提供的引导页文件名。
  * @returns 无返回值。
@@ -50,10 +51,18 @@ export function loadBootstrapWindow(
   // 材质由当前窗口决定，首次运行没有设置时也要保留。背景色由 wireHosts 提前注册的只读通道提供。
   const query: Record<string, string> = { material: getHostWindowMaterial(window) }
   try {
-    // 仅传递外观字符串，避免把完整设置文档暴露给页面。
+    // 迁移前的设置可能损坏，避免超长颜色字符串使引导页 URL 超出 Chromium 限制。
     const settings = lmdbInstance.get('ZTOOLS/settings-general')?.data
-    if (typeof settings?.primaryColor === 'string') query.primaryColor = settings.primaryColor
-    if (typeof settings?.customColor === 'string') query.customColor = settings.customColor
+    const primaryColor = normalizePrimaryColor(settings?.primaryColor)
+    if (primaryColor === 'custom') {
+      const customColor = settings.customColor
+      if (typeof customColor === 'string' && /^#[\da-f]{6}$/i.test(customColor)) {
+        query.primaryColor = primaryColor
+        query.customColor = customColor
+      }
+    } else if (primaryColor === settings?.primaryColor) {
+      query.primaryColor = primaryColor
+    }
   } catch {
     // 迁移前存储可能不可读，页面继续使用默认主题色。
   }

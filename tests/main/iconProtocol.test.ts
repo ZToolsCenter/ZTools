@@ -196,6 +196,27 @@ describe('icon protocol', () => {
     })
   })
 
+  it.each([
+    { target: '\\\\server\\share\\tool.exe' },
+    { target: 'C:\\tool.exe', icon: '//server/share/icon.ico' },
+    { target: '\\\\?\\UNC\\server\\share\\tool.exe' },
+    { target: 'Z:\\tool.exe' }
+  ])('预热快捷方式图标时不查询未知卷的目标元数据（%#）', async (details) => {
+    const link = path.join(dataRoot, 'App.lnk')
+    await writeFile(link, 'shortcut-bytes')
+    getPath.mockReturnValue(dataRoot)
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    readShortcutLink.mockReturnValue(details)
+    const { getFileIconAsBase64 } = await loadIconProtocol('win32')
+
+    // 仅对临时快捷方式返回真实元数据，确保即使回归也不会访问网络。
+    const linkStat = await fs.stat(link)
+    const stat = vi.spyOn(fs, 'stat').mockResolvedValue(linkStat)
+    await expect(getFileIconAsBase64(link)).resolves.toBe(dataUrl)
+    expect(stat).not.toHaveBeenCalledWith(details.icon ?? details.target)
+    expect(extractNative).toHaveBeenCalledExactlyOnceWith(link)
+  })
+
   it('invalidates Windows .lnk disk cache when target icon resource changes while .lnk is untouched', async () => {
     const lnkPath = path.join(dataRoot, 'App.lnk')
     const targetExe = path.join(dataRoot, 'target.exe')
@@ -425,8 +446,10 @@ describe('icon protocol', () => {
     expect(read.mock.calls.flat()).not.toContainEqual(expect.stringContaining('user-trash-full'))
   })
 
-  it('macOS 回退优先使用 TrashIcon，清空后不读取 FullTrashIcon 或调用 Finder', async () => {
-    isTrashQuerySupported.mockReturnValue(false)
+  it('macOS 探测异常时使用 TrashIcon，已空时跳过原生满桶和 Finder', async () => {
+    isTrashQuerySupported.mockImplementationOnce(() => {
+      throw new Error('missing symbol')
+    })
     const mod = await loadIconProtocol('darwin')
     const access = vi.spyOn(fs, 'access').mockResolvedValue(undefined)
     vi.spyOn(fs, 'readFile').mockResolvedValue(png)
@@ -444,6 +467,7 @@ describe('icon protocol', () => {
     access.mockClear().mockRejectedValue(new Error('missing'))
     await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
     expect(access).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/TrashIcon\.icns$/))
+    expect(isTrashQuerySupported).toHaveBeenCalledTimes(1)
     expect(mockExecFile).toHaveBeenCalledTimes(1)
     expect(extractNative).not.toHaveBeenCalled()
   })

@@ -41,10 +41,22 @@ describe('系统截图指令的预截图与宿主窗口策略', () => {
     })
   })
 
+  it('系统指令仅在成功后交接宿主，清理全部插件时保留窗口可见性', async () => {
+    const finishLaunch = vi.fn()
+    const ctx = { mainWindow: null, pluginManager: null, finishLaunch }
+    await executeSystemCommand('open-url', ctx, {})
+    expect(finishLaunch).not.toHaveBeenCalled()
+    await executeSystemCommand('clear-history', ctx)
+    expect(finishLaunch).toHaveBeenCalledExactlyOnceWith()
+    await executeSystemCommand('clear', ctx)
+    expect(finishLaunch).toHaveBeenLastCalledWith(false)
+  })
+
   it('超级面板启动截图固定禁用预抓帧并传入面板宿主窗口', async () => {
     const result = await executeSystemCommand('screenshot', {
       mainWindow,
       pluginManager: null,
+      finishLaunch: vi.fn(),
       isSuperPanelLaunch: true,
       hostWindow: panelWindow
     })
@@ -61,6 +73,7 @@ describe('系统截图指令的预截图与宿主窗口策略', () => {
     await executeSystemCommand('screenshot', {
       mainWindow,
       pluginManager: null,
+      finishLaunch: vi.fn(),
       isSuperPanelLaunch: true,
       hostWindow: null
     })
@@ -76,6 +89,7 @@ describe('系统截图指令的预截图与宿主窗口策略', () => {
     await executeSystemCommand('screenshot', {
       mainWindow,
       pluginManager: null,
+      finishLaunch: vi.fn(),
       isSuperPanelLaunch: false,
       hostWindow: null
     })

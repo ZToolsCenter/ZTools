@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs'
 import path from 'path'
 import { normalizeIconPath } from '../../../common/iconUtils'
+import { repairWindowsRecords } from '../../../core/commands/windowsCommandCompat'
 import { pluginFeatureAPI } from '../../plugin/feature'
 import databaseAPI from '../../shared/database'
 import { systemSettingsAPI } from '../systemSettings'
@@ -192,7 +193,8 @@ export class HistoryAndPinsStore {
       }
 
       // 读取历史记录
-      const history: any[] = databaseAPI.dbGet('command-history') || []
+      const storedHistory: any[] = databaseAPI.dbGet('command-history') || []
+      const history = process.platform === 'win32' ? storedHistory.filter(Boolean) : storedHistory
 
       // 查找是否已存在（非插件类型需要同时匹配 name 和 path，支持同路径不同名应用）
       const historyMatchType =
@@ -335,13 +337,27 @@ export class HistoryAndPinsStore {
       // 检查是否已固定（非插件类型需要同时匹配 name 和 path，支持同路径不同名应用）
       const exists = hasCommand(pinnedApps, app.path, app.featureCode, matchName)
 
-      if (exists) {
+      // 同功能的旧语言入口可能已被禁用而从首页隐藏，重新固定时在原位置替换。
+      const replaceIndex =
+        exists &&
+        process.platform === 'win32' &&
+        app.pluginName === 'system' &&
+        app.featureCode === 'empty-recycle-bin'
+          ? pinnedApps.findIndex(
+              (item) =>
+                item?.type === 'plugin' &&
+                item.pluginName === app.pluginName &&
+                item.featureCode === app.featureCode &&
+                item.name !== app.name
+            )
+          : -1
+      if (exists && replaceIndex === -1) {
         console.log('[Commands] 应用已固定:', app.path)
         return
       }
 
       // 添加到固定列表
-      pinnedApps.push({
+      pinnedApps[replaceIndex === -1 ? pinnedApps.length : replaceIndex] = {
         name: persistedName || app.name,
         path: app.path,
         icon: app.icon,
@@ -355,7 +371,7 @@ export class HistoryAndPinsStore {
         cmdType: app.cmdType,
         originalName: app.originalName,
         persistedName: app.persistedName
-      })
+      }
 
       databaseAPI.dbPut('pinned-commands', pinnedApps)
       console.log('[Commands] 已固定应用:', app.name)
@@ -399,7 +415,7 @@ export class HistoryAndPinsStore {
   public updatePinnedOrder(newOrder: any[]): void {
     try {
       // 清理数据，只保存必要字段
-      const cleanData = newOrder.map((app) => {
+      const cleanData = repairWindowsRecords(newOrder, [], false).map((app) => {
         const isDirectApp = app.type === 'direct' && app.subType === 'app'
         return {
           name: isDirectApp ? app.persistedName || app.name : app.name,
@@ -419,9 +435,8 @@ export class HistoryAndPinsStore {
       })
 
       // 合并持久化列表中尚未出现在当前子集里的固定项（例如轻量快照期间尚未扫描完的应用），防止排序误删。
-      const existing: any[] = Array.isArray(databaseAPI.dbGet('pinned-commands'))
-        ? databaseAPI.dbGet('pinned-commands')
-        : []
+      const stored = databaseAPI.dbGet('pinned-commands')
+      const existing = Array.isArray(stored) ? repairWindowsRecords(stored, [], false) : []
       let mergedData = cleanData
       if (existing.length > 0) {
         const matchedCleanIndices = new Set<number>()
@@ -432,7 +447,8 @@ export class HistoryAndPinsStore {
             item.path,
             matchType,
             item.featureCode,
-            item.pluginName || item.name
+            item.pluginName || item.name,
+            process.platform === 'win32' ? matchedCleanIndices : undefined
           )
           if (idx >= 0) {
             matchedCleanIndices.add(idx)

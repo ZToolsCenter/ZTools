@@ -54,6 +54,23 @@ describe('启动窗口只读外观', () => {
     })
   })
 
+  it.each([
+    { primaryColor: 'custom', customColor: '#'.repeat(700000) },
+    { primaryColor: 'custom', customColor: '#12gg45' },
+    { primaryColor: 'x'.repeat(700000), customColor: '#abcdef' }
+  ])('忽略损坏的主题参数，避免阻断引导页加载（%#）', (data) => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', 'http://localhost:5173')
+    const loadURL = vi.fn()
+    getHostWindowMaterial.mockReturnValueOnce('none')
+    get.mockReturnValueOnce({ data })
+
+    loadBootstrapWindow({ loadURL } as unknown as BrowserWindow, 'accessibility-permission.html')
+
+    expect(loadURL).toHaveBeenCalledWith(
+      'http://localhost:5173/accessibility-permission.html?material=none'
+    )
+  })
+
   it('存储读取失败时继续加载默认主题', () => {
     vi.stubEnv('ELECTRON_RENDERER_URL', undefined)
     const loadFile = vi.fn()

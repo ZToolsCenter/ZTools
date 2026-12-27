@@ -139,7 +139,7 @@ function handleOpenAutoFocus(event: Event): void {
       <AlertDialogOverlay
         :class="
           cn(
-            'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
+            'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] motion-safe:data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards]',
             overlayClass
           )
         "
@@ -148,32 +148,34 @@ function handleOpenAutoFocus(event: Event): void {
         v-bind="!message ? { 'aria-describedby': undefined } : {}"
         :class="
           cn(
-            'fixed left-1/2 top-1/2 z-[30001] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] max-w-[420px] max-h-[85vh] overflow-y-auto grid gap-4 rounded-[12px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-dialog-bg)] z-dialog-glass p-6 font-sans text-[var(--z-fg)] shadow-[var(--z-shadow-dialog)] outline-none will-change-[opacity,transform] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
+            'fixed left-1/2 top-1/2 z-[30001] -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] max-w-[420px] max-h-[85vh] overflow-x-hidden overflow-y-auto grid grid-cols-[minmax(0,1fr)] gap-4 rounded-[12px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-dialog-bg)] z-dialog-glass p-6 font-sans text-[var(--z-fg)] shadow-[var(--z-shadow-dialog)] outline-none will-change-[opacity,transform] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
             props.class
           )
         "
         @escape-key-down="handleEscapeKeyDown"
         @open-auto-focus="handleOpenAutoFocus"
       >
-        <div class="flex flex-col gap-2 text-left">
+        <div class="flex min-w-0 flex-col gap-2 text-left">
           <AlertDialogTitle
-            class="m-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)]"
+            class="m-0 min-w-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)] [overflow-wrap:anywhere]"
           >
             {{ title }}
           </AlertDialogTitle>
           <AlertDialogDescription
             v-if="message"
-            class="dialog-message m-0 text-[13.5px] leading-relaxed text-[var(--z-fg-secondary)] whitespace-pre-wrap break-words"
+            class="dialog-message m-0 min-w-0 text-[13.5px] leading-relaxed text-[var(--z-fg-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
             {{ message }}
           </AlertDialogDescription>
         </div>
 
-        <div v-if="$slots.default" class="pt-0.5">
+        <div v-if="$slots.default" class="min-w-0 pt-0.5">
           <slot />
         </div>
 
-        <div class="dialog-footer flex flex-row items-center justify-end gap-2 mt-1">
+        <div
+          class="dialog-footer min-w-0 flex flex-row flex-wrap items-center justify-end gap-2 mt-1"
+        >
           <AlertDialogCancel v-if="showCancel" as-child>
             <ZButton
               variant="default"

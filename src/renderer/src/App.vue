@@ -69,6 +69,7 @@ import {
   readModifiers
 } from '@renderer/utils/convertKeyboardEvent'
 import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
+import type { MainSearchInput } from '@shared/mainSearch'
 
 // FileItem 接口（从剪贴板管理器返回的格式）
 interface FileItem {
@@ -88,6 +89,7 @@ const commandDataStore = useCommandDataStore()
 const searchQuery = ref('')
 const isComposing = ref(false)
 const currentView = ref<ViewMode>(ViewMode.Search)
+let searchFocusVersion = 0
 const searchBoxRef = ref<{ focus: () => void; selectAll: () => void } | null>(null)
 const searchResultsRef = ref<{
   handleKeydown: (e: KeyboardEvent) => void
@@ -546,7 +548,27 @@ function handleSubInputFocusout(event: FocusEvent): void {
   }
 }
 
-// 初始化
+/**
+ * 主进程已释放插件后提交搜索状态，保留普通搜索拖入文件前的关键词。
+ * @param input 本次显式输入，省略时清空搜索。
+ * @returns 无返回值。
+ */
+function enterSearch(input?: MainSearchInput): void {
+  // 插件子输入不属于主搜索，不能跟随文件传给下一次查询。
+  const previousQuery = currentView.value === ViewMode.Search ? searchQuery.value : ''
+  currentView.value = ViewMode.Search
+  windowStore.updateCurrentPlugin(null)
+  windowStore.updateSubInputVisible(false)
+  windowStore.subInputPlaceholder = '搜索'
+  isComposing.value = false
+
+  // 同一轮更新中替换粘贴态，防止上一份文本或图片参与匹配。
+  searchQuery.value = input?.type === 'text' ? input.text : input ? previousQuery : ''
+  pastedFilesData.value = input?.type === 'files' ? input.files : null
+  pastedImageData.value = null
+  pastedTextData.value = null
+}
+
 /**
  * 注册主搜索宿主事件，恢复休眠输入并独立加载主页内容。
  * @returns 宿主就绪后完成的 Promise。
@@ -556,18 +578,9 @@ onMounted(async () => {
   console.log('监听返回搜索页面事件')
   window.ztools.onBackToSearch(() => {
     console.log('收到返回搜索页面事件')
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 清空搜索框
-    searchQuery.value = ''
-    // 清空当前插件信息
-    windowStore.updateCurrentPlugin(null)
-    windowStore.setPluginLoading(false)
-    // 等待 DOM 更新后调整窗口高度并聚焦搜索框
-    nextTick(() => {
-      updateWindowHeight()
-      searchBoxRef.value?.focus()
-    })
+    searchFocusVersion++
+    enterSearch()
+    focusSearchAfterPluginExit()
   })
 
   // 监听插件打开事件
@@ -607,18 +620,22 @@ onMounted(async () => {
 
   // 监听子输入框可见性更新事件（插件调用 removeSubInput 时触发）
   window.ztools.onUpdateSubInputVisible?.((visible: boolean) => {
+    if (currentView.value !== ViewMode.Plugin) return
     console.log('收到更新子输入框可见性事件:', visible)
     windowStore.updateSubInputVisible(visible)
   })
 
   // 监听设置子输入框值事件
   window.ztools.onSetSubInputValue((text: string) => {
+    // 已退出的缓存插件仍可能在离开回调中更新子输入。
+    if (currentView.value !== ViewMode.Plugin) return
     console.log('收到设置子输入框值事件:', text)
     searchQuery.value = text
   })
 
   // 监听聚焦子输入框事件
   window.ztools.onFocusSubInput(() => {
+    if (currentView.value !== ViewMode.Plugin) return
     console.log('收到聚焦子输入框事件')
     nextTick(() => {
       searchBoxRef.value?.focus()
@@ -627,6 +644,7 @@ onMounted(async () => {
 
   // 监听选中子输入框内容事件
   window.ztools.onSelectSubInput(() => {
+    if (currentView.value !== ViewMode.Plugin) return
     nextTick(() => {
       searchBoxRef.value?.focus()
       searchBoxRef.value?.selectAll()
@@ -640,6 +658,7 @@ onMounted(async () => {
    */
   window.ztools.onShowPluginPlaceholder((state) => {
     console.log('显示插件占位区域')
+    searchFocusVersion++
     currentView.value = ViewMode.Plugin
     // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
     searchQuery.value = state.subInputValue
@@ -651,16 +670,21 @@ onMounted(async () => {
   /**
    * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
    * @param windowInfo 唤出前的活动窗口信息。
+   * @param input 显式搜索输入，优先于自动清空和自动粘贴。
    * @returns 本次搜索布局请求完成后结束的 Promise。
    */
-  window.ztools.onFocusSearch(async (windowInfo) => {
+  window.ztools.onFocusSearch(async (windowInfo, input) => {
+    const version = ++searchFocusVersion
     console.log('窗口聚焦事件:', windowInfo)
     // 更新窗口信息
     if (windowInfo) {
       windowStore.updateWindowInfo(windowInfo)
     }
 
-    if (currentView.value === ViewMode.Plugin) {
+    if (input) {
+      enterSearch(input)
+      windowStore.lastShowTime = Date.now()
+    } else if (currentView.value === ViewMode.Plugin) {
       return
     }
 
@@ -670,7 +694,7 @@ onMounted(async () => {
       .catch((error) => console.error('[Commands] 主页加载失败:', error))
 
     // 根据自动清空配置决定是否清空搜索框（会自动记录时间）
-    const shouldClear = windowStore.shouldClearSearch()
+    const shouldClear = !input && windowStore.shouldClearSearch()
 
     if (shouldClear) {
       searchQuery.value = ''
@@ -685,22 +709,21 @@ onMounted(async () => {
 
     // 聚焦输入框
     nextTick(() => {
+      if (version !== searchFocusVersion) return
       searchBoxRef.value?.focus()
       // 如果没有清空搜索框，选中所有文本，方便用户直接输入覆盖
-      if (!shouldClear && searchQuery.value) {
+      if (!input && !shouldClear && searchQuery.value) {
         searchBoxRef.value?.selectAll()
       }
     })
 
     // 检查是否需要自动粘贴
-    const timeLimit = windowStore.getAutoPasteTimeLimit()
+    const timeLimit = input ? 0 : windowStore.getAutoPasteTimeLimit()
     if (timeLimit > 0) {
       try {
         const copiedContent = await window.ztools.getLastCopiedContent(timeLimit)
-        // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
-        if ((currentView.value as ViewMode) === ViewMode.Plugin) {
-          return
-        }
+        // 后续唤出也可能仍是搜索页，仅检查视图无法识别过期的剪贴板回复。
+        if (version !== searchFocusVersion) return
         if (copiedContent) {
           if (copiedContent.type === 'image') {
             // 自动粘贴图片
@@ -721,21 +744,10 @@ onMounted(async () => {
       }
     }
 
-    // 由于获取剪贴板的异步等待，此时 currentView 可能已经发生改变
-    if ((currentView.value as ViewMode) === ViewMode.Plugin) {
-      return
-    }
+    if (version !== searchFocusVersion) return
 
     // 唤出回执等测量和高度请求完成后，再给 Chromium 留出呈现画面的时间。
     await updateWindowHeight()
-  })
-
-  // 监听 HTTP API 设置搜索文本事件
-  window.ztools.onSetSearchText((text: string) => {
-    searchQuery.value = text
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
   })
 
   // 监听搜索框提示文字更新事件
@@ -851,12 +863,8 @@ onMounted(async () => {
   // 监听应用启动事件（应用启动后）
   window.ztools.onAppLaunched(() => {
     console.log('应用已启动')
-    // 清空搜索框和所有粘贴内容
-    searchQuery.value = ''
-    pastedImageData.value = null
-    pastedFilesData.value = null
-    pastedTextData.value = null
-    currentView.value = ViewMode.Search
+    searchFocusVersion++
+    enterSearch()
   })
 
   // 监听全局快捷键触发的启动事件
@@ -889,44 +897,22 @@ onMounted(async () => {
     window.ztools.launch(launchOptions)
   })
 
-  // 监听悬浮球文件拖放事件
-  window.ztools.onFloatingBallFiles((files) => {
-    console.log('收到悬浮球文件拖放:', files)
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 设置粘贴文件数据（效果等同于复制文件后粘贴）
-    pastedFilesData.value = files
-    // 聚焦搜索框
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
-    updateWindowHeight()
-  })
-
   // 监听悬浮球双击事件
   window.ztools.onFloatingBallDoubleClickCommand?.((command: string) => {
     console.log('收到悬浮球双击事件，目标指令:', command)
     if (!command) return
 
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 直接启动目标指令（不填充搜索框）
-    nextTick(() => {
-      launchTabTarget(command, '')
-    })
+    // 目标解析失败或复用独立窗口时，不改变当前主窗口的视图。
+    void launchTabTarget(command, '')
   })
 
   // 监听插件重定向搜索事件
   window.ztools.onRedirectSearch((data) => {
     console.log('收到重定向搜索事件:', data)
-    // 切换到搜索视图
-    currentView.value = ViewMode.Search
-    // 设置搜索内容
-    searchQuery.value = data.cmdName
-    // 聚焦搜索框
-    nextTick(() => {
-      searchBoxRef.value?.focus()
-    })
+    // 重定向已由主进程退出插件，只更新渲染页，避免重复执行退出生命周期。
+    searchFocusVersion++
+    enterSearch({ type: 'text', text: data.cmdName })
+    focusSearchAfterPluginExit()
   })
 
   // 监听插件变化事件（安装、删除、禁用状态变化后刷新相关数据）

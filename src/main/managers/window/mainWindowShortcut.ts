@@ -3,6 +3,8 @@ import dndManager from '../../core/dndManager.js'
 import doubleTapManager from '../../core/doubleTapManager.js'
 import { getDoubleTapModifier, toElectronAccelerator } from '../../../shared/shortcut'
 
+export const DEFAULT_MAIN_WINDOW_SHORTCUT = 'Option+Z'
+
 interface MainWindowShortcutActions {
   toggleWindow(): void
   toggleWindowFromDoubleTap(): void
@@ -12,8 +14,8 @@ interface MainWindowShortcutActions {
 
 /** 管理主窗口呼出快捷键的注册后端及失败回滚。 */
 export class MainWindowShortcut {
-  private currentShortcut = 'Option+Z' // 当前注册的快捷键
-  private isDoubleTapMode = false // 当前呼出快捷键是否为双击修饰键模式
+  private currentShortcut = DEFAULT_MAIN_WINDOW_SHORTCUT // 下次注册使用的候选值
+  private registered = false // 默认值及注册失败后的候选值都不代表实际持有的绑定
   private shortcutRegistrationError: string | null = null // 最近一次快捷键注册失败的原因
 
   /**
@@ -24,6 +26,26 @@ export class MainWindowShortcut {
   constructor(private readonly actions: MainWindowShortcutActions) {}
 
   /**
+   * 使用同一套后端和回调注册新快捷键或恢复原绑定。
+   * @param shortcut 内部格式的快捷键。
+   * @returns 对应后端是否接受注册。
+   * @throws 快捷键后端抛出异常时继续抛出原错误。
+   */
+  private registerBinding(shortcut: string): boolean {
+    // 双击修饰键由全局输入监听处理，其余组合交给 Electron。
+    const modifier = getDoubleTapModifier(shortcut)
+    if (modifier) {
+      doubleTapManager.register(modifier, () => {
+        if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindowFromDoubleTap()
+      })
+      return true
+    }
+    return globalShortcut.register(toElectronAccelerator(shortcut, process.platform), () => {
+      if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindow()
+    })
+  }
+
+  /**
    * 注册主窗口呼出快捷键，支持双击修饰键。
    * @param shortcut 新的快捷键，省略时沿用当前值。
    * @returns 是否注册成功。
@@ -32,40 +54,25 @@ export class MainWindowShortcut {
   public registerShortcut(shortcut?: string): boolean {
     const keyToRegister = shortcut || this.currentShortcut
 
-    // 保存旧的快捷键信息，用于注册失败时回滚
-    const oldShortcut = this.currentShortcut
-    const oldIsDoubleTapMode = this.isDoubleTapMode
-
-    // 注销旧的呼出快捷键（仅注销当前快捷键，不影响其他全局快捷键）
-    if (this.isDoubleTapMode) {
-      const oldModifier = this.currentShortcut.split('+')[0]
-      doubleTapManager.unregister(oldModifier)
-    } else {
-      globalShortcut.unregister(toElectronAccelerator(this.currentShortcut, process.platform))
+    // Linux 首次启动时默认值尚未注册，其他平台沿用原有的默认键回退策略。
+    const oldShortcut =
+      this.registered || process.platform !== 'linux' ? this.currentShortcut : null
+    if (oldShortcut) {
+      const modifier = getDoubleTapModifier(oldShortcut)
+      if (modifier) doubleTapManager.unregister(modifier)
+      else globalShortcut.unregister(toElectronAccelerator(oldShortcut, process.platform))
+      this.registered = false
     }
 
-    // 双击修饰键模式：通过 doubleTapManager 注册
-    const modifier = getDoubleTapModifier(keyToRegister)
-    if (modifier) {
-      doubleTapManager.register(modifier, () => {
-        if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindowFromDoubleTap()
-      })
-      this.currentShortcut = keyToRegister
-      this.isDoubleTapMode = true
-      // Linux 菜单由桌面缓存，注册成功后同步新的显示文本。
-      this.actions.refreshTrayMenu()
-      console.log(`双击修饰键呼出快捷键 ${keyToRegister} 注册成功`)
-      return true
-    }
+    this.shortcutRegistrationError = null
+    try {
+      this.registered = this.registerBinding(keyToRegister)
+      if (this.registered) {
+        this.currentShortcut = keyToRegister
+        console.log(`快捷键 ${keyToRegister} 注册成功`)
+        return true
+      }
 
-    // 普通快捷键模式：通过 globalShortcut 注册
-    // Electron 在 Windows 上要求使用 Super 表示 Windows 键。
-    const accelerator = toElectronAccelerator(keyToRegister, process.platform)
-    const ret = globalShortcut.register(accelerator, () => {
-      if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindow()
-    })
-
-    if (!ret) {
       // 仅 Wayland 下区分原因：那里失败多为合成器/portal 拒绝授予绑定，并非「被占用」。
       // 其它平台保持不设置，设置页仍回落为原有的「快捷键已被占用」提示。
       if (
@@ -75,37 +82,29 @@ export class MainWindowShortcut {
       ) {
         this.shortcutRegistrationError = `快捷键 ${keyToRegister} 注册失败：Wayland 不允许应用抢占全局快捷键，可在托盘菜单中安装系统唤出快捷键`
       }
-      console.error(
-        `快捷键注册失败: ${keyToRegister}${this.shortcutRegistrationError ? '' : ' 已被占用'}，回滚到旧快捷键: ${oldShortcut}`
-      )
-      // 注册失败，回滚：重新注册旧的快捷键
-      if (oldIsDoubleTapMode) {
-        const oldModifier = oldShortcut.split('+')[0]
-        doubleTapManager.register(oldModifier, () => {
-          if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindowFromDoubleTap()
-        })
-      } else {
-        globalShortcut.register(toElectronAccelerator(oldShortcut, process.platform), () => {
-          if (!dndManager.shouldIgnoreHotkeys()) this.actions.toggleWindow()
-        })
-      }
+      console.error(this.shortcutRegistrationError ?? `快捷键注册失败: ${keyToRegister} 已被占用`)
       return false
-    } else {
-      this.shortcutRegistrationError = null
-      this.currentShortcut = keyToRegister
-      this.isDoubleTapMode = false
+    } finally {
+      // 拒绝和异常都要尝试恢复旧绑定，回滚失败不能掩盖原始错误或留下错误的菜单。
+      if (!this.registered && oldShortcut) {
+        try {
+          this.registered = this.registerBinding(oldShortcut)
+        } catch (error) {
+          console.error(`恢复快捷键 ${oldShortcut} 失败`, error)
+        }
+      }
+      // Linux 桌面会缓存原生菜单，失败后也要发布最终状态。
       this.actions.refreshTrayMenu()
-      console.log(`快捷键 ${keyToRegister} 注册成功`)
     }
-
-    return ret
   }
 
   /**
    * 读取当前正在使用的主窗口呼出快捷键。
-   * @returns 内部格式的快捷键。
+   * @returns 内部格式的快捷键；Linux 未持有绑定时返回空字符串。
    */
   public getCurrentShortcut(): string {
+    // 保留其它平台原有的快捷键显示逻辑。
+    if (process.platform === 'linux' && !this.registered) return ''
     return this.currentShortcut
   }
 
@@ -127,6 +126,7 @@ export class MainWindowShortcut {
     globalShortcut.unregisterAll()
     doubleTapManager.unregisterAll()
     this.actions.releaseMouseTracking()
-    this.isDoubleTapMode = false
+    this.registered = false
+    this.actions.refreshTrayMenu()
   }
 }

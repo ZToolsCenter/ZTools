@@ -54,6 +54,8 @@ vi.mock('../../src/main/api/renderer/systemSettings', () => ({
 }))
 
 import { AppsAPI } from '../../src/main/api/renderer/commands'
+import { LaunchController } from '../../src/main/api/renderer/commands/launchController'
+import { executeSystemCommand } from '../../src/main/api/renderer/systemCommands'
 import { AppsCacheController } from '../../src/main/api/renderer/commands/appsCacheController'
 import { scanApplications as scanMacApplications } from '../../src/main/core/commandScanner/macScanner'
 import { launchApp } from '../../src/main/core/commandLauncher'
@@ -465,6 +467,21 @@ describe('AppsAPI 应用缓存刷新', () => {
     ])
   })
 
+  it.runIf(process.platform === 'win32')('重新固定回收站时替换隐藏的同功能记录并保留顺序', () => {
+    const hidden = {
+      type: 'plugin',
+      pluginName: 'system',
+      path: '/system',
+      featureCode: 'empty-recycle-bin',
+      name: '清理'
+    }
+    const other = { name: 'B', path: 'B.exe', type: 'direct', subType: 'app' }
+    mocks.store.set('pinned-commands', [hidden, other])
+    const english = { ...hidden, name: 'Empty Recycle Bin' }
+    new AppsAPI().pinApp(english)
+    expect(mocks.store.get('pinned-commands')).toMatchObject([english, other])
+  })
+
   it('轻量首页期间拖动固定栏子集时，保留尚未加载的持久化固定项', () => {
     const pluginA = { name: 'A', path: '/plugins/a', type: 'plugin', featureCode: 'a' }
     const appB = { name: 'B', path: '/Applications/B.app', type: 'direct', subType: 'app' }
@@ -485,6 +502,117 @@ describe('AppsAPI 应用缓存刷新', () => {
       expect.objectContaining({ name: 'B', path: '/Applications/B.app', subType: 'app' }),
       expect.objectContaining({ name: 'A', path: '/plugins/a', featureCode: 'a' })
     ])
+  })
+
+  it('插件预检期间返回搜索不会再显示旧占位或挂载插件', async () => {
+    const api = new AppsAPI()
+    const send = vi.fn()
+    const win = {
+      isDestroyed: () => false,
+      webContents: { send }
+    } as unknown as Electron.BrowserWindow
+    let exitVersion = 0
+    const createPluginView = vi.fn()
+    api.init(win, {
+      getMainWindowExitVersion: () => exitVersion,
+      reuseDetachedSingletonIfExists: () => false,
+      createPluginView
+    } as unknown as Parameters<AppsAPI['init']>[1])
+    // 在真实启动预检等待宿主时触发版本变化，模拟尚未登记 activeLaunch 的退出。
+    api.setWindowCallbacks(vi.fn(), async () => {
+      exitVersion++
+      return win
+    })
+    const result = await api.launch({
+      type: 'plugin',
+      path: path.resolve('internal-plugins/setting/public'),
+      featureCode: 'ui.router?router=GeneralSetting'
+    })
+    expect(result).toEqual({ success: false, error: '主窗口已返回搜索' })
+    expect(send).not.toHaveBeenCalledWith('show-plugin-placeholder', expect.anything())
+    expect(createPluginView).not.toHaveBeenCalled()
+  })
+
+  it('系统指令晚于新插件完成时不再卸载新视图或隐藏主窗口', async () => {
+    const hide = vi.fn()
+    const notify = vi.fn()
+    const win = { hide, isVisible: () => true } as unknown as Electron.BrowserWindow
+    const launcher = new LaunchController(() => win, notify, {
+      addToHistory: vi.fn(),
+      updateUsageStats: vi.fn(),
+      recordSuccessfulPluginLaunch: vi.fn()
+    })
+    const createPluginView = vi.fn()
+    const hidePluginView = vi.fn()
+    launcher.setPluginManager({
+      getMainWindowExitVersion: () => 0,
+      reuseDetachedSingletonIfExists: () => false,
+      getMainWindowLaunchState: () => ({ mode: 'enter', subInputValue: '' }),
+      shouldKeepMainWindowHidden: () => false,
+      createPluginView,
+      hidePluginView
+    } as unknown as Parameters<LaunchController['setPluginManager']>[0])
+
+    // 保持退出版本不变，只有启动版本能识别系统操作期间打开的新插件。
+    vi.mocked(executeSystemCommand).mockImplementationOnce(async (_command, ctx) => {
+      await launcher.launch({
+        type: 'plugin',
+        path: path.resolve('internal-plugins/setting/public'),
+        featureCode: 'ui.router?router=GeneralSetting'
+      })
+      ctx.finishLaunch()
+      return { success: true }
+    })
+    await launcher.launch({
+      type: 'plugin',
+      path: path.resolve('internal-plugins/system/public'),
+      featureCode: 'open-url'
+    })
+    expect(createPluginView).toHaveBeenCalledOnce()
+    expect(hidePluginView).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalledWith('app-launched')
+    expect(hide).not.toHaveBeenCalled()
+  })
+
+  it('自动分离失败时先唤出隐藏的宿主再挂载，复用独立窗口时不触碰宿主', async () => {
+    const pluginPath = path.resolve('internal-plugins/setting/public')
+    mocks.store.set('plugins', [{ name: 'setting', path: pluginPath }])
+    mocks.store.set('auto-detach-plugin', ['setting'])
+    const win = { isVisible: () => false } as unknown as Electron.BrowserWindow
+    const show = vi.fn()
+    const notify = vi.fn()
+    const createPluginView = vi.fn()
+    const launcher = new LaunchController(() => win, notify, {
+      addToHistory: vi.fn(),
+      updateUsageStats: vi.fn(),
+      recordSuccessfulPluginLaunch: vi.fn()
+    })
+    launcher.setWindowCallbacks(show, async () => win)
+    launcher.setPluginManager({
+      getMainWindowExitVersion: () => 0,
+      reuseDetachedSingletonIfExists: vi.fn().mockReturnValueOnce(true).mockReturnValue(false),
+      createPluginInDetachedWindow: async () => ({ success: false, error: '模拟分离失败' }),
+      getMainWindowLaunchState: () => ({ mode: 'enter', subInputValue: '' }),
+      shouldKeepMainWindowHidden: () => false,
+      createPluginView
+    } as unknown as Parameters<LaunchController['setPluginManager']>[0])
+    const options = {
+      type: 'plugin' as const,
+      path: pluginPath,
+      featureCode: 'ui.router?router=GeneralSetting'
+    }
+    await launcher.launch(options)
+    expect(show).not.toHaveBeenCalled()
+    expect(notify).not.toHaveBeenCalled()
+    expect(createPluginView).not.toHaveBeenCalled()
+
+    // 第二次没有可复用窗口，自动分离失败后必须走完整的普通唤出路径。
+    await launcher.launch(options)
+    expect(show).toHaveBeenCalledOnce()
+    expect(createPluginView).toHaveBeenCalledOnce()
+    expect(show.mock.invocationCallOrder[0]).toBeLessThan(
+      createPluginView.mock.invocationCallOrder[0]
+    )
   })
 
   it('Linux .desktop 启动成功后才写入历史和使用次数', async () => {

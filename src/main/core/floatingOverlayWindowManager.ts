@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   ipcMain,
   screen,
+  systemPreferences,
   WebContentsView,
   type Event,
   type InputEvent,
@@ -162,11 +163,12 @@ function isOptionalPopoverSize(value: unknown): boolean {
 function parsePayload(payload?: FloatingPopoverPayload): FloatingPopoverPayload | null {
   // 只将支持的交互面板及其数据传到共享浮层页面。
   if (payload?.kind === 'multi-select') {
-    const { kind, values, options, emptyText, minWidth, maxWidth, maxHeight } = payload
+    const { kind, values, options, emptyText, mono, minWidth, maxWidth, maxHeight } = payload
     if (
       !isPopoverSelection(values) ||
       !Array.isArray(options) ||
       (emptyText !== undefined && typeof emptyText !== 'string') ||
+      (mono !== undefined && typeof mono !== 'boolean') ||
       ![minWidth, maxWidth, maxHeight].every(isOptionalPopoverSize)
     ) {
       return null
@@ -192,6 +194,7 @@ function parsePayload(payload?: FloatingPopoverPayload): FloatingPopoverPayload 
       values: [...values],
       options: parsedOptions,
       emptyText,
+      mono,
       minWidth,
       maxWidth,
       maxHeight
@@ -585,9 +588,12 @@ class FloatingOverlayWindowManager {
    */
   private watchOutsideClick(overlay: PendingMenu | PopoverSession): (() => void) | undefined {
     if (!platform.isMacOS && !('levels' in overlay)) return
-    // E2E 仅订阅进程内回放，避免启动系统钩子。原生模块不可用时保留宿主输入与失焦处理。
-    if (process.env.ZTOOLS_E2E !== '1' && !globalInputManager.acquire(OVERLAY_INPUT_CONSUMER))
-      return
+    // E2E 仅订阅进程内回放，不检查系统权限或启动原生钩子。
+    if (process.env.ZTOOLS_E2E !== '1') {
+      // macOS 未授权或原生模块不可用时，保留宿主交互与窗口失焦处理。
+      if (platform.isMacOS && !systemPreferences.isTrustedAccessibilityClient(false)) return
+      if (!globalInputManager.acquire(OVERLAY_INPUT_CONSUMER)) return
+    }
 
     /**
      * 鼠标在浮层栈外按下时关闭当前会话。

@@ -3,7 +3,11 @@ import { isDevelopmentPluginName, toDevPluginName } from '../../shared/pluginRun
 import { getInternalPluginPath, isBundledInternalPlugin } from './internalPlugins.js'
 import { SYSTEM_TRASH_ICON_URL } from '../common/iconUtils.js'
 import { isLegacyEmptyRecycleBinUri } from './trashConstants.js'
-import { findLegacyWindowsSetting } from './systemSettings/windowsSettings.js'
+import { findLegacyWindowsSetting, WINDOWS_SETTINGS } from './systemSettings/windowsSettings.js'
+import {
+  migrateWindowsCommandConfig,
+  repairWindowsRecords
+} from './commands/windowsCommandCompat.js'
 import { getPanelItemKey } from '../../shared/commandService.js'
 import { HOST_STORAGE_KEYS, LEGACY_CAMEL_CASE_STORAGE_KEYS } from '../../shared/storageKeys.js'
 import { getZToolsDataLayout, type AppDataPathOptions } from './appData/appDataPaths.js'
@@ -352,28 +356,58 @@ export function cleanupLegacyWebSearchReferences(): void {
  * @param items 待迁移的历史、固定项或超级面板条目数组（含文件夹子节点）。
  * @param systemPluginPath 内置 system 插件目录路径。
  * @param panelKeys 面板内已经占用的指令身份，其他列表无需校验。
+ * @param trashKeys 已保留的原生回收站条目，修复旧迁移已经产生的重复项。
  * @returns 是否至少迁移了一条记录。
  */
 function migrateLegacyWindowsList(
   items: any[],
   systemPluginPath: string,
-  panelKeys?: Set<string>
+  panelKeys?: Set<string>,
+  trashKeys = new Set<string>()
 ): boolean {
   if (!Array.isArray(items)) return false
   let changed = false
 
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (item == null) {
+      // 旧版排序可能将未匹配的槽位保存为 null。
+      items.splice(i--, 1)
+      changed = true
+      continue
+    }
+    if (typeof item !== 'object') continue
 
     // 文件夹与顶层指令共享身份空间，不能把两个合法旧入口写成重复项。
     if (
       Array.isArray(item.items) &&
-      migrateLegacyWindowsList(item.items, systemPluginPath, panelKeys)
+      migrateLegacyWindowsList(item.items, systemPluginPath, panelKeys, trashKeys)
     ) {
       changed = true
     }
     if (typeof item.path !== 'string') continue
+    if (panelKeys && item.pluginName === 'system' && item.featureCode === 'empty-recycle-bin') {
+      const key = getPanelItemKey(item)
+      if (trashKeys.has(key)) {
+        items.splice(i--, 1)
+        changed = true
+      }
+      trashKeys.add(key)
+      continue
+    }
     if (isLegacyEmptyRecycleBinUri(item.path)) {
+      // 先按最终身份查重，原生指令无论位于顶层还是文件夹都优先保留。
+      const key = getPanelItemKey({
+        path: systemPluginPath,
+        featureCode: 'empty-recycle-bin',
+        name: item.name || '清空回收站'
+      })
+      if (panelKeys?.has(key)) {
+        items.splice(i--, 1)
+        changed = true
+        continue
+      }
+      panelKeys?.add(key)
       item.path = systemPluginPath
       item.type = 'plugin'
       item.pluginName = 'system'
@@ -383,6 +417,10 @@ function migrateLegacyWindowsList(
       item.cmdType = item.cmdType || 'text'
       delete item.subType
       delete item.confirmDialog
+      delete item.settingUri
+      delete item.targetId
+      delete item.ruleId
+      delete item.resultId
       changed = true
       continue
     }
@@ -399,6 +437,7 @@ function migrateLegacyWindowsList(
     item.subType = 'system-setting'
     item.category = setting.category
     // 旧规则键包含路径和名称，重新读取目录时再生成当前身份。
+    delete item.persistedName
     delete item.targetId
     delete item.ruleId
     delete item.resultId
@@ -409,7 +448,7 @@ function migrateLegacyWindowsList(
 }
 
 /**
- * 启动时统一更新 Windows 旧设置入口，保留面板内冲突的旧身份供目录按需解析。
+ * 启动时迁移 Windows 配置和旧设置入口，保留面板内冲突的旧身份供目录按需解析。
  * @returns 无返回值。
  */
 export function migrateLegacyWindowsCommands(): void {
@@ -418,6 +457,13 @@ export function migrateLegacyWindowsCommands(): void {
   const systemPluginPath = getInternalPluginPath('system')
   const keys = ['command-history', 'pinned-commands', 'super-panel-pinned', 'cached-commands']
 
+  // 设置页可能在完整目录发布前打开，先处理静态表可确定归属的旧配置。
+  migrateWindowsCommandConfig(
+    WINDOWS_SETTINGS,
+    undefined,
+    (key) => databaseAPI.dbGet(key),
+    (key, value) => databaseAPI.dbPut(key, value)
+  )
   for (const key of keys) {
     try {
       const data = databaseAPI.dbGet(key)
@@ -431,8 +477,19 @@ export function migrateLegacyWindowsCommands(): void {
                 .map(getPanelItemKey)
             )
           : undefined
-      if (migrateLegacyWindowsList(data, systemPluginPath, panelKeys)) {
-        databaseAPI.dbPut(key, data)
+      const changed = migrateLegacyWindowsList(data, systemPluginPath, panelKeys)
+      // 即使上次启动已经写回规范路径，也要修复当时留下的重复身份。
+      const repaired =
+        key === 'command-history' || key === 'pinned-commands'
+          ? repairWindowsRecords(
+              data,
+              WINDOWS_SETTINGS,
+              key === 'command-history',
+              databaseAPI.dbGet('command-aliases')
+            )
+          : data
+      if (changed || repaired !== data) {
+        databaseAPI.dbPut(key, repaired)
         console.log(`[StartupMigration] 已迁移旧版 Windows 指令: ${key}`)
       }
     } catch (error) {

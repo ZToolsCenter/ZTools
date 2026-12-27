@@ -24,6 +24,7 @@ export class MainWindowSleepController {
     setImmediate(() => this.scheduleMainWindowSleep())
   }
   private sleeping = false
+  private readonly readyWindows = new WeakSet<BrowserWindow>()
   private restoring: Promise<BrowserWindow | null> | null = null
   private lastShownAt = Date.now()
   private savedSearch: SleepingSearch | null = null
@@ -34,6 +35,19 @@ export class MainWindowSleepController {
    * @returns 主窗口休眠控制器。
    */
   constructor(private readonly host: MainWindowSleepHost) {}
+
+  /**
+   * 从首次导航前开始跟踪搜索页就绪状态，避免冷启动时丢失显式输入。
+   * @param win 新建的搜索宿主。
+   * @returns 无返回值。
+   */
+  public trackSearchPage(win: BrowserWindow): void {
+    // 刷新后的页面需要重新安装 IPC 和恢复输入，旧页面的回执随导航失效。
+    win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) this.readyWindows.delete(win)
+    })
+    win.webContents.ipc.on('main-search-ready', () => this.readyWindows.add(win))
+  }
 
   /**
    * 检查宿主页面是否正在重建和等待就绪。
@@ -120,7 +134,11 @@ export class MainWindowSleepController {
   public ensureMainWindowReady(): Promise<BrowserWindow | null> {
     if (this.restoring) return this.restoring
     if (this.host.isQuitting()) return Promise.resolve(null)
-    if (!this.sleeping) return Promise.resolve(this.host.getWindow())
+    if (!this.sleeping) {
+      const current = this.host.getWindow()
+      if (!current || current.isDestroyed()) return Promise.resolve(null)
+      return this.waitForSearchPage(current)
+    }
 
     let win: BrowserWindow
     try {
@@ -135,10 +153,33 @@ export class MainWindowSleepController {
       console.error('[Window] 重建搜索窗口失败:', error)
       return Promise.resolve(null)
     }
-    // ready-to-show 可能早于 Vue 完成异步初始化，等待宿主页专属的就绪通知。
-    this.restoring = new Promise<BrowserWindow | null>((resolve) => {
+    // 仅休眠重建失败时销毁实例，首次启动的窗口仍可在超时后完成初始化。
+    this.restoring = this.waitForSearchPage(win).then((ready) => {
+      this.restoring = null
+      this.sleeping = !ready
+      if (ready) {
+        this.savedSearch = null
+        if (!win.isVisible()) this.sleep.hide()
+      } else if (this.host.getWindow() === win) {
+        this.host.clearWindow()
+        if (!win.isDestroyed()) win.destroy()
+      }
+      return ready
+    })
+    return this.restoring
+  }
+
+  /**
+   * 首次启动和休眠重建都等待 Vue 完成监听注册及输入恢复。
+   * @param win 本次要接收指令的宿主。
+   * @returns 就绪的宿主，关闭、渲染失败或超时时返回空值。
+   */
+  private waitForSearchPage(win: BrowserWindow): Promise<BrowserWindow | null> {
+    if (this.readyWindows.has(win)) return Promise.resolve(win)
+    // ready-to-show 早于渲染页异步初始化，不能代替搜索页回执。
+    return new Promise<BrowserWindow | null>((resolve) => {
       /**
-       * 释放只属于本次恢复的监听和定时器，交付就绪窗口或回滚失败实例。
+       * 释放本次等待的监听和定时器，拒绝已被替换的窗口。
        * @param ready 宿主页是否已安装完事件监听。
        * @returns 无返回值。
        */
@@ -149,19 +190,7 @@ export class MainWindowSleepController {
           win.webContents.ipc.removeListener('main-search-ready', loaded)
           win.webContents.removeListener('render-process-gone', failed)
         }
-        this.restoring = null
-        this.sleeping = !ready
-        // 等页面恢复完成再释放快照，加载失败时允许重新读取。
-        if (ready) this.savedSearch = null
-        if (ready && !win.isVisible()) {
-          // 调用方可能只要求一个隐藏宿主，或在加载期间取消了唤醒。
-          this.sleep.hide()
-        }
-        if (!ready && this.host.getWindow() === win) {
-          this.host.clearWindow()
-          if (!win.isDestroyed()) win.destroy()
-        }
-        resolve(ready ? win : null)
+        resolve(ready && this.host.getWindow() === win && !win.isDestroyed() ? win : null)
       }
       /**
        * 处理搜索页发出的宿主就绪通知。
@@ -178,6 +207,5 @@ export class MainWindowSleepController {
       win.webContents.once('render-process-gone', failed)
       win.once('closed', failed)
     })
-    return this.restoring
   }
 }

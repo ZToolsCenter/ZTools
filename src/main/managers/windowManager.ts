@@ -30,6 +30,7 @@ import {
 import { MODIFIER_NAMES } from '../../shared/shortcut'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
+import type { MainSearchInput } from '../../shared/mainSearch'
 
 import type { PluginLaunchOptions } from '../common/pluginLaunch'
 import { BlurHidePolicy } from './window/blurHidePolicy'
@@ -49,6 +50,7 @@ const HOTKEY_TRANSIENT_BLUR_MS = 350
 interface WindowShowOptions {
   windowsHotkey?: boolean
   doubleTap?: boolean
+  searchInput?: MainSearchInput
 }
 
 interface WindowsHotkeyFocus {
@@ -126,6 +128,7 @@ class WindowManager {
     releaseMouseTracking: () => this.releaseMouseStateTracking()
   })
   private wakeRequest = 0
+  private pendingSearchInput?: MainSearchInput
   private searchRevealRequest: number | undefined
   private isQuitting = false // 是否正在退出应用
   private previousActiveWindow: {
@@ -160,6 +163,7 @@ class WindowManager {
 
   private lastBlurHideTime: number = 0 // blur 导致隐藏窗口的时间戳（用于解决托盘点击竞态）
   private blurHideTimer: ReturnType<typeof setTimeout> | null = null // Linux blur 延迟隐藏定时器
+  private blurReleaseTimer?: ReturnType<typeof setTimeout>
   private isPreparingMacSpace = false // 透明迁移阶段不恢复输入焦点，正式显示时再恢复
   private windowsHotkeyFocus: WindowsHotkeyFocus | null = null
   private transientBlurSuppressTimer: ReturnType<typeof setTimeout> | null = null
@@ -257,13 +261,13 @@ class WindowManager {
    */
   public recheckBlurHideAfterFloatingOverlay(): void {
     const host = this.mainWindow
-    // 主窗口或插件已接回焦点，以及仍处于焦点保护期时，保留窗口。
+    // 主窗口或插件已接回焦点，或仍有其他操作持有失焦保护时，保留窗口。
     if (
       !host ||
       host.isDestroyed() ||
       !host.isVisible() ||
       this.isPreparingMacSpace ||
-      this.transientBlurSuppressTimer ||
+      (!platform.isMacOS && this.transientBlurSuppressTimer) ||
       this.isBlurHideSuppressed() ||
       host.isFocused() ||
       pluginManager.isPluginViewFocused()
@@ -271,7 +275,31 @@ class WindowManager {
       return
     }
 
+    // macOS 浮层会在按下时关闭，复查时拖拽或本次唤出可能仍未结束。
+    if (platform.isMacOS && this.deferBlurHideIfNeeded()) return
     this.hideWindowAfterBlur()
+  }
+
+  /**
+   * 为常规失焦和 macOS 浮层关闭后的复查统一处理唤出保护与拖拽。
+   * @returns 需要等待鼠标松开或唤出保护结束时返回 true。
+   */
+  private deferBlurHideIfNeeded(): boolean {
+    // 其他平台在唤出保护期内直接忽略失焦，保持原有激活流程。
+    if (this.transientBlurSuppressTimer && !platform.isMacOS) return true
+
+    // 拖入文件时以最终落点为准，即使 macOS 的唤出保护尚未结束。
+    if (this.leftMouseDown) {
+      this.deferBlurHideUntilMouseUp()
+      return true
+    }
+
+    // 浮层释放保护前鼠标可能已经松开，保留这次失焦供唤出计时器复查。
+    if (this.transientBlurSuppressTimer) {
+      this.pendingMacSummonBlur = true
+      return true
+    }
+    return false
   }
 
   /**
@@ -482,6 +510,34 @@ class WindowManager {
   }
 
   /**
+   * 等待可接收输入的搜索页，只允许最近一次唤出请求接管主窗口。
+   * @param input 要直接显示的文件或搜索词。
+   * @returns 宿主就绪并调度显示后返回 true，被取消或加载失败时返回 false。
+   */
+  public async showSearch(input: MainSearchInput): Promise<boolean> {
+    const request = ++this.wakeRequest
+    // 旧插件可能更早等待同一个重建回执，必须在让出执行权前阻止它先唤出窗口。
+    pluginManager.invalidateLaunchPrechecks()
+    const win = await this.ensureMainWindowReady()
+    // 等待重建期间可能出现新的唤出或隐藏操作，不能再拆卸新插件。
+    if (!win || win !== this.mainWindow || win.isDestroyed() || request !== this.wakeRequest)
+      return false
+    return this.showWindow({ searchInput: input })
+  }
+
+  /**
+   * 在即将显示搜索页时释放原生插件和加载占位，交由本轮焦点恢复提交输入。
+   * @param input 本次显式输入。
+   * @returns 无返回值。
+   */
+  private prepareSearchInput(input: MainSearchInput): void {
+    // 先取消旧启动，防止异步就绪的插件在搜索内容提交后重新挂载。
+    pluginManager.hidePluginView()
+    this.updateFocusTarget('mainWindow')
+    this.pendingSearchInput = input
+  }
+
+  /**
    * 创建主窗口
    *
    * @returns 创建完成的主窗口实例。
@@ -568,6 +624,7 @@ class WindowManager {
 
     // 生命周期以原生可见性为准，覆盖快捷键、失焦、插件和直接 hide()。
     const host = this.mainWindow
+    this.mainWindowSleep.trackSearchPage(host)
     // macOS Space 迁移会临时显示和隐藏窗口，只在实际退出时清除悬停。
     installWindowHoverReset(host, () => !this.isPreparingMacSpace)
     // Linux 毛玻璃：跨屏移动后按新屏幕重新截取桌面。
@@ -756,20 +813,8 @@ class WindowManager {
         this.cancelWindowsHotkeyFocus()
       }
 
-      if (this.transientBlurSuppressTimer) {
-        // macOS 在保护期内保留失焦，有鼠标操作时优先按最终落点处理。
-        if (platform.isMacOS) {
-          if (this.leftMouseDown) this.deferBlurHideUntilMouseUp()
-          else this.pendingMacSummonBlur = true
-        }
-        return
-      }
-
-      // 左键仍按下时可能是从外部拖文件进窗口，先等 mouseup 再决定是否隐藏。
-      if (this.leftMouseDown) {
-        this.deferBlurHideUntilMouseUp()
-        return
-      }
+      // 与浮层释放后的复查共用相同的鼠标落点和唤出保护判断。
+      if (this.deferBlurHideIfNeeded()) return
 
       if (platform.isLinux) {
         // Linux 上去掉了 type:'panel'，现在 blur 只会在真正点击其他窗口时触发。
@@ -1172,7 +1217,7 @@ class WindowManager {
   }
 
   /**
-   * 恢复宿主页焦点，并在当前插件显示子输入框时恢复输入光标。
+   * 恢复宿主页焦点，显式搜索输入与本次唤出共享一次布局回执。
    * @returns 无返回值。
    */
   private restoreMainWindowInputFocus(): void {
@@ -1180,11 +1225,17 @@ class WindowManager {
     if (!contents) return
 
     // 在聚焦 WebContents 前读取记忆目标，避免程序触发的 focus 事件改变判断。
+    const input = this.pendingSearchInput
+    this.pendingSearchInput = undefined
     const restoreSubInput =
-      this.lastFocusTarget === 'mainWindow' && pluginManager.isCurrentPluginSubInputVisible()
+      !input &&
+      this.lastFocusTarget === 'mainWindow' &&
+      pluginManager.isCurrentPluginSubInputVisible()
     contents.focus()
     const windowInfo = this.previousActiveWindow || null
-    if (this.searchRevealRequest === undefined) {
+    if (input) {
+      contents.send('focus-search', windowInfo, this.searchRevealRequest, input)
+    } else if (this.searchRevealRequest === undefined) {
       contents.send('focus-search', windowInfo)
     } else {
       contents.send('focus-search', windowInfo, this.searchRevealRequest)
@@ -1251,22 +1302,24 @@ class WindowManager {
 
   /**
    * 恢复并显示主搜索窗口，重建时保留唤出方式。
-   * @param options 本次唤出的前台及失焦处理选项。
-   * @returns 无返回值。
+   * @param options 本次唤出的前台及失焦处理选项和可选搜索输入。
+   * @returns 接受显示请求时返回 true，退出、无宿主或黑名单阻止显示时返回 false。
    */
-  public showWindow(options: WindowShowOptions = {}): void {
+  public showWindow(options: WindowShowOptions = {}): boolean {
     // 新请求替换旧补激活；重建期间的隐藏请求仍可取消显示。
-    if (this.isQuitting) return
+    if (this.isQuitting) return false
+    this.pendingSearchInput = undefined
     this.cancelWindowsHotkeyFocus()
     const request = ++this.wakeRequest
     if (this.isMainWindowSleeping() || this.mainWindowSleep.isRestoring()) {
       void this.ensureMainWindowReady().then((win) => {
         if (win && win === this.mainWindow && request === this.wakeRequest) this.showWindow(options)
       })
-      return
+      return true
     }
     const window = this.mainWindow
-    if (!window || window.isDestroyed()) return
+    if (!window || window.isDestroyed()) return false
+    const wasVisible = window.isVisible()
 
     // 开始恢复焦点流程，防止 focus 事件监听器修改 lastFocusTarget
     this.isRestoringFocus = true
@@ -1286,16 +1339,22 @@ class WindowManager {
         const wakeupWindow = { ...currentWindow, app: currentWindow.app }
         if (this.isAppInWakeupBlacklist(wakeupWindow)) {
           this.isRestoringFocus = false
-          return
+          return false
         }
       }
+    }
+
+    // Linux 截屏可能被取消，推迟到确认显示时再拆卸原生插件。
+    const waitForBlur = platform.isLinux && !wasVisible
+    if (options.searchInput && !waitForBlur) {
+      this.prepareSearchInput(options.searchInput)
     }
 
     // 移动到鼠标所在显示器（恢复该显示器记忆的位置或居中）
     this.moveWindowToCursor()
 
     // mainHide feature 启动时可能把插件视图高度压成 0，窗口重新显示时按需恢复
-    pluginManager.restoreCurrentPluginViewHeightOnWindowShow()
+    if (!options.searchInput) pluginManager.restoreCurrentPluginViewHeightOnWindowShow()
 
     // Linux 的双击唤出仍忽略保护期内的瞬时失焦。
     if (platform.isLinux && options.doubleTap) {
@@ -1315,12 +1374,19 @@ class WindowManager {
     if (useWindowsHotkey) {
       // 首次 show 在原生激活过程中执行，show 事件仍负责恢复渲染页输入状态。
       this.showWindowsHotkeyWindow(window)
-    } else if (platform.isLinux && !window.isVisible()) {
+    } else if (waitForBlur) {
       // Linux 在主窗口仍隐藏时截取桌面，避免将窗口自身拍入毛玻璃背景。
       void this.showWindowWithBlur(window, options, request)
     } else {
       this.forceActivateWindow(options.doubleTap)
     }
+
+    // 可见窗口再次 show 通常没有 show 事件，补发尚未被该事件消费的输入。
+    if (wasVisible && this.pendingSearchInput && !window.isDestroyed() && window.isVisible()) {
+      this.restoreMainWindowInputFocus()
+      this.isRestoringFocus = false
+    }
+    return true
   }
 
   /**
@@ -1336,9 +1402,13 @@ class WindowManager {
     options: WindowShowOptions,
     request: number
   ): Promise<void> {
+    // 新截图完成前主窗仍是隐藏状态，不能让上一轮 hide 的清理任务作废新快照。
+    clearTimeout(this.blurReleaseTimer)
+    this.blurReleaseTimer = undefined
     await applyWindowBlurOnShow(window, () => databaseAPI.dbGet('settings-general'))
     // 截屏期间可能已被隐藏或再次唤出，旧请求不再显示窗口。
     if (request !== this.wakeRequest || window.isDestroyed()) return
+    if (options.searchInput) this.prepareSearchInput(options.searchInput)
     this.forceActivateWindow(options.doubleTap)
   }
 
@@ -1349,7 +1419,10 @@ class WindowManager {
    * @returns 无返回值
    */
   private releaseHiddenWindowBlur(window: BrowserWindow): void {
-    setTimeout(() => {
+    // 只保留最后一次隐藏的清理任务，重新唤出时会在截屏前取消。
+    clearTimeout(this.blurReleaseTimer)
+    this.blurReleaseTimer = setTimeout(() => {
+      this.blurReleaseTimer = undefined
       // 期间又重新显示（含唤出流程）时保留当前快照。
       if (window.isDestroyed() || window.isVisible()) return
       const stillInternal =
@@ -1371,6 +1444,7 @@ class WindowManager {
     console.log('[Window] 隐藏窗口', _restoreFocus)
 
     this.wakeRequest++
+    this.pendingSearchInput = undefined
     this.cancelWindowsHotkeyFocus()
     this.cancelSummonBlur()
     const wasMainWindowVisible = this.mainWindow?.isVisible() === true
@@ -1478,10 +1552,16 @@ class WindowManager {
   }
 
   /**
-   * 返回搜索界面
+   * 自动退出已显示或加载中的插件，普通搜索输入由自动清空策略单独管理。
+   * @returns 无返回值。
    */
   private backToSearch(): void {
     if (!this.mainWindow) return
+    // 加载占位也有当前路径；尚未登记的启动只需取消预检，不重置搜索框。
+    if (pluginManager.getCurrentPluginPath() === null) {
+      pluginManager.invalidateLaunchPrechecks()
+      return
+    }
 
     pluginManager.hidePluginView()
     // 通知渲染进程返回搜索并切换模式

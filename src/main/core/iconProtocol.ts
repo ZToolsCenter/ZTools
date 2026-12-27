@@ -330,7 +330,7 @@ async function getMacAppIconFingerprint(
 }
 
 /**
- * 收集 Windows `.lnk` 快捷方式实际指向图标来源（icon 或 target）的版本指纹；无法可靠解析时返回 undefined。
+ * 收集 Windows 快捷方式的本地图标指纹，避免预热图标时访问未知网络卷。
  * @param lnkPath `.lnk` 快捷方式路径。
  * @returns 实际图标来源路径、图标索引与文件元数据指纹，解析失败返回 undefined。
  */
@@ -347,6 +347,13 @@ async function getWindowsShortcutIconFingerprint(
   // 快捷方式优先使用显式 icon 字段，否则回退至目标可执行文件 target。
   const rawIconSource = details.icon?.trim() || details.target?.trim()
   if (!rawIconSource) return undefined
+  // 其他盘符可能映射到网络共享，无法确认时只走原生提取，不额外查询目标元数据。
+  const iconRoot = path.win32.parse(rawIconSource).root.toLowerCase()
+  const linkRoot = path.win32.parse(lnkPath).root.toLowerCase()
+  const systemRoot = path.win32.parse(process.env.SystemRoot || 'C:\\Windows').root.toLowerCase()
+  if (!path.win32.isAbsolute(rawIconSource) || (iconRoot !== linkRoot && iconRoot !== systemRoot)) {
+    return undefined
+  }
   const iconStat = await fs.stat(rawIconSource).catch(() => undefined)
   if (!iconStat) return undefined
   return [
@@ -359,7 +366,7 @@ async function getWindowsShortcutIconFingerprint(
 }
 
 /**
- * 根据原生图标来源及其文件版本计算缓存文件名。
+ * 根据原生图标来源及其文件版本计算缓存文件名，跳过 Windows 网络与设备路径。
  * @param directory 磁盘缓存目录。
  * @param source 可执行文件、快捷方式、应用包或受校验的系统模块资源。
  * @param isSetting 是否为 Windows 设置资源。
@@ -373,6 +380,8 @@ async function getDiskCachePath(
   // Shell 虚拟项没有可核对的文件版本，模块资源则以模块文件元数据为准。
   if (isSetting && source.startsWith('shell:')) return undefined
   const sourceFile = isSetting ? source.replace(/,-?\d+$/, '') : source
+  // 使用两种路径分隔符的 UNC 和设备路径均不参与磁盘缓存探测。
+  if (process.platform === 'win32' && /^[\\/]{2}/.test(sourceFile)) return undefined
   try {
     const { mtimeMs, ctimeMs, size } = await fs.stat(sourceFile)
     const fingerprint: Array<string | number> = [mtimeMs, ctimeMs, size]
@@ -538,7 +547,7 @@ async function convertMacIcnsToPng(icnsPath: string): Promise<Buffer | undefined
 }
 
 /**
- * 读取跨平台系统回收站 / 废纸篓原生图标 PNG。
+ * 根据已知清空状态读取系统回收站 / 废纸篓图标，避免使用固定满桶资源。
  * @param priority 当前请求的共享调度优先级。
  * @returns 原生回收站 / 废纸篓图标 PNG 数据。
  * @throws 各平台均无法读取有效图标且兜底图标读取失败时抛出错误。
@@ -549,13 +558,16 @@ async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
   }
 
   if (process.platform === 'darwin') {
-    // 仅当新版 Swift 动态库已具备原生回收站能力（同时支持 'trash' 图标键）时优先走原生提取，
-    // 避免旧版 dylib 将 'trash' 当成文件扩展名返回白纸图标。
-    if (TrashManager.isQuerySupported()) {
-      const nativeBuffer = await nativeQueue
-        .run(priority, () => IconExtractor.getFileIcon('trash'))
-        .catch(() => undefined)
-      if (nativeBuffer && isPngBuffer(nativeBuffer)) return nativeBuffer
+    // Swift 提取器可能固定返回满桶，已知为空时直接使用系统空桶资源。
+    try {
+      if (systemTrashState !== 'empty' && TrashManager.isQuerySupported()) {
+        const nativeBuffer = await nativeQueue.run(priority, () =>
+          IconExtractor.getFileIcon('trash')
+        )
+        if (nativeBuffer && isPngBuffer(nativeBuffer)) return nativeBuffer
+      }
+    } catch {
+      // 旧动态库可能在能力探测或提取时抛错，两者都允许回退到系统图标。
     }
     // 仅转换系统图标，不查询 Finder。已确认清空时禁止回退到满桶图标。
     const candidates =

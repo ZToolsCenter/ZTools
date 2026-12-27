@@ -230,9 +230,28 @@
       let startY = 0
       const DRAG_THRESHOLD = 5
 
-      // 双击检测
-      let lastClickTime = 0
-      const DOUBLE_CLICK_DELAY = 300 // 双击间隔 300ms
+      // 只有配置了目标指令才需要等待第二次点击。
+      const DOUBLE_CLICK_DELAY = 300
+      let doubleClickEnabled = false
+      let pendingClick = null
+
+      /**
+       * 取消已被双击、拖拽或配置变化取代的单击。
+       * @returns {void} 无返回值。
+       */
+      function cancelPendingClick() {
+        clearTimeout(pendingClick)
+        pendingClick = null
+      }
+
+      // 初始配置由主进程提供，后续设置变动立即使未完成的旧手势失效。
+      ipcRenderer.invoke('floating-ball:get-double-click-command').then((command) => {
+        doubleClickEnabled = Boolean(command)
+      })
+      ipcRenderer.on('floating-ball-double-click-enabled', (_event, enabled) => {
+        cancelPendingClick()
+        doubleClickEnabled = enabled
+      })
 
       // 文件拖入嵌套计数，避免指针经过子元素时触发 dragleave 闪烁
       let fileDragDepth = 0
@@ -350,7 +369,7 @@
         if (!isDragging) {
           if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_THRESHOLD) return
           isDragging = true
-          lastClickTime = 0
+          cancelPendingClick()
           ball.classList.remove('pressing')
           ball.classList.add('dragging')
         }
@@ -380,14 +399,17 @@
         }
         if (!isRelease) return
 
-        // 重置双击时间，避免连点三次时触发两次双击。
-        const now = Date.now()
-        if (now - lastClickTime < DOUBLE_CLICK_DELAY) {
-          ipcRenderer.send('floating-ball-double-click')
-          lastClickTime = 0
-        } else {
+        // 未配置时立即切换；已配置时第二击只启动指令，不先隐藏当前窗口。
+        if (!doubleClickEnabled) {
           ipcRenderer.send('floating-ball-click')
-          lastClickTime = now
+        } else if (pendingClick !== null) {
+          cancelPendingClick()
+          ipcRenderer.send('floating-ball-double-click')
+        } else {
+          pendingClick = setTimeout(() => {
+            pendingClick = null
+            ipcRenderer.send('floating-ball-click')
+          }, DOUBLE_CLICK_DELAY)
         }
       }
 
@@ -413,6 +435,7 @@
       // 右键菜单
       ball.addEventListener('contextmenu', (e) => {
         e.preventDefault()
+        cancelPendingClick()
         ipcRenderer.send('floating-ball-contextmenu')
       })
 
@@ -485,6 +508,7 @@
       document.addEventListener('drop', (e) => {
         e.preventDefault()
         e.stopPropagation()
+        cancelPendingClick()
         resetFileDropHover()
 
         const files = e.dataTransfer && e.dataTransfer.files

@@ -37,10 +37,10 @@ export const PRIMARY_COLOR_PALETTE: Record<
  * 唯一真相源：沉稳实心强调色表（亮/暗模式统一，配纯白文字，用于主按钮与实心交互控件）。
  */
 export const PRIMARY_SOLID_PALETTE: Record<Exclude<PrimaryColorName, 'custom'>, string> = {
-  blue: '#0284c7',
+  blue: '#027bb9',
   purple: '#7c3aed',
-  green: '#059669',
-  orange: '#d95308',
+  green: '#04855d',
+  orange: '#c94d07',
   red: '#dc2626',
   pink: '#db2777'
 }
@@ -151,7 +151,7 @@ export const SHARED_SURFACE_TOKENS: Record<'light' | 'dark', SharedSurfaceTokens
     warningSoft: '#fef3c7',
     warningBorder: '#fcd34d',
     success: '#047857',
-    successSolid: '#059669',
+    successSolid: '#04855d',
     successSoft: '#ecfdf5',
     successBorder: '#a7f3d0',
     scrollbarThumb: 'rgba(0, 0, 0, 0.16)',
@@ -198,7 +198,7 @@ export const SHARED_SURFACE_TOKENS: Record<'light' | 'dark', SharedSurfaceTokens
     warningSoft: 'rgba(251, 191, 36, 0.16)',
     warningBorder: 'rgba(251, 191, 36, 0.34)',
     success: '#34d399',
-    successSolid: '#059669',
+    successSolid: '#04855d',
     successSoft: 'rgba(52, 211, 153, 0.16)',
     successBorder: 'rgba(52, 211, 153, 0.34)',
     scrollbarThumb: 'rgba(255, 255, 255, 0.18)',

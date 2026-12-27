@@ -340,9 +340,9 @@ export function useGeneralSettings(): GeneralSettingsContext {
         applyPrimaryColor(primaryColor.value, customColor.value)
       }
 
-      // 获取当前实际注册的快捷键与系统开机启动状态。
+      // Linux 注册与回滚都失败时没有实际绑定，保留保存的快捷键，避免修改其他设置时覆盖它。
       const currentShortcut = await window.ztools.internal.getCurrentShortcut()
-      hotkey.value = currentShortcut || defaultHotkey.value
+      hotkey.value = currentShortcut || data?.hotkey || defaultHotkey.value
       launchAtLogin.value = await window.ztools.internal.getLaunchAtLogin()
     } catch (err) {
       console.error('加载设置失败:', err)

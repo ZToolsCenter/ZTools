@@ -23,6 +23,7 @@ import {
 import { isWindows11 } from '../../src/main/utils/windowUtils'
 
 const platform = vi.hoisted(() => ({ isLinux: true, isWindows: false, isMacOS: false }))
+const isTrustedAccessibilityClient = vi.hoisted(() => vi.fn(() => true))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false }, platform }))
 
 vi.mock('electron', async () => {
@@ -120,6 +121,7 @@ vi.mock('electron', async () => {
     ipcMain: new EventEmitter(),
     nativeTheme: { shouldUseDarkColors: false },
     session: { defaultSession },
+    systemPreferences: { isTrustedAccessibilityClient },
     WebContentsView: TestView,
     screen: {
       getDisplayNearestPoint: vi.fn(() => ({ workArea })),
@@ -364,6 +366,7 @@ describe('浮层窗口会话', () => {
           { label: '二', value: 2, disabled: false }
         ],
         emptyText: '没有选项',
+        mono: true,
         minWidth: 120,
         maxWidth: 220,
         maxHeight: 160
@@ -375,7 +378,7 @@ describe('浮层窗口会话', () => {
         payload
       }
 
-      // 验证载荷白名单覆盖多选值、选项字段与尺寸限制。
+      // 验证载荷白名单覆盖多选值、选项字段、等宽字体开关与尺寸限制。
       const invalidPayloads = [
         { ...payload, values: 'one' },
         { ...payload, values: [true] },
@@ -385,6 +388,7 @@ describe('浮层窗口会话', () => {
         { ...payload, options: [{ label: '一', value: 1, description: 2 }] },
         { ...payload, options: [{ label: '一', value: 1, disabled: 'true' }] },
         { ...payload, emptyText: 0 },
+        { ...payload, mono: 'true' },
         { ...payload, minWidth: 0 },
         { ...payload, maxWidth: Infinity },
         { ...payload, maxHeight: '160' }
@@ -433,7 +437,7 @@ describe('浮层窗口会话', () => {
         workArea: { x: 100, y: 0, width: 300, height: 450 }
       } as Electron.Display)
       const nextAnchor = { ...request.anchor, bottom: 188 }
-      const updatedPayload = { ...payload, values: value }
+      const updatedPayload = { ...payload, values: value, mono: false }
       expect(
         manager.syncPopover(host.webContents, request.sessionId, updatedPayload, nextAnchor)
       ).toBe(true)
@@ -1316,6 +1320,7 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     platform.isMacOS = false
     platform.isLinux = true
     menuResult = undefined
+    vi.unstubAllEnvs()
     vi.useRealTimers()
   })
 
@@ -1416,6 +1421,35 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     expect(manager.isOpen()).toBe(false)
     expect(manager.isSuppressingBlurForHost(host)).toBe(false)
     expect(root.hide).toHaveBeenCalledOnce()
+    if (menuResult) await expect(menuResult).resolves.toBeNull()
+  })
+
+  it.each(['E2E', '未授权'] as const)('macOS %s 时跳过全局钩子并保留关闭途径', async (mode) => {
+    platform.isMacOS = true
+    platform.isLinux = false
+    vi.stubEnv('ZTOOLS_E2E', mode === 'E2E' ? '1' : undefined)
+    isTrustedAccessibilityClient.mockClear()
+    if (mode === '未授权') isTrustedAccessibilityClient.mockReturnValueOnce(false)
+    mouseHook.start.mockClear()
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(root.isVisible()).toBe(true)
+    expect(mouseHook.start).not.toHaveBeenCalled()
+    expect(mouseHook.listenerCount('mousedown')).toBe(mode === 'E2E' ? 1 : 0)
+
+    // E2E 可回放窗外点击，未授权时仍能通过浮层失焦结束会话。
+    if (mode === 'E2E') {
+      expect(isTrustedAccessibilityClient).not.toHaveBeenCalled()
+      mouseHook.emit('mousedown', { x: -100, y: -100 })
+    } else {
+      expect(isTrustedAccessibilityClient).toHaveBeenCalledExactlyOnceWith(false)
+      vi.mocked(root.isFocused).mockReturnValue(false)
+      root.emit('blur')
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    expect(manager.isOpen()).toBe(false)
+    expect(root.isVisible()).toBe(false)
     if (menuResult) await expect(menuResult).resolves.toBeNull()
   })
 

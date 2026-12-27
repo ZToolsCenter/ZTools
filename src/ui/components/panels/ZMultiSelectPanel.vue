@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, queuePostFlushCb, ref, watch } from 'vue'
 import type {
   FloatingPopoverPrimitiveValue,
   FloatingPopoverSelectOption
@@ -38,11 +38,20 @@ const emit = defineEmits<{
 
 // 本地镜像已选值，避免同帧连点多个选项时读到尚未回流的旧 prop 覆盖前一次勾选。
 const currentValues = ref<FloatingPopoverPrimitiveValue[]>([...props.values])
+const panelRootRef = ref<HTMLElement | null>(null)
+const listboxRef = ref<unknown>(null)
+let syncFocusRestoreToken = 0
 
 watch(
   () => props.values,
   (nextValues) => {
+    // 外部同步值集合未发生变化时跳过覆盖，避免同值回流触发多余刷新与焦点抖动。
+    if (isSameValues(currentValues.value, nextValues)) return
+
+    // Reka 2.12 ListboxRoot 在面板已聚焦时变更 modelValue 仍会重设焦点到已选项；先记录用户当前停留项。
+    const preservedKey = resolveFocusedOptionKey()
     currentValues.value = [...nextValues]
+    scheduleFocusRestore(preservedKey)
   }
 )
 
@@ -126,19 +135,195 @@ function handleListboxUpdate(rawKeys: unknown): void {
 
   // 值集合未变化时跳过重复回传，减少无效 IPC。
   if (isSameValues(currentValues.value, nextValues)) return
+  const preservedKey = resolveFocusedOptionKey()
   currentValues.value = nextValues
   emit('update:values', nextValues)
+  // 受控值回写若在取消勾选时触发 Reka 重设焦点至其他已选项，恢复键盘停留项。
+  scheduleFocusRestore(preservedKey)
 }
+
+/**
+ * 复位文档根节点的滚动位置，避免隐藏浮层窗口在选项滚入视口时发生外层偏移。
+ *
+ * @returns 无返回值。
+ */
+function resetDocumentScroll(): void {
+  if (typeof document === 'undefined') return
+  if (document.documentElement) document.documentElement.scrollTop = 0
+  if (document.body) document.body.scrollTop = 0
+}
+
+/**
+ * 读取当前面板内持有焦点的可用选项内部键，用于异值同步后保持用户的键盘停留位置。
+ *
+ * @returns 当前聚焦可用选项的内部键；焦点不在面板内或落在禁用项时返回 null。
+ */
+function resolveFocusedOptionKey(): string | null {
+  const root = panelRootRef.value
+  const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+  if (!root || !activeEl || !root.contains?.(activeEl)) return null
+
+  const optionEl =
+    activeEl.getAttribute?.('role') === 'option'
+      ? activeEl
+      : (activeEl.closest?.('[role="option"]') ?? null)
+  if (
+    !optionEl ||
+    !root.contains?.(optionEl) ||
+    optionEl.getAttribute?.('data-disabled') !== null ||
+    optionEl.getAttribute?.('aria-disabled') === 'true'
+  ) {
+    return null
+  }
+  return optionEl.getAttribute?.('data-option-key') ?? null
+}
+
+/**
+ * 解析面板首次打开时应聚焦的可用选项索引：优先首个已选且未禁用项，否则回退首个未禁用项。
+ *
+ * @returns 目标选项在 options 中的索引；不存在可用选项时返回 -1。
+ */
+function resolveInitialFocusIndex(): number {
+  // 优先定位已选集合中的首个可用选项，确保键盘可直接从已选上下文上下移动。
+  const selectedSet = new Set(selectedKeys.value)
+  const selectedIndex = props.options.findIndex(
+    (option) => !option.disabled && selectedSet.has(toValueKey(option.value))
+  )
+  if (selectedIndex >= 0) return selectedIndex
+  // 无已选可用项时回退到首个未禁用选项。
+  return props.options.findIndex((option) => !option.disabled)
+}
+
+/**
+ * 将 Reka UI Listbox 高亮指针与真实 DOM 焦点同步到指定下标的可用选项。
+ *
+ * @param targetIndex 目标选项在 options 中的索引。
+ * @param scrollIntoView 是否先将该选项滚入列表可视区域。
+ * @returns 成功聚焦可用选项时返回 true；选项不存在、已禁用或节点未就绪时返回 false。
+ */
+function focusOptionAtIndex(targetIndex: number, scrollIntoView: boolean): boolean {
+  if (targetIndex < 0) return false
+  const targetOption = props.options[targetIndex]
+  const root = panelRootRef.value
+  if (!targetOption || targetOption.disabled || !root) return false
+
+  // 通过整数索引定位 DOM 选项并二次校验非禁用态，避免任意值字符破坏属性选择器。
+  const target = root.querySelector<HTMLElement>(`[data-option-index="${targetIndex}"]`)
+  if (
+    !target ||
+    target.getAttribute('data-disabled') !== null ||
+    target.getAttribute('aria-disabled') === 'true'
+  ) {
+    return false
+  }
+
+  // 按需将目标选项滚入列表可视区并复位外层文档滚动，防止隐藏窗口测量阶段偏移。
+  if (scrollIntoView) {
+    target.scrollIntoView?.({ block: 'nearest' })
+    resetDocumentScroll()
+  }
+
+  // 同步 Reka UI Listbox 高亮指针，并确保真实 DOM 焦点落到目标选项以直接接收方向键。
+  const targetKey = toValueKey(targetOption.value)
+  const listboxInstance = listboxRef.value as {
+    highlightItem?: (value: string) => void
+  } | null
+  listboxInstance?.highlightItem?.(targetKey)
+  if (typeof document === 'undefined' || document.activeElement !== target) {
+    target.focus({ preventScroll: true })
+  }
+
+  // highlightItem 可能触发浏览器滚动，再次复位文档根滚动保持浮层视口贴顶。
+  resetDocumentScroll()
+  return true
+}
+
+/**
+ * 在外部异值同步后将焦点与高亮恢复至同步前用户停留的可用选项，避免 Reka 重设焦点至新已选项。
+ *
+ * @param preservedKey 同步前持有焦点的选项内部键。
+ * @returns 无返回值。
+ */
+function restorePreservedOptionFocus(preservedKey: string): void {
+  const root = panelRootRef.value
+  if (!root) return
+
+  // 若焦点已离开当前面板至其他外部元素，不再强行抢回焦点。
+  const currentActive = typeof document !== 'undefined' ? document.activeElement : null
+  const body = typeof document !== 'undefined' ? document.body : null
+  if (currentActive && currentActive !== body && !root.contains?.(currentActive)) {
+    return
+  }
+
+  // 原停留选项已移除或被禁用时不再强行恢复。
+  const targetIndex = props.options.findIndex(
+    (option) => !option.disabled && toValueKey(option.value) === preservedKey
+  )
+  if (targetIndex < 0) return
+
+  const target = root.querySelector<HTMLElement>(`[data-option-index="${targetIndex}"]`)
+  if (!target) return
+
+  // DOM 焦点与 Reka 高亮均仍停留在原选项时跳过重复操作。
+  if (currentActive === target && target.getAttribute('data-highlighted') !== null) {
+    return
+  }
+  focusOptionAtIndex(targetIndex, true)
+}
+
+/**
+ * 在 Vue 与 Reka ListboxRoot 完成受控值同步微任务后校正被重设的键盘焦点。
+ *
+ * @param preservedKey 同步前持有焦点的选项内部键；为 null 时不调度恢复。
+ * @returns 无返回值。
+ */
+function scheduleFocusRestore(preservedKey: string | null): void {
+  const token = ++syncFocusRestoreToken
+  if (!preservedKey) return
+  // 等子组件的 modelValue 监听先入队。Reka 2.12 在两次 nextTick 后才更新选中项高亮。
+  queuePostFlushCb(async () => {
+    await nextTick()
+    await nextTick()
+    // 新一轮同步或面板卸载后，不再恢复上一轮的焦点。
+    if (token === syncFocusRestoreToken) restorePreservedOptionFocus(preservedKey)
+  })
+}
+
+/**
+ * 将初始焦点与高亮落到首个已选可用项或首个可用项，便于面板打开后直接键盘上下导航。
+ *
+ * @returns 成功聚焦目标选项时返回 true；无可用选项或节点未就绪时返回 false。
+ */
+function focusInitialOption(): boolean {
+  // 显式初始聚焦优先于先前残留的同步恢复任务。
+  syncFocusRestoreToken += 1
+  return focusOptionAtIndex(resolveInitialFocusIndex(), true)
+}
+
+onBeforeUnmount(() => {
+  // 卸载时作废挂起的微任务焦点恢复回调。
+  syncFocusRestoreToken += 1
+})
+
+defineExpose({
+  focusInitialOption
+})
 </script>
 
 <template>
-  <div :style="panelStyle" class="box-border p-1 font-sans text-[var(--z-fg)] select-none">
+  <div
+    ref="panelRootRef"
+    :style="panelStyle"
+    class="box-border p-1 font-sans text-[var(--z-fg)] select-none"
+  >
     <ListboxRoot
       v-if="options.length > 0"
+      ref="listboxRef"
       :model-value="selectedKeys"
       multiple
       selection-behavior="toggle"
       highlight-on-hover
+      keep-focus-on-value-change
       class="outline-none"
       @update:model-value="handleListboxUpdate"
     >
@@ -147,10 +332,12 @@ function handleListboxUpdate(rawKeys: unknown): void {
         class="flex flex-col gap-[1px] overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
       >
         <ListboxItem
-          v-for="opt in options"
+          v-for="(opt, index) in options"
           :key="toValueKey(opt.value)"
           :value="toValueKey(opt.value)"
           :disabled="opt.disabled"
+          :data-option-index="index"
+          :data-option-key="toValueKey(opt.value)"
           class="group/item relative flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-[6px] text-[13px] leading-[1.35] text-[var(--z-fg)] select-none outline-none transition-colors duration-100 motion-reduce:transition-none data-[highlighted]:bg-[var(--z-selection-bg)] data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
         >
           <span

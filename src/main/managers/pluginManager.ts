@@ -205,6 +205,7 @@ export class PluginManager extends MainWindowClient {
   private currentPluginPath: string | null = null
   private pluginViews: Array<PluginViewInfo> = []
   private activeLaunch: PluginLaunchRequest | null = null
+  private mainWindowExitVersion = 0
   private onMainWindowReleased?: () => void
   private nextLaunchId = 0
   // 记录最近一次插件 ESC 触发的时间，用于短时间内抑制主窗口 hide
@@ -570,10 +571,29 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
+   * 读取主窗口最近一次退出版本，供异步启动预检在登记视图前判断请求是否过期。
+   * @returns 当前退出版本。
+   */
+  public getMainWindowExitVersion(): number {
+    return this.mainWindowExitVersion
+  }
+
+  /**
+   * 让尚在读取配置或等待宿主的旧启动失效，保留当前已显示的插件。
+   * @returns 无返回值。
+   */
+  public invalidateLaunchPrechecks(): void {
+    // 等显式搜索通过唤醒检查后，才由 hidePluginView 拆卸原生视图。
+    this.mainWindowExitVersion++
+  }
+
+  /**
    * 取消主窗口待完成的启动，并退出当前插件或加载占位。
    * @returns 无返回值
    */
   public hidePluginView(): void {
+    // 即使还未创建 activeLaunch，正在读取配置或等待宿主的旧指令也不能再挂载。
+    this.invalidateLaunchPrechecks()
     // 用户退出在页面尚未挂载时同样有效，不能让慢加载随后重新打开插件。
     this.releaseMainWindowLaunch()
     if (!this.pluginView) {

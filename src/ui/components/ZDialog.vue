@@ -27,6 +27,7 @@ const props = withDefaults(
     compact?: boolean
     fullBleed?: boolean
     onEscapeKeyDown?: (event: KeyboardEvent) => void
+    onOpenAutoFocus?: (event: Event) => void
     class?: HTMLAttributes['class']
     overlayClass?: HTMLAttributes['class']
     bodyClass?: HTMLAttributes['class']
@@ -118,12 +119,16 @@ function handleEscapeKeyDown(event: KeyboardEvent): void {
 }
 
 /**
- * 弹窗打开时优先将初始焦点落到正文首个可输入控件，避免右上角关闭按钮默认出现焦点环。
+ * 弹窗打开时优先允许调用方自定义初始焦点，否则落到正文首个可输入控件，避免右上角关闭按钮默认出现焦点环。
  *
  * @param event Reka UI 打开自动聚焦事件。
  * @returns 无返回值。
  */
 function handleOpenAutoFocus(event: Event): void {
+  // 优先执行调用方传入的聚焦钩子；若调用方已拦截默认聚焦，直接结束。
+  props.onOpenAutoFocus?.(event)
+  if (event.defaultPrevented) return
+
   // 在正文区寻找首个可用控件，跳过隐藏的原生输入镜像。
   const content = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   const bodyInput = content?.querySelector<HTMLElement>(
@@ -142,7 +147,7 @@ function handleOpenAutoFocus(event: Event): void {
       <DialogOverlay
         :class="
           cn(
-            'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards] motion-reduce:animate-none',
+            'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] motion-safe:data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards]',
             overlayClass
           )
         "
@@ -154,10 +159,10 @@ function handleOpenAutoFocus(event: Event): void {
         :aria-label="title || undefined"
         :class="
           cn(
-            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform] motion-reduce:animate-none',
+            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform]',
             placement === 'bottom'
-              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.44),inset_0_1px_0_rgba(255,255,255,0.14)] data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
-              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
+              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.44),inset_0_1px_0_rgba(255,255,255,0.14)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
             fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
             props.class
           )

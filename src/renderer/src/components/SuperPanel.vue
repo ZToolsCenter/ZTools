@@ -270,13 +270,14 @@
         :overlay-class="
           cn(
             'folder-popup-overlay z-[10] rounded-[8px] transition-opacity duration-150',
-            draggedOut && 'dragged-out data-[state=open]:animate-none opacity-0 pointer-events-none'
+            draggedOut &&
+              'dragged-out motion-safe:data-[state=open]:animate-none opacity-0 pointer-events-none'
           )
         "
         :class="
           cn(
             'folder-popup-panel z-[20] max-h-[75%] rounded-b-[8px] transition-opacity duration-150',
-            draggedOut && 'data-[state=open]:animate-none opacity-0 pointer-events-none'
+            draggedOut && 'motion-safe:data-[state=open]:animate-none opacity-0 pointer-events-none'
           )
         "
         body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -370,6 +371,7 @@
         :show-header="false"
         :show-close="false"
         full-bleed
+        :on-open-auto-focus="handleWindowMatchOpenAutoFocus"
         overlay-class="window-match-overlay z-[10] rounded-[8px]"
         class="window-match-panel z-[20] max-h-[75%] rounded-b-[8px]"
         body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -391,17 +393,35 @@
               </ZButton>
             </ZTooltip>
           </div>
-          <div class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5">
+          <div
+            ref="windowMatchListRef"
+            tabindex="0"
+            :role="windowMatchItemCount > 0 ? 'listbox' : undefined"
+            aria-label="窗口匹配结果"
+            :aria-activedescendant="windowMatchActiveDescendantId"
+            class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5 outline-none"
+          >
             <div
               v-if="fileLocationJumpTargets.length > 0"
+              role="group"
+              aria-labelledby="window-match-section-jump"
               class="window-match-section flex flex-col gap-px"
             >
-              <div class="window-match-section-title">快捷跳转</div>
+              <div
+                id="window-match-section-jump"
+                role="presentation"
+                class="window-match-section-title"
+              >
+                快捷跳转
+              </div>
               <div
                 v-for="(item, index) in fileLocationJumpTargets"
+                :id="getWindowMatchOptionId(index)"
                 :key="getFileLocationJumpKey(item, index)"
+                role="option"
+                :aria-selected="index === activeWindowMatchIndex ? 'true' : 'false'"
                 class="list-item file-location-jump-item flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
-                :class="{ selected: index === windowMatchSelectedIndex }"
+                :class="{ selected: index === activeWindowMatchIndex }"
                 @click="jumpToFileLocationTarget(item)"
                 @mouseenter="windowMatchSelectedIndex = index"
               >
@@ -422,17 +442,34 @@
             </div>
             <div
               v-if="windowMatchResults.length > 0"
+              role="group"
+              :aria-labelledby="
+                fileLocationJumpTargets.length > 0 ? 'window-match-section-commands' : undefined
+              "
+              :aria-label="fileLocationJumpTargets.length === 0 ? '窗口命令' : undefined"
               class="window-match-section flex flex-col gap-px"
             >
-              <div v-if="fileLocationJumpTargets.length > 0" class="window-match-section-title">
+              <div
+                v-if="fileLocationJumpTargets.length > 0"
+                id="window-match-section-commands"
+                role="presentation"
+                class="window-match-section-title"
+              >
                 窗口命令
               </div>
               <div
                 v-for="(item, index) in windowMatchResults"
+                :id="getWindowMatchOptionId(fileLocationJumpTargets.length + index)"
                 :key="`wm-${item.path}-${item.featureCode || ''}`"
+                role="option"
+                :aria-selected="
+                  fileLocationJumpTargets.length + index === activeWindowMatchIndex
+                    ? 'true'
+                    : 'false'
+                "
                 class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
                 :class="{
-                  selected: fileLocationJumpTargets.length + index === windowMatchSelectedIndex
+                  selected: fileLocationJumpTargets.length + index === activeWindowMatchIndex
                 }"
                 @click="launchWindowMatch(item)"
                 @mouseenter="windowMatchSelectedIndex = fileLocationJumpTargets.length + index"
@@ -595,12 +632,39 @@ const avatar = ref(defaultAvatar)
 const showWindowMatch = ref(false)
 const windowMatchResults = ref<CommandItem[]>([])
 const windowMatchSelectedIndex = ref(0)
+const windowMatchListRef = ref<HTMLElement | null>(null)
 const currentWindowInfo = ref<CurrentWindowInfo | null>(null)
 const fileLocationJumpTargets = ref<FileLocationJumpTarget[]>([])
 const fileLocationJumpLoading = ref(false)
 let fileLocationJumpRequestId = 0
 // 窗口匹配图标闪动
 const windowMatchBlink = ref(false)
+
+/**
+ * 为窗口匹配列表中的扁平索引生成稳定的无障碍选项 ID。
+ *
+ * @param index 选项在合并结果列表中的下标。
+ * @returns 对应的 DOM 元素 ID。
+ */
+function getWindowMatchOptionId(index: number): string {
+  return `window-match-option-${index}`
+}
+
+const windowMatchItemCount = computed(
+  () => fileLocationJumpTargets.value.length + windowMatchResults.value.length
+)
+
+const activeWindowMatchIndex = computed(() => {
+  // 无匹配项时返回 -1，确保 aria-activedescendant 不会指向失效节点。
+  if (windowMatchItemCount.value <= 0) return -1
+  return Math.min(Math.max(windowMatchSelectedIndex.value, 0), windowMatchItemCount.value - 1)
+})
+
+const windowMatchActiveDescendantId = computed(() =>
+  activeWindowMatchIndex.value >= 0
+    ? getWindowMatchOptionId(activeWindowMatchIndex.value)
+    : undefined
+)
 
 // 文件夹弹窗相关状态
 const showFolderPopup = ref(false)
@@ -884,6 +948,22 @@ function handleFolderDialogOpenChange(open: boolean): void {
   if (!open && showFolderPopup.value) {
     closeFolderPopup()
   }
+}
+
+/**
+ * 窗口匹配抽屉打开时将初始焦点落到结果列表容器，避免落到关闭按钮导致方向键后按 Enter 误关闭。
+ *
+ * @param event Reka UI 弹窗打开自动聚焦事件。
+ * @returns 无返回值。
+ */
+function handleWindowMatchOpenAutoFocus(event: Event): void {
+  // 优先聚焦结果列表容器，使用户可直接用方向键和 Enter 操作，同时保留 Tab 进入关闭按钮的顺序。
+  const content = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const listTarget =
+    windowMatchListRef.value ?? content?.querySelector<HTMLElement>('.window-match-list')
+  if (!listTarget) return
+  event.preventDefault()
+  listTarget.focus({ preventScroll: true })
 }
 
 /**
@@ -1274,20 +1354,32 @@ async function launchWindowMatch(cmd: CommandItem): Promise<void> {
   await launch(cmd, windowSnapshot.value)
 }
 
-// 获取窗口匹配面板可操作项总数
+/**
+ * 获取窗口匹配面板当前可操作项总数。
+ *
+ * @returns 快捷跳转与窗口命令条目的合计数量。
+ */
 function getWindowMatchItemCount(): number {
-  return fileLocationJumpTargets.value.length + windowMatchResults.value.length
+  return windowMatchItemCount.value
 }
 
-// 启动当前选中的窗口匹配面板项
+/**
+ * 启动窗口匹配面板中当前高亮的有效条目，无结果时安全忽略。
+ *
+ * @returns 无返回值。
+ */
 function launchSelectedWindowMatchItem(): void {
-  const jumpTarget = fileLocationJumpTargets.value[windowMatchSelectedIndex.value]
+  // 使用经边界夹紧后的活动下标，避免空结果或列表收缩时越界访问。
+  const activeIndex = activeWindowMatchIndex.value
+  if (activeIndex < 0) return
+
+  const jumpTarget = fileLocationJumpTargets.value[activeIndex]
   if (jumpTarget) {
     jumpToFileLocationTarget(jumpTarget)
     return
   }
 
-  const commandIndex = windowMatchSelectedIndex.value - fileLocationJumpTargets.value.length
+  const commandIndex = activeIndex - fileLocationJumpTargets.value.length
   const command = windowMatchResults.value[commandIndex]
   if (command) {
     launchWindowMatch(command)
@@ -1333,7 +1425,7 @@ const INTERACTIVE_CONTROL_SELECTOR =
   'button, a, input, textarea, select, [contenteditable="true"], [role="button"]'
 
 /**
- * 处理超级面板各模式下的键盘导航与指令启动，焦点在原生交互控件内时放行确认按键。
+ * 处理超级面板各模式下的键盘导航与指令启动，焦点在原生交互控件内时保留控件原生交互。
  *
  * @param event 键盘事件对象。
  * @returns 无返回值。
@@ -1342,40 +1434,62 @@ function handleKeydown(event: KeyboardEvent): void {
   // 已被子组件拦截或处于输入法组合态时不再触发面板快捷键。
   if (event.defaultPrevented || event.isComposing) return
 
-  // 焦点位于按钮、链接或输入控件时，将 Enter 与 Space 交由控件自身处理，避免误启动列表指令。
-  if (
-    (event.key === 'Enter' || event.key === ' ') &&
+  const isInteractiveTarget =
     event.target instanceof HTMLElement &&
-    event.target.closest(INTERACTIVE_CONTROL_SELECTOR)
-  ) {
-    return
-  }
+    Boolean(event.target.closest(INTERACTIVE_CONTROL_SELECTOR))
 
   if (showWindowMatch.value) {
+    // Esc 在抽屉任意焦点位置都应立即关闭窗口匹配面板。
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeWindowMatch()
+      return
+    }
+
+    // 用户主动通过 Tab 进入关闭按钮等原生交互控件时，完整保留控件原生按键行为且不改写列表选中项。
+    if (isInteractiveTarget) return
+
     const itemCount = getWindowMatchItemCount()
+    const currentIndex = activeWindowMatchIndex.value
     switch (event.key) {
       case 'ArrowUp':
         event.preventDefault()
-        if (itemCount > 0 && windowMatchSelectedIndex.value > 0) {
-          windowMatchSelectedIndex.value--
+        if (itemCount > 0 && currentIndex > 0) {
+          windowMatchSelectedIndex.value = currentIndex - 1
         }
         break
       case 'ArrowDown':
         event.preventDefault()
-        if (itemCount > 0 && windowMatchSelectedIndex.value < itemCount - 1) {
-          windowMatchSelectedIndex.value++
+        if (itemCount > 0 && currentIndex < itemCount - 1) {
+          windowMatchSelectedIndex.value = currentIndex + 1
+        }
+        break
+      case 'Home':
+        event.preventDefault()
+        if (itemCount > 0) {
+          windowMatchSelectedIndex.value = 0
+        }
+        break
+      case 'End':
+        event.preventDefault()
+        if (itemCount > 0) {
+          windowMatchSelectedIndex.value = itemCount - 1
         }
         break
       case 'Enter':
         event.preventDefault()
         launchSelectedWindowMatchItem()
         break
-      case 'Escape':
-        event.preventDefault()
-        closeWindowMatch()
-        break
+      default:
+        return
     }
     scrollToSelected()
+    return
+  }
+
+  // 焦点位于按钮、链接或输入控件时，将 Enter 与 Space 交由控件自身处理，避免误启动列表指令。
+  if ((event.key === 'Enter' || event.key === ' ') && isInteractiveTarget) {
     return
   }
 
@@ -1472,16 +1586,26 @@ function handleKeydown(event: KeyboardEvent): void {
  * @returns 无返回值。
  */
 function scrollToSelected(): void {
-  const container = document.querySelector('.search-list') || document.querySelector('.pinned-grid')
+  // 窗口匹配抽屉打开时滚动其独立结果列表，避免误查主面板列表。
+  const container = showWindowMatch.value
+    ? (windowMatchListRef.value ?? document.querySelector('.window-match-list'))
+    : document.querySelector('.search-list') || document.querySelector('.pinned-grid')
   if (!container) return
 
-  const selectedEl = container.querySelector('.selected') as HTMLElement
+  const activeWindowMatchId = showWindowMatch.value
+    ? windowMatchActiveDescendantId.value
+    : undefined
+  const selectedEl = (
+    activeWindowMatchId
+      ? container.querySelector(`[id="${activeWindowMatchId}"]`)
+      : container.querySelector('.selected')
+  ) as HTMLElement | null
   if (selectedEl) {
     // 系统开启减少动态效果时禁用平滑滚动过渡。
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    selectedEl.scrollIntoView({
+    selectedEl.scrollIntoView?.({
       block: 'nearest',
       behavior: prefersReducedMotion ? 'auto' : 'smooth'
     })

@@ -4,9 +4,10 @@ import type {
   CommandCatalog,
   CommandHomeState
 } from '../../../shared/commandService'
-import { LEGACY_EMPTY_RECYCLE_BIN_URI } from '../trashConstants'
+import { isLegacyEmptyRecycleBinUri, LEGACY_EMPTY_RECYCLE_BIN_URI } from '../trashConstants'
+import { legacyTrashSetting } from './windowsCommandCompat'
 import { findLegacyWindowsSetting } from '../systemSettings/windowsSettings'
-import type { FeatureCatalog, FeatureCmd } from './catalog'
+import { exactTargetCommands, type FeatureCatalog, type FeatureCmd } from './catalog'
 
 export type CommandCatalogListing = Pick<CommandCatalog, 'canonical' | 'plugins'>
 type HomeCommands = Pick<CommandHomeState, 'history' | 'pinned' | 'superPanelPinned'>
@@ -28,6 +29,7 @@ export type CatalogReadResult<T extends CatalogReadInput> =
 interface CatalogLookupIndex {
   home: Map<string, FeatureCmd>
   disabledSettings: Set<string>
+  disabledTrashPath?: string
   resolve?: Map<string, FeatureCmd>
 }
 
@@ -89,23 +91,13 @@ export function readCommandCatalog(
       )?.expand()
     }
     case 'candidates': {
-      const parts = operation.target.split('/').map((part) => part.trim())
-      return [...catalog.commands, ...catalog.rules]
-        .filter(
-          (item) =>
-            !item.disabled &&
-            (parts.length === 2
-              ? (item.pluginName === parts[0] || item.feature.pluginTitle === parts[0]) &&
-                item.name === parts[1]
-              : item.name === parts[0])
-        )
-        .map((item) => item.expand())
+      return exactTargetCommands(catalog, operation.target).map((item) => item.expand())
     }
   }
 }
 
 /**
- * 用完整旧身份解析设置，区分非旧记录与目标已禁用或不可用的旧记录。
+ * 用完整旧身份解析设置，禁止禁用的中文回收站记录回退到同功能英文指令。
  * @param catalog 当前目录的兼容索引。
  * @param index 包含可用静态设置的查找表。
  * @param record 持久化或待执行的指令。
@@ -116,6 +108,17 @@ function resolveLegacySetting(
   index: CatalogLookupIndex,
   record: Command
 ): FeatureCmd | null | undefined {
+  // 中文入口禁用后只接受仍然可用的精确名称，旧别名不能按功能回退到英文。
+  if (
+    index.disabledTrashPath &&
+    ((record.type === 'direct' && isLegacyEmptyRecycleBinUri(record.path || '')) ||
+      (record.type === 'plugin' &&
+        record.featureCode === 'empty-recycle-bin' &&
+        (record.pluginName === 'system' || record.path === index.disabledTrashPath)))
+  ) {
+    const key = ['plugin', 'system', false, 'empty-recycle-bin', record.name]
+    if (!index.home.has(JSON.stringify(key))) return null
+  }
   if (record.type !== 'direct' || (record.subType && record.subType !== 'system-setting'))
     return undefined
   // 本机索引的精确旧身份优先于静态表。禁用后不允许改用同页的其他任务。
@@ -177,12 +180,22 @@ function getLookupIndex(catalog: FeatureCatalog): CatalogLookupIndex {
       rememberFirst(home, [...identity, item.name], item)
     }
   }
+  let disabledTrashPath: string | undefined
   for (const item of catalog.canonical) {
-    if (!item.disabled || item.subType !== 'system-setting') continue
+    if (!item.disabled) continue
+    // 仅限制 Windows 原中文指令，其他语言的同功能入口仍可按自身身份使用。
+    if (
+      process.platform === 'win32' &&
+      item.pluginName === 'system' &&
+      item.featureCode === 'empty-recycle-bin' &&
+      item.name === legacyTrashSetting.name
+    )
+      disabledTrashPath = item.path
+    if (item.subType !== 'system-setting') continue
     disabledSettings.add(JSON.stringify(['rule', item.path, item.ruleId]))
     disabledSettings.add(JSON.stringify(['name', item.path, item.name]))
   }
-  index = { home, disabledSettings }
+  index = { home, disabledSettings, disabledTrashPath }
   lookupIndexes.set(catalog, index)
   return index
 }
@@ -239,12 +252,14 @@ function restoreHomeCommands(catalog: FeatureCatalog, records: HomeCommands): Ho
    */
   function restore(items: Command[]): Command[] {
     return items.flatMap<Command>((record) => {
+      // 兼容尚未修复的排序空槽，避免一条损坏记录阻断整个首页。
+      if (!record) return []
       if (record.path === 'special:last-match') return [{ ...record, type: 'builtin' }]
       if (record.type === 'file') return [record]
-      // 名称和路径同时变化的设置同样保留原名，便于维护旧固定记录。
+      // 设置记录已按目录写回，删除与执行都使用同一规范身份。
       const legacy = resolveLegacySetting(catalog, index, record)
       if (legacy !== undefined)
-        return legacy ? [{ ...legacy.expand(), persistedName: record.name }] : []
+        return legacy ? [{ ...legacy.expand(), persistedName: legacy.name }] : []
       const code = [record.featureCode === undefined, record.featureCode]
       const identity =
         record.type === 'plugin'

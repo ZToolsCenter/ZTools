@@ -16,6 +16,7 @@ import type {
   FloatingPopoverWindowSync
 } from '@shared/floatingPopover'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
+import type { MainSearchInput } from '@shared/mainSearch'
 import type { WindowBackground } from '@shared/windowBackground'
 import { isWindowInsideBlurCoverage, type WindowBlurPayload } from '@shared/windowBlur'
 import { invokeIpcContract } from './ipcClient'
@@ -78,12 +79,24 @@ let blurOrigin: { x: number; y: number } | null = null
 let blurMetrics: { width: number; height: number; bleed: number } | null = null
 // 主进程推送的权威窗口位置：X11 拖拽时 window.screenX 会落后于合成帧，铺放一律用它。
 let blurWindowPos: { x: number; y: number; width: number; height: number } | null = null
+// 解码期间可能收到清除、新快照或半径调整，旧图片不能覆盖最新状态。
+let latestBlurToken = 0
+let blurRadius = 0
+let layoutRaf = 0
+let lastLayoutKey = ''
+let blurListeners: AbortController | null = null
 
 /**
  * 清除根元素上的模糊图层变量。
  * @returns 无返回值
  */
 function clearWindowBlurStyles(): void {
+  // 停止仅供快照使用的逐帧跟随，隐藏或关闭模糊后不再空转。
+  if (layoutRaf) cancelAnimationFrame(layoutRaf)
+  layoutRaf = 0
+  lastLayoutKey = ''
+  blurListeners?.abort()
+  blurListeners = null
   const root = document.documentElement
   root.removeAttribute('data-window-blur')
   root.style.removeProperty('--window-blur-image')
@@ -132,19 +145,40 @@ function layoutWindowBlur(): void {
   root.style.setProperty('--window-blur-height', `${height + bleed * 2}px`)
 }
 
-// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出模糊后的桌面。
-ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+/**
+ * 解码并应用当前窗口的快照，清除指令立即生效。
+ * @param _event 主进程下发快照的事件
+ * @param payload 桌面快照或清除指令
+ * @param token 区分异步解码任务的令牌
+ * @returns 无返回值
+ */
+function updateWindowBlur(
+  _event: Electron.IpcRendererEvent,
+  payload: WindowBlurPayload | null,
+  token: number
+): void {
+  latestBlurToken = token
   if (!payload) {
     clearWindowBlurStyles()
     ipcRenderer.send('window-blur-applied', token)
     return
   }
   const root = document.documentElement
+  blurRadius = payload.radius
 
   // 先解码图片，确保窗口显示那一帧就带上模糊背景。
   const image = new Image()
   image.src = payload.image
+  /**
+   * 仅将尚未被替换的快照发布到文档，并启动窗口位置跟随。
+   * @returns 无返回值
+   */
   const apply = (): void => {
+    // 过期任务仍确认完成，避免主进程等待超时。
+    if (token !== latestBlurToken) {
+      ipcRenderer.send('window-blur-applied', token)
+      return
+    }
     blurMetrics = {
       width: payload.backgroundWidth,
       height: payload.backgroundHeight,
@@ -153,14 +187,33 @@ ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null,
     // 主进程给出的是快照覆盖区域的左上角，背景直接摆在该屏幕位置。
     blurOrigin = { x: payload.originX, y: payload.originY }
     root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
-    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
+    root.style.setProperty('--window-blur-radius', `${blurRadius}px`)
     // 是否显示由 layoutWindowBlur 按覆盖范围决定：跨屏瞬间旧快照可能已不再覆盖窗口。
     layoutWindowBlur()
+    startWindowBlurTracking()
     ipcRenderer.send('window-blur-applied', token)
   }
   // 解码失败也照常应用（图片本身可能仍可显示），避免主进程一直等待超时。
   image.decode().then(apply, apply)
-})
+}
+
+ipcRenderer.on('update-window-blur', updateWindowBlur)
+ipcRenderer.on(
+  'update-window-blur-radius',
+  /**
+   * 同步当前快照和正在解码的下一张快照的模糊半径。
+   * @param _event 主进程下发设置的事件
+   * @param radius 最新模糊半径
+   * @returns 无返回值
+   */
+  (_event, radius: number) => {
+    // 已显示的快照直接复用现有图片。
+    blurRadius = radius
+    if (blurMetrics) {
+      document.documentElement.style.setProperty('--window-blur-radius', `${radius}px`)
+    }
+  }
+)
 
 /**
  * 取窗口当前的屏幕位置与尺寸：优先用主进程推送的权威值，缺失时退回渲染层自身读数。
@@ -196,8 +249,6 @@ function isBlurCovering(): boolean {
   )
 }
 
-// 拖动时按帧跟随：只在窗口位置或覆盖判定真正变化时才写样式，避免每帧都触发重排。
-let lastLayoutKey = ''
 // 主进程在每次窗口移动时推送真实位置：收到即铺放，不等下一帧，避免背景落后于窗口。
 ipcRenderer.on(
   'update-window-blur-position',
@@ -209,16 +260,13 @@ ipcRenderer.on(
   }
 )
 
-let layoutRaf = 0
 /**
  * 逐帧检测窗口位置变化并重新铺放背景；X11 拖动不会派发 resize/move，只能主动轮询。
  * @returns 无返回值
  */
 function followWindowBlur(): void {
-  if (!blurOrigin || !blurMetrics) {
-    layoutRaf = requestAnimationFrame(followWindowBlur)
-    return
-  }
+  // 只有快照发布时才启动循环，清除后不再申请下一帧。
+  if (!blurOrigin || !blurMetrics) return
   const pos = currentWindowPos()
   const key = `${pos.x},${pos.y},${pos.width},${pos.height},${isBlurCovering()}`
   if (key !== lastLayoutKey) {
@@ -237,30 +285,32 @@ function scheduleLayoutWindowBlur(): void {
   layoutWindowBlur()
 }
 
-window.addEventListener('resize', scheduleLayoutWindowBlur)
-window.addEventListener('focus', scheduleLayoutWindowBlur)
-if (!layoutRaf) layoutRaf = requestAnimationFrame(followWindowBlur)
-
-// Linux 毛玻璃状态上报：尺寸或主题变化后通知主进程刷新背景。
-// 原生 hide/show 不会改变页面可见性，因此显示状态只由主进程判定。
-if (process.platform === 'linux' && process.isMainFrame) {
-  window.addEventListener('DOMContentLoaded', () => {
-    /**
-     * 上报内容尺寸与主题，并申请刷新背景。
-     * @returns 无返回值
-     */
-    const report = (): void => {
-      ipcRenderer.send('window-blur:refresh', {
-        width: window.innerWidth,
-        height: window.innerHeight,
-        dark: window.matchMedia('(prefers-color-scheme: dark)').matches
-      })
-    }
-
-    report()
-    window.addEventListener('resize', report)
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', report)
-  })
+/**
+ * 仅在主窗口或超级面板收到快照后跟随位置并上报尺寸与主题变化。
+ * @returns 无返回值
+ */
+function startWindowBlurTracking(): void {
+  if (process.platform !== 'linux' || !process.isMainFrame || blurListeners) return
+  // 跨屏替换快照时复用同一组监听，独立浮层不会启动监听或逐帧轮询。
+  blurListeners = new AbortController()
+  const { signal } = blurListeners
+  const theme = window.matchMedia('(prefers-color-scheme: dark)')
+  /**
+   * 通知主进程校正窗口位置并检查当前主题的叠色。
+   * @returns 无返回值
+   */
+  const report = (): void => {
+    ipcRenderer.send('window-blur:refresh', {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dark: theme.matches
+    })
+  }
+  window.addEventListener('resize', scheduleLayoutWindowBlur, { signal })
+  window.addEventListener('focus', scheduleLayoutWindowBlur, { signal })
+  window.addEventListener('resize', report, { signal })
+  theme.addEventListener('change', report, { signal })
+  layoutRaf = requestAnimationFrame(followWindowBlur)
 }
 
 // Linux 同样由宿主透明窗口承载明暗叠色，需要把叠色变量应用到页面根节点。
@@ -746,7 +796,8 @@ const api = {
         appPath?: string
         className?: string
         hwnd?: number
-      } | null
+      } | null,
+      input?: MainSearchInput
     ) => void | Promise<void>
   ) => {
     /**
@@ -754,20 +805,24 @@ const api = {
      * @param _event IPC 通知事件。
      * @param windowInfo 唤出前的活动窗口信息。
      * @param revealRequest 需要等待画面时携带的唤出编号。
+     * @param input 显式搜索输入，普通唤出不传。
      * @returns 处理完成后结束的 Promise。
      */
-    ipcRenderer.on('focus-search', async (_event, windowInfo, revealRequest?: number) => {
-      const preparation = callback(windowInfo)
-      if (revealRequest === undefined) return
-      await preparation
+    ipcRenderer.on(
+      'focus-search',
+      async (_event, windowInfo, revealRequest?: number, input?: MainSearchInput) => {
+        const preparation = callback(windowInfo, input)
+        if (revealRequest === undefined) return
+        await preparation
 
-      // 给搜索结果和窗口尺寸留出两次绘制机会，避免单帧回执露出旧内容。
-      requestAnimationFrame(() => {
+        // 给搜索结果和窗口尺寸留出两次绘制机会，避免单帧回执露出旧内容。
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => ipcRenderer.send('main-search-frame-ready', revealRequest))
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => ipcRenderer.send('main-search-frame-ready', revealRequest))
+          })
         })
-      })
-    })
+      }
+    )
   },
   onBackToSearch: (callback: () => void) => {
     ipcRenderer.on('back-to-search', callback)
@@ -1033,9 +1088,6 @@ const api = {
   // 子输入框相关
   notifySubInputChange: (text: string) => ipcRenderer.send('notify-sub-input-change', text),
   setSubInputValue: (text: string) => ipcRenderer.invoke('set-sub-input-value', text),
-  onSetSearchText: (callback: (text: string) => void) => {
-    ipcRenderer.on('set-search-text', (_event, text) => callback(text))
-  },
   onSetSubInputValue: (callback: (text: string) => void) => {
     ipcRenderer.on('set-sub-input-value', (_event, text) => callback(text))
   },
@@ -1150,11 +1202,6 @@ const api = {
   floatingBall: {
     setEnabled: (enabled: boolean) => ipcRenderer.invoke('floating-ball:set-enabled', enabled),
     getEnabled: () => ipcRenderer.invoke('floating-ball:get-enabled')
-  },
-  onFloatingBallFiles: (
-    callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
-  ) => {
-    ipcRenderer.on('floating-ball-files', (_event, files) => callback(files))
   },
   onFloatingBallDoubleClickCommand: (callback: (command: string) => void) => {
     ipcRenderer.on('floating-ball-double-click-command', (_event, command) => callback(command))
@@ -1341,7 +1388,8 @@ declare global {
             timestamp?: number
             className?: string
             hwnd?: number
-          } | null
+          } | null,
+          input?: MainSearchInput
         ) => void
       ) => void
       onBackToSearch: (callback: () => void) => void
@@ -1465,9 +1513,6 @@ declare global {
         setEnabled: (enabled: boolean) => Promise<{ success: boolean }>
         getEnabled: () => Promise<boolean>
       }
-      onFloatingBallFiles: (
-        callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
-      ) => void
       onFloatingBallDoubleClickCommand: (callback: (command: string) => void) => void
     } & FloatingPopoverBridge
   }

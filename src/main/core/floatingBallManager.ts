@@ -117,8 +117,10 @@ class FloatingBallManager {
     // 文件拖放到悬浮球
     ipcMain.on(
       'floating-ball-file-drop',
-      (_event, files: Array<{ path: string; name: string; isDirectory: boolean }>) => {
-        this.handleFileDrop(files)
+      (event, files: Array<{ path: string; name: string; isDirectory: boolean }>) => {
+        // 只允许当前悬浮球的真实文件输入接管宿主。
+        if (event.sender !== this.ballWindow?.webContents || !files?.length) return
+        void windowManager.showSearch({ type: 'files', files })
       }
     )
 
@@ -376,52 +378,17 @@ class FloatingBallManager {
    * @returns 完成目标指令调度后结束的 Promise。
    */
   private async handleBallDoubleClick(): Promise<void> {
-    if (!this.doubleClickCommand) {
+    const command = this.doubleClickCommand
+    if (!command) {
       // 如果未配置双击指令，执行默认行为（打开/隐藏主窗口）
       this.handleBallClick()
       return
     }
 
     const mainWindow = await windowManager.ensureMainWindowReady()
-    if (!mainWindow) return
-
-    // 显示主窗口并发送双击指令
-    windowManager.showWindow()
-
-    // 延迟发送指令，确保窗口完全打开
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('floating-ball-double-click-command', this.doubleClickCommand)
-        console.log('[FloatingBall] 悬浮球双击，触发指令:', this.doubleClickCommand)
-      }
-    }, 100)
-  }
-
-  /**
-   * 处理文件拖放到悬浮球
-   * 显示主窗口并将文件数据发送给渲染进程。
-   * @param files 拖入悬浮球的文件与目录。
-   * @returns 完成文件投递调度后结束的 Promise。
-   */
-  private async handleFileDrop(
-    files: Array<{ path: string; name: string; isDirectory: boolean }>
-  ): Promise<void> {
-    const mainWindow = await windowManager.ensureMainWindowReady()
-    if (!mainWindow) return
-
-    // 显示主窗口
-    windowManager.showWindow()
-
-    // 延迟发送文件数据，确保 focus-search 事件及其处理器完全执行完毕
-    // showWindow() 会触发 show 事件 → focus-search，其处理器会清空 pastedFilesData
-    // 如果不延迟，floating-ball-files 可能先于 focus-search 到达渲染进程，
-    // 导致设置的文件数据被 focus-search 处理器清空
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('floating-ball-files', files)
-        console.log('[FloatingBall] 悬浮球文件拖放:', files.length, '个文件')
-      }
-    }, 500)
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    // 由目标指令决定是否唤出主窗口，解析失败或复用独立窗口时保留旧插件。
+    mainWindow.webContents.send('floating-ball-double-click-command', command)
   }
 
   /**
@@ -521,6 +488,13 @@ class FloatingBallManager {
    */
   public setDoubleClickCommand(command: string): { success: boolean } {
     this.doubleClickCommand = command || ''
+    // 球体只需知道是否等待第二击，具体目标始终由主进程在双击时读取。
+    if (this.ballWindow && !this.ballWindow.isDestroyed()) {
+      this.ballWindow.webContents.send(
+        'floating-ball-double-click-enabled',
+        Boolean(this.doubleClickCommand)
+      )
+    }
 
     // 保存到数据库
     try {

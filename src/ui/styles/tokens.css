@@ -130,8 +130,9 @@
   --z-hover: rgba(0, 0, 0, 0.04);
   --z-active: rgba(0, 0, 0, 0.075);
   --z-accent: #059669;
-  --z-accent-solid: #059669;
+  --z-accent-solid: #04855d;
   --z-accent-solid-fg: #ffffff;
+  --z-accent-solid-mix: black;
   --z-fg-muted: #858585;
   --z-fg-placeholder: rgba(0, 0, 0, 0.38);
   --z-shadow-color: rgba(0, 0, 0, 0.1);
@@ -149,7 +150,7 @@
   --z-warning-solid-hover: #9a4507;
   --z-warning-solid-active: #7c3605;
   --z-success: #047857;
-  --z-success-solid: #059669;
+  --z-success-solid: #04855d;
   --z-purple: #7c3aed;
   --z-purple-soft: #f3e8ff;
   --z-purple-border: #d8b4fe;
@@ -170,8 +171,16 @@
   --z-dialog-border: rgba(0, 0, 0, 0.1);
 
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
+  --z-accent-solid-hover: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 9%
+  );
+  --z-accent-solid-active: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 17%
+  );
   --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
@@ -347,7 +356,7 @@
 
 .theme-blue {
   --z-accent: #0284c7;
-  --z-accent-solid: #0284c7;
+  --z-accent-solid: #027bb9;
 }
 
 .theme-purple {
@@ -357,12 +366,12 @@
 
 .theme-green {
   --z-accent: #059669;
-  --z-accent-solid: #059669;
+  --z-accent-solid: #04855d;
 }
 
 .theme-orange {
   --z-accent: #ea580c;
-  --z-accent-solid: #d95308;
+  --z-accent-solid: #c94d07;
 }
 
 .theme-red {
@@ -378,8 +387,16 @@
 /* 主题类也挂载在 body，需在该作用域重算派生色。 */
 body {
   --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), black 9%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 17%);
+  --z-accent-solid-hover: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 9%
+  );
+  --z-accent-solid-active: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 17%
+  );
   --z-accent-soft: color-mix(in srgb, var(--z-accent), white 84%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 32%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
@@ -407,8 +424,9 @@ body {
     --z-hover: rgba(255, 255, 255, 0.055);
     --z-active: rgba(255, 255, 255, 0.11);
     --z-accent: #34d399;
-    --z-accent-solid: #059669;
+    --z-accent-solid: #04855d;
     --z-accent-solid-fg: #ffffff;
+    --z-accent-solid-mix: black;
     --z-fg-muted: #8c8c8c;
     --z-fg-placeholder: rgba(255, 255, 255, 0.35);
     --z-shadow-color: rgba(0, 0, 0, 0.35);
@@ -426,7 +444,7 @@ body {
     --z-warning-solid-hover: #bd5a0a;
     --z-warning-solid-active: #9a4507;
     --z-success: #34d399;
-    --z-success-solid: #059669;
+    --z-success-solid: #04855d;
     --z-purple: #a78bfa;
     --z-purple-soft: rgba(139, 92, 246, 0.18);
     --z-purple-border: rgba(167, 139, 250, 0.36);
@@ -453,8 +471,16 @@ body {
       0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
       inset 0 1px 0 rgba(255, 255, 255, 0.11);
     --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
-    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
-    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+    --z-accent-solid-hover: color-mix(
+      in srgb,
+      var(--z-accent-solid),
+      var(--z-accent-solid-mix, black) 9%
+    );
+    --z-accent-solid-active: color-mix(
+      in srgb,
+      var(--z-accent-solid),
+      var(--z-accent-solid-mix, black) 17%
+    );
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
     --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
     --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
@@ -625,7 +651,7 @@ body {
   :where(:root:not(.light)).theme-blue,
   :where(:root:not(.light)) .theme-blue {
     --z-accent: #38bdf8;
-    --z-accent-solid: #0284c7;
+    --z-accent-solid: #027bb9;
   }
 
   :where(:root:not(.light)).theme-purple,
@@ -637,13 +663,13 @@ body {
   :where(:root:not(.light)).theme-green,
   :where(:root:not(.light)) .theme-green {
     --z-accent: #34d399;
-    --z-accent-solid: #059669;
+    --z-accent-solid: #04855d;
   }
 
   :where(:root:not(.light)).theme-orange,
   :where(:root:not(.light)) .theme-orange {
     --z-accent: #fb923c;
-    --z-accent-solid: #d95308;
+    --z-accent-solid: #c94d07;
   }
 
   :where(:root:not(.light)).theme-red,
@@ -660,8 +686,16 @@ body {
 
   :where(:root:not(.light)) body {
     --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
-    --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
-    --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+    --z-accent-solid-hover: color-mix(
+      in srgb,
+      var(--z-accent-solid),
+      var(--z-accent-solid-mix, black) 9%
+    );
+    --z-accent-solid-active: color-mix(
+      in srgb,
+      var(--z-accent-solid),
+      var(--z-accent-solid-mix, black) 17%
+    );
     --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
     --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
     --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
@@ -689,8 +723,9 @@ body {
   --z-hover: rgba(255, 255, 255, 0.055);
   --z-active: rgba(255, 255, 255, 0.11);
   --z-accent: #34d399;
-  --z-accent-solid: #059669;
+  --z-accent-solid: #04855d;
   --z-accent-solid-fg: #ffffff;
+  --z-accent-solid-mix: black;
   --z-fg-muted: #8c8c8c;
   --z-fg-placeholder: rgba(255, 255, 255, 0.35);
   --z-shadow-color: rgba(0, 0, 0, 0.35);
@@ -708,7 +743,7 @@ body {
   --z-warning-solid-hover: #bd5a0a;
   --z-warning-solid-active: #9a4507;
   --z-success: #34d399;
-  --z-success-solid: #059669;
+  --z-success-solid: #04855d;
   --z-purple: #a78bfa;
   --z-purple-soft: rgba(139, 92, 246, 0.18);
   --z-purple-border: rgba(167, 139, 250, 0.36);
@@ -735,8 +770,16 @@ body {
     0 24px 56px rgba(0, 0, 0, 0.48), 0 6px 18px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.11);
   --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-solid-hover: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 9%
+  );
+  --z-accent-solid-active: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 17%
+  );
   --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
@@ -897,7 +940,7 @@ body {
 :where(:root.dark).theme-blue,
 :where(:root.dark) .theme-blue {
   --z-accent: #38bdf8;
-  --z-accent-solid: #0284c7;
+  --z-accent-solid: #027bb9;
 }
 
 :where(:root.dark).theme-purple,
@@ -909,13 +952,13 @@ body {
 :where(:root.dark).theme-green,
 :where(:root.dark) .theme-green {
   --z-accent: #34d399;
-  --z-accent-solid: #059669;
+  --z-accent-solid: #04855d;
 }
 
 :where(:root.dark).theme-orange,
 :where(:root.dark) .theme-orange {
   --z-accent: #fb923c;
-  --z-accent-solid: #d95308;
+  --z-accent-solid: #c94d07;
 }
 
 :where(:root.dark).theme-red,
@@ -932,8 +975,16 @@ body {
 
 :where(:root.dark) body {
   --z-accent-hover: color-mix(in srgb, var(--z-accent), white 12%);
-  --z-accent-solid-hover: color-mix(in srgb, var(--z-accent-solid), white 11%);
-  --z-accent-solid-active: color-mix(in srgb, var(--z-accent-solid), black 11%);
+  --z-accent-solid-hover: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 9%
+  );
+  --z-accent-solid-active: color-mix(
+    in srgb,
+    var(--z-accent-solid),
+    var(--z-accent-solid-mix, black) 17%
+  );
   --z-accent-soft: color-mix(in srgb, var(--z-accent), transparent 88%);
   --z-accent-border: color-mix(in srgb, var(--z-accent) 34%, transparent);
   --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);

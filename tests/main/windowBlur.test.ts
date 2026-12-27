@@ -35,6 +35,7 @@ function setPlatform(value: NodeJS.Platform): void {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   Object.defineProperty(process, 'platform', originalPlatform)
   delete process.env.XDG_SESSION_TYPE
   delete process.env.ZTOOLS_NATIVE_WAYLAND
@@ -152,30 +153,38 @@ describe('applyWindowBlurOnShow', () => {
       }),
       getBounds: () => ({ x: 300, y: 200, width: 800, height: 61 }),
       getContentSize: () => [800, 61],
-      webContents: { isDestroyed: () => false, isLoading: () => false, send }
+      webContents: { mainFrame: {}, isDestroyed: () => false, isLoading: () => false, send }
     } as unknown as Electron.BrowserWindow
     return { window, calls }
   }
 
-  it('窗口可见时先隐藏、等合成器撤销后才截屏，最后不自行显示', async () => {
+  /**
+   * 提供固定的虚拟显示器与缩略图，所有截屏请求都由测试替身完成。
+   * @returns 配置好截屏替身的 Electron 模块
+   */
+  async function mockDesktop(): Promise<typeof import('electron')> {
     setPlatform('linux')
-    const { desktopCapturer } = await import('electron')
+    const electron = await import('electron')
+    // 使用与虚拟显示器相同比例的缩略图，避免依赖原生图片处理。
     const thumbnail = {
       isEmpty: () => false,
       getSize: () => ({ width: 1024, height: 576 }),
       toJPEG: () => Buffer.from('jpeg')
     }
-    vi.mocked(desktopCapturer.getSources).mockResolvedValue([
+    vi.mocked(electron.desktopCapturer.getSources).mockResolvedValue([
       { display_id: '1', id: 'screen:1:0', thumbnail }
     ] as never)
-    const { screen } = await import('electron')
-    vi.mocked(screen.getDisplayMatching).mockReturnValue({
+    vi.mocked(electron.screen.getDisplayMatching).mockReturnValue({
       id: 1,
       bounds: { x: 0, y: 0, width: 1920, height: 1080 },
       size: { width: 1920, height: 1080 },
       scaleFactor: 1
     } as never)
+    return electron
+  }
 
+  it('窗口可见时先隐藏、等合成器撤销后才截屏，最后不自行显示', async () => {
+    const { desktopCapturer } = await mockDesktop()
     const { applyWindowBlurOnShow } = await import('../../src/main/utils/windowBlur')
     const { window, calls } = createWindow(true)
     // 高不透明度（65%）也必须保留毛玻璃：只有完全不透明才该跳过截屏。
@@ -205,6 +214,91 @@ describe('applyWindowBlurOnShow', () => {
       }),
       expect.any(Number)
     )
+  })
+
+  it('独立浮层和嵌入视图不能申请刷新，宿主调整尺寸不重截', async () => {
+    const { BrowserWindow, desktopCapturer, ipcMain } = await mockDesktop()
+    const { applyWindowBlurOnShow, registerWindowBlurIpc } =
+      await import('../../src/main/utils/windowBlur')
+    const host = createWindow(false).window
+    const overlay = createWindow(true).window
+    await applyWindowBlurOnShow(host, () => ({}))
+    host.show()
+    vi.mocked(desktopCapturer.getSources).mockClear()
+    vi.mocked(host.webContents.send).mockClear()
+    vi.useFakeTimers()
+
+    // 独立浮层拥有自己的窗口，嵌入页即便能解析到宿主也不能借用其快照。
+    const settings = vi.fn(() => ({}))
+    registerWindowBlurIpc(settings)
+    const refresh = vi
+      .mocked(ipcMain.on)
+      .mock.calls.find(([name]) => name === 'window-blur:refresh')![1]
+    const patch = { width: 800, height: 61, dark: true }
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(overlay)
+    refresh({ sender: overlay.webContents } as Electron.IpcMainEvent, patch)
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(host)
+    refresh({ sender: overlay.webContents } as Electron.IpcMainEvent, patch)
+    refresh({ sender: host.webContents, senderFrame: {} } as Electron.IpcMainEvent, patch)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(settings).not.toHaveBeenCalled()
+    expect(overlay.webContents.send).not.toHaveBeenCalled()
+    expect(host.webContents.send).not.toHaveBeenCalled()
+
+    // 真正的宿主可以请求位置同步，但不能重截可见窗口。
+    refresh(
+      {
+        sender: host.webContents,
+        senderFrame: host.webContents.mainFrame
+      } as Electron.IpcMainEvent,
+      patch
+    )
+    await vi.advanceTimersByTimeAsync(300)
+    expect(host.webContents.send).toHaveBeenCalledWith(
+      'update-window-blur-position',
+      expect.anything()
+    )
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+  })
+
+  const disabledSettings = [
+    { windowBlur: { enabled: false } },
+    { macWindowBackground: { dark: '#123456ff' } }
+  ]
+  it.each(disabledSettings)('关闭模糊或叠色不透明时清理，重新开启等待唤出 %#', async (disabled) => {
+    const { desktopCapturer } = await mockDesktop()
+    const { applyWindowBlurOnShow, handleWindowMoved, syncWindowBlurSettings } =
+      await import('../../src/main/utils/windowBlur')
+    const { window } = createWindow(false)
+    await applyWindowBlurOnShow(window, () => ({}))
+    window.show()
+    vi.mocked(desktopCapturer.getSources).mockClear()
+    vi.mocked(window.webContents.send).mockClear()
+
+    // 保存悬浮球位置不会更新模糊，调整半径只下发新的 CSS 参数。
+    syncWindowBlurSettings(window, () => ({ windowBlur: { radius: 18 }, floatingBallX: 42 }))
+    expect(window.webContents.send).not.toHaveBeenCalled()
+    syncWindowBlurSettings(window, () => ({ windowBlur: { radius: 24 } }))
+    expect(window.webContents.send).toHaveBeenCalledExactlyOnceWith('update-window-blur-radius', 24)
+
+    // 清理后移动和再次开启均不能在可见状态下截取主窗口自身。
+    vi.useFakeTimers()
+    syncWindowBlurSettings(window, () => disabled)
+    syncWindowBlurSettings(window, () => ({}))
+    handleWindowMoved(window, () => ({}))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(window.webContents.send).toHaveBeenCalledTimes(2)
+    expect(window.webContents.send).toHaveBeenLastCalledWith(
+      'update-window-blur',
+      null,
+      expect.any(Number)
+    )
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+    window.hide()
+    const showing = applyWindowBlurOnShow(window, () => ({}))
+    await vi.advanceTimersByTimeAsync(300)
+    await showing
+    expect(desktopCapturer.getSources).toHaveBeenCalledOnce()
   })
 
   it('模糊关闭时不下发快照，只清除背景', async () => {
@@ -254,8 +348,9 @@ describe('handleWindowMoved', () => {
    */
   function setup(): {
     window: Electron.BrowserWindow
+    show: () => void
     moveTo: (displayId: number, x: number) => void
-    getSources: ReturnType<typeof vi.fn>
+    displayId: () => number
   } {
     setPlatform('linux')
     let displayId = 1
@@ -282,7 +377,7 @@ describe('handleWindowMoved', () => {
         displayId = nextId
         x = nextX
       },
-      getSources: { displayId: () => displayId } as never
+      displayId: () => displayId
     }
   }
 
@@ -292,7 +387,7 @@ describe('handleWindowMoved', () => {
     vi.mocked(screen.getDisplayMatching).mockImplementation(
       () =>
         ({
-          id: ctx.getSources.displayId(),
+          id: ctx.displayId(),
           bounds: { x: 0, y: 0, width: 1920, height: 1080 },
           size: { width: 1920, height: 1080 },
           scaleFactor: 1
@@ -327,6 +422,14 @@ describe('handleWindowMoved', () => {
       'update-window-blur-position',
       expect.objectContaining({ x: 500, y: 200 })
     )
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+
+    // 快速拖回原屏时必须撤销排队的跨屏截屏任务。
+    ctx.moveTo(2, 2200)
+    handleWindowMoved(ctx.window, settings)
+    ctx.moveTo(1, 500)
+    handleWindowMoved(ctx.window, settings)
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(desktopCapturer.getSources).not.toHaveBeenCalled()
 

@@ -371,6 +371,11 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
                 item.textContent?.includes('internal:db-get')
               )
               if (!(option instanceof HTMLElement)) return false
+              // 首次打开时焦点应落在可用选项，方向键无需先点一次列表。
+              if (!document.activeElement?.matches('[role="option"]:not([data-disabled])')) return false
+              // 权限标识在独立浮层中也应沿用触发器的等宽字体。
+              const label = option.querySelector('.font-mono')
+              if (!label || !getComputedStyle(label).fontFamily.includes('monospace')) return false
               option.click()
               window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
               return true
@@ -745,7 +750,16 @@ test('插件申请高级 API 时立即弹出授权窗口并可部分批准', asy
      * 读取可见宿主和授权弹窗的屏幕位置与焦点。
      * @returns 当前可见窗口的原生状态。
      */
-    const readVisibleWindows = () =>
+    const readVisibleWindows = (): Promise<
+      Array<{
+        id: number
+        parentId: number | null
+        modal: boolean
+        bounds: Electron.Rectangle
+        display: Electron.Display
+        focused: boolean
+      }>
+    > =>
       electronApp!.evaluate(
         ({ BrowserWindow, screen }, { mainId, marker }) =>
           BrowserWindow.getAllWindows()

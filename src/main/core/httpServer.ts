@@ -363,15 +363,12 @@ class HttpServer extends HttpServiceBase {
    */
   private async handleShowWindow(body: Record<string, unknown>): Promise<ApiResponse> {
     try {
-      const mainWindow = await windowManager.ensureMainWindowReady()
-      windowManager.showWindow()
-
-      const text = typeof body.text === 'string' ? body.text : undefined
-      if (text !== undefined) {
-        setTimeout(() => {
-          if (mainWindow && !mainWindow.isDestroyed())
-            mainWindow.webContents.send('set-search-text', text)
-        }, 100)
+      // 空字符串也是显式搜索；未传文本时只恢复原窗口和插件。
+      if (typeof body.text === 'string') {
+        if (!(await windowManager.showSearch({ type: 'text', text: body.text })))
+          return { code: 500, message: '搜索窗口未就绪或唤出已取消' }
+      } else {
+        windowManager.showWindow()
       }
 
       return { code: 0, message: '操作成功' }

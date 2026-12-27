@@ -33,8 +33,7 @@ let blurToken = 0
 const refreshVersions = new WeakMap<BrowserWindow, number>()
 // 合并同一窗口的连续刷新申请。
 const refreshTimers = new WeakMap<BrowserWindow, ReturnType<typeof setTimeout>>()
-// 每个窗口当前快照截自哪块显示器、覆盖的屏幕区域与截屏时的窗口位置，
-// 用于判断拖动后是否还需要这张快照（跨屏、或无快照时都要重截）。
+// 只有主窗口与超级面板的显示流程能建立快照，记录其覆盖范围和已下发的模糊半径。
 const captureDisplays = new WeakMap<
   BrowserWindow,
   {
@@ -42,8 +41,7 @@ const captureDisplays = new WeakMap<
     displayBounds: Electron.Rectangle
     width: number
     height: number
-    windowBounds: Electron.Rectangle
-    hasSnapshot: boolean
+    radius: number
   }
 >()
 // 跨屏拖动时的重截合并定时器。
@@ -200,46 +198,88 @@ function pushWindowBlur(window: BrowserWindow, payload: WindowBlurPayload | null
 }
 
 /**
- * 按当前桌面重新截屏并下发快照，是各类窗口显示流程共用的刷新入口。
- * @param window 已显示的窗口
+ * 将设置同步到现有快照，缺少快照时留给下次隐藏唤出流程处理。
+ * @param window 当前宿主窗口
  * @param settings 读取毛玻璃与叠色配置的函数
+ * @returns 无返回值
+ */
+export function syncWindowBlurSettings(window: BrowserWindow, settings: BlurSettingsReader): void {
+  const captured = captureDisplays.get(window)
+  if (!captured || window.isDestroyed() || window.webContents.isDestroyed()) return
+
+  // 只比较影响模糊层的有效值，悬浮球位置等通用设置不应触发任何窗口更新。
+  const snapshot = settings()
+  const { enabled, radius } = normalizeWindowBlurSettings(snapshot?.windowBlur)
+  if (!enabled || !hasTranslucentBackground(snapshot) || !isWindowBlurSupported()) {
+    void clearWindowBlur(window)
+    return
+  }
+  if (captured.radius === radius) return
+
+  // 图片仍由渲染层持有，调整 CSS 模糊半径无需重截或重复传输桌面图像。
+  captured.radius = radius
+  window.webContents.send('update-window-blur-radius', radius)
+}
+
+/**
+ * 在显示前或跨屏移动后截取桌面并下发快照。
+ * @param window 需要更新快照的窗口
+ * @param settings 读取毛玻璃与叠色配置的函数
+ * @param reason 显示前仅允许隐藏窗口截屏，移动时仅允许持有快照的可见窗口更新
  * @returns 刷新完成后结束的 Promise
  */
-export async function refreshWindowBlur(
+async function refreshWindowBlur(
   window: BrowserWindow,
-  settings: BlurSettingsReader
+  settings: BlurSettingsReader,
+  reason: 'show' | 'move'
 ): Promise<void> {
   if (window.isDestroyed()) return
+  if (reason === 'move' && (!captureDisplays.has(window) || window.isMinimized())) return
+  // 重新唤出时不能让上次拖动遗留的重截任务覆盖新快照。
+  clearTimeout(moveTimers.get(window))
+  moveTimers.delete(window)
   const requestVersion = (refreshVersions.get(window) ?? 0) + 1
   refreshVersions.set(window, requestVersion)
 
   const snapshot = settings()
-  const { enabled, radius } = normalizeWindowBlurSettings(snapshot?.windowBlur)
+  const { enabled } = normalizeWindowBlurSettings(snapshot?.windowBlur)
   // 关闭模糊、叠色不透明或环境不支持时清掉背景，窗口只保留半透明叠色。
   if (!enabled || !hasTranslucentBackground(snapshot) || !isWindowBlurSupported()) {
-    clearWindowBlur(window)
+    await clearWindowBlur(window)
     return
   }
-  // 隐藏中、最小化或页面尚未加载完成时不截屏：此时要么不该有背景，要么页面还收不到指令。
-  if (!window.isVisible() || window.isMinimized() || window.webContents.isLoading()) return
+  // 页面尚未加载完成时不发送快照，避免误用上次显示时的背景。
+  if (window.webContents.isLoading()) {
+    if (reason === 'show') void clearWindowBlur(window)
+    return
+  }
 
   let captured: { jpeg: Buffer; display: Electron.Display } | null = null
   for (let attempt = 0; !captured && attempt <= CAPTURE_RETRY_LIMIT; attempt += 1) {
     if (attempt > 0) {
       await new Promise((resolve) => setTimeout(resolve, CAPTURE_RETRY_DELAY_MS))
     }
+    // 等待重试时窗口可能已显示或隐藏，原请求不能再继续抓屏。
+    if (window.isDestroyed() || refreshVersions.get(window) !== requestVersion) return
+    if (window.isVisible() !== (reason === 'move')) return
     captured = await captureDesktop(window)
   }
   // 期间又有新一轮刷新时，丢弃这次结果。
   if (!captured || window.isDestroyed()) return
   if ((refreshVersions.get(window) ?? 0) !== requestVersion) return
+  // 截屏期间可能已调节半径或关闭模糊，发布前以最新设置为准。
+  const latest = settings()
+  const { enabled: stillEnabled, radius } = normalizeWindowBlurSettings(latest?.windowBlur)
+  if (!stillEnabled || !hasTranslucentBackground(latest)) {
+    await clearWindowBlur(window)
+    return
+  }
   captureDisplays.set(window, {
     displayId: String(captured.display.id),
     displayBounds: captured.display.bounds,
     width: captured.display.size.width,
     height: captured.display.size.height,
-    windowBounds: window.getBounds(),
-    hasSnapshot: true
+    radius
   })
 
   // 截屏与取窗口位置之间窗口可能刚被移走，用截屏后的位置作为背景对齐基准。
@@ -263,14 +303,18 @@ export async function refreshWindowBlur(
 /**
  * 清除窗口的模糊图层，并作废尚未完成的刷新。
  * @param window 目标窗口
- * @returns 无返回值
+ * @returns 渲染层确认清除或超时后结束的 Promise
  */
-export function clearWindowBlur(window: BrowserWindow): void {
+export async function clearWindowBlur(window: BrowserWindow): Promise<void> {
   if (window.isDestroyed()) return
+  // 同时撤销跨屏重截和渲染层刷新，防止关闭后旧请求又装回背景。
   refreshVersions.set(window, (refreshVersions.get(window) ?? 0) + 1)
+  captureDisplays.delete(window)
+  clearTimeout(moveTimers.get(window))
+  moveTimers.delete(window)
   clearTimeout(refreshTimers.get(window))
   refreshTimers.delete(window)
-  void pushWindowBlur(window, null)
+  await pushWindowBlur(window, null)
 }
 
 /**
@@ -278,7 +322,7 @@ export function clearWindowBlur(window: BrowserWindow): void {
  * 或它留下的残影——这正是「桌面空白时没有毛玻璃、下面有窗口时看起来正常」的根源。
  * @param window 即将显示的窗口
  * @param settings 读取毛玻璃与叠色配置的函数
- * @param options.beforeShow 截屏前执行的显示动作（如位置更新）；窗口保持隐藏直到截屏完成
+ * @param options 截屏前可执行位置更新等准备操作，窗口保持隐藏直到截屏完成
  * @returns 截屏与快照下发完成后结束的 Promise
  */
 export async function applyWindowBlurOnShow(
@@ -295,48 +339,7 @@ export async function applyWindowBlurOnShow(
     await new Promise((resolve) => setTimeout(resolve, HIDE_SETTLE_MS))
   }
 
-  const snapshot = settings()
-  const { enabled } = normalizeWindowBlurSettings(snapshot?.windowBlur)
-  if (!enabled || !hasTranslucentBackground(snapshot) || !isWindowBlurSupported()) {
-    await pushWindowBlur(window, null)
-    return
-  }
-  // 页面尚未加载完成的窗口还不能接收快照，截屏送到也无处渲染。
-  if (window.webContents.isLoading()) {
-    void pushWindowBlur(window, null)
-    return
-  }
-
-  let captured: { jpeg: Buffer; display: Electron.Display } | null = null
-  for (let attempt = 0; !captured && attempt <= CAPTURE_RETRY_LIMIT; attempt += 1) {
-    if (attempt > 0) {
-      await new Promise((resolve) => setTimeout(resolve, CAPTURE_RETRY_DELAY_MS))
-    }
-    captured = await captureDesktop(window)
-  }
-  if (!captured || window.isDestroyed()) return
-  captureDisplays.set(window, {
-    displayId: String(captured.display.id),
-    displayBounds: captured.display.bounds,
-    width: captured.display.size.width,
-    height: captured.display.size.height,
-    windowBounds: window.getBounds(),
-    hasSnapshot: true
-  })
-
-  const bounds = window.getBounds()
-  await pushWindowBlur(window, {
-    image: `data:image/jpeg;base64,${captured.jpeg.toString('base64')}`,
-    backgroundWidth: captured.display.size.width,
-    backgroundHeight: captured.display.size.height,
-    windowX: bounds.x,
-    windowY: bounds.y,
-    // 快照覆盖「整块显示器 + 四周出血」，该区域左上角即背景图层应摆放的位置基准。
-    originX: captured.display.bounds.x - BLEED,
-    originY: captured.display.bounds.y - BLEED,
-    bleed: BLEED,
-    radius: normalizeWindowBlurSettings(snapshot?.windowBlur).radius
-  })
+  await refreshWindowBlur(window, settings, 'show')
 }
 
 /**
@@ -367,13 +370,17 @@ function pushWindowBlurPosition(window: BrowserWindow): void {
 export function handleWindowMoved(window: BrowserWindow, settings: BlurSettingsReader): void {
   if (!platform.isLinux || !isWindowBlurSupported() || window.isDestroyed()) return
   if (!window.isVisible()) return
+  // 尚未取得快照或设置已关闭时，移动也不能绕过显示前截屏的约束。
+  const captured = captureDisplays.get(window)
+  if (!captured) return
   // 拖动中每个 move 都先把真实位置同步给渲染层，让背景贴着窗口走。
   pushWindowBlurPosition(window)
   const bounds = window.getBounds()
   const display = screen.getDisplayMatching(bounds)
-  const captured = captureDisplays.get(window)
-  // 有快照、且仍在同一块显示器内、窗口没有移出快照覆盖区域时，平移背景即可。
-  if (captured?.hasSnapshot && captured.displayId === String(display.id)) {
+  // 快速拖回原显示器时也要取消先前排队的跨屏重截。
+  clearTimeout(moveTimers.get(window))
+  moveTimers.delete(window)
+  if (captured.displayId === String(display.id)) {
     const inside = isWindowInsideBlurCoverage(
       { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
       {
@@ -386,38 +393,50 @@ export function handleWindowMoved(window: BrowserWindow, settings: BlurSettingsR
     )
     if (inside) return
   }
-  clearTimeout(moveTimers.get(window))
   moveTimers.set(
     window,
     setTimeout(() => {
       moveTimers.delete(window)
       if (window.isDestroyed() || !window.isVisible() || window.webContents.isLoading()) return
-      void refreshWindowBlur(window, settings)
+      void refreshWindowBlur(window, settings, 'move')
     }, MOVE_REFRESH_DELAY_MS)
   )
 }
 
 /**
- * 注册渲染层状态上报：窗口尺寸或主题变化、以及显示/隐藏状态由渲染层同步给主进程。
+ * 仅接受已有快照的宿主页面上报几何与主题变化，不向渲染层开放截屏入口。
  * @param settings 读取毛玻璃与叠色配置的函数
  * @returns 无返回值
  */
 export function registerWindowBlurIpc(settings: BlurSettingsReader): void {
-  // 渲染层上报内容尺寸与主题：尺寸变化后背景需要重新铺放，主题变化后叠色与亮度都要重算。
   ipcMain.on(
     'window-blur:refresh',
+    /**
+     * 验证上报来源并合并连续的尺寸和主题更新。
+     * @param event 包含发送页面及所属框架的事件
+     * @param patch 渲染层上报的内容尺寸和主题
+     * @returns 无返回值
+     */
     (event, patch: { width: number; height: number; dark: boolean }) => {
-      noteWindowRenderState(event.sender, patch)
       const window = BrowserWindow.fromWebContents(event.sender)
-      if (!window || !isWindowBlurSupported()) return
-      // 隐藏窗口的变化等下次显示时处理；尺寸不变则无需截屏。
+      // 独立浮层未经过显示前截屏流程，嵌入宿主的插件也不能借用宿主身份。
+      if (!window || window.isDestroyed() || !captureDisplays.has(window)) return
+      if (window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+        return
+      }
+      if (!isWindowBlurSupported() || !patch) return
+      noteWindowRenderState(event.sender, patch)
+      // 隐藏窗口的变化等下次显示时处理。
       if (!window.isVisible() || !isSnapshotOutdated(window)) return
       clearTimeout(refreshTimers.get(window))
       refreshTimers.set(
         window,
         setTimeout(() => {
           refreshTimers.delete(window)
-          void refreshWindowBlur(window, settings)
+          if (window.isDestroyed() || !window.isVisible() || !captureDisplays.has(window)) return
+          // 快照覆盖整块显示器，调整尺寸只需更新位置，切换主题只需检查叠色。
+          pushWindowBlurPosition(window)
+          syncWindowBlurSettings(window, settings)
         }, WINDOW_BLUR_REFRESH_DELAY_MS)
       )
     }
