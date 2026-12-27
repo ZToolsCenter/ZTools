@@ -65,9 +65,9 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
         res.writeHead(503).end()
         return
       }
+      const platform = url.searchParams.get('platform')
       const plugin = items.find(
-        (item) =>
-          item.name === name && item.platform.includes(url.searchParams.get('platform') || '')
+        (item) => item.name === name && item.platform.some((value) => value === platform)
       )
       res.setHeader('Content-Type', 'application/json')
       res.end(JSON.stringify(plugin ? { available: true, plugin } : { available: false }))
@@ -149,15 +149,56 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     )
     await settings(app, 'document.querySelector(".account-dock").click()')
     await expect.poll(() => settings(app!, 'document.body.innerText')).toContain('我的插件')
+    // 仅拦截首次进入列表的目录请求，放行时模拟失败，重试及后续访问恢复正常目录。
+    await app.evaluate(({ ipcMain }, data) => {
+      const channel = 'internal:fetch-plugin-market'
+      ipcMain.removeHandler(channel)
+      ipcMain.handleOnce(channel, async () => {
+        await new Promise<void>((resolve) =>
+          ipcMain.once('e2e:release-history-market', () => resolve())
+        )
+        ipcMain.handle(channel, () => ({ success: true, data }))
+        return { success: false, error: '插件市场暂时不可用' }
+      })
+    }, catalog)
     await settings(app, 'document.querySelector(".plugins-entry").click()')
     await expect
-      .poll(() => settings(app!, 'document.querySelectorAll(".history li time").length'))
-      .toBe(3)
+      .poll(() =>
+        app!.evaluate(({ ipcMain }) => ipcMain.listenerCount('e2e:release-history-market'))
+      )
+      .toBe(1)
+    const actions = `Array.from(document.querySelectorAll('.history .download-btn, .history .open-btn'), b => b.disabled ? '禁用' : b.getAttribute('aria-label')).sort()`
+    /**
+     * 验证目录尚未成功返回时，列表只展示本机兼容记录并允许打开已安装插件。
+     * @returns 本机列表及可用操作核对完毕后结束的 Promise。
+     */
+    async function expectLocalHistory(): Promise<void> {
+      // 按标题核对全部记录，防止混入异平台插件或丢失未安装项。
+      const titles = `Array.from(document.querySelectorAll('.history li strong'), el => el.innerText).sort()`
+      await expect
+        .poll(() => settings(app!, titles))
+        .toEqual([items[0].title, items[1].title, items[2].title].sort())
+      expect(await settings(app!, actions)).toEqual(['打开'])
+      // 未确认市场状态时，正常显示本地记录，避免整列短暂变灰。
+      expect(
+        await settings(app!, 'getComputedStyle(document.querySelector(".history-detail")).opacity')
+      ).toBe('1')
+      expect(await settings(app!, 'document.querySelector(".history").innerText')).not.toContain(
+        '已下架'
+      )
+    }
+    await expectLocalHistory()
+    await app.evaluate(({ ipcMain }) => ipcMain.emit('e2e:release-history-market'))
+    const retry = 'document.querySelector(".history [role=alert] button:enabled")'
+    await expect.poll(() => settings(app!, retry + '?.innerText')).toContain('重试')
+    await expectLocalHistory()
+    // 本机列表先于目录可见，等待重试成功后才能操作下载和市场详情。
+    await settings(app, retry + '.click()')
+    await expect.poll(() => settings(app!, actions)).toEqual(['下载', '下载', '打开'])
+    expect(await settings(app, 'document.querySelectorAll(".history li time").length')).toBe(3)
     expect(await settings(app, 'document.querySelector(".history").innerText')).not.toContain(
       '异平台'
     )
-    const actions = `Array.from(document.querySelectorAll('.history .download-btn, .history .open-btn'), b => b.getAttribute('aria-label')).sort()`
-    expect(await settings(app, actions)).toEqual(['下载', '下载', '打开'])
     // 勾选框独立操作；点击同一行的插件图标才进入对应的市场详情。
     await settings(app, 'document.querySelector(".history li [role=checkbox]").click()')
     const batchInstallButton = 'document.querySelector(".install-selected-button")'
@@ -395,6 +436,10 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     await settings(app, confirmButton + '.click()')
     await expect.poll(() => settings(app!, 'Boolean(' + deleteSingle + ')')).toBe(false)
 
+    // 单项删除会刷新列表，等剩余插件可下载后再验证全选计数。
+    await expect
+      .poll(() => settings(app!, '!!document.querySelector(".history .download-btn:enabled")'))
+      .toBe(true)
     await settings(app, 'document.querySelector(".toolbar [role=checkbox]").click()')
     const batchDeleteButton = 'document.querySelector(".delete-selected-button")'
     await expect.poll(() => settings(app!, batchDeleteButton + '.innerText')).toContain('2')

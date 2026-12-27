@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZCard,
@@ -402,18 +402,20 @@ onMounted(() => {
       <div v-else class="flex flex-col gap-2">
         <ZTooltip v-for="shortcut in filteredShortcuts" :key="shortcut.id" :content="shortcut.path">
           <ZCard padding="none" class="flex items-center gap-3 px-4 py-3">
-            <ZAdaptiveIcon
-              v-if="shortcut.icon"
+            <ZAppIcon
               :src="shortcut.icon"
-              class="size-9 shrink-0 rounded-[8px] object-contain"
+              :name="shortcut.alias || shortcut.name"
+              :size="36"
               alt="文件图标"
-              draggable="false"
-            />
-            <ZIconBox v-else size="md">
-              <ZIcon v-if="shortcut.type === 'folder'" name="folder" :size="18" />
-              <ZIcon v-else-if="shortcut.type === 'file'" name="file" :size="18" />
-              <Zap v-else class="size-[18px]" :stroke-width="1.75" />
-            </ZIconBox>
+            >
+              <template #fallback>
+                <ZIconBox size="md">
+                  <ZIcon v-if="shortcut.type === 'folder'" name="folder" :size="18" />
+                  <ZIcon v-else-if="shortcut.type === 'file'" name="file" :size="18" />
+                  <Zap v-else class="size-[18px]" :stroke-width="1.75" />
+                </ZIconBox>
+              </template>
+            </ZAppIcon>
 
             <div class="min-w-0 flex-1">
               <!-- 编辑别名模式 -->

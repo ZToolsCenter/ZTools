@@ -39,6 +39,7 @@ const saving = ref(false)
 const showEditor = ref(false)
 const editingTask = ref<ScheduledTaskView | null>(null)
 let unsubscribe: (() => void) | undefined
+let unmounted = false
 
 const { value: searchQuery } = useZtoolsSubInput('', '搜索定时任务...')
 
@@ -112,6 +113,8 @@ async function confirmPower(target: string, message: string): Promise<boolean> {
  * @returns 读取完成的 Promise
  */
 async function loadTasks(): Promise<void> {
+  // 指令目标加载或任务操作可能晚于页面卸载完成，退出后不能再发起内部 IPC。
+  if (unmounted) return
   try {
     tasks.value = await window.ztools.internal.getScheduledTasks()
   } catch (err) {
@@ -216,7 +219,10 @@ onMounted(async () => {
   loading.value = false
 })
 
-onUnmounted(() => unsubscribe?.())
+onUnmounted(() => {
+  unmounted = true
+  unsubscribe?.()
+})
 </script>
 
 <template>

@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import {
   ZAccordion,
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZCard,
   ZCheckbox,
   ZEmpty,
   ZIcon,
-  ZIconBox,
   ZInput,
   ZMultiSelect,
   ZPageShell,
@@ -176,15 +175,6 @@ function isTrustedPlugin(pluginName: string): boolean {
 
 /** 是否已根据首屏数据决定默认页签（仅执行一次） */
 let initialTabResolved = false
-
-/**
- * 取插件名用于头像展示的首字符。
- * @param pluginName 插件名
- * @returns 首字符（统一大写）
- */
-function avatarChar(pluginName: string): string {
-  return pluginName.charAt(0).toUpperCase() || '?'
-}
 
 /**
  * 已授权插件卡片追加通道时可选的通道（排除已授权项；完全授权插件已持有全部通道）。
@@ -636,9 +626,7 @@ onUnmounted(() => {
         >
           <div class="plugin-head flex items-center justify-between gap-2.5 px-4 pt-3">
             <div class="flex min-w-0 items-center gap-2.5">
-              <ZIconBox size="xs" tone="subtle" class="text-[12.5px] font-semibold">
-                {{ avatarChar(request.pluginName) }}
-              </ZIconBox>
+              <ZAppIcon :name="request.pluginName" :size="28" />
               <div class="flex min-w-0 flex-col gap-0.5">
                 <span class="break-all text-[13.5px] font-medium text-[var(--z-fg)]">
                   {{ request.pluginName }}
@@ -726,15 +714,12 @@ onUnmounted(() => {
               class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
               :class="open ? 'rotate-0' : '-rotate-90'"
             />
-            <ZAdaptiveIcon
-              v-if="grant.logo"
+            <ZAppIcon
               :src="grant.logo"
-              class="size-7 shrink-0 rounded-[6px] object-contain"
+              :name="grant.pluginName"
+              :size="28"
               :alt="grant.pluginName"
             />
-            <ZIconBox v-else size="xs" tone="subtle" class="text-[12.5px] font-semibold">
-              {{ avatarChar(grant.pluginName) }}
-            </ZIconBox>
             <div class="flex min-w-0 flex-col gap-0.5">
               <span
                 class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"

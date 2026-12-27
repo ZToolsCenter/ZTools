@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { ZAdaptiveIcon, ZIcon, ZIconBox, ZSettingRow, ZTooltip } from '@ui'
+import { ZAppIcon, ZIcon, ZIconBox, ZSettingRow, ZTooltip } from '@ui'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
 import type { Plugin, PluginDownloadState } from '../types'
 
 defineOptions({ inheritAttrs: false })
 
-const props = defineProps<{
+defineProps<{
   plugin: Plugin
   installingPlugin: string | null
   canUpgrade: boolean
@@ -20,16 +19,6 @@ defineEmits<{
   (e: 'download'): void
   (e: 'upgrade'): void
 }>()
-
-const iconError = ref(false)
-
-watch(
-  () => props.plugin.logo,
-  () => {
-    // 切换卡片或更新图标地址后重置失败标记，确保新图标正常加载。
-    iconError.value = false
-  }
-)
 </script>
 <template>
   <ZTooltip :content="plugin.description">
@@ -44,19 +33,20 @@ watch(
       @click="$emit('click')"
     >
       <template #leading>
-        <ZAdaptiveIcon
-          v-if="plugin.logo && !iconError"
+        <ZAppIcon
           :src="plugin.logo"
-          class="size-11 shrink-0 rounded-[10px] object-contain"
+          :name="plugin.title || plugin.name"
+          :size="44"
           alt="icon"
           loading="lazy"
           decoding="async"
-          draggable="false"
-          @error="iconError = true"
-        />
-        <ZIconBox v-else size="lg" class="size-11 rounded-[10px]">
-          <ZIcon name="plugin" :size="20" />
-        </ZIconBox>
+        >
+          <template #fallback>
+            <ZIconBox size="lg" class="size-11 rounded-[10px]">
+              <ZIcon name="plugin" :size="20" />
+            </ZIconBox>
+          </template>
+        </ZAppIcon>
       </template>
       <template #description>
         <p class="m-0 truncate text-[12px] leading-[1.4]">

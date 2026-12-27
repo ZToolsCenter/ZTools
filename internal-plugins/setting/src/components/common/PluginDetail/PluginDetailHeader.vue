@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChartLine, SquareCheckBig, User } from 'lucide-vue-next'
 import {
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZCard,
@@ -32,15 +33,6 @@ const emit = defineEmits<{
 // 本插件提供的 provider 能力标签（翻译 / OCR）。
 // 仅对已安装插件展示，从主进程聚合后的 provider 列表中按 pluginName 过滤。
 const providerTypes = ref<Array<'translation' | 'ocr'>>([])
-const iconError = ref(false)
-
-watch(
-  () => props.plugin.logo,
-  () => {
-    // 切换插件详情或图标更新时重置失败状态，避免误用上一个图标的错误标记。
-    iconError.value = false
-  }
-)
 
 async function loadProviderTypes(): Promise<void> {
   if (!props.plugin.installed || !props.plugin.name) {
@@ -118,17 +110,19 @@ function openRepository(): void {
       <div class="flex items-start justify-between gap-4 p-4">
         <!-- 左侧：图标 + 信息 -->
         <div class="flex min-w-0 flex-1 items-start gap-4">
-          <img
-            v-if="plugin.logo && !iconError"
+          <ZAppIcon
             :src="plugin.logo"
-            class="size-16 shrink-0 rounded-[12px] object-contain"
+            :name="plugin.title || plugin.name"
+            :size="64"
+            class="rounded-[12px]"
             alt="插件图标"
-            draggable="false"
-            @error="iconError = true"
-          />
-          <ZIconBox v-else class="size-16 rounded-[12px]">
-            <ZIcon name="plugin" :size="28" />
-          </ZIconBox>
+          >
+            <template #fallback>
+              <ZIconBox class="size-16 rounded-[12px]">
+                <ZIcon name="plugin" :size="28" />
+              </ZIconBox>
+            </template>
+          </ZAppIcon>
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-2">
               <span

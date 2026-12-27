@@ -3,6 +3,7 @@ import { usePreferredDark } from '@vueuse/core'
 import { LeftMenu } from '@/components'
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { startNotificationPolling, stopNotificationPolling } from '@/composables'
+import { settingPageVisible } from '@/router'
 import { applyWindowMaterial } from '@ui/utils/theme'
 import {
   applyAppearancePrimaryColor,
@@ -98,7 +99,7 @@ onBeforeUnmount(() => {
       <LeftMenu />
     </div>
     <div class="setting-hone-content">
-      <router-view v-slot="{ Component, route: currentRoute }">
+      <router-view v-if="settingPageVisible" v-slot="{ Component, route: currentRoute }">
         <Transition name="z-route-fade" @leave="handleRouteLeave">
           <component :is="Component" :key="currentRoute.name" />
         </Transition>
