@@ -25,6 +25,7 @@
     <div class="list-content mt-1">
       <AppList
         :apps="visibleApps"
+        :expanded="isExpanded"
         :selected-index="selectedIndex"
         :empty-text="emptyText"
         :draggable="draggable"

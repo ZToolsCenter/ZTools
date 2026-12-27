@@ -20,11 +20,12 @@
         >
           <div class="flex w-full flex-col items-center px-1.5 pt-2 pb-1.5">
             <div class="app-icon-wrap relative mb-2">
-              <!-- 首行直接加载图片，后续行进入视口附近再加载。 -->
+              <!-- 展开时直接加载首屏，远处的选中项仍待进入视口附近再优先请求。 -->
               <ZAdaptiveIcon
                 v-if="app.icon && !hasIconError(app)"
                 :src="app.icon"
-                :loading="index < 8 ? 'eager' : 'lazy'"
+                :loading="index < eagerIconCount ? 'eager' : 'lazy'"
+                :fetchpriority="index < GRID_COLUMNS || index === selectedIndex ? 'high' : 'auto'"
                 decoding="async"
                 class="app-icon size-9 shrink-0 rounded-[8px]"
                 draggable="false"
@@ -79,6 +80,7 @@ import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vu
 import { useDraggable, type UseDraggableOptions } from 'vue-draggable-plus'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
+import { GRID_COLUMNS } from '../search/navigationGrid'
 import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
 
@@ -89,6 +91,7 @@ type CommandListItem = Command & { isPinnedInSearch?: boolean }
 const props = withDefaults(
   defineProps<{
     apps: CommandListItem[]
+    expanded?: boolean
     selectedIndex: number
     emptyText?: string
     draggable?: boolean
@@ -96,6 +99,7 @@ const props = withDefaults(
     showPinnedIndicator?: boolean // 是否显示置顶图标
   }>(),
   {
+    expanded: false,
     emptyText: '',
     draggable: false,
     searchQuery: '',
@@ -112,6 +116,9 @@ const emit = defineEmits<{
 const listRef = ref<HTMLElement>()
 const gridRef = ref<HTMLElement | null>(null)
 const itemRefs = ref<(HTMLElement | null)[]>([])
+
+// 541px 的结果区最多露出 6 行（每行 92px），折叠时仅提前请求首行，避免各组争抢带宽。
+const eagerIconCount = computed(() => GRID_COLUMNS * (props.expanded ? 6 : 1))
 
 // 可拖拽列表的受控数据镜像，拖拽重排后经由 update:apps 通知父组件持久化。
 const localApps = computed({

@@ -91,11 +91,10 @@ async function analyzeImage(): Promise<void> {
  * @returns 无返回值。
  */
 function analyzeIfVisible(): void {
-  // 仅当元素在视口附近时才触发加载与主进程分析，避免离屏图标开销。
-  if (isVisible.value) {
-    shouldLoad.value = true
-    void analyzeImage()
-  }
+  // 提前下发图源不应触发离屏分析，重新进入视口时复用同一图源的分析结果。
+  if (!isVisible.value) return
+  shouldLoad.value = true
+  if (!analysisResult.value) void analyzeImage()
 }
 
 const adaptiveClass = computed(() => {
@@ -162,16 +161,10 @@ function onRenderedSrcChange(): void {
 // 提前 200px 进入加载与分析窗口，兼顾长列表性能与滚动顺滑度，并在卸载时自动释放。
 const { isSupported: isIntersectionSupported } = useIntersectionObserver(
   imgRef,
-  ([entry]) => {
-    if (entry?.isIntersecting) {
-      isVisible.value = true
-      shouldLoad.value = true
-      if (!analysisResult.value && props.src) {
-        void analyzeImage()
-      }
-    } else {
-      isVisible.value = false
-    }
+  (entries) => {
+    // 每个观察器只跟踪当前图片，展开期间同批进出视口时以最后一次状态为准。
+    isVisible.value = entries.at(-1)?.isIntersecting ?? false
+    analyzeIfVisible()
   },
   { rootMargin: '200px' }
 )
@@ -187,32 +180,28 @@ watch(
   }
 )
 
-watch(
-  () => props.loading,
-  () => {
-    shouldLoad.value = !isLazy.value || isVisible.value
-    analyzeIfVisible()
-  }
-)
+watch(isLazy, (lazy) => {
+  // 重排或收起只提升加载时机，同一图源已经下发后不能因降级而撤回。
+  if (!lazy) shouldLoad.value = true
+})
 
 onMounted(() => {
   syncLoadedState()
   // 非浏览器测试环境缺少 IntersectionObserver 时直接回退为立即加载与分析。
   if (!isIntersectionSupported.value) {
     isVisible.value = true
-    shouldLoad.value = true
-    void analyzeImage()
+    analyzeIfVisible()
   }
 })
 </script>
 
 <template>
+  <!-- 由观察器决定何时写入 src，避免浏览器再次延迟已经放行的请求。 -->
   <img
     ref="imgRef"
-    :src="renderedSrc"
     :data-src="isLazy ? src : undefined"
     :alt="alt ?? ''"
-    :loading="loading"
+    loading="eager"
     :decoding="decoding"
     :class="[
       'adaptive-icon',
@@ -221,6 +210,7 @@ onMounted(() => {
       { 'is-loaded': isLoaded, 'is-fading': isFading }
     ]"
     v-bind="$attrs"
+    :src="renderedSrc"
     @load="onLoad"
     @error="onError"
   />
