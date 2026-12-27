@@ -283,7 +283,13 @@ function handleValueChange(nextValue: number | null | undefined): void {
     :style="wrapperStyle"
     :class="
       cn(
-        zControlSurfaceVariants({ size, focusMode: 'within', disabled }),
+        zControlSurfaceVariants({
+          size,
+          surface: 'field',
+          focusMode: 'within',
+          readonly,
+          disabled
+        }),
         'relative inline-flex w-full items-center overflow-hidden px-0',
         props.class
       )
@@ -317,13 +323,13 @@ function handleValueChange(nextValue: number | null | undefined): void {
     >
       <NumberFieldIncrement
         aria-label="增加数值"
-        class="appearance-none flex flex-1 cursor-pointer items-center justify-center border-0 border-b border-solid border-[var(--z-divider)] bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] disabled:cursor-not-allowed disabled:opacity-30"
+        class="appearance-none flex flex-1 cursor-pointer items-center justify-center border-0 border-b border-solid border-[var(--z-divider)] bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] disabled:cursor-not-allowed disabled:opacity-30"
       >
         <ChevronUp class="size-3" :stroke-width="2.2" />
       </NumberFieldIncrement>
       <NumberFieldDecrement
         aria-label="减少数值"
-        class="appearance-none flex flex-1 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:enabled:bg-[var(--z-control-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-control-active)] disabled:cursor-not-allowed disabled:opacity-30"
+        class="appearance-none flex flex-1 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-fg)] active:enabled:bg-[var(--z-active)] disabled:cursor-not-allowed disabled:opacity-30"
       >
         <ChevronDown class="size-3" :stroke-width="2.2" />
       </NumberFieldDecrement>

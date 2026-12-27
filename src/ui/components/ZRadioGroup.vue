@@ -162,7 +162,7 @@ function handleItemClick(option: ZRadioOption): void {
         :class="cn(zRadioGroupItemVariants({ variant: 'card' }), itemClass)"
       >
         <span
-          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
+          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-check-border)] bg-[var(--z-control)] shadow-[var(--z-field-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
             <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />
@@ -210,7 +210,7 @@ function handleItemClick(option: ZRadioOption): void {
         :class="cn(zRadioGroupItemVariants({ variant: 'cards' }), itemClass)"
       >
         <span
-          class="mt-[2px] inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] shadow-[var(--z-control-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
+          class="mt-[2px] inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-solid border-[var(--z-check-border)] bg-[var(--z-control)] shadow-[var(--z-field-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]:border-[var(--z-accent-solid)] group-data-[state=checked]:bg-[var(--z-accent-solid)] group-data-[state=checked]:shadow-none"
         >
           <RadioGroupIndicator class="inline-flex items-center justify-center">
             <span class="size-[6px] rounded-full bg-[var(--z-accent-solid-fg)]" />
@@ -253,12 +253,7 @@ function handleItemClick(option: ZRadioOption): void {
             <span class="leading-tight">{{ option.label }}</span>
             <span
               v-if="option.description"
-              class="mt-0.5 text-[11.5px] font-normal leading-tight"
-              :class="
-                option.value === modelValue
-                  ? 'text-[var(--z-accent)]'
-                  : 'text-[var(--z-fg-secondary)]'
-              "
+              class="mt-0.5 text-[11.5px] font-normal leading-tight text-[var(--z-fg-secondary)]"
             >
               {{ option.description }}
             </span>

@@ -74,6 +74,7 @@ export {
 export { default as ZAccordion, type ZAccordionItem } from './components/ZAccordion.vue'
 export { default as ZAdaptiveIcon } from './components/ZAdaptiveIcon.vue'
 export { default as ZAlert, type ZAlertTone } from './components/ZAlert.vue'
+export { default as ZAppIcon, type ZAppIconSize } from './components/ZAppIcon.vue'
 export { default as ZBackButton, type ZBackButtonSize } from './components/ZBackButton.vue'
 export {
   default as ZBadge,

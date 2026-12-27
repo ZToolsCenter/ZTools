@@ -50,7 +50,7 @@ const progressPercent = computed<number>(() => {
     :aria-label="ariaLabel"
     :class="
       cn(
-        'progress-track relative h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.11]',
+        'progress-track relative h-[5px] w-full overflow-hidden rounded-full bg-[var(--z-track-bg)]',
         props.class
       )
     "
@@ -58,7 +58,7 @@ const progressPercent = computed<number>(() => {
     <ProgressIndicator
       :class="
         cn(
-          'progress-bar h-full rounded-full bg-[var(--z-accent)] transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+          'progress-bar h-full rounded-full bg-[var(--z-accent-solid)] transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
           isIndeterminate && 'indeterminate z-progress-indeterminate',
           indicatorClass
         )

@@ -74,7 +74,9 @@ const iconSize = computed(() => (props.compact ? 15 : 17))
                 ? 'font-medium text-[var(--z-danger)]'
                 : tone === 'success'
                   ? 'font-medium text-[var(--z-success)]'
-                  : 'text-inherit'
+                  : tone === 'warning' && !showIcon && !$slots.icon
+                    ? 'text-[color:color-mix(in_srgb,var(--z-warning)_74%,var(--z-fg))]'
+                    : 'text-inherit'
           )
         "
       >

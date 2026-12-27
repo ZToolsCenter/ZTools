@@ -158,9 +158,9 @@ defineExpose({
           :data-time-value="hour"
           :class="
             cn(
-              'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)]',
+              'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-solid border-transparent bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-[background-color,border-color,color,box-shadow] duration-100 hover:bg-[var(--z-hover)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]',
               selectedHour === hour &&
-                'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
+                'bg-[var(--z-selection-bg)] font-bold text-[var(--z-fg)] shadow-[var(--z-selection-shadow)] hover:bg-[color-mix(in_srgb,var(--z-selection-bg)_88%,var(--z-fg)_5%)]'
             )
           "
           @click="emit('select-hour', hour)"
@@ -189,9 +189,9 @@ defineExpose({
           :data-time-value="minute"
           :class="
             cn(
-              'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)]',
+              'appearance-none inline-flex h-[28px] w-[42px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] border border-solid border-transparent bg-transparent p-0 text-[12px] tabular-nums text-[var(--z-fg)] outline-none transition-[background-color,border-color,color,box-shadow] duration-100 hover:bg-[var(--z-hover)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]',
               selectedMinute === minute &&
-                'bg-[var(--z-accent-solid)] font-semibold text-[var(--z-accent-solid-fg)] shadow-[var(--z-shadow-xs)] hover:bg-[var(--z-accent-solid-hover)]'
+                'bg-[var(--z-selection-bg)] font-bold text-[var(--z-fg)] shadow-[var(--z-selection-shadow)] hover:bg-[color-mix(in_srgb,var(--z-selection-bg)_88%,var(--z-fg)_5%)]'
             )
           "
           @click="emit('select-minute', minute)"

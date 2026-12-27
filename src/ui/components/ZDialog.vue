@@ -161,7 +161,7 @@ function handleOpenAutoFocus(event: Event): void {
           cn(
             'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform]',
             placement === 'bottom'
-              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[0_-8px_28px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[0_-10px_32px_rgba(0,0,0,0.44),inset_0_1px_0_rgba(255,255,255,0.14)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-drawer)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
               : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
             fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
             props.class
@@ -258,7 +258,7 @@ function handleOpenAutoFocus(event: Event): void {
 
         <DialogClose
           v-if="showClose"
-          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[6px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
           aria-label="关闭"
         >
           <X class="size-4" />

@@ -36,7 +36,7 @@ const props = defineProps<{
       </div>
     </div>
     <div
-      class="rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)] divide-y divide-[var(--z-divider)] [&>*]:border-[var(--z-divider)] overflow-hidden"
+      class="z-group-surface rounded-[10px] border border-solid border-[var(--z-group-border)] bg-[var(--z-group-bg)] shadow-[var(--z-card-shadow)] divide-y divide-[var(--z-divider)] [&>*]:border-[var(--z-divider)] overflow-hidden"
     >
       <slot />
     </div>

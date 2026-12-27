@@ -504,19 +504,3 @@ onBeforeUnmount(unsubscribe)
     </div>
   </div>
 </template>
-
-<style>
-/* 基础明暗语义变量、--z-popover 与滚动条已由 tokens.css（html.light / html.dark）统一提供；此处仅保留独立组件浮层的边界高光与浅色实底面板控件微调。 */
-html.light .floating-popover-surface {
-  --z-card-border: rgba(0, 0, 0, 0.09);
-  --z-control: #ffffff;
-  --z-control-hover: rgba(0, 0, 0, 0.05);
-  --z-control-active: rgba(0, 0, 0, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
-}
-
-html.dark .floating-popover-surface {
-  --z-card-border: rgba(255, 255, 255, 0.11);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-</style>

@@ -19,25 +19,17 @@
           content-class="whitespace-pre-line"
         >
           <div class="flex w-full flex-col items-center px-1.5 pt-2 pb-1.5">
-            <div class="app-icon-wrap relative mb-2">
+            <div class="app-icon-wrap relative mb-2 flex size-9">
               <!-- 展开时直接加载首屏，远处的选中项仍待进入视口附近再优先请求。 -->
-              <ZAdaptiveIcon
-                v-if="app.icon && !hasIconError(app)"
+              <ZAppIcon
                 :src="app.icon"
+                :name="app.name"
+                :size="36"
                 :loading="index < eagerIconCount ? 'eager' : 'lazy'"
                 :fetchpriority="index < GRID_COLUMNS || index === selectedIndex ? 'high' : 'auto'"
                 decoding="async"
-                class="app-icon size-9 shrink-0 rounded-[8px]"
-                draggable="false"
-                @error="(e) => onIconError(e, app)"
+                class="app-icon"
               />
-              <!-- 占位图标（无图标或加载失败时显示） -->
-              <div
-                v-else
-                class="app-icon-placeholder flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] text-[14px] font-bold text-[var(--z-accent)]"
-              >
-                {{ app.name.charAt(0).toUpperCase() }}
-              </div>
               <span
                 v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
                 class="app-dev-badge absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
@@ -81,7 +73,7 @@ import { useDraggable, type UseDraggableOptions } from 'vue-draggable-plus'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
 import { GRID_COLUMNS } from '../search/navigationGrid'
-import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
+import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
 
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
@@ -224,33 +216,6 @@ function getTitleText(app: Command): string {
   return app.name
 }
 
-// 记录图标加载失败的应用
-const iconErrors = ref<Set<string>>(new Set())
-
-/**
- * 记录加载失败的图标键，回退至首字母占位图标。
- *
- * @param _event 图片错误事件。
- * @param app 对应的指令条目。
- * @returns 无返回值。
- */
-function onIconError(_event: Event, app: Command): void {
-  // 图标键纳入 icon URL，确保后台修复并更新图标路径后能够立即重新加载新图标。
-  const key = `${app.path}-${app.featureCode || ''}-${app.name}-${app.icon || ''}`
-  iconErrors.value.add(key)
-}
-
-/**
- * 检查指定指令的图标是否已加载失败。
- *
- * @param app 待检查的指令条目。
- * @returns 图标加载失败时返回 true，否则返回 false。
- */
-function hasIconError(app: Command): boolean {
-  const key = `${app.path}-${app.featureCode || ''}-${app.name}-${app.icon || ''}`
-  return iconErrors.value.has(key)
-}
-
 // 暴露方法供父组件调用
 defineExpose({
   scrollToIndex
@@ -274,11 +239,9 @@ defineExpose({
 /* 拖拽模式下，图标和文本防止阻止拖动 */
 :deep(.ghost .app-icon),
 :deep(.ghost .app-icon-emoji),
-:deep(.ghost .app-icon-placeholder),
 :deep(.ghost .app-name),
 :deep(.chosen .app-icon),
 :deep(.chosen .app-icon-emoji),
-:deep(.chosen .app-icon-placeholder),
 :deep(.chosen .app-name) {
   pointer-events: none;
 }
@@ -286,7 +249,6 @@ defineExpose({
 /* 拖拽模式下，图标和文本防止阻止拖动 */
 :deep(.app-item[draggable] .app-icon),
 :deep(.app-item[draggable] .app-icon-emoji),
-:deep(.app-item[draggable] .app-icon-placeholder),
 :deep(.app-item[draggable] .app-name) {
   pointer-events: none;
 }

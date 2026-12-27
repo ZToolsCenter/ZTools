@@ -160,7 +160,7 @@ function getBadgeClasses(item: ZTabItem): string {
       :aria-label="ariaLabel"
       :class="
         cn(
-          'inline-flex items-center gap-[3px] rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] p-[3px] shadow-[inset_0_1px_1px_rgba(0,0,0,0.03)]',
+          'inline-flex items-center gap-[3px] rounded-[9px] border border-solid border-transparent bg-[var(--z-tabs-track)] p-[3px] shadow-[var(--z-tabs-track-shadow)]',
           props.class
         )
       "
@@ -173,7 +173,7 @@ function getBadgeClasses(item: ZTabItem): string {
         :data-testid="item.testId"
         :class="
           cn(
-            'tab-btn appearance-none border border-solid border-transparent bg-transparent font-[inherit] inline-flex items-center justify-center gap-1.5 rounded-[6px] font-medium text-[var(--z-fg-secondary)] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] data-[state=active]:bg-[var(--z-selection-bg)] data-[state=active]:text-[var(--z-fg)] data-[state=active]:font-semibold data-[state=active]:shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_1px_2px_rgba(0,0,0,0.06)] dark:data-[state=active]:shadow-[inset_0_1px_0_rgba(255,255,255,0.09),0_1px_2px_rgba(0,0,0,0.18)] hover:data-[state=active]:bg-[var(--z-selection-bg)] disabled:opacity-45 disabled:pointer-events-none focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]',
+            'tab-btn relative appearance-none border border-solid border-transparent bg-transparent font-[inherit] inline-flex items-center justify-center gap-1.5 rounded-[7px] font-medium text-[var(--z-fg-secondary)] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 motion-reduce:transition-none hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] data-[state=active]:border-[var(--z-tab-active-border)] data-[state=active]:bg-[var(--z-tab-active-bg)] data-[state=active]:text-[var(--z-fg)] data-[state=active]:font-semibold data-[state=active]:shadow-[var(--z-tab-active-shadow)] hover:data-[state=active]:bg-[var(--z-tab-active-bg)] disabled:opacity-45 disabled:pointer-events-none focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]',
             modelValue === item.value && 'active',
             size === 'sm' ? 'h-[26px] px-2.5 text-[12px]' : 'h-[29px] px-3 text-[12.5px]'
           )

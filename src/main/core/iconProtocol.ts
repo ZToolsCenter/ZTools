@@ -18,6 +18,7 @@ import {
 const execFileAsync = promisify(execFile)
 const ICON_CACHE_VERSION = 2
 const SYSTEM_TRASH_ICON_KEY = 'system-trash'
+const WINDOWS_TRASH_ICON_KEY = WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON
 const MAC_EMPTY_TRASH_ICON_PATHS = [
   '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns'
 ]
@@ -78,6 +79,8 @@ interface QueuedIconTask {
 }
 
 interface InFlightIcon extends IconPriority {
+  /** 临时静态图只供本次请求使用，下次仍应尝试获取实时状态。 */
+  skipMemoryCache?: boolean
   promise: Promise<Buffer>
 }
 
@@ -548,13 +551,39 @@ async function convertMacIcnsToPng(icnsPath: string): Promise<Buffer | undefined
 
 /**
  * 根据已知清空状态读取系统回收站 / 废纸篓图标，避免使用固定满桶资源。
- * @param priority 当前请求的共享调度优先级。
+ * @param priority 共享请求，使用临时图标时标记为不缓存。
  * @returns 原生回收站 / 废纸篓图标 PNG 数据。
- * @throws 各平台均无法读取有效图标且兜底图标读取失败时抛出错误。
+ * @throws 当前平台的原生图标与备用资源均不可用时抛出错误。
  */
-async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
+async function loadSystemTrashIcon(priority: InFlightIcon): Promise<Buffer> {
   if (process.platform === 'win32') {
-    return loadIcon(WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON, priority)
+    // Shell 首次读取偶尔返回空值。重新排队一次，仍不可用时读取 Windows 自带的空桶资源。
+    const emptyBin = path.win32.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'imageres.dll,-55'
+    )
+    for (const source of [WINDOWS_RECYCLE_BIN_ICON, WINDOWS_RECYCLE_BIN_ICON, emptyBin]) {
+      const buffer = await windowsSettingQueue
+        .run(priority, async () => {
+          iconCacheStats.nativeExtractions++
+          return WindowsSettingsNative.getIcon(source)
+        })
+        .catch(() => undefined)
+      if (!buffer || !isPngBuffer(buffer)) {
+        // 清空后旧请求已失效，复用新状态的结果，避免再为旧状态排队重试。
+        if (inFlightIcons.get(SYSTEM_TRASH_ICON_KEY) !== priority) {
+          return getIcon(SYSTEM_TRASH_ICON_KEY, priority.foreground)
+        }
+        continue
+      }
+
+      // 静态图无法反映满桶状态，不能盖住后续恢复的 Shell 图标。
+      priority.skipMemoryCache = source === emptyBin
+      return buffer
+    }
+    // 让调用方处理真正的缺图，不能把通用设置齿轮作为回收站图标缓存。
+    throw new Error('Windows recycle bin icon unavailable')
   }
 
   if (process.platform === 'darwin') {
@@ -603,22 +632,19 @@ async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
 export function invalidateSystemTrashIconCache(state: 'empty' | 'unknown' = 'empty'): void {
   systemTrashState = state
   // 解除旧请求的共享，避免清空前启动的提取覆盖刷新后的图标。
-  const keys = [SYSTEM_TRASH_ICON_KEY, WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON]
-  for (const key of keys) {
-    iconMemoryCache.delete(key)
-    failedIcons.delete(key)
-    inFlightIcons.delete(key)
-  }
+  iconMemoryCache.delete(SYSTEM_TRASH_ICON_KEY)
+  failedIcons.delete(SYSTEM_TRASH_ICON_KEY)
+  inFlightIcons.delete(SYSTEM_TRASH_ICON_KEY)
 }
 
 /**
  * 从各自的队列读取源 PNG 或提取原生图标，并复用有效的磁盘结果。
  * @param iconPath 图片、文件、扩展名或 Windows 设置资源。
- * @param priority 当前请求的共享调度优先级。
+ * @param priority 共享请求，包含调度优先级和缓存策略。
  * @returns 可返回给调用方的 PNG 内容。
  * @throws 原生提取或内置兜底无法提供有效 PNG 时抛出错误。
  */
-async function loadIcon(iconPath: string, priority: IconPriority): Promise<Buffer> {
+async function loadIcon(iconPath: string, priority: InFlightIcon): Promise<Buffer> {
   if (iconPath === SYSTEM_TRASH_ICON_KEY) {
     return loadSystemTrashIcon(priority)
   }
@@ -679,13 +705,29 @@ async function loadIcon(iconPath: string, priority: IconPriority): Promise<Buffe
 }
 
 /**
- * 通过内存、负缓存及共享中的任务获取一个图标。
- * @param iconPath 原始图标来源。
+ * 判断 Windows 图标是否指向同一个回收站，兼容 Shell 标识的大小写差异。
+ * @param source 解码后的图标来源。
+ * @returns 是否应共享回收站的提取和缓存策略。
+ */
+function isWindowsTrashIcon(source: string): boolean {
+  return (
+    process.platform === 'win32' &&
+    (source === SYSTEM_TRASH_ICON_KEY ||
+      (source.startsWith(WINDOWS_SETTING_ICON_PREFIX) &&
+        source.toLowerCase() === WINDOWS_TRASH_ICON_KEY.toLowerCase()))
+  )
+}
+
+/**
+ * 归一化回收站入口后，复用内存、负缓存及正在提取的图标。
+ * @param source 原始图标来源。
  * @param foreground 是否由可见图标或调用方主动请求。
  * @returns 图标 PNG 内容。
  * @throws 提取失败或来源仍处于负缓存期间时拒绝 Promise。
  */
-async function getIcon(iconPath: string, foreground: boolean): Promise<Buffer> {
+async function getIcon(source: string, foreground: boolean): Promise<Buffer> {
+  // “回收站”和“清空回收站”指向同一个 Shell 对象，读取与失效必须共享同一份状态。
+  const iconPath = isWindowsTrashIcon(source) ? SYSTEM_TRASH_ICON_KEY : source
   const cached = iconMemoryCache.get(iconPath)
   if (cached) {
     iconCacheStats.memoryHits++
@@ -712,7 +754,9 @@ async function getIcon(iconPath: string, foreground: boolean): Promise<Buffer> {
   try {
     const buffer = await task.promise
     // 已失效的任务只向原请求返回结果，不再发布缓存或移除后续任务。
-    if (inFlightIcons.get(iconPath) === task) iconMemoryCache.set(iconPath, buffer)
+    if (inFlightIcons.get(iconPath) === task && !task.skipMemoryCache) {
+      iconMemoryCache.set(iconPath, buffer)
+    }
     return buffer
   } catch (error) {
     if (inFlightIcons.get(iconPath) === task) failedIcons.set(iconPath, true)
@@ -796,7 +840,10 @@ export async function getFileIconAsBase64(filePath: string): Promise<string> {
 async function handleIconRequest(request: Request): Promise<Response> {
   try {
     const iconPath = decodeURIComponent(request.url.slice('ztools-icon://'.length))
-    return createIconResponse(await getIcon(iconPath, true))
+    const response = createIconResponse(await getIcon(iconPath, true))
+    // 两个 URL 都由主进程维护状态，避免 Chromium 单独留存临时图标。
+    if (isWindowsTrashIcon(iconPath)) response.headers.set('cache-control', 'no-store')
+    return response
   } catch {
     // Blink 必须能够在主进程的负缓存过期后重新请求瞬时失败的来源。
     return new Response('Icon Error', { status: 404, headers: { 'cache-control': 'no-store' } })

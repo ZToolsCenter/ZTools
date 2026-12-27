@@ -135,7 +135,13 @@ function handleFieldUpdate(next: DateValue | undefined): void {
     :data-disabled="disabled ? '' : undefined"
     :class="
       cn(
-        zControlSurfaceVariants({ size: 'md', focusMode: 'within', open, disabled }),
+        zControlSurfaceVariants({
+          size: 'md',
+          surface: 'field',
+          focusMode: 'within',
+          open,
+          disabled
+        }),
         'relative flex w-full items-center justify-between gap-1.5 px-2.5',
         props.class
       )
@@ -206,7 +212,7 @@ function handleFieldUpdate(next: DateValue | undefined): void {
         type="button"
         tabindex="-1"
         aria-label="清除时间"
-        class="appearance-none inline-flex size-5 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)]"
+        class="appearance-none inline-flex size-5 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-100 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] active:bg-[var(--z-active)]"
         @click.stop="handleClear"
       >
         <X class="size-3" :stroke-width="2.2" />
@@ -221,7 +227,7 @@ function handleFieldUpdate(next: DateValue | undefined): void {
         :data-state="open ? 'open' : 'closed'"
         :class="
           cn(
-            'appearance-none inline-flex size-5 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-150 hover:bg-[var(--z-control-hover)] hover:text-[var(--z-fg)]',
+            'appearance-none inline-flex size-5 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--z-fg-muted)] outline-none transition-colors duration-150 hover:bg-[var(--z-hover)] hover:text-[var(--z-fg)] active:bg-[var(--z-active)] focus-ring:bg-[var(--z-hover)] focus-ring:text-[var(--z-accent)]',
             open && 'text-[var(--z-accent)]'
           )
         "
