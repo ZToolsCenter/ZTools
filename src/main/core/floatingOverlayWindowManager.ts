@@ -3,9 +3,11 @@ import {
   BrowserWindow,
   ipcMain,
   screen,
+  WebContentsView,
   type Event,
   type InputEvent,
   type Rectangle,
+  type View,
   type WebContents
 } from 'electron'
 import type {
@@ -82,6 +84,7 @@ interface PendingMenu {
   onHostMoved: () => void
   onHostBlurBeforeReady: () => void
   disposeCallerWatch: () => void
+  disposeHostInteractionWatch?: () => void
   hostWasFocused: boolean
   releaseBlurProtection?: () => void
   levels: PendingLevel[]
@@ -113,6 +116,7 @@ interface PopoverSession {
   onHostMoved: () => void
   onHostBlurBeforeReady: () => void
   disposeCallerWatch: () => void
+  disposeHostInteractionWatch?: () => void
   hostWasFocused: boolean
 }
 
@@ -486,6 +490,61 @@ class FloatingOverlayWindowManager {
       for (const contents of targets) contents.removeListener('input-event', handleInputEvent)
       navigationTarget?.removeListener('did-start-navigation', onInvalidate)
       navigationTarget?.removeListener('did-navigate-in-page', onInvalidate)
+    }
+  }
+
+  /**
+   * 在浮层交接焦点后，监听宿主窗口及其页面重新收到的用户输入。
+   * @param caller 打开浮层的页面。
+   * @param host 承载调用方的宿主窗口。
+   * @param onInteract 宿主收到鼠标按下或焦点时调用的关闭回调。
+   * @returns 移除宿主输入与焦点监听的函数。
+   */
+  private watchHostInteraction(
+    caller: WebContents,
+    host: BrowserWindow,
+    onInteract: () => void
+  ): () => void {
+    const targets = new Set([caller, host.webContents])
+
+    /**
+     * 收集宿主视图树中的页面，包括与调用方并列的嵌入视图。
+     * @param view 当前遍历的宿主视图。
+     * @returns 无返回值。
+     */
+    const collectContents = (view: View): void => {
+      if (view instanceof WebContentsView && view.webContents) targets.add(view.webContents)
+      for (const child of view.children) collectContents(child)
+    }
+
+    /**
+     * 使用宿主鼠标按下事件补足原生浮层可能缺失的 blur。
+     * @param _event Electron 输入事件对象。
+     * @param inputEvent 原生输入的类型及数据。
+     * @returns 无返回值。
+     */
+    const handleInputEvent = (_event: Event, inputEvent: InputEvent): void => {
+      if (inputEvent.type === 'mouseDown') onInteract()
+    }
+
+    // 浮层页面继续处理自身点击，宿主拖拽区可通过窗口焦点关闭浮层。
+    collectContents(host.contentView)
+    for (const contents of targets) {
+      if (contents.isDestroyed() || this.windows.some((win) => win.webContents === contents)) {
+        targets.delete(contents)
+      } else {
+        contents.on('input-event', handleInputEvent)
+      }
+    }
+    host.on('focus', onInteract)
+
+    /**
+     * 结束会话时移除本次安装的宿主交互监听。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      host.removeListener('focus', onInteract)
+      for (const contents of targets) contents.removeListener('input-event', handleInputEvent)
     }
   }
 
@@ -1096,6 +1155,22 @@ class FloatingOverlayWindowManager {
     clearTimeout(level.readyTimer)
     level.positioned = true
     this.showPositionedWindow(level)
+
+    // 等根窗口完成焦点交接，再监听返回宿主的交互。
+    if (level.depth === 0 && host && sender && this.pending === pending) {
+      /**
+       * 用户返回宿主时结束本次菜单，不要求宿主取得系统焦点。
+       * @returns 无返回值。
+       */
+      const onHostInteraction = (): void => {
+        if (this.pending === pending) this.finishMenu(null, false)
+      }
+      pending.disposeHostInteractionWatch = this.watchHostInteraction(
+        sender,
+        host,
+        onHostInteraction
+      )
+    }
   }
 
   /**
@@ -1143,6 +1218,22 @@ class FloatingOverlayWindowManager {
     session.positioned = true
     win.show()
     win.focus()
+
+    // 宿主收到交互时即使未取得原生焦点，也应继续保持可见。
+    if (this.session === session) {
+      /**
+       * 用户返回宿主时结束本次组件浮层，跳过宿主焦点复查。
+       * @returns 无返回值。
+       */
+      const onHostInteraction = (): void => {
+        if (this.session === session) this.finishPopover('blur', false)
+      }
+      session.disposeHostInteractionWatch = this.watchHostInteraction(
+        caller,
+        host,
+        onHostInteraction
+      )
+    }
   }
 
   /**
@@ -1294,6 +1385,7 @@ class FloatingOverlayWindowManager {
     clearTimeout(this.blurTimer ?? undefined)
     this.blurTimer = null
     pending.disposeCallerWatch()
+    pending.disposeHostInteractionWatch?.()
     pending.sender?.removeListener('destroyed', pending.onCallerDestroyed)
     pending.sender?.removeListener('render-process-gone', pending.onCallerDestroyed)
     pending.host?.removeListener('hide', pending.onHostHidden)
@@ -1326,9 +1418,10 @@ class FloatingOverlayWindowManager {
   /**
    * 结束组件浮层会话，并按关闭原因清理保护和焦点。
    * @param reason 关闭原因。
+   * @param recheckHostFocus 因失焦关闭时，是否在释放保护后复查宿主焦点。
    * @returns 无返回值。
    */
-  private finishPopover(reason: FloatingPopoverCloseReason): void {
+  private finishPopover(reason: FloatingPopoverCloseReason, recheckHostFocus = true): void {
     const session = this.session
     if (!session) return
 
@@ -1337,6 +1430,7 @@ class FloatingOverlayWindowManager {
     clearTimeout(session.readyTimer)
     const { host, caller, releaseBlurProtection } = session
     session.disposeCallerWatch()
+    session.disposeHostInteractionWatch?.()
     host.removeListener('hide', session.onHostHidden)
     host.removeListener('close', session.onHostClosed)
     host.removeListener('closed', session.onHostClosed)
@@ -1364,7 +1458,7 @@ class FloatingOverlayWindowManager {
     }
 
     if (releaseBlurProtection) {
-      if (reason === 'blur') this.deferBlurRelease(releaseBlurProtection, true)
+      if (reason === 'blur') this.deferBlurRelease(releaseBlurProtection, recheckHostFocus)
       else releaseBlurProtection()
     }
     this.sendCallerEvent(session, { type: 'closed', sessionId: session.callerId, reason })

@@ -274,7 +274,7 @@
           />
           <svg
             v-if="isPluginLoading"
-            class="avatar-loading-ring pointer-events-none absolute -inset-[2px] size-[42px]"
+            class="avatar-loading-ring pointer-events-none absolute -inset-[2px] size-[calc(100%+4px)]"
             viewBox="0 0 42 42"
             fill="none"
             aria-hidden="true"
@@ -530,10 +530,6 @@ defineExpose({
 .search-box.is-compact .avatar-container {
   width: 34px;
   height: 34px;
-}
-
-.search-box.is-compact .avatar-spinner {
-  inset: -3px;
 }
 
 .search-box.is-compact .update-notification {

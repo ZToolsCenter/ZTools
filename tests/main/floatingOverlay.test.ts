@@ -1208,6 +1208,7 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
   beforeEach(() => {
     vi.useFakeTimers()
     acquire.mockClear()
+    windowManager.recheckBlurHideAfterFloatingOverlay.mockClear()
     host = new BrowserWindow()
     host.focus()
     pluginView = new WebContentsView()
@@ -1301,6 +1302,8 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     vi.mocked(root.focus).mockImplementationOnce(() => {
       expect(acquire).toHaveBeenCalledOnce()
       host.emit('blur')
+      host.emit('focus')
+      host.webContents.emit('input-event', {}, { type: 'mouseDown' })
     })
 
     ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
@@ -1312,6 +1315,88 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     manager.closeForWebContents(pluginView.webContents)
     expect(manager.isOpen()).toBe(false)
     expect(root.hide).toHaveBeenCalledOnce()
+    if (menuResult) await expect(menuResult).resolves.toBeNull()
+  })
+
+  it('定位前的鼠标按下和宿主焦点事件不取消浮层', async () => {
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    expect(host.listenerCount('focus')).toBe(0)
+
+    // 模拟打开浮层的原始交互仍在派发。
+    for (const contents of [host.webContents, pluginView.webContents]) {
+      contents.emit('input-event', {}, { type: 'mouseDown' })
+    }
+    host.emit('focus')
+    expect(manager.isOpen()).toBe(true)
+    expect(root.isVisible()).toBe(false)
+
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(root.isVisible()).toBe(true)
+  })
+
+  it.each(['宿主页面', '调用方', '嵌入的同级视图', '宿主焦点'] as const)(
+    '%s 收到交互时，无需浮层失焦即可关闭并清理监听',
+    async (source) => {
+      const container = new WebContentsView()
+      const sibling = new WebContentsView()
+      container.addChildView(sibling)
+      Object.defineProperty(host.contentView, 'children', { value: [pluginView, container] })
+      const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+      ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+      vi.mocked(host.focus).mockClear()
+      expect(root.isVisible()).toBe(true)
+      expect(host.isFocused()).toBe(false)
+      expect(host.listenerCount('focus')).toBe(1)
+
+      // 模拟 NSPanel 未派发浮层 blur 的宿主交互。
+      if (source === '宿主焦点') {
+        host.focus()
+        vi.mocked(host.focus).mockClear()
+        host.emit('focus')
+      } else {
+        const contents = {
+          宿主页面: host.webContents,
+          调用方: pluginView.webContents,
+          嵌入的同级视图: sibling.webContents
+        }[source]
+        contents.emit('input-event', {}, { type: 'mouseDown' })
+      }
+
+      expect(manager.isOpen()).toBe(false)
+      expect(root.isVisible()).toBe(false)
+      expect(host.focus).not.toHaveBeenCalled()
+      expect(host.listenerCount('focus')).toBe(0)
+      for (const view of [host, pluginView, container, sibling]) {
+        expect(view.webContents.listenerCount('input-event')).toBe(0)
+      }
+      if (menuResult) {
+        await expect(menuResult).resolves.toBeNull()
+      } else {
+        expect(pluginView.webContents.send).toHaveBeenCalledWith('floating-popover:event', {
+          sessionId: pluginPopoverRequest.sessionId,
+          type: 'closed',
+          reason: 'blur'
+        })
+      }
+      await vi.advanceTimersByTimeAsync(50)
+      expect(windowManager.recheckBlurHideAfterFloatingOverlay).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['宿主', '浮层', '调用方'] as const)('%s 销毁时清理宿主交互监听', async (target) => {
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(host.listenerCount('focus')).toBe(1)
+
+    // 覆盖窗口和调用页面先于会话终止的清理路径。
+    if (target === '调用方') pluginView.webContents.emit('destroyed')
+    else (target === '宿主' ? host : root).destroy()
+
+    expect(manager.isOpen()).toBe(false)
+    expect(host.listenerCount('focus')).toBe(0)
+    for (const contents of [host.webContents, pluginView.webContents]) {
+      expect(contents.listenerCount('input-event')).toBe(0)
+    }
     if (menuResult) await expect(menuResult).resolves.toBeNull()
   })
 
@@ -1378,16 +1463,17 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     }
   })
 
-  it('普通鼠标输入和浮层内滚动时保持浮层打开', async () => {
+  it('宿主鼠标移动和浮层内点击、滚动时保持浮层打开', async () => {
     const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
     ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
 
-    // 浮层内的滚动用于浏览内容，普通鼠标输入及上一次平滑滚动余波不改变锚点。
-    for (const type of ['mouseMove', 'mouseDown', 'gestureScrollUpdate']) {
+    // 鼠标移动及上一次平滑滚动余波不改变锚点，浮层内的输入用于操作浮层。
+    for (const type of ['mouseMove', 'gestureScrollUpdate']) {
       pluginView.webContents.emit('input-event', {}, { type })
       expect(manager.isOpen()).toBe(true)
       expect(root.isVisible()).toBe(true)
     }
+    root.webContents.emit('input-event', {}, { type: 'mouseDown' })
     root.webContents.emit('input-event', {}, { type: 'mouseWheel' })
     expect(manager.isOpen()).toBe(true)
     expect(root.isVisible()).toBe(true)
@@ -1415,9 +1501,9 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
 
   it('调用方与宿主共用页面时只注册一次滚动监听', async () => {
     const { root, readyChannel, readyMessage } = await openOverlay(host.webContents)
-    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
-
     expect(host.webContents.listenerCount('input-event')).toBe(1)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(host.webContents.listenerCount('input-event')).toBe(2)
     host.webContents.emit('input-event', {}, { type: 'mouseWheel' })
 
     expect(root.isVisible()).toBe(false)
