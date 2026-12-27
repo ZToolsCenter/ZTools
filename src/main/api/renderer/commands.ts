@@ -843,9 +843,14 @@ export class AppsAPI extends MainWindowClient {
   }
 
   /**
-   * 以管理员身份启动应用（仅 Windows）
+   * 以管理员身份启动应用（仅 Windows），并同步记录历史与使用频率。
+   * @param appPath 应用或快捷方式路径
+   * @param name 指令显示名称
+   * @returns 无返回值
+   * @throws 非 Windows 平台或启动命令执行异常时抛错
    */
   private launchAsAdmin(appPath: string, name?: string): void {
+    // 校验运行平台，非 Windows 环境禁止调用 PowerShell 提权命令
     if (process.platform !== 'win32') {
       throw new Error('仅支持 Windows 平台')
     }
@@ -888,6 +893,8 @@ export class AppsAPI extends MainWindowClient {
 
       // 添加到历史记录
       this.addToHistory({ path: appPath, type: 'direct', name, cmdType: 'text' })
+      // 管理员启动同样计入使用频率，保持与普通启动排序一致
+      this.updateUsageStats({ path: appPath, type: 'app', name })
 
       // 隐藏当前插件视图（如果有）
       this.pluginManager?.hidePluginView()

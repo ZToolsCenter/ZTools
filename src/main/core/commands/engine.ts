@@ -22,7 +22,7 @@ import {
 } from './matching/contextMatcherRegistry'
 import { MainPushTriggerPolicy } from './matching/mainPushTriggerPolicy'
 import type { PreparedQuery } from './matching/contracts'
-import { compareRankedNames, scoreNameResult } from './searchRanking'
+import { compareRankedNames, getMatchTier } from './searchRanking'
 import type { MatchBudget, NameMatch, RankedName } from './searchTypes'
 
 export interface CommandSearchEngineOptions {
@@ -46,6 +46,23 @@ type RankedCatalogName = Omit<RankedName, 'command'> & { command: FeatureCmd }
  */
 function usageKey(command: { path: string; featureCode?: string }): string {
   return JSON.stringify([command.path, command.featureCode || ''])
+}
+
+/**
+ * 汇总命令使用统计，累加同一目标因原名与别名产生的多条记录。
+ * @param items 原始使用统计列表
+ * @returns 以统一统计键为索引的累计使用次数映射
+ */
+function buildUsageMap(items: CommandRankState['usage']): Map<string, number> {
+  const usage = new Map<string, number>()
+  for (const item of items) {
+    // 负数或非法计数按零处理，避免异常统计值拉低正常结果排名。
+    const count = Math.max(0, Number(item.useCount) || 0)
+    if (!count) continue
+    const key = usageKey(item)
+    usage.set(key, (usage.get(key) || 0) + count)
+  }
+  return usage
 }
 
 /**
@@ -210,11 +227,10 @@ export class CommandSearchEngine {
   }
 
   /**
-   * 使用已建索引筛选候选，偏好键在主进程加载状态时已经规范化。
+   * 使用已建索引筛选候选，并按偏好、匹配层级、使用频率与基础分排序。
    * @param commands 查询范围，省略时使用普通名称目录
    * @param query 已准备查询快照
    * @param work 本次查询共享的排名状态、读音预算和命中缓存
-   * @param contentUsage 是否叠加内容使用统计分
    * @param eligible 在功能聚合前检查别名所依赖的内容规则
    * @returns 最佳显示表示，顺序同时用于聚合与列表
    * @throws 目录与名称索引不一致时抛错
@@ -223,7 +239,6 @@ export class CommandSearchEngine {
     commands: FeatureCmd[] | undefined,
     query: PreparedQuery,
     work: QueryWork,
-    contentUsage = false,
     eligible?: (command: FeatureCmd) => boolean
   ): CatalogCommand[] {
     if (!query.text) return (commands || []).map((item) => item.expand())
@@ -232,17 +247,18 @@ export class CommandSearchEngine {
     for (const command of commands || this.catalog.commands) {
       const match = this.nameMatch(command, query, work) ?? this.keywordMatch(command, query.text)
       if (!match || (eligible && !eligible(command))) continue
+      const preferred =
+        !!preference &&
+        command.path === preference.path &&
+        (command.featureCode || '') === (preference.featureCode || '') &&
+        command.name === preference.name
       ranked.push({
         command,
         match,
-        score: scoreNameResult(
-          match,
-          !!preference &&
-            command.path === preference.path &&
-            (command.featureCode || '') === (preference.featureCode || '') &&
-            command.name === preference.name,
-          contentUsage ? work.usage.get(usageKey(command)) || 0 : 0
-        ),
+        preferred,
+        tier: getMatchTier(match),
+        usage: work.usage.get(usageKey(command)) || 0,
+        score: match.score,
         stableKey: JSON.stringify([command.ruleId, command.name])
       })
     }
@@ -324,7 +340,7 @@ export class CommandSearchEngine {
     }
     const work: QueryWork = {
       state,
-      usage: new Map(state.usage.map((item) => [usageKey(item), item.useCount || 0])),
+      usage: buildUsageMap(state.usage),
       budget,
       names: new Map()
     }
@@ -338,7 +354,7 @@ export class CommandSearchEngine {
     // 名称过滤后只有面板需要额外返回未过滤的内容列表。
     const contentCommands =
       !contentFiltered || request.intent === 'panel' ? content.map((item) => item.expand()) : []
-    const contentNames = contentFiltered ? this.names(content, query, work, true) : contentCommands
+    const contentNames = contentFiltered ? this.names(content, query, work) : contentCommands
     /**
      * 为没有名称过滤的内容候选按已建立的统计映射排序。
      * @param items 已符合内容资格的候选
@@ -360,14 +376,13 @@ export class CommandSearchEngine {
     result.windowCommands = this.names(
       matched.filter((item) => item.cmdType === 'window'),
       query,
-      work,
-      true
+      work
     ).map((item) => ({ ...item, windowInfo: context.windowInfo || undefined }))
     if (request.intent !== 'window') {
       // 主搜索粘贴态不展示普通名称；面板仍保留名称候选的已有行为。
       const normal =
         query.text && (!filterContent || request.intent === 'panel')
-          ? this.names(undefined, query, work, false, matchesContext)
+          ? this.names(undefined, query, work, matchesContext)
           : []
       const regex = contentNames.filter((item) =>
         ['regex', 'img', 'files'].includes(item.cmdType || '')

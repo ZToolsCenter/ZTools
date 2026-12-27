@@ -411,6 +411,138 @@ describe('统一评分与功能身份', () => {
   })
 })
 
+describe('普通搜索按使用频率排序', () => {
+  it('同匹配层级内，软件、插件、系统设置与本地启动项统一按使用频率降序排列', () => {
+    const search = engine([], {
+      apps: [{ name: '工具', path: '/app/tool' }],
+      plugins: [{ name: 'p', path: '/plugin/p', features: [{ code: 'f', cmds: ['工具插件'] }] }],
+      settings: [{ name: '工具设置', uri: 'ms-settings:tools', category: '系统' }],
+      localShortcuts: [{ name: '工具脚本', path: '/shortcut/tool.sh' }]
+    })
+    const user = state({
+      usage: [
+        { path: '/shortcut/tool.sh', useCount: 15 },
+        { path: 'ms-settings:tools', useCount: 10 },
+        { path: '/plugin/p', featureCode: 'f', useCount: 5 },
+        { path: '/app/tool', useCount: 1 }
+      ]
+    })
+    const result = search.query({ context: context('工具') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      '工具脚本',
+      '工具设置',
+      '工具插件',
+      '工具'
+    ])
+    expect(result.allListModeResults.map((item) => item.name)).toEqual([
+      '工具脚本',
+      '工具设置',
+      '工具插件',
+      '工具'
+    ])
+  })
+
+  it('跨匹配层级保持完全或前缀匹配优先于高频中间包含，包含层内部仍按使用频率降序', () => {
+    const search = engine(['alpha', 'alpha pro', 'my alpha', 'super alpha'])
+    const user = state({
+      usage: [
+        { path: '/app/1', useCount: 5 },
+        { path: '/app/2', useCount: 50 },
+        { path: '/app/3', useCount: 200 }
+      ]
+    })
+    const result = search.query({ context: context('alpha') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      'alpha pro',
+      'alpha',
+      'super alpha',
+      'my alpha'
+    ])
+  })
+
+  it('系统设置关键词兜底命中低于标题中间包含，同为关键词命中时按使用频率降序', () => {
+    const search = engine([], {
+      apps: [{ name: '我的口令管理器', path: '/app/pass' }],
+      settings: [
+        { name: '账户安全', uri: 'ms-settings:accounts', category: '账户', keywords: ['口令'] },
+        { name: '登录方式', uri: 'ms-settings:signin', category: '账户', keywords: ['口令验证'] }
+      ]
+    })
+    const user = state({
+      usage: [
+        { path: 'ms-settings:signin', useCount: 30 },
+        { path: 'ms-settings:accounts', useCount: 10 },
+        { path: '/app/pass', useCount: 0 }
+      ]
+    })
+    const result = search.query({ context: context('口令') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      '我的口令管理器',
+      '登录方式',
+      '账户安全'
+    ])
+  })
+
+  it('关键词偏好置顶优先级最高，其余结果按匹配层级与使用频率排序', () => {
+    const search = engine(['alpha', 'alpha helper', 'my alpha'])
+    const user = state({
+      preference: { alpha: { path: '/app/2', name: 'my alpha' } },
+      usage: [
+        { path: '/app/1', useCount: 8 },
+        { path: '/app/2', useCount: 1 }
+      ]
+    })
+    const result = search.query({ context: context('alpha') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      'my alpha',
+      'alpha helper',
+      'alpha'
+    ])
+  })
+
+  it('累加同一目标的多条使用统计，并忽略负数与非法计数', () => {
+    const search = engine([], {
+      apps: [
+        { name: 'WeChat', path: '/app/wechat', aliases: ['微信'] },
+        { name: '微信助手', path: '/app/helper' },
+        { name: '微信读书', path: '/app/reader' }
+      ]
+    })
+    const user = state({
+      usage: [
+        { path: '/app/wechat', name: 'WeChat', useCount: 3 },
+        { path: '/app/wechat', name: '微信', useCount: 4 },
+        { path: '/app/helper', name: '微信助手', useCount: 5 },
+        { path: '/app/helper', name: '微信助手', useCount: -10 },
+        { path: '/app/reader', name: '微信读书', useCount: Number.NaN }
+      ]
+    })
+    const result = search.query({ context: context('微信') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      '微信',
+      '微信助手',
+      '微信读书'
+    ])
+  })
+
+  it('使用频率相同时回退到名称基础分排序', () => {
+    const search = engine(['微信工具', '微信', '微信 OCR'])
+    const user = state({
+      usage: [
+        { path: '/app/0', useCount: 3 },
+        { path: '/app/1', useCount: 3 },
+        { path: '/app/2', useCount: 3 }
+      ]
+    })
+    const result = search.query({ context: context('微信') }, user)
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual([
+      '微信',
+      '微信工具',
+      '微信 OCR'
+    ])
+  })
+})
+
 describe('粘贴文本的结果分组', () => {
   it.each([
     {

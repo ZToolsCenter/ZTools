@@ -36,6 +36,9 @@ export interface NameMatch {
 export interface RankedName {
   command: Command
   match: NameMatch
+  preferred: boolean
+  tier: number
+  usage: number
   score: number
   stableKey: string
 }
