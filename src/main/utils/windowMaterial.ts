@@ -10,6 +10,13 @@ import { isWindows11 } from './windowUtils'
 
 type WindowMaterial = 'acrylic' | 'none'
 
+// 独立菜单和子菜单需要接管键盘焦点，宿主和上级菜单的毛玻璃应保持激活。
+export const MACOS_HOST_WINDOW_OPTIONS = {
+  transparent: true,
+  vibrancy: 'fullscreen-ui',
+  visualEffectState: 'active'
+} as const satisfies BrowserWindowConstructorOptions
+
 const nativeAcrylicWindows = new Map<BrowserWindow, { hwnd: Buffer; dark: boolean }>()
 const hostAppearanceWindows = new Set<BrowserWindow>()
 let currentHostOpacity: number | undefined
@@ -192,7 +199,7 @@ export function getHostAppearanceWindowOptions(
     )
   }
   if (process.platform === 'darwin') {
-    return { transparent: true, vibrancy: 'fullscreen-ui', type: 'panel' }
+    return { ...MACOS_HOST_WINDOW_OPTIONS, type: 'panel' }
   }
   return { transparent: true, backgroundColor: '#00000000' }
 }

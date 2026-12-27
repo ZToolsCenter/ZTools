@@ -17,7 +17,8 @@ import windowManager from '../managers/windowManager.js'
 import clipboardManager, { type LastCopiedContent } from '../managers/clipboardManager.js'
 import {
   getWindowsHostWindowOptions,
-  initializeWindowsHostWindowMaterial
+  initializeWindowsHostWindowMaterial,
+  MACOS_HOST_WINDOW_OPTIONS
 } from '../utils/windowMaterial'
 import { isWindows11 } from '../utils/windowUtils'
 import providerManager from './provider/providerManager.js'
@@ -526,10 +527,9 @@ class SuperPanelManager extends MainWindowClient {
       }
     }
 
-    // macOS 系统配置
+    // 超级面板打开右键菜单时沿用主窗口的毛玻璃状态。
     if (process.platform === 'darwin') {
-      windowConfig.transparent = true
-      windowConfig.vibrancy = 'fullscreen-ui'
+      Object.assign(windowConfig, MACOS_HOST_WINDOW_OPTIONS)
     } else if (process.platform === 'win32') {
       Object.assign(windowConfig, getWindowsHostWindowOptions())
     } else if (process.platform === 'linux') {

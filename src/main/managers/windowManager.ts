@@ -16,7 +16,8 @@ import {
   broadcastToTrustedHostWindows,
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
-  initializeWindowsHostWindowMaterial
+  initializeWindowsHostWindowMaterial,
+  MACOS_HOST_WINDOW_OPTIONS
 } from '../utils/windowMaterial'
 import { isWindows11 } from '../utils/windowUtils'
 import pluginManager from './pluginManager'
@@ -579,10 +580,9 @@ class WindowManager {
       }
     }
 
-    // macOS 系统配置
+    // 让跨窗菜单获取焦点时仍能透出主窗口背后的内容。
     if (platform.isMacOS) {
-      windowConfig.transparent = true
-      windowConfig.vibrancy = 'fullscreen-ui'
+      Object.assign(windowConfig, MACOS_HOST_WINDOW_OPTIONS)
     }
     // 在创建 HWND 前选择与系统合成方式匹配的材质参数。
     else if (platform.isWindows) {

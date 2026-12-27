@@ -7,7 +7,8 @@ import { isWindows11 } from '../utils/windowUtils'
 import {
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
-  initializeWindowsHostWindowMaterial
+  initializeWindowsHostWindowMaterial,
+  MACOS_HOST_WINDOW_OPTIONS
 } from '../utils/windowMaterial'
 import { getCurrentPluginThemeState } from './pluginTheme'
 import { GLOBAL_SCROLLBAR_CSS } from './globalStyles.js'
@@ -404,10 +405,9 @@ class DetachedWindowManager {
         }
       }
 
-      // macOS 系统配置：设置透明度和毛玻璃效果（与主窗口一致）
+      // 分离窗口沿用主窗口的材质，同时保留独立标题栏和交通灯按钮。
       if (isMac) {
-        windowConfig.transparent = true
-        windowConfig.vibrancy = 'fullscreen-ui'
+        Object.assign(windowConfig, MACOS_HOST_WINDOW_OPTIONS)
       }
       // 分离后的窗口沿用主搜索窗口的原生 Accent 路径。
       else if (isWindows) {
