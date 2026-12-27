@@ -6,9 +6,17 @@
       :root {
         color-scheme: light;
         --orb-accent: #059669;
-        /* 外环采用通透白边并搭配极细深色轮廓，兼顾浅色与深色壁纸下的边界辨识度 */
-        --orb-ring-bg: rgba(255, 255, 255, 0.84);
-        --orb-ring-hover-bg: rgba(255, 255, 255, 0.96);
+        /* 外环基于主题色柔化染色并保持轻微通透，搭配极细轮廓兼顾浅色与深色壁纸下的边界辨识度 */
+        --orb-ring-bg: color-mix(
+          in srgb,
+          color-mix(in srgb, var(--orb-accent) 32%, #ffffff) 88%,
+          transparent
+        );
+        --orb-ring-hover-bg: color-mix(
+          in srgb,
+          color-mix(in srgb, var(--orb-accent) 44%, #ffffff) 96%,
+          transparent
+        );
         --orb-disc-bg: #18181b;
         --orb-disc-rim: rgba(15, 23, 42, 0.14);
 
@@ -30,8 +38,16 @@
       html.dark {
         color-scheme: dark;
         --orb-accent: #34d399;
-        --orb-ring-bg: rgba(255, 255, 255, 0.56);
-        --orb-ring-hover-bg: rgba(255, 255, 255, 0.76);
+        --orb-ring-bg: color-mix(
+          in srgb,
+          color-mix(in srgb, var(--orb-accent) 42%, #ffffff) 64%,
+          transparent
+        );
+        --orb-ring-hover-bg: color-mix(
+          in srgb,
+          color-mix(in srgb, var(--orb-accent) 52%, #ffffff) 80%,
+          transparent
+        );
         --orb-disc-bg: #18181b;
         --orb-disc-rim: rgba(0, 0, 0, 0.28);
 
@@ -68,7 +84,7 @@
         justify-content: center;
       }
 
-      /* 悬浮球外层容器：48px 球体居中于 80×80 透明画布，3px 半透明白环与 42px 内圆无缝贴合 */
+      /* 悬浮球外层容器：48px 球体居中于 80×80 透明画布，3px 主题色柔染半透明外环与 42px 内圆无缝贴合 */
       .floating-ball {
         width: 48px;
         height: 48px;
@@ -86,7 +102,7 @@
         will-change: transform;
       }
 
-      /* 悬停态：外环轻度提亮并增强克制的悬浮阴影 */
+      /* 悬停态：外环提升主题色饱和度与不透明度，并增强克制的悬浮阴影 */
       .floating-ball:hover {
         background: var(--orb-ring-hover-bg);
         box-shadow: var(--orb-shadow-hover);
@@ -104,7 +120,7 @@
         justify-content: center;
       }
 
-      /* 内圆极细压边，避免浅色头像直接融入白色外环 */
+      /* 内圆极细压边，避免浅色头像直接融入浅色调主题外环 */
       .floating-ball-inner::after {
         content: '';
         position: absolute;
@@ -176,7 +192,7 @@
         box-shadow: var(--orb-shadow-hover);
       }
 
-      /* 文件拖入态：外环切换为主题强调色并轻度放大，内圆叠加清晰释放提示 */
+      /* 文件拖入态：外环切换为高饱和纯主题强调色并轻度放大，内圆叠加清晰释放提示 */
       .floating-ball.file-hover,
       .floating-ball.file-hover:hover {
         transform: scale(1.04);
