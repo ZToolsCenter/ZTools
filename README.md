@@ -100,6 +100,8 @@ pnpm build:linux:arm64 # Linux (arm64)
 2. Enter application name or command to search
 3. Use `↑` `↓` `←` `→` to navigate, `Enter` to confirm, `Esc` to exit
 
+Open **Settings → About** to see the installed version. This page looks up its release date on GitHub and displays it in your local time zone when available.
+
 ## 🧩 Plugin Development
 
 ZTools is a powerful and extensible plugin platform that enhances your productivity with custom plugins. With simple configuration, rich APIs, and cross-platform support, you can easily develop powerful plugins.
