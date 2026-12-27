@@ -2,7 +2,7 @@
   "$schema": "node_modules/@ztools-center/ztools-api-types/resource/ztools.schema.json",
   "name": "setting",
   "title": "设置",
-  "description": "ZTools 内置设置插件",
+  "description": "内置设置插件",
   "author": "Zing",
   "version": "1.0.0",
   "main": "index.html",
@@ -88,9 +88,9 @@
     },
     {
       "code": "ui.router?router=About",
-      "explain": "关于 ZTools",
+      "explain": "关于",
       "icon": "logo.png",
-      "cmds": ["关于 ZTools"]
+      "cmds": ["关于"]
     },
     {
       "code": "function.local-launch-add?router=LocalLaunch",
@@ -118,9 +118,9 @@
     },
     {
       "code": "function.exit",
-      "explain": "退出 ZTools",
+      "explain": "退出",
       "icon": "logo.png",
-      "cmds": ["退出 ZTools"]
+      "cmds": ["退出"]
     }
   ]
 }

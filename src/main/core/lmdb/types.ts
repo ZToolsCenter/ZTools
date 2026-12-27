@@ -18,6 +18,18 @@ export interface SyncMeta {
   _conflictCount?: number
 }
 
+/**
+ * 持久化的附件元数据。
+ */
+export interface AttachmentMetadata {
+  type: string
+  length: number
+  md5: string
+  digest?: string
+  name?: string
+  revpos?: number
+}
+
 export interface RevisionRecord {
   docId: string
   rev: string

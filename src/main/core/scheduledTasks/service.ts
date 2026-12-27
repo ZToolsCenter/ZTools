@@ -15,6 +15,7 @@ import {
   type ScheduledTaskView
 } from '../../../shared/scheduledTasks'
 import type { CommandExecutionResult } from '../../../shared/commandService'
+import { scheduledTaskDraftSchema } from '../../../shared/schemas/scheduledTask'
 
 /** 启动后延迟首次检查，等待主窗口和插件管理器就绪。 */
 export const SCHEDULER_STARTUP_DELAY_MS = 5 * 1000
@@ -124,17 +125,15 @@ export class ScheduledTaskService {
   ): Promise<{ success: boolean; task?: ScheduledTask; error?: string }> {
     const existing = draft?.id ? this.tasks.find((task) => task.id === draft.id) : undefined
     if (draft?.id && !existing) return { success: false, error: '任务不存在' }
-    const target = existing?.plugin
-      ? existing.target
-      : typeof draft?.target === 'string'
-        ? draft.target.trim()
-        : ''
-    if (!target) return { success: false, error: '请选择目标指令' }
-    const invalid = validateSchedule(draft.schedule)
-    if (invalid) return { success: false, error: invalid }
-    const schedule = this.normalizeSchedule(draft.schedule)
-    const enabled = draft.enabled !== false
-    const catchUp = draft.catchUp === true
+    // 插件任务的目标由主进程提供，提交内容只能修改其他设置。
+    const parsed = scheduledTaskDraftSchema.safeParse(
+      existing?.plugin ? { ...draft, target: existing.target } : draft
+    )
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.issues[0]?.message ?? '任务设置无效' }
+    }
+    const { target, name, enabled, catchUp } = parsed.data
+    const schedule = this.normalizeSchedule(parsed.data.schedule)
     // Cron 也可以每分钟运行，沿用电源指令对重复频率的限制。
     if (
       !existing?.plugin &&
@@ -164,7 +163,7 @@ export class ScheduledTaskService {
       current && (!enabled || current.enabled) && isDeepStrictEqual(current.schedule, schedule)
     const task: ScheduledTask = {
       id: current?.id ?? randomUUID(),
-      name: typeof draft.name === 'string' ? draft.name.trim() : '',
+      name,
       target,
       plugin: current?.plugin,
       enabled,

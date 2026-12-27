@@ -1,4 +1,4 @@
-import { DbDoc, DbResult, ChangeEntry, SyncMeta } from './types'
+import { DbDoc, DbResult, ChangeEntry, SyncMeta, AttachmentMetadata } from './types'
 import { SyncApi } from './syncApi'
 
 /**
@@ -160,9 +160,9 @@ export class PromiseApi {
   /**
    * 获取附件元数据（异步）
    * @param id 附件文档 ID
-   * @returns Promise<附件元数据对象>，不存在返回 null
+   * @returns 返回附件元数据或 null 的 Promise。
    */
-  async getAttachmentType(id: string): Promise<any | null> {
+  async getAttachmentType(id: string): Promise<AttachmentMetadata | null> {
     return new Promise((resolve, reject) => {
       setImmediate(() => {
         try {

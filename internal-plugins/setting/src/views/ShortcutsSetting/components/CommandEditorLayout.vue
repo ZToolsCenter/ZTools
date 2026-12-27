@@ -12,7 +12,9 @@ const emit = defineEmits<{ (e: 'back'): void }>()
         <div class="editor-form"><slot /></div>
         <div class="editor-selector"><slot name="target" /></div>
       </div>
-      <div class="editor-footer"><slot name="footer" /></div>
+      <div class="editor-footer flex items-center justify-end gap-2 px-5 py-3">
+        <slot name="footer" />
+      </div>
     </div>
   </DetailPanel>
 </template>
@@ -25,12 +27,13 @@ const emit = defineEmits<{ (e: 'back'): void }>()
   container-type: inline-size;
 }
 
+/* 左侧锁定舒适配置区宽度，右侧让出充足空间给目标指令浏览器；保留 CSS Grid 布局契约兼容窄窗与 E2E。 */
 .editor-main {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(48%, 320px);
-  gap: 12px;
-  padding: 14px 16px;
+  grid-template-columns: minmax(252px, 312px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 18px;
   min-height: 0;
   overflow: hidden;
 }
@@ -39,7 +42,8 @@ const emit = defineEmits<{ (e: 'back'): void }>()
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding-inline-end: 12px;
+  padding: 4px 12px 8px 4px;
+  margin: -4px 0 -4px -4px;
   scrollbar-gutter: stable;
 }
 
@@ -49,16 +53,17 @@ const emit = defineEmits<{ (e: 'back'): void }>()
 
 .editor-form :deep(.form-label) {
   display: block;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--text-color);
+  color: var(--z-fg);
   margin-bottom: 6px;
 }
 
 .editor-form :deep(.form-hint) {
   display: block;
   font-size: 12px;
-  color: var(--text-secondary);
+  line-height: 1.45;
+  color: var(--z-fg-secondary);
   margin: 6px 0 0;
 }
 
@@ -66,7 +71,12 @@ const emit = defineEmits<{ (e: 'back'): void }>()
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--z-card-border);
+  background: var(--z-surface);
+  box-shadow: var(--z-card-shadow);
 }
 
 .editor-form :deep(.form-toggle-row .form-label) {
@@ -81,12 +91,8 @@ const emit = defineEmits<{ (e: 'back'): void }>()
 }
 
 .editor-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--divider-color);
-  background: var(--bg-color);
+  border-top: 1px solid var(--z-divider);
+  background: var(--z-surface);
 }
 
 /* 分离窗口收窄后让表单和目标列表上下排列，操作按钮仍固定在底部。 */
@@ -96,46 +102,19 @@ const emit = defineEmits<{ (e: 'back'): void }>()
     flex-direction: column;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    scroll-padding-block: 16px;
   }
 
   .editor-form {
     flex: none;
     overflow: visible;
-    padding-inline-end: 0;
+    padding: 0;
+    margin: 0;
   }
 
   .editor-selector {
     flex: none;
     height: clamp(220px, 50vh, 360px);
-  }
-}
-</style>
-
-<style>
-/* 同步移动两页，列表从左侧进出，编辑器从右侧进出。 */
-.command-editor-slide-enter-active,
-.command-editor-slide-leave-active {
-  transition: transform 200ms ease;
-}
-
-.command-editor-slide-leave-active {
-  pointer-events: none;
-}
-
-.command-editor-slide-enter-from,
-.command-editor-slide-leave-to {
-  transform: translateX(100%);
-}
-
-.scrollable-content.command-editor-slide-enter-from,
-.scrollable-content.command-editor-slide-leave-to {
-  transform: translateX(-100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .command-editor-slide-enter-active,
-  .command-editor-slide-leave-active {
-    transition: none;
   }
 }
 </style>

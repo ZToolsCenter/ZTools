@@ -342,6 +342,29 @@ async function mainWindowHeight(host: RaceHost): Promise<number> {
 }
 
 /**
+ * 校验宿主高度，仅在分数缩放下允许原生窗口的 DIP 边界取整。
+ * @param host 当前隔离宿主。
+ * @param expected 预期内容高度，省略时随异步搜索正文重新测量。
+ * @returns 校验完成后的实际窗口高度。
+ * @throws 窗口尺寸未收敛到预期范围时抛出断言错误。
+ */
+async function expectHostHeight(host: RaceHost, expected?: number): Promise<number> {
+  const tolerance = await host.page.evaluate(() => (Number.isInteger(devicePixelRatio) ? 0 : 2))
+  let actual = 0
+  // 结果可能分批提交，每次比较同轮的正文高度和宿主实际高度。
+  await expect
+    .poll(async () => {
+      const target =
+        expected ??
+        (await host.page.locator('.app-container').evaluate((element) => element.scrollHeight + 1))
+      actual = await mainWindowHeight(host)
+      return Math.abs(actual - target)
+    })
+    .toBeLessThanOrEqual(tolerance)
+  return actual
+}
+
+/**
  * 展示真实搜索结果并等待窗口按搜索正文完成布局。
  * @param host 当前隔离 Electron 宿主。
  * @returns 展开的搜索窗口高度。
@@ -352,11 +375,7 @@ async function expandSearchResults(host: RaceHost): Promise<number> {
   await expect(
     host.page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first()
   ).toBeVisible()
-  const height = await host.page
-    .locator('.app-container')
-    .evaluate((element) => element.scrollHeight + 1)
-  await expect.poll(() => mainWindowHeight(host)).toBe(height)
-  return height
+  return expectHostHeight(host)
 }
 
 /**
@@ -385,6 +404,159 @@ async function releaseHeldMode(app: ElectronApplication, plugin: RacePlugin): Pr
   )
 }
 
+/**
+ * 启用隔离实例的真实悬浮球，通过文件选择器提供有本地路径的 Chromium File。
+ * @param host 当前隔离宿主。
+ * @returns 已安装测试文件选择器的悬浮球页面。
+ * @throws 悬浮球创建或页面加载失败时抛出错误。
+ */
+async function openFloatingBall(host: RaceHost): Promise<Page> {
+  const opened = host.app.waitForEvent('window')
+  await host.page.evaluate(() => window.ztools.floatingBall.setEnabled(true))
+  const ball = await opened
+  await expect(ball.locator('.floating-ball')).toBeVisible()
+  // 仅补充文件来源，保留悬浮球原有 drop 监听、路径解析和主进程 IPC。
+  await ball.evaluate(() => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.hidden = true
+    document.body.append(input)
+  })
+  return ball
+}
+
+/**
+ * 向悬浮球投递真实文件，并确认主窗口已经完成搜索页交接。
+ * @param host 当前隔离宿主。
+ * @param ball 悬浮球页面。
+ * @param filePath 测试临时目录中的文件路径。
+ * @param query 预期保留的普通搜索词。
+ * @returns 搜索框、原生视图和布局检查完成后的 Promise。
+ * @throws 文件加载或断言失败时抛出错误。
+ */
+async function dropOnBall(host: RaceHost, ball: Page, filePath: string, query = ''): Promise<void> {
+  const picker = ball.locator('input[type=file]')
+  await picker.setInputFiles(filePath)
+  await picker.evaluate((input: HTMLInputElement) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(input.files![0])
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }))
+  })
+
+  // 搜索输入既要在 DOM 中聚焦，也要重新取得原生 WebContents 焦点。
+  const search = host.page.locator('.search-input')
+  await expect(host.page.locator('.pasted-files .file-name')).toHaveText(path.basename(filePath))
+  await expect(
+    host.page.locator('.plugin-tag, .app-container__plugin, .avatar-loading-ring')
+  ).toHaveCount(0)
+  await expect(search).toHaveValue(query)
+  await expect(search).toBeFocused()
+  await expect.poll(() => attachedUrls(host.app)).toEqual([])
+  const win = await host.app.browserWindow(host.page)
+  try {
+    await expect
+      .poll(() => win.evaluate((window) => window.isVisible() && window.webContents.isFocused()))
+      .toBe(true)
+    // 允许异步搜索改变结果数量，但窗口最终必须与当前搜索正文一致。
+    await expectHostHeight(host)
+  } finally {
+    await win.dispose()
+  }
+}
+
+test('悬浮球文件接管已挂载和慢加载插件，普通搜索保留关键词', async () => {
+  const host = await createRaceHost()
+  try {
+    const ball = await openFloatingBall(host)
+    const mounted = await host.addPlugin('mounted-drop')
+    const slow = await host.addPlugin('slow-drop', true)
+
+    // 复现内置设置正文已挂载时拖入文件的场景，不能只看宿主的插件标签。
+    await expandSearchResults(host)
+    await host.page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    await expect
+      .poll(
+        () =>
+          host.app.evaluate(async ({ webContents }) => {
+            const settings = webContents
+              .getAllWebContents()
+              .find((contents) => contents.getURL().startsWith('http://127.0.0.1:15177/'))
+            if (!settings) return ''
+            return settings.executeJavaScript('document.body?.innerText || ""')
+          }),
+        { timeout: 15_000 }
+      )
+      .toContain('插件内 ESC 直接隐藏')
+    await expect.poll(() => attachedUrls(host.app)).toHaveLength(1)
+    await dropOnBall(host, ball, path.join(mounted.path, 'preload.js'))
+
+    // 插件子输入不能作为文件搜索词保留。
+    await launch(host.page, mounted, 'mounted')
+    await expect.poll(() => records(mounted, 'enter')).toHaveLength(1)
+    await executeFixture(host.app, mounted, "ztools.setSubInput(console.log, '插件关键词', true)")
+    await executeFixture(host.app, mounted, "ztools.setSubInputValue('旧子输入')")
+    await expect(host.page.locator('.search-input')).toHaveValue('旧子输入')
+    expect(await attachedUrls(host.app)).toEqual([mounted.url])
+    await dropOnBall(host, ball, mounted.eventFile)
+
+    // 搜索页隐藏再拖入时，即使自动清空策略为立即清空，也应保留原关键词。
+    await host.page.locator('.search-input').fill('保留关键词')
+    const win = await host.app.browserWindow(host.page)
+    try {
+      await win.evaluate((window) => window.hide())
+    } finally {
+      await win.dispose()
+    }
+    await dropOnBall(host, ball, path.join(mounted.path, 'plugin.json'), '保留关键词')
+
+    // 加载占位尚未挂载原生子视图，必须取消请求才能防止放行后重新覆盖搜索。
+    await launch(host.page, slow, 'obsolete')
+    await host.waitForPageGate(slow)
+    await expect(host.page.locator('.plugin-tag')).toBeVisible()
+    await dropOnBall(host, ball, slow.eventFile)
+    await host.releasePage(slow)
+    await expect.poll(() => records(slow, 'dom-ready')).toHaveLength(1)
+    expect(await records(slow, 'enter')).toHaveLength(0)
+    expect(await attachedUrls(host.app)).toEqual([])
+    await expect(host.page.locator('.pasted-files .file-name')).toHaveText(
+      path.basename(slow.eventFile)
+    )
+  } finally {
+    await host.close()
+  }
+})
+
+test('悬浮球真实双击只启动配置的指令，不先单击隐藏已有插件', async () => {
+  const host = await createRaceHost()
+  try {
+    const ball = await openFloatingBall(host)
+    const mounted = await host.addPlugin('before-double-click')
+    await launch(host.page, mounted, 'mounted')
+    await expect.poll(() => records(mounted, 'enter')).toHaveLength(1)
+    expect(await attachedUrls(host.app)).toEqual([mounted.url])
+
+    // 通过悬浮球的配置入口启用双击，监听实际指针手势产生的 IPC，避免只看到最终页面。
+    await ball.evaluate(
+      "require('electron').ipcRenderer.invoke('floating-ball:set-double-click-command', '通用设置')"
+    )
+    const clicks = await host.app.evaluateHandle(({ ipcMain }) => {
+      const events: string[] = []
+      ipcMain.on('floating-ball-click', () => events.push('single'))
+      ipcMain.on('floating-ball-double-click', () => events.push('double'))
+      return events
+    })
+    await ball.locator('#ball').dblclick()
+    await expect.poll(() => clicks.jsonValue()).toEqual(['double'])
+    await expect
+      .poll(() => attachedUrls(host.app), { timeout: 15_000 })
+      .toEqual([expect.stringContaining('127.0.0.1:15177')])
+    expect(await clicks.jsonValue()).toEqual(['double'])
+    await clicks.dispose()
+  } finally {
+    await host.close()
+  }
+})
+
 test('慢加载切换和加载中退出不会恢复旧插件', async () => {
   const host = await createRaceHost()
   try {
@@ -402,7 +574,7 @@ test('慢加载切换和加载中退出不会恢复旧插件', async () => {
     // A 尚未 DOM 就绪时先进入 B；放行 A 后仍必须保留 B 的视图与参数。
     await launch(host.page, slow, 'obsolete')
     await host.waitForPageGate(slow)
-    await expect.poll(() => mainWindowHeight(host)).toBe(loadingHeight)
+    const actualLoadingHeight = await expectHostHeight(host, loadingHeight)
     await launch(host.page, other, 'current')
     await expect.poll(() => records(other, 'enter')).toHaveLength(1)
     await expect.poll(() => mainWindowHeight(host)).toBeGreaterThan(loadingHeight)
@@ -410,7 +582,7 @@ test('慢加载切换和加载中退出不会恢复旧插件', async () => {
 
     // 已有缓存但尚未 DOM 就绪的 A 仍需加载占位，不能把“创建过”当成可直接恢复。
     await launch(host.page, slow, 'still-loading')
-    expect(await mainWindowHeight(host)).toBe(loadingHeight)
+    expect(await mainWindowHeight(host)).toBe(actualLoadingHeight)
     await launch(host.page, other, 'current-again')
     await expect.poll(() => records(other, 'enter')).toHaveLength(2)
     await host.releasePage(slow)
@@ -422,7 +594,7 @@ test('慢加载切换和加载中退出不会恢复旧插件', async () => {
     // 加载中的返回搜索必须取消启动，即使视图还没有正式进入。
     await launch(host.page, cancelled, 'cancelled')
     await host.waitForPageGate(cancelled)
-    await expect.poll(() => mainWindowHeight(host)).toBe(loadingHeight)
+    await expectHostHeight(host, loadingHeight)
     await host.page.evaluate(() => window.ztools.hidePlugin())
     await expect.poll(() => attachedUrls(host.app)).toEqual([])
     await host.releasePage(cancelled)

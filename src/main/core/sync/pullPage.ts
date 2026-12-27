@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { syncChangeSchema } from '../../../shared/schemas/syncProtocol'
 import type LmdbDatabase from '../lmdb/index'
 import type { FullChangeEntry, PullPage } from './types'
 import { SyncCheckpointStore, type SyncCheckpoint } from './syncCheckpointStore'
@@ -62,7 +63,8 @@ export function applyPullPage(
         const body = Buffer.concat(buffers)
         if (createHash('sha256').update(body).digest('hex') !== part.digest)
           throw new Error('Pull fragment checksum mismatch')
-        changes.push(JSON.parse(body.toString('utf8')))
+        // 摘要验证只检查分片完整性，组装后的文档信封仍需校验。
+        changes.push(syncChangeSchema.parse(JSON.parse(body.toString('utf8'))))
         clearPullFragments(db, scope)
       } else if (
         page.next?.digest !== part.digest ||

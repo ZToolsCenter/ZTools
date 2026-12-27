@@ -96,4 +96,27 @@ describe('主进程面板文件夹操作', () => {
       applyPanelMutation([a], { action: 'add', item: b, containerKey: 'missing' })
     ).toThrow('文件夹')
   })
+
+  it('跨文件夹移动支持按 beforeKey 插入指定位置，省略 beforeKey 时追加到末尾', () => {
+    const d = command('d')
+    const folderA = { isFolder: true as const, id: 'folder-a', name: 'A', items: [a, b] }
+    const folderB = { isFolder: true as const, id: 'folder-b', name: 'B', items: [c, d] }
+
+    // 拖动 A 的子项 b 到 B 的首位（c 之前），应准确插入首位且 A 因仅剩 1 项退化为顶层 a。
+    const insertedFirst = applyPanelMutation([folderA, folderB], {
+      action: 'move',
+      sourceKey: panelItemKey(b),
+      targetKey: panelItemKey(folderB),
+      beforeKey: panelItemKey(c)
+    })
+    expect(insertedFirst).toEqual([a, { ...folderB, items: [b, c, d] }])
+
+    // 省略 beforeKey（如拖到文件夹标题）时继续追加到目标文件夹末尾。
+    const appendedEnd = applyPanelMutation([folderA, folderB], {
+      action: 'move',
+      sourceKey: panelItemKey(b),
+      targetKey: panelItemKey(folderB)
+    })
+    expect(appendedEnd).toEqual([a, { ...folderB, items: [c, d, b] }])
+  })
 })

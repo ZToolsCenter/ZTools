@@ -1,10 +1,9 @@
-import { createHash } from 'crypto'
 import { clipboard, nativeImage } from 'electron'
 import { existsSync, promises as fs } from 'fs'
 import path from 'path'
 
 import os from 'os'
-import { v4 as uuidv4 } from 'uuid'
+import { randomUUID } from 'node:crypto'
 import lmdbInstance from '../core/lmdb/lmdbInstance'
 import { getClipboardPath } from '../core/appData/appDataPaths'
 import {
@@ -14,9 +13,16 @@ import {
   writeClipboardFiles
 } from '../utils/clipboardFiles'
 import { sleep } from '../utils/common'
-import api from '../api'
+import databaseAPI from '../api/shared/database'
 import pluginManager from './pluginManager'
 import ClipboardMonitor, { WindowMonitor, WindowManager } from '../core/native'
+import { ClipboardThumbnailCache } from './clipboard/thumbnailCache'
+import {
+  ClipboardWritebackGuard,
+  computeBufferHash,
+  computeFilePathsHash,
+  computeTextHash
+} from './clipboard/writebackGuard'
 // 剪贴板类型
 type ClipboardType = 'text' | 'image' | 'file'
 
@@ -31,6 +37,10 @@ export type ClipboardWriteContentData =
   | { type: 'text'; content: string }
   | { type: 'image'; content: string }
   | { type: 'file'; content: string | string[] }
+
+export interface ClipboardHistoryOptions {
+  projection?: 'full' | 'summary'
+}
 
 // 文件项
 interface FileItem {
@@ -104,6 +114,8 @@ class ClipboardManager {
   private config: ClipboardConfig = DEFAULT_CONFIG
   private readonly DB_BUCKET = 'CLIPBOARD'
   private readonly IMAGE_DIR: string
+  private readonly thumbnails: ClipboardThumbnailCache
+  private readonly writebackGuard = new ClipboardWritebackGuard()
   private currentWindow: WindowActivationInfo | null = null
   private clipboardMonitor: ClipboardMonitor
   private windowMonitor: WindowMonitor
@@ -116,23 +128,33 @@ class ClipboardManager {
   // 上一次保存到历史的 hash，用于连续重复内容去重
   private lastSavedHash: string | null = null
 
-  // 临时取消剪贴板监听的计时器（防止 paste API 写入剪贴板时自我触发）
-  private cancelWatchTimeout: ReturnType<typeof setTimeout> | null = null
-
+  /**
+   * 配置剪贴板存储和系统监听器。
+   * @returns 无返回值。
+   */
   constructor() {
-    this.IMAGE_DIR = path.join(getClipboardPath(), 'images')
+    const clipboardPath = getClipboardPath()
+    this.IMAGE_DIR = path.join(clipboardPath, 'images')
+    this.thumbnails = new ClipboardThumbnailCache(
+      this.IMAGE_DIR,
+      path.join(clipboardPath, 'thumbnails')
+    )
     this.clipboardMonitor = new ClipboardMonitor()
     this.windowMonitor = new WindowMonitor()
     this.init()
   }
 
+  /**
+   * 准备剪贴板历史资源并读取设备配置。
+   * @returns 初始化完成后结束的 Promise。
+   */
   private async init(): Promise<void> {
     // 确保图片目录存在
     await fs.mkdir(this.IMAGE_DIR, { recursive: true })
 
     // 读取剪贴板配置（如：历史记录保存天数）
     try {
-      const settings = api.dbGet('settings-general')
+      const settings = databaseAPI.dbGet('settings-general')
       if (settings && typeof settings.clipboardRetentionDays === 'number') {
         console.log('[Clipboard] 加载剪贴板配置，保存天数:', settings.clipboardRetentionDays)
         this.updateConfig({ retentionDays: settings.clipboardRetentionDays })
@@ -143,7 +165,6 @@ class ClipboardManager {
 
     // 启动剪贴板监听器（原生事件已做去重）
     this.clipboardMonitor.start(() => {
-      if (this.cancelWatchTimeout) return
       console.log('[Clipboard] 剪贴板变化事件触发')
       this.handleClipboardChange()
     })
@@ -218,15 +239,64 @@ class ClipboardManager {
   }
 
   /**
-   * 暂停剪贴板监听 300ms，防止 paste API 写入剪贴板时自我触发
+   * 兼容无哈希的暂停调用；提供哈希时仅跳过匹配的写入。
+   * @param hash 可选的写入内容哈希。
+   * @returns 无返回值。
    */
-  public temporaryCancelWatch(): void {
-    if (this.cancelWatchTimeout) {
-      clearTimeout(this.cancelWatchTimeout)
+  public temporaryCancelWatch(hash?: string): void {
+    if (hash === undefined) {
+      this.writebackGuard.pauseWatch()
+    } else {
+      this.suppressNextWriteback(hash)
     }
-    this.cancelWatchTimeout = setTimeout(() => {
-      this.cancelWatchTimeout = null
-    }, 300)
+  }
+
+  /**
+   * 登记应用内写入，以便跳过其系统通知。
+   * @param hash 与读出内容一致的哈希。
+   * @param type 已知的剪贴板类型，用于区分不同格式的相同哈希。
+   * @param ttlMs 等待系统通知的最长时间，以毫秒计。
+   * @returns 无返回值。
+   */
+  public suppressNextWriteback(hash: string, type?: ClipboardType, ttlMs?: number): void {
+    // 旧调用方可能省略类型；一次登记包含所有可匹配的格式。
+    const types: ClipboardType[] = type ? [type] : ['text', 'image', 'file']
+    const hashes = types.map((kind) => `${kind}:${hash}`)
+    this.writebackGuard.suppressHashes(hashes, ttlMs)
+  }
+
+  /**
+   * 在写入后同步读回系统剪贴板，并登记可能被系统转换的内容。
+   * @param type 已写入的剪贴板类型。
+   * @param fallbackHash 原始写入内容的备用哈希。
+   * @param ttlMs 等待系统通知的最长时间，以毫秒计。
+   * @returns 无返回值。
+   */
+  public suppressCurrentClipboardWriteback(
+    type: ClipboardType,
+    fallbackHash?: string,
+    ttlMs?: number
+  ): void {
+    let observedHash: string | undefined
+    try {
+      // 使用监听器可观察到的格式，兼容系统对写入内容的转换。
+      if (type === 'text') {
+        const text = clipboard.readText()
+        if (text) observedHash = computeTextHash(text)
+      } else if (type === 'image') {
+        const image = clipboard.readImage()
+        if (!image.isEmpty()) observedHash = computeBufferHash(image.toPNG())
+      } else {
+        const files = readClipboardFilePaths()
+        if (files.length) observedHash = computeFilePathsHash(files)
+      }
+    } catch (error) {
+      console.warn('[Clipboard] 读取已写入的剪贴板内容失败:', error)
+    }
+
+    // 将读回值与原始值登记为同一次写入，任一命中后整组失效。
+    const hashes = [observedHash, fallbackHash].filter(Boolean).map((hash) => `${type}:${hash}`)
+    this.writebackGuard.suppressHashes(hashes, ttlMs)
   }
 
   // 更新配置
@@ -234,10 +304,16 @@ class ClipboardManager {
     this.config = { ...this.config, ...config }
   }
 
-  // 处理剪贴板变化（原生事件已去重，直接处理）
+  /**
+   * 读取剪贴板变化，发布用户复制状态并将其加入历史。
+   * @returns 本次变化处理完成后结束的 Promise。
+   */
   private async handleClipboardChange(): Promise<void> {
+    // 无哈希的兼容暂停必须发生在读取系统剪贴板前。
+    if (this.writebackGuard.isWatchPaused()) return
+
     try {
-      let item: Partial<ClipboardItem> | null = null
+      let item: ClipboardItem | null
 
       // 优先级：文件 > 图片（仅纯图片）> 文本
       // 跨平台文件检测
@@ -259,14 +335,12 @@ class ClipboardManager {
 
       if (item) {
         // 连续复制相同内容时跳过记录（保留顺序去重）
-        if (item.hash && item.hash === this.lastSavedHash) {
+        if (item.hash === this.lastSavedHash) {
           console.log('[Clipboard] 连续重复内容，跳过保存:', item.preview)
           return
         }
-        await this.saveItem(item as ClipboardItem)
-        if (item.hash) {
-          this.lastSavedHash = item.hash
-        }
+        await this.saveItem(item)
+        this.lastSavedHash = item.hash
         // 通知插件剪贴板变化
         pluginManager?.sendPluginMessage('clipboard-change', item)
       }
@@ -293,8 +367,11 @@ class ClipboardManager {
     }
   }
 
-  // 处理文件
-  private async handleFile(): Promise<Partial<ClipboardItem>> {
+  /**
+   * 采集剪贴板文件元数据并生成历史记录。
+   * @returns 文件记录，内容无效或属于应用内写入时为 null。
+   */
+  private async handleFile(): Promise<ClipboardItem | null> {
     try {
       let files: FileItem[] = []
 
@@ -304,22 +381,18 @@ class ClipboardManager {
       }
 
       if (!Array.isArray(files) || files.length === 0) {
+        // 文件状态已发生变化，即使无法生成历史项，也结束旧的写入登记。
+        this.writebackGuard.clearSuppressedHashes()
         console.error('[Clipboard] 文件列表为空')
-        return null as any
+        return null
       }
 
-      // 记录最后一次复制的文件列表（包含完整元数据）
-      this.lastCopiedContent = {
-        type: 'file',
-        data: files, // 存储完整的 FileItem 对象
-        timestamp: Date.now(),
-        sequence: ++this.lastCopiedSequence
+      // 用规范化的文件列表识别应用内写入，历史记录继续使用已保存的哈希格式。
+      const filePaths = files.map((file) => file.path)
+      if (this.writebackGuard.consumeIfSuppressed(`file:${computeFilePathsHash(filePaths)}`)) {
+        return null
       }
-      this.resolveLastCopiedSequenceWaiters(this.lastCopiedContent)
-
-      // 生成 hash（基于所有文件路径）
-      const hashContent = files.map((f) => f.path).join('|')
-      const hash = createHash('md5').update(hashContent).digest('hex')
+      this.publishLastCopiedContent('file', files)
 
       // 生成预览文本
       let preview = ''
@@ -336,34 +409,33 @@ class ClipboardManager {
       }
 
       return {
-        id: uuidv4(),
+        id: randomUUID(),
         type: 'file',
         timestamp: Date.now(),
-        hash,
+        hash: computeTextHash(filePaths.join('|')),
         files,
         preview
       }
     } catch (error) {
       console.error('[Clipboard] 处理文件失败:', error)
-      return null as any
+      return null
     }
   }
 
-  // 处理图片内容
-  private async handleImage(): Promise<Partial<ClipboardItem>> {
+  /**
+   * 采集剪贴板图片，并按存储限制保存原图。
+   * @returns 图片记录，读取失败或属于应用内写入时为 null。
+   */
+  private async handleImage(): Promise<ClipboardItem | null> {
     try {
       const image = clipboard.readImage()
       const buffer = image.toPNG()
 
-      // 记录最后一次复制的图片（转为 base64）
+      // 在生成预览、通知等待方或落盘之前过滤应用内写入。
+      const hash = computeBufferHash(buffer)
+      if (this.writebackGuard.consumeIfSuppressed(`image:${hash}`)) return null
       const base64 = `data:image/png;base64,${buffer.toString('base64')}`
-      this.lastCopiedContent = {
-        type: 'image',
-        data: base64,
-        timestamp: Date.now(),
-        sequence: ++this.lastCopiedSequence
-      }
-      this.resolveLastCopiedSequenceWaiters(this.lastCopiedContent)
+      this.publishLastCopiedContent('image', base64)
 
       // 检查图片大小
       if (buffer.length > this.config.maxImageSize) {
@@ -373,10 +445,10 @@ class ClipboardManager {
           'MB'
         )
         return {
-          id: uuidv4(),
+          id: randomUUID(),
           type: 'image',
           timestamp: Date.now(),
-          hash: createHash('md5').update(buffer).digest('hex'),
+          hash,
           preview: `[图片] 过大未保存 (${(buffer.length / 1024 / 1024).toFixed(2)}MB)`
         }
       }
@@ -385,7 +457,7 @@ class ClipboardManager {
       await this.checkAndCleanImageStorage()
 
       // 保存图片
-      const imageName = `${Date.now()}-${uuidv4().slice(0, 8)}.png`
+      const imageName = `${Date.now()}-${randomUUID().slice(0, 8)}.png`
       const imagePath = path.join(this.IMAGE_DIR, imageName)
       await fs.writeFile(imagePath, buffer)
 
@@ -394,45 +466,56 @@ class ClipboardManager {
       const resolution = `${width} * ${height}`
 
       return {
-        id: uuidv4(),
+        id: randomUUID(),
         type: 'image',
         timestamp: Date.now(),
-        hash: createHash('md5').update(buffer).digest('hex'),
+        hash,
         imagePath,
         resolution,
         preview: `[图片] ${size}KB`
       }
     } catch (error) {
       console.error('[Clipboard] 处理图片失败:', error)
-      return null as any
+      return null
     }
   }
 
-  // 处理纯文本
-  private async handleText(): Promise<Partial<ClipboardItem>> {
+  /**
+   * 采集剪贴板纯文本并生成历史记录。
+   * @returns 文本记录，内容为空或属于应用内写入时为 null。
+   */
+  private async handleText(): Promise<ClipboardItem | null> {
     const text = clipboard.readText()
+    const hash = computeTextHash(text)
 
-    if (!text) {
-      return null as any
-    }
+    // 应用内写入不发布复制事件，也不唤醒等待用户复制的调用方。
+    if (this.writebackGuard.consumeIfSuppressed(`text:${hash}`) || !text) return null
+    this.publishLastCopiedContent('text', text)
 
-    // 记录最后一次复制的文本
-    this.lastCopiedContent = {
+    return {
+      id: randomUUID(),
       type: 'text',
-      data: text,
+      timestamp: Date.now(),
+      hash,
+      content: text,
+      preview: text.length > 100 ? text.slice(0, 100) + '...' : text
+    }
+  }
+
+  /**
+   * 发布最近一次用户复制，并唤醒等待新复制序号的调用方。
+   * @param type 复制内容的类型。
+   * @param data 文本、图片 Data URL 或文件元数据。
+   * @returns 无返回值。
+   */
+  private publishLastCopiedContent(type: ClipboardType, data: LastCopiedContent['data']): void {
+    this.lastCopiedContent = {
+      type,
+      data,
       timestamp: Date.now(),
       sequence: ++this.lastCopiedSequence
     }
     this.resolveLastCopiedSequenceWaiters(this.lastCopiedContent)
-
-    return {
-      id: uuidv4(),
-      type: 'text',
-      timestamp: Date.now(),
-      hash: createHash('md5').update(text).digest('hex'),
-      content: text,
-      preview: text.length > 100 ? text.slice(0, 100) + '...' : text
-    }
   }
 
   private resolveLastCopiedSequenceWaiters(content: LastCopiedContent): void {
@@ -533,7 +616,10 @@ class ClipboardManager {
     }
   }
 
-  // 检查并清理图片存储（超过总大小限制）
+  /**
+   * 图片原图超出存储限额时清理最旧的文件和对应缓存。
+   * @returns 清理完成后结束的 Promise。
+   */
   private async checkAndCleanImageStorage(): Promise<void> {
     try {
       const allItems = await this.getAllItems()
@@ -567,6 +653,7 @@ class ClipboardManager {
           } catch {
             // 文件已不存在
           }
+          await this.thumbnails.removeThumbnail(item.imagePath!)
         }
       }
     } catch (error) {
@@ -595,11 +682,19 @@ class ClipboardManager {
     }
   }
 
-  // 分页查询
+  /**
+   * 按关键词分页查询剪贴板历史，支持可选的轻量摘要。
+   * @param page 页码，从 1 开始。
+   * @param pageSize 每页条数。
+   * @param filter 用于筛选文本、文件名和预览的关键词。
+   * @param options 投影选项，默认返回完整记录。
+   * @returns 当前页及匹配记录总数。
+   */
   public async getHistory(
     page: number = 1,
     pageSize: number = 50,
-    filter?: string
+    filter?: string,
+    options?: ClipboardHistoryOptions
   ): Promise<{ items: any[]; total: number; page: number; pageSize: number }> {
     try {
       let allItems = await this.getAllItems()
@@ -649,6 +744,17 @@ class ClipboardManager {
             )
             return { ...item, files: filesWithStatus }
           }
+          // 摘要只裁剪返回值，筛选和排序使用原始历史记录。
+          if (options?.projection === 'summary') {
+            if (typeof item.content === 'string' && item.content.length > 512) {
+              const { content, ...summary } = item
+              return { ...summary, contentLength: content.length, truncated: true }
+            }
+            if (item.type === 'image' && item.imagePath) {
+              const thumbnailPath = await this.thumbnails.getImageThumbnail(item.imagePath)
+              if (thumbnailPath) return { ...item, thumbnailPath }
+            }
+          }
           return item
         })
       )
@@ -665,13 +771,32 @@ class ClipboardManager {
     }
   }
 
+  /**
+   * 为剪贴板历史图片按需获取可显示的缩略图。
+   * @param idOrPath 图片历史 ID，或图片存储目录中的原图绝对路径。
+   * @returns 可读取的图片路径，无对应图片时为 null。
+   */
+  public async getImageThumbnail(idOrPath: string): Promise<string | null> {
+    if (typeof idOrPath !== 'string' || !idOrPath) return null
+    if (path.isAbsolute(idOrPath)) return this.thumbnails.getImageThumbnail(idOrPath)
+
+    // 仅从历史记录读取 ID 对应的图片路径；路径校验由缓存统一负责。
+    const doc = await lmdbInstance.promises.get(`${this.DB_BUCKET}/${idOrPath}`)
+    if (doc?.type !== 'image' || typeof doc.imagePath !== 'string') return null
+    return this.thumbnails.getImageThumbnail(doc.imagePath)
+  }
+
   // 搜索
   public async search(keyword: string): Promise<ClipboardItem[]> {
     const result = await this.getHistory(1, 1000, keyword)
     return result.items
   }
 
-  // 删除单条记录
+  /**
+   * 删除一条历史记录以及它关联的原图和缩略图。
+   * @param id 要删除的记录 ID。
+   * @returns 记录删除成功时为 true。
+   */
   public async deleteItem(id: string): Promise<boolean> {
     try {
       const docId = `${this.DB_BUCKET}/${id}`
@@ -686,6 +811,7 @@ class ClipboardManager {
           } catch {
             // 文件可能已被删除
           }
+          await this.thumbnails.removeThumbnail(doc.imagePath)
         }
 
         await lmdbInstance.promises.remove(docId)
@@ -699,7 +825,11 @@ class ClipboardManager {
     }
   }
 
-  // 清空历史
+  /**
+   * 清空指定类型或全部历史，并清理对应的缩略图。
+   * @param type 要清空的内容类型，省略时清空所有类型。
+   * @returns 成功删除的历史记录条数。
+   */
   public async clear(type?: ClipboardType): Promise<number> {
     try {
       let allItems = await this.getAllItems()
@@ -714,6 +844,9 @@ class ClipboardManager {
         if (success) count++
       }
 
+      // 清空图片时一起移除无历史记录的缓存文件。
+      if (!type || type === 'image') await this.thumbnails.clearThumbnails()
+
       console.log(`清空了 ${count} 条记录`)
       return count
     } catch (error) {
@@ -722,7 +855,11 @@ class ClipboardManager {
     }
   }
 
-  // 写回剪贴板
+  /**
+   * 写回历史记录，让系统监听以最新复制重新记录该条目。
+   * @param id 要写回的历史记录 ID。
+   * @returns 写回成功或当前剪贴板已有相同内容时为 true。
+   */
   public async writeToClipboard(id: string): Promise<boolean> {
     try {
       const docId = `${this.DB_BUCKET}/${id}`
@@ -749,7 +886,7 @@ class ClipboardManager {
           const currentImage = clipboard.readImage()
           if (!currentImage.isEmpty()) {
             const currentBuffer = currentImage.toPNG()
-            const currentHash = createHash('md5').update(currentBuffer).digest('hex')
+            const currentHash = computeBufferHash(currentBuffer)
             isSame = currentHash === item.hash
           }
           break
@@ -777,11 +914,18 @@ class ClipboardManager {
       // 删除原纪录
       await lmdbInstance.promises.remove(docId)
 
+      const markHistoryWritebackSucceeded = (): void => {
+        // 仅在系统剪贴板实际写入成功后清除自写抑制，避免失败的历史写回暴露此前挂起的插件粘贴。
+        this.writebackGuard.clearSuppressedHashes()
+        if (this.lastSavedHash === item.hash) this.lastSavedHash = null
+      }
+
       // 根据类型写回（原生模块会处理去重，不会触发重复事件）
       switch (item.type) {
         case 'text':
           if (item.content) {
             clipboard.writeText(item.content)
+            markHistoryWritebackSucceeded()
             return true
           }
           break
@@ -791,7 +935,10 @@ class ClipboardManager {
             try {
               const imageBuffer = await fs.readFile(item.imagePath)
               const image = nativeImage.createFromBuffer(imageBuffer)
+              if (image.isEmpty()) return false
               clipboard.writeImage(image)
+              markHistoryWritebackSucceeded()
+              void this.thumbnails.removeThumbnail(item.imagePath)
               return true
             } catch (error) {
               console.error('[Clipboard] 读取图片失败:', error)
@@ -804,7 +951,8 @@ class ClipboardManager {
           if (item.files && item.files.length > 0) {
             try {
               const filePaths = item.files.map((f: FileItem) => f.path)
-              writeClipboardFiles(filePaths)
+              if (!writeClipboardFiles(filePaths)) return false
+              markHistoryWritebackSucceeded()
               console.log('[Clipboard] 文件列表已写回剪贴板:', filePaths)
               return true
             } catch (error) {

@@ -1,6 +1,21 @@
 <script setup lang="ts">
+import {
+  ZAdaptiveIcon,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZIconBox,
+  ZInput,
+  ZPageShell,
+  ZSpinner,
+  ZTooltip,
+  type ZBadgeTone
+} from '@ui'
+import { FolderOpen, Pencil, Zap } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useToast, AdaptiveIcon } from '@/components'
+import { useToast } from '@/components'
 import { weightedSearch } from '@/utils'
 import { useJumpFunction, useZtoolsSubInput } from '@/composables'
 import { LocalLaunchSettingJumpFunction } from '@/views/LocalLaunchSetting/LocalLaunchSetting'
@@ -296,6 +311,17 @@ function getTypeLabel(type: string): string {
   }
 }
 
+/**
+ * 按本地启动项类型返回对应的语义徽章色调。
+ * @param type 启动项类型（文件、文件夹或应用）。
+ * @returns 对应的 ZBadge 色调名称。
+ */
+function getTypeTone(type: LocalShortcut['type']): ZBadgeTone {
+  // 仅对应用类启动项使用轻量主题色区分，文件与文件夹静态分类保持中性色调，避免误用告警色。
+  if (type === 'app') return 'accent'
+  return 'neutral'
+}
+
 // 处理对应 ztools code 进来的功能
 useJumpFunction<LocalLaunchSettingJumpFunction>((state) => {
   if (state.pendingFiles && state.pendingFiles.length > 0) {
@@ -308,414 +334,144 @@ onMounted(() => {
 })
 </script>
 <template>
-  <div class="content-panel">
+  <div
+    class="relative h-full overflow-hidden"
+    @dragover.prevent="handleDragOver"
+    @dragleave="handleDragLeave"
+    @drop.prevent="handleDrop"
+  >
     <!-- 拖拽蒙层 -->
-    <div v-if="isDragging" class="drag-overlay">
-      <div class="drag-overlay-content">
-        <svg
-          class="drag-icon"
-          xmlns="http://www.w3.org/2000/svg"
-          width="64"
-          height="64"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="7 10 12 15 17 10"></polyline>
-          <line x1="12" y1="15" x2="12" y2="3"></line>
-        </svg>
-        <div class="drag-text">释放以添加文件</div>
-      </div>
+    <div
+      v-if="isDragging"
+      class="pointer-events-none absolute inset-3 z-[1000] flex flex-col items-center justify-center gap-3 rounded-[12px] border border-dashed border-[var(--z-accent)] bg-[var(--z-accent-soft)] backdrop-blur-md"
+    >
+      <ZIcon name="upload" :size="48" class="text-[var(--z-accent)]" />
+      <div class="text-[16px] font-semibold text-[var(--z-accent)]">释放以添加文件</div>
     </div>
 
-    <div
-      v-show="true"
-      class="scrollable-content"
-      @dragover.prevent="handleDragOver"
-      @dragleave="handleDragLeave"
-      @drop.prevent="handleDrop"
-    >
-      <div class="panel-header">
-        <div class="button-group">
-          <button class="btn btn-primary" :disabled="isAdding" @click="handleAdd('file')">
-            {{ isAdding ? '添加中...' : '添加文件' }}
-          </button>
-          <button class="btn btn-primary" :disabled="isAdding" @click="handleAdd('folder')">
-            {{ isAdding ? '添加中...' : '添加文件夹' }}
-          </button>
-          <button class="btn btn-primary" :disabled="isDeleting" @click="handleInvalidItemDelete()">
-            {{ isDeleting ? '删除中...' : '删除失效项' }}
-          </button>
-        </div>
+    <ZPageShell title="本地启动" description="添加常用文件或应用，支持别名快启">
+      <template #actions>
+        <ZButton variant="solid" size="sm" :disabled="isAdding" @click="handleAdd('file')">
+          <ZIcon name="file" :size="14" />
+          <span>{{ isAdding ? '添加中...' : '添加文件' }}</span>
+        </ZButton>
+        <ZButton size="sm" :disabled="isAdding" @click="handleAdd('folder')">
+          <ZIcon name="folder" :size="14" />
+          <span>{{ isAdding ? '添加中...' : '添加文件夹' }}</span>
+        </ZButton>
+        <ZButton
+          variant="danger"
+          size="sm"
+          :disabled="isDeleting"
+          @click="handleInvalidItemDelete()"
+        >
+          <ZIcon name="trash" :size="14" />
+          <span>{{ isDeleting ? '删除中...' : '删除失效项' }}</span>
+        </ZButton>
+      </template>
+
+      <!-- 加载状态 -->
+      <div
+        v-if="loading"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载本地启动项..." class="flex-col gap-3" />
       </div>
 
       <!-- 空状态提示 -->
-      <div v-if="!loading && shortcuts.length === 0" class="empty-state">
-        <svg
-          class="empty-icon"
-          xmlns="http://www.w3.org/2000/svg"
-          width="64"
-          height="64"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path
-            d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-          ></path>
-        </svg>
-        <div class="empty-text">暂无本地启动项</div>
-        <div class="empty-hint">拖拽文件、文件夹或应用到此处，或点击上方按钮添加</div>
-      </div>
+      <ZEmpty
+        v-else-if="shortcuts.length === 0"
+        framed
+        :icon="FolderOpen"
+        title="暂无本地启动项"
+        description="拖拽文件、文件夹或应用到此处，或点击上方按钮添加"
+        class="min-h-[300px] flex-1"
+      />
+
+      <!-- 搜索无结果 -->
+      <ZEmpty
+        v-else-if="filteredShortcuts.length === 0"
+        framed
+        :icon="FolderOpen"
+        title="未找到匹配的本地启动项"
+        description="尝试调整搜索关键词"
+        class="min-h-[300px] flex-1"
+      />
 
       <!-- 本地启动项列表 -->
-      <div v-else class="shortcuts-list">
-        <div
-          v-for="shortcut in filteredShortcuts"
-          :key="shortcut.id"
-          class="card shortcut-item"
-          :title="shortcut.path"
-        >
-          <AdaptiveIcon
-            v-if="shortcut.icon"
-            :src="shortcut.icon"
-            class="shortcut-icon"
-            alt="文件图标"
-            draggable="false"
-          />
-          <div v-else class="shortcut-icon-placeholder">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path
-                v-if="shortcut.type === 'folder'"
-                d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-              ></path>
-              <path v-else-if="shortcut.type === 'app'" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
-              <path v-else d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
-              <polyline v-if="shortcut.type === 'file'" points="13 2 13 9 20 9"></polyline>
-            </svg>
-          </div>
+      <div v-else class="flex flex-col gap-2">
+        <ZTooltip v-for="shortcut in filteredShortcuts" :key="shortcut.id" :content="shortcut.path">
+          <ZCard padding="none" class="flex items-center gap-3 px-4 py-3">
+            <ZAdaptiveIcon
+              v-if="shortcut.icon"
+              :src="shortcut.icon"
+              class="size-9 shrink-0 rounded-[8px] object-contain"
+              alt="文件图标"
+              draggable="false"
+            />
+            <ZIconBox v-else size="md">
+              <ZIcon v-if="shortcut.type === 'folder'" name="folder" :size="18" />
+              <ZIcon v-else-if="shortcut.type === 'file'" name="file" :size="18" />
+              <Zap v-else class="size-[18px]" :stroke-width="1.75" />
+            </ZIconBox>
 
-          <div class="shortcut-info">
-            <!-- 编辑别名模式 -->
-            <div v-if="editingId === shortcut.id" class="alias-edit-row">
-              <input
-                ref="aliasInputRef"
-                v-model="editingAlias"
-                type="text"
-                class="input alias-input"
-                placeholder="输入别名，留空则使用原名"
-                @keyup.enter="saveAlias(shortcut)"
-                @keyup.escape="cancelEdit"
-                @blur="saveAlias(shortcut)"
-              />
-            </div>
-            <!-- 正常显示模式 -->
-            <template v-else>
-              <div class="shortcut-name">
-                {{ shortcut.alias || shortcut.name }}
-                <span class="type-badge">{{ getTypeLabel(shortcut.type) }}</span>
+            <div class="min-w-0 flex-1">
+              <!-- 编辑别名模式 -->
+              <div v-if="editingId === shortcut.id" class="mb-1 flex items-center gap-2">
+                <ZInput
+                  v-model="editingAlias"
+                  size="md"
+                  class="min-w-0 flex-1 max-w-[340px]"
+                  input-class="alias-input"
+                  placeholder="输入别名，留空则使用原名"
+                  @keyup.enter="saveAlias(shortcut)"
+                  @keyup.escape="cancelEdit"
+                  @blur="saveAlias(shortcut)"
+                />
               </div>
-            </template>
-            <div class="shortcut-path" :title="shortcut.path">{{ shortcut.path }}</div>
-          </div>
+              <!-- 正常显示模式 -->
+              <div v-else class="flex items-center gap-2">
+                <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                  {{ shortcut.alias || shortcut.name }}
+                </span>
+                <ZBadge :tone="getTypeTone(shortcut.type)">{{
+                  getTypeLabel(shortcut.type)
+                }}</ZBadge>
+              </div>
+              <div class="mt-0.5 truncate font-mono text-[11.5px] text-[var(--z-fg-secondary)]">
+                {{ shortcut.path }}
+              </div>
+            </div>
 
-          <div class="shortcut-actions">
-            <button
-              class="icon-btn alias-btn"
-              :title="shortcut.alias ? '修改别名' : '设置别名'"
-              @click.stop="startEdit(shortcut)"
-            >
-              <div class="i-z-settings font-size-14px" />
-            </button>
-            <button class="icon-btn open-btn" title="打开" @click.stop="handleOpen(shortcut)">
-              <div class="i-z-external-link font-size-14px" />
-            </button>
-            <button
-              class="icon-btn delete-btn"
-              title="删除"
-              :disabled="isDeleting"
-              @click.stop="handleDelete(shortcut)"
-            >
-              <div class="i-z-trash font-size-14px" />
-            </button>
-          </div>
-        </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <ZTooltip :content="shortcut.alias ? '修改别名' : '设置别名'">
+                <ZButton
+                  variant="icon"
+                  :aria-label="shortcut.alias ? '修改别名' : '设置别名'"
+                  @click.stop="startEdit(shortcut)"
+                >
+                  <Pencil class="size-3.5" :stroke-width="1.75" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="打开">
+                <ZButton variant="icon" aria-label="打开" @click.stop="handleOpen(shortcut)">
+                  <ZIcon name="external-link" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="删除" :wrap-trigger="isDeleting">
+                <ZButton
+                  variant="danger-icon"
+                  aria-label="删除"
+                  :disabled="isDeleting"
+                  @click.stop="handleDelete(shortcut)"
+                >
+                  <ZIcon name="trash" :size="14" />
+                </ZButton>
+              </ZTooltip>
+            </div>
+          </ZCard>
+        </ZTooltip>
       </div>
-    </div>
+    </ZPageShell>
   </div>
 </template>
-
-<style scoped>
-.content-panel {
-  position: relative; /* 重要：为 absolute 定位的子元素提供定位上下文 */
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* 拖拽蒙层 */
-.drag-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1000;
-  background: var(--primary-light-bg);
-  border: 3px dashed var(--primary-color);
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-  animation: pulse 1.5s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.9;
-  }
-  50% {
-    opacity: 0.7;
-  }
-}
-
-.drag-overlay-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.drag-icon {
-  color: var(--primary-color);
-  animation: bounce 1s ease-in-out infinite;
-}
-
-@keyframes bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
-.drag-text {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--primary-color);
-}
-
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
-}
-
-.panel-header {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.button-group {
-  display: flex;
-  gap: 10px;
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 300px;
-  border: 2px dashed var(--control-border);
-  border-radius: 12px;
-  background: var(--card-bg);
-}
-
-.empty-icon {
-  color: var(--text-secondary);
-  opacity: 0.5;
-  margin-bottom: 16px;
-}
-
-.empty-text {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-
-.empty-hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-  text-align: center;
-  max-width: 400px;
-}
-
-/* 本地启动项列表 */
-.shortcuts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.shortcut-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: default;
-  transition: all 0.2s;
-}
-
-.shortcut-item:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.shortcut-icon,
-.shortcut-icon-placeholder {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  margin-right: 12px;
-  flex-shrink: 0;
-}
-
-.shortcut-icon {
-  object-fit: cover;
-}
-
-.shortcut-icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--active-bg);
-  color: var(--text-secondary);
-}
-
-.shortcut-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.shortcut-name {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 4px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.type-badge {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  padding: 2px 6px;
-  background: var(--active-bg);
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
-.shortcut-path {
-  font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shortcut-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 12px;
-}
-
-/* 图标按钮样式 */
-.icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s;
-  color: var(--text-secondary);
-}
-
-.icon-btn:hover {
-  background: var(--control-bg);
-}
-
-.icon-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.alias-btn {
-  color: var(--text-secondary);
-}
-
-.alias-btn:hover {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-
-.open-btn:hover {
-  color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-
-.delete-btn:hover {
-  color: var(--danger-color);
-  background: var(--danger-light-bg);
-}
-
-/* 别名编辑 */
-.alias-edit-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
-.alias-input {
-  min-width: 0;
-  flex: 1;
-  padding: 4px 10px;
-  font-size: 14px;
-}
-</style>

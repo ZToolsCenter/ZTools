@@ -4,6 +4,12 @@ import {
   normalizeCommandAliases
 } from '../../../shared/commandShared'
 import { isMainPushPluginEnabled } from '../../../shared/pluginSettings'
+import { LEGACY_WINDOWS_TOOLS, type WindowsSetting } from '../systemSettings/windowsSettings'
+import {
+  legacySettingIdentities,
+  legacySettingKeys,
+  legacyTrashSetting
+} from './windowsCommandCompat'
 import type {
   Command,
   CatalogCommand,
@@ -48,7 +54,33 @@ export interface FeatureCatalog {
   commands: FeatureCmd[]
   rules: FeatureCmd[]
   canonical: FeatureCmd[]
+  /** 旧设置身份指向当前指令，保留禁用状态，不参与搜索和目录展示。 */
+  legacySettings: Map<string, FeatureCmd>
   plugins: CommandCatalogInput['plugins']
+}
+
+/**
+ * 统一快捷键预解析与执行的名称查找，常规精确匹配优先于隐藏的旧入口。
+ * @param catalog 已发布的指令目录。
+ * @param target 纯名称或插件限定名称。
+ * @returns 常规候选，或唯一且可用的旧名称目标。
+ */
+export function exactTargetCommands(catalog: FeatureCatalog, target: string): FeatureCmd[] {
+  const parts = target.split('/').map((part) => part.trim())
+  const candidates = [...catalog.commands, ...catalog.rules].filter((item) =>
+    parts.length === 2
+      ? (item.pluginName === parts[0] || item.feature.pluginTitle === parts[0]) &&
+        item.name === parts[1]
+      : item.name === parts[0]
+  )
+  if (candidates.length || parts.length !== 1 || process.platform !== 'win32') return candidates
+
+  // 兼容索引只用于直启。多个旧路径指向同一条规则时仍视为一个候选。
+  const unique = new Map<string, FeatureCmd>()
+  for (const [key, item] of catalog.legacySettings) {
+    if (!item.disabled && JSON.parse(key)[1] === parts[0]) unique.set(item.ruleId, item)
+  }
+  return unique.size === 1 ? [...unique.values()] : []
 }
 
 export class FeatureCmd {
@@ -180,6 +212,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
   const commands: FeatureCmd[] = []
   const rules: FeatureCmd[] = []
   const canonical: FeatureCmd[] = []
+  const legacySettings = new Map<string, FeatureCmd>()
   const settings = new Map<string, CommandFeature>()
   const aliases = normalizeCommandAliases(input.aliases)
   const disabled = new Set(input.disabledCommands)
@@ -190,9 +223,15 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
    * @param command 指令声明
    * @param builtInAliases 应用本地化名称或本地启动项原名
    * @param shared 同一插件功能或设置页面的公共字段
+   * @param setting 设置快照中的旧身份，已移除的工具仅注册到兼容索引。
    * @returns 无返回值
    */
-  function add(command: Command, builtInAliases: string[] = [], shared?: CommandFeature): void {
+  function add(
+    command: Command,
+    builtInAliases: string[] = [],
+    shared?: CommandFeature,
+    setting?: WindowsSetting
+  ): void {
     if (typeof command.name !== 'string' || !command.name || typeof command.path !== 'string')
       return
     // 单一入口的公共信息同样由原名和所有别名共享。
@@ -203,15 +242,46 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
       command.subType === 'app' || command.subType === 'system-setting'
         ? getLegacyDirectAppCommandId(command.originalName || command.name)
         : undefined
+    const identities = setting ? legacySettingIdentities(setting) : []
+    const trash =
+      command.pluginName === 'system' &&
+      command.featureCode === 'empty-recycle-bin' &&
+      command.name === legacyTrashSetting.name
+    const oldKeys =
+      process.platform === 'win32' && (setting || trash)
+        ? legacySettingKeys(
+            setting ?? legacyTrashSetting,
+            trash ? [legacyTrashSetting] : identities
+          )
+        : []
     const customAliases =
       aliases[id] ??
-      (command.subType === 'system-setting' && legacyId ? aliases[legacyId] : undefined)
+      (oldKeys.length && Object.hasOwn(input.aliases ?? {}, id)
+        ? undefined
+        : (oldKeys.map((key) => aliases[key]).find(Boolean) ??
+          (command.subType === 'system-setting' && legacyId ? aliases[legacyId] : undefined)))
     const unavailable =
       disabledPlugins.has(command.path) ||
       (!!command.pluginName && disabledPlugins.has(command.pluginName)) ||
+      // 应用已先于旧工具入库，按原名把扫描路径的禁用状态同步到工具及其全部别名。
+      (setting?.legacyOnly &&
+        canonical.some(
+          (item) => item.subType === 'app' && item.disabled && item.name === command.name
+        )) ||
       disabled.has(id) ||
+      oldKeys.some((key) => disabled.has(key)) ||
       (!!legacyId && disabled.has(legacyId))
     const base = new FeatureCmd(feature, command, unavailable)
+    // 旧工具及自定义别名只允许精确直启，不发布到普通搜索和设置列表。
+    if (setting?.legacyOnly) {
+      legacySettings.set(JSON.stringify([setting.uri, setting.name]), base)
+      for (const entry of customAliases ?? [])
+        legacySettings.set(JSON.stringify([setting.uri, entry.alias]), base)
+      return
+    }
+    for (const alias of identities) {
+      legacySettings.set(JSON.stringify([alias.uri, alias.name]), base)
+    }
     canonical.push(base)
     if (unavailable || (command.subType === 'app' && input.localAppSearchEnabled === false)) return
 
@@ -240,7 +310,8 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
       Array.isArray(app.aliases) ? app.aliases.filter((alias) => typeof alias === 'string') : []
     )
   }
-  for (const setting of input.settings) {
+  const tools = process.platform === 'win32' ? LEGACY_WINDOWS_TOOLS : []
+  for (const setting of [...input.settings, ...tools]) {
     if (!setting || typeof setting.uri !== 'string') continue
     const path = setting.featureUri ?? setting.uri
     let feature = settings.get(path)
@@ -262,7 +333,8 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
         confirmDialog: setting.confirmDialog
       },
       [],
-      feature
+      feature,
+      setting
     )
   }
   for (const shortcut of input.localShortcuts) {
@@ -343,5 +415,5 @@ export function buildCommandCatalog(input: CommandCatalogInput): FeatureCatalog 
       }
     }
   }
-  return { commands, rules, canonical, plugins: input.plugins }
+  return { commands, rules, canonical, legacySettings, plugins: input.plugins }
 }

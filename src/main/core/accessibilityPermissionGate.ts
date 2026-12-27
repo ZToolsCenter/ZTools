@@ -1,7 +1,10 @@
 import { is } from '@electron-toolkit/utils'
+import { normalizePrimaryColor } from '@shared/theme'
 import { execFile } from 'child_process'
 import { app, BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
+import { getHostWindowMaterial } from '../utils/windowMaterial'
+import lmdbInstance from './lmdb/lmdbInstance'
 
 const APP_BUNDLE_ID = 'top.z-tools'
 let permissionWindow: BrowserWindow | null = null
@@ -35,6 +38,48 @@ export async function ensureMacAccessibilityPermission(): Promise<void> {
   await showAccessibilityPermissionWindow()
 }
 
+/**
+ * 加载迁移前的引导页，仅传递窗口材质和校验通过的主题色。
+ * @param window 已完成原生材质初始化的引导窗口。
+ * @param page 随应用提供的引导页文件名。
+ * @returns 无返回值。
+ */
+export function loadBootstrapWindow(
+  window: BrowserWindow,
+  page: 'accessibility-permission.html' | 'legacy-import.html'
+): void {
+  // 材质由当前窗口决定，首次运行没有设置时也要保留。背景色由 wireHosts 提前注册的只读通道提供。
+  const query: Record<string, string> = { material: getHostWindowMaterial(window) }
+  try {
+    // 迁移前的设置可能损坏，避免超长颜色字符串使引导页 URL 超出 Chromium 限制。
+    const settings = lmdbInstance.get('ZTOOLS/settings-general')?.data
+    const primaryColor = normalizePrimaryColor(settings?.primaryColor)
+    if (primaryColor === 'custom') {
+      const customColor = settings.customColor
+      if (typeof customColor === 'string' && /^#[\da-f]{6}$/i.test(customColor)) {
+        query.primaryColor = primaryColor
+        query.customColor = customColor
+      }
+    } else if (primaryColor === settings?.primaryColor) {
+      query.primaryColor = primaryColor
+    }
+  } catch {
+    // 迁移前存储可能不可读，页面继续使用默认主题色。
+  }
+
+  // 两种加载方式均编码自定义色中的 #，避免被解析成 URL 片段。
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    window.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/${page}?${new URLSearchParams(query)}`)
+  } else {
+    window.loadFile(getRendererPath(page), { query })
+  }
+}
+
+/**
+ * 展示辅助功能授权引导并等待权限检查结束。
+ * @returns 授权流程结束后完成的 Promise。
+ * @throws 创建窗口失败时抛出 Electron 错误。
+ */
 function showAccessibilityPermissionWindow(): Promise<void> {
   const width = 500
   const height = 360
@@ -67,11 +112,7 @@ function showAccessibilityPermissionWindow(): Promise<void> {
   })
   permissionWindow = window
 
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    window.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/accessibility-permission.html`)
-  } else {
-    window.loadFile(getRendererPath('accessibility-permission.html'))
-  }
+  loadBootstrapWindow(window, 'accessibility-permission.html')
 
   window.once('ready-to-show', () => {
     window.show()

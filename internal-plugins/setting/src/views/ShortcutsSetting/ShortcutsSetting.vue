@@ -1,6 +1,21 @@
 <script setup lang="ts">
+import {
+  ZAdaptiveIcon,
+  ZButton,
+  ZEmpty,
+  ZIcon,
+  ZKbd,
+  ZNavigationStack,
+  ZPageShell,
+  ZSettingGroup,
+  ZSwitch,
+  ZTabs,
+  ZTooltip,
+  type ZTabItem
+} from '@ui'
+import { Keyboard, Search, Terminal } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useToast, ShortcutEditor, AdaptiveIcon } from '@/components'
+import { useToast, ShortcutEditor } from '@/components'
 import { weightedSearch } from '@/utils'
 import { useJumpFunction, useZtoolsSubInput } from '@/composables'
 import type {
@@ -142,6 +157,12 @@ const builtInAppShortcuts = computed<GlobalShortcut[]>(() => {
 })
 
 const activeTab = ref<ShortcutsSettingTab>('global')
+const shortcutTabItems: ZTabItem[] = [
+  { value: 'global', label: '全局快捷键' },
+  { value: 'app', label: '应用快捷键' },
+  { value: 'alias', label: '指令别名' },
+  { value: 'superPanel', label: '超级面板' }
+]
 const globalShortcuts = ref<GlobalShortcut[]>([])
 const appShortcuts = ref<GlobalShortcut[]>([])
 const isDeleting = ref(false)
@@ -227,7 +248,11 @@ const filteredAliasRows = computed(() =>
   ])
 )
 
-const addButtonLabel = computed(() => (activeTab.value === 'alias' ? '添加映射' : '添加快捷键'))
+const addButtonLabel = computed(() => {
+  if (activeTab.value === 'alias') return '添加映射'
+  if (activeTab.value === 'superPanel') return '添加内容'
+  return '添加快捷键'
+})
 
 const showAliasEmptyState = computed(() => !loading.value && aliasRows.value.length === 0)
 
@@ -267,8 +292,16 @@ function focusAliasInput(select = true): void {
   aliasDialogRef.value?.focusAliasInput(select)
 }
 
+/**
+ * 在详情面板完成入场过渡后，若当前为指令别名编辑态则自动聚焦别名输入框。
+ *
+ * @returns 无返回值。
+ */
 function handleAliasDialogAfterEnter(): void {
-  focusAliasInput(false)
+  // 仅在指令别名编辑器激活时聚焦，避免其他子编辑器入场时误触发。
+  if (showAliasEditor.value) {
+    focusAliasInput(false)
+  }
 }
 
 function getAliasDisplayIcon(row: AliasRow): string | undefined {
@@ -411,6 +444,19 @@ async function loadShortcuts(): Promise<void> {
   }
 }
 
+/**
+ * 响应快捷键分类分段标签切换，并同步互斥清理详情面板状态。
+ *
+ * @param value ZTabs 选中的分类键值。
+ * @returns 无返回值。
+ */
+function handleTabChange(value: string): void {
+  // 校验键值属于合法分类后再切换，避免未知值影响面板状态。
+  if (value === 'global' || value === 'app' || value === 'alias' || value === 'superPanel') {
+    switchToTab(value)
+  }
+}
+
 function switchToTab(tab: ShortcutsSettingTab): void {
   activeTab.value = tab
 
@@ -515,12 +561,6 @@ async function handleToggleBuiltInShortcut(
     console.error('更新内置快捷键开关失败:', err)
     error(`更新失败: ${err?.message || '未知错误'}`)
   }
-}
-
-function handleBuiltInToggleChange(key: BuiltInShortcutKey, event: Event): void {
-  const target = event.target as HTMLInputElement | null
-  if (!target) return
-  void handleToggleBuiltInShortcut(key, target.checked)
 }
 
 async function saveGlobalShortcuts(): Promise<void> {
@@ -628,6 +668,10 @@ async function deleteAliasRow(row: AliasRow): Promise<void> {
 function showAddEditor(): void {
   if (activeTab.value === 'alias') {
     openCreateAliasDialog()
+    return
+  }
+  if (activeTab.value === 'superPanel') {
+    openSuperPanelPicker()
     return
   }
 
@@ -907,17 +951,13 @@ async function handleDelete(id: string): Promise<void> {
   }
 }
 
-// 处理自动复制开关切换
-async function handleAutoCopyToggle(shortcut: any, event: Event): Promise<void> {
-  console.log('[AutoCopy] 开关切换触发', { shortcut, event })
-
-  const target = event.target as HTMLInputElement | null
-  if (!target) {
-    console.error('[AutoCopy] 无法获取 target 元素')
-    return
-  }
-
-  const newAutoCopy = target.checked
+/**
+ * 更新快捷键执行后的自动复制设置。
+ * @param shortcut 当前快捷键。
+ * @param newAutoCopy 开关的新状态。
+ * @returns 保存操作完成后结束的 Promise。
+ */
+async function handleAutoCopyToggle(shortcut: any, newAutoCopy: boolean): Promise<void> {
   console.log('[AutoCopy] 新状态:', newAutoCopy, '旧状态:', shortcut.autoCopy)
 
   try {
@@ -965,7 +1005,6 @@ async function handleAutoCopyToggle(shortcut: any, event: Event): Promise<void> 
   } catch (err: any) {
     console.error('[AutoCopy] 更新自动复制开关失败:', err)
     // 回滚
-    target.checked = !newAutoCopy
     const index = globalShortcuts.value.findIndex((s) => s.id === shortcut.id)
     if (index >= 0) {
       globalShortcuts.value[index].autoCopy = !newAutoCopy
@@ -1029,241 +1068,285 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
 })
 </script>
 <template>
-  <div class="h-full content-panel">
-    <Transition name="command-editor-slide">
-      <div v-show="!showDetailPanel" class="scrollable-content" :inert="showDetailPanel">
-        <!-- tab 切换区 -->
-        <div class="tabs-container">
-          <div class="tab-group">
-            <button
-              :class="['tab-btn', { active: activeTab === 'global' }]"
-              @click="switchToTab('global')"
-            >
-              全局快捷键
-            </button>
-            <button
-              :class="['tab-btn', { active: activeTab === 'app' }]"
-              @click="switchToTab('app')"
-            >
-              应用快捷键
-            </button>
-            <button
-              :class="['tab-btn', { active: activeTab === 'alias' }]"
-              @click="switchToTab('alias')"
-            >
-              指令别名
-            </button>
-            <button
-              :class="['tab-btn', { active: activeTab === 'superPanel' }]"
-              @click="switchToTab('superPanel')"
-            >
-              超级面板
-            </button>
-          </div>
-        </div>
+  <ZNavigationStack
+    :depth="showDetailPanel ? 1 : 0"
+    root-class="scrollable-content"
+    @detail-after-enter="handleAliasDialogAfterEnter"
+  >
+    <ZPageShell title="快捷键与别名" description="配置快捷键、指令别名与超级面板">
+      <template #actions>
+        <ZButton variant="solid" size="sm" @click="showAddEditor">
+          {{ addButtonLabel }}
+        </ZButton>
+      </template>
 
-        <div v-if="activeTab !== 'superPanel'" class="panel-header">
-          <button class="btn" @click="showAddEditor">{{ addButtonLabel }}</button>
-        </div>
+      <template #toolbar>
+        <ZTabs
+          :model-value="activeTab"
+          :items="shortcutTabItems"
+          aria-label="快捷键分类"
+          @update:model-value="handleTabChange"
+        />
+      </template>
 
-        <!-- alias 列表区 -->
-        <div v-if="activeTab === 'alias'" class="shortcut-list">
-          <div v-if="filteredAliasRows.length > 0" class="alias-table">
-            <div v-for="row in filteredAliasRows" :key="row.id" class="card alias-table-row">
-              <div class="alias-icon-cell">
-                <AdaptiveIcon
-                  v-if="getAliasDisplayIcon(row)"
-                  :src="getAliasDisplayIcon(row)!"
-                  class="alias-command-icon"
-                  alt="指令图标"
-                  draggable="false"
-                />
-                <div v-else class="alias-icon-placeholder">
-                  <div class="i-z-command font-size-18px" />
-                </div>
-              </div>
-
-              <div class="alias-value-cell">
-                <div class="alias-display-text">{{ row.alias }}</div>
-              </div>
-
-              <div class="alias-target-cell">
-                <div :class="['alias-target-title', { invalid: row.missingTarget }]">
-                  {{ row.targetLabel }}
-                </div>
-                <div class="alias-target-subtitle">
-                  {{ row.missingTarget ? row.commandId : row.target?.subtitle }}
-                </div>
-              </div>
-
-              <div class="alias-actions-cell">
-                <button
-                  class="icon-btn edit-btn"
-                  title="编辑"
-                  @click.stop="openEditAliasDialog(row)"
-                >
-                  <div class="i-z-settings font-size-14px" />
-                </button>
-                <button class="icon-btn delete-btn" title="删除" @click.stop="deleteAliasRow(row)">
-                  <div class="i-z-trash font-size-14px" />
-                </button>
+      <!-- 指令别名列表区 -->
+      <div v-if="activeTab === 'alias'" class="flex flex-1 flex-col gap-4">
+        <ZSettingGroup v-if="filteredAliasRows.length > 0" title="指令别名映射">
+          <div
+            v-for="row in filteredAliasRows"
+            :key="row.id"
+            class="grid grid-cols-[36px_minmax(130px,1fr)_minmax(160px,2fr)_auto] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+          >
+            <div class="flex items-center justify-center">
+              <ZAdaptiveIcon
+                v-if="getAliasDisplayIcon(row)"
+                :src="getAliasDisplayIcon(row)!"
+                class="size-[34px] shrink-0 rounded-[8px] object-contain"
+                alt="指令图标"
+                draggable="false"
+              />
+              <div
+                v-else
+                class="flex size-[34px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+              >
+                <ZIcon name="command" :size="16" />
               </div>
             </div>
+
+            <div class="min-w-0">
+              <div class="truncate text-[13.5px] font-semibold text-[var(--z-fg)]">
+                {{ row.alias }}
+              </div>
+            </div>
+
+            <div class="min-w-0">
+              <div
+                class="truncate text-[13px] font-medium"
+                :class="row.missingTarget ? 'text-[var(--z-danger)]' : 'text-[var(--z-fg)]'"
+              >
+                {{ row.targetLabel }}
+              </div>
+              <div
+                class="mt-0.5 truncate text-[var(--z-fg-secondary)]"
+                :class="row.missingTarget ? 'font-mono text-[11.5px]' : 'text-[12px]'"
+              >
+                {{ row.missingTarget ? row.commandId : row.target?.subtitle }}
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-1">
+              <ZTooltip content="编辑">
+                <ZButton variant="icon" aria-label="编辑" @click.stop="openEditAliasDialog(row)">
+                  <ZIcon name="settings" :size="14" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip content="删除">
+                <ZButton variant="danger-icon" aria-label="删除" @click.stop="deleteAliasRow(row)">
+                  <ZIcon name="trash" :size="14" />
+                </ZButton>
+              </ZTooltip>
+            </div>
           </div>
+        </ZSettingGroup>
 
-          <div v-else-if="showAliasEmptyState" class="empty-state alias-empty-state">
-            <div class="i-z-command empty-icon" style="font-size: 64px" />
-            <div class="empty-text">暂无指令别名</div>
-            <div class="empty-hint">点击右上角“添加映射”，或从所有指令中直接创建</div>
-          </div>
+        <ZEmpty
+          v-else-if="showAliasEmptyState"
+          framed
+          :icon="Terminal"
+          title="暂无指令别名"
+          description="点击右上角“添加映射”，或从所有指令中直接创建"
+          class="min-h-[300px] flex-1"
+        />
 
-          <!-- alias 空态区 -->
-          <div v-else-if="showAliasSearchEmptyState" class="empty-state alias-empty-state">
-            <div class="i-z-search empty-icon" style="font-size: 64px" />
-            <div class="empty-text">未找到匹配映射</div>
-            <div class="empty-hint">换个关键词试试</div>
-          </div>
-        </div>
+        <ZEmpty
+          v-else-if="showAliasSearchEmptyState"
+          framed
+          :icon="Search"
+          title="未找到匹配映射"
+          description="换个关键词试试"
+          class="min-h-[300px] flex-1"
+        />
+      </div>
 
-        <div v-else-if="activeTab === 'superPanel'" class="shortcut-list super-panel-tab">
-          <SuperPanelSetting ref="superPanelSettingRef" @add="openSuperPanelPicker" />
-        </div>
+      <!-- 超级面板内容管理区 -->
+      <div v-else-if="activeTab === 'superPanel'" class="flex flex-1 flex-col gap-4">
+        <SuperPanelSetting ref="superPanelSettingRef" @add="openSuperPanelPicker" />
+      </div>
 
-        <div v-else class="shortcut-list">
-          <template v-if="activeTab === 'app'">
-            <div class="shortcut-section">
-              <div class="category-label">自定义快捷键</div>
-              <!-- 有自定义快捷键时显示列表 -->
-              <div v-if="filteredShortcuts.length > 0">
-                <div
-                  v-for="shortcut in filteredShortcuts"
-                  :key="shortcut.id"
-                  class="card shortcut-item"
-                >
-                  <div class="shortcut-info">
-                    <div class="shortcut-key-display">{{ displayShortcut(shortcut.shortcut) }}</div>
-                    <div class="shortcut-desc">{{ shortcut.target }}</div>
+      <!-- 快捷键列表区 -->
+      <div v-else class="flex flex-1 flex-col gap-4">
+        <template v-if="activeTab === 'app'">
+          <ZSettingGroup title="自定义快捷键">
+            <template v-if="filteredShortcuts.length > 0">
+              <div
+                v-for="shortcut in filteredShortcuts"
+                :key="shortcut.id"
+                class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-3.5">
+                  <ZKbd
+                    class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
+                  >
+                    {{ displayShortcut(shortcut.shortcut) }}
+                  </ZKbd>
+                  <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
+                    {{ shortcut.target }}
                   </div>
-
-                  <div class="shortcut-meta">
-                    <button
-                      class="icon-btn edit-btn"
-                      title="编辑"
+                </div>
+                <div class="flex shrink-0 items-center gap-1">
+                  <ZTooltip content="编辑" :wrap-trigger="isDeleting">
+                    <ZButton
+                      variant="icon"
+                      aria-label="编辑"
                       :disabled="isDeleting"
                       @click="handleEdit(shortcut)"
                     >
-                      <div class="i-z-settings font-size-14px" />
-                    </button>
-                    <button
-                      class="icon-btn delete-btn"
-                      title="删除"
+                      <ZIcon name="settings" :size="14" />
+                    </ZButton>
+                  </ZTooltip>
+                  <ZTooltip content="删除" :wrap-trigger="isDeleting">
+                    <ZButton
+                      variant="danger-icon"
+                      aria-label="删除"
                       :disabled="isDeleting"
                       @click="handleDelete(shortcut.id)"
                     >
-                      <div class="i-z-trash font-size-14px" />
-                    </button>
-                  </div>
+                      <ZIcon name="trash" :size="14" />
+                    </ZButton>
+                  </ZTooltip>
                 </div>
               </div>
-              <div v-else-if="!loading" class="empty-state-inline">
-                <div class="i-z-keyboard empty-icon" style="font-size: 48px" />
-                <div class="empty-text-inline">暂无自定义快捷键</div>
-                <div class="empty-hint-inline">点击上方“添加快捷键”按钮创建</div>
-              </div>
-            </div>
+            </template>
+            <ZEmpty
+              v-else-if="!loading"
+              :icon="Keyboard"
+              title="暂无自定义快捷键"
+              description="点击右上角“添加快捷键”按钮创建"
+              class="py-7"
+            />
+          </ZSettingGroup>
 
-            <div v-if="builtInAppShortcuts.length > 0" class="shortcut-section">
-              <div class="category-label">内置快捷键</div>
-              <div
-                v-for="shortcut in builtInAppShortcuts"
-                :key="shortcut.id"
-                class="card shortcut-item built-in"
+          <ZSettingGroup v-if="builtInAppShortcuts.length > 0" title="内置快捷键">
+            <div
+              v-for="shortcut in builtInAppShortcuts"
+              :key="shortcut.id"
+              class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            >
+              <div class="flex min-w-0 flex-1 items-center gap-3.5">
+                <ZKbd
+                  class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
+                >
+                  {{ displayShortcut(shortcut.shortcut) }}
+                </ZKbd>
+                <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
+                  {{ shortcut.target }}
+                </div>
+              </div>
+              <ZTooltip
+                v-if="shortcut.configurable && shortcut.configKey"
+                :content="
+                  builtInShortcutsEnabled[shortcut.configKey]
+                    ? '点击禁用该内置快捷键'
+                    : '点击启用该内置快捷键'
+                "
               >
-                <div class="shortcut-info">
-                  <div class="shortcut-key-display">{{ displayShortcut(shortcut.shortcut) }}</div>
-                  <div class="shortcut-desc">{{ shortcut.target }}</div>
+                <div class="flex shrink-0 items-center">
+                  <ZSwitch
+                    :model-value="builtInShortcutsEnabled[shortcut.configKey]"
+                    size="sm"
+                    :aria-label="shortcut.target"
+                    @change="handleToggleBuiltInShortcut(shortcut.configKey, $event)"
+                  />
                 </div>
-                <div class="shortcut-meta">
-                  <label
-                    v-if="shortcut.configurable && shortcut.configKey"
-                    class="toggle built-in-toggle"
-                    :title="
-                      builtInShortcutsEnabled[shortcut.configKey]
-                        ? '点击禁用该内置快捷键'
-                        : '点击启用该内置快捷键'
-                    "
-                  >
-                    <input
-                      :checked="builtInShortcutsEnabled[shortcut.configKey]"
-                      type="checkbox"
-                      @change="handleBuiltInToggleChange(shortcut.configKey, $event)"
-                    />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
+              </ZTooltip>
             </div>
-          </template>
+          </ZSettingGroup>
+        </template>
 
-          <template v-else>
+        <template v-else>
+          <ZSettingGroup v-if="filteredShortcuts.length > 0" title="全局快捷键">
             <div
               v-for="shortcut in filteredShortcuts"
               :key="shortcut.id"
-              class="card shortcut-item"
+              class="flex items-center justify-between gap-4 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
             >
-              <div class="shortcut-info">
-                <div class="shortcut-key-display">{{ displayShortcut(shortcut.shortcut) }}</div>
-                <div class="shortcut-desc">{{ shortcut.target }}</div>
+              <div class="flex min-w-0 flex-1 items-center gap-3.5">
+                <ZKbd
+                  class="h-auto shrink-0 px-2.5 py-1 text-[12px] font-semibold text-[var(--z-fg)]"
+                >
+                  {{ displayShortcut(shortcut.shortcut) }}
+                </ZKbd>
+                <div class="min-w-0 truncate text-[13px] text-[var(--z-fg-secondary)]">
+                  {{ shortcut.target }}
+                </div>
               </div>
 
-              <div class="shortcut-meta">
+              <div class="flex shrink-0 items-center gap-1">
                 <!-- 自动复制开关（仅全局快捷键） -->
-                <div
-                  v-if="activeTab === 'global'"
-                  class="auto-copy-control"
-                  :title="(shortcut.autoCopy ?? false) ? '已启用自动复制' : '已禁用自动复制'"
+                <ZTooltip
+                  :content="(shortcut.autoCopy ?? false) ? '已启用自动复制' : '已禁用自动复制'"
                 >
-                  <span class="auto-copy-label">自动复制</span>
-                  <label class="toggle auto-copy-toggle">
-                    <input
-                      type="checkbox"
-                      :checked="shortcut.autoCopy ?? false"
+                  <div
+                    class="mr-2 inline-flex shrink-0 items-center gap-2 border-r border-solid border-[var(--z-divider)] pr-2.5"
+                  >
+                    <span class="whitespace-nowrap text-[12px] text-[var(--z-fg-secondary)]">
+                      自动复制
+                    </span>
+                    <ZSwitch
+                      :model-value="shortcut.autoCopy ?? false"
+                      size="sm"
+                      aria-label="自动复制"
                       @change="handleAutoCopyToggle(shortcut, $event)"
                     />
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
+                  </div>
+                </ZTooltip>
 
-                <button
-                  class="icon-btn edit-btn"
-                  title="编辑"
-                  :disabled="isDeleting"
-                  @click="handleEdit(shortcut)"
-                >
-                  <div class="i-z-settings font-size-14px" />
-                </button>
-                <button
-                  class="icon-btn delete-btn"
-                  title="删除"
-                  :disabled="isDeleting"
-                  @click="handleDelete(shortcut.id)"
-                >
-                  <div class="i-z-trash font-size-14px" />
-                </button>
+                <ZTooltip content="编辑" :wrap-trigger="isDeleting">
+                  <ZButton
+                    variant="icon"
+                    aria-label="编辑"
+                    :disabled="isDeleting"
+                    @click="handleEdit(shortcut)"
+                  >
+                    <ZIcon name="settings" :size="14" />
+                  </ZButton>
+                </ZTooltip>
+                <ZTooltip content="删除" :wrap-trigger="isDeleting">
+                  <ZButton
+                    variant="danger-icon"
+                    aria-label="删除"
+                    :disabled="isDeleting"
+                    @click="handleDelete(shortcut.id)"
+                  >
+                    <ZIcon name="trash" :size="14" />
+                  </ZButton>
+                </ZTooltip>
               </div>
             </div>
+          </ZSettingGroup>
 
-            <div v-if="!loading && currentShortcuts.length === 0" class="empty-state">
-              <div class="i-z-keyboard empty-icon" style="font-size: 64px" />
-              <div class="empty-text">暂无全局快捷键</div>
-              <div class="empty-hint">点击“添加快捷键”来创建你的第一个全局快捷键</div>
-            </div>
-          </template>
-        </div>
+          <ZEmpty
+            v-if="!loading && currentShortcuts.length === 0"
+            framed
+            :icon="Keyboard"
+            title="暂无全局快捷键"
+            description="点击右上角“添加快捷键”来创建你的第一个全局快捷键"
+            class="min-h-[300px] flex-1"
+          />
+
+          <ZEmpty
+            v-else-if="!loading && filteredShortcuts.length === 0"
+            framed
+            :icon="Search"
+            title="未找到匹配的快捷键"
+            description="换个关键词试试"
+            class="min-h-[300px] flex-1"
+          />
+        </template>
       </div>
-    </Transition>
+    </ZPageShell>
 
-    <Transition name="command-editor-slide">
+    <template #detail>
       <!-- 快捷键编辑面板 -->
       <ShortcutEditor
         v-if="showShortcutEditor"
@@ -1274,24 +1357,20 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
         @back="closeEditor"
         @save="handleSave"
       />
-    </Transition>
 
-    <Transition name="command-editor-slide">
       <!-- 超级面板添加内容面板 -->
       <SuperPanelPicker
-        v-if="superPanelPickerOpen"
+        v-else-if="superPanelPickerOpen"
         :pinned-keys="superPanelPinnedKeys"
         :folders="superPanelFolders"
         :initial-container-key="superPanelPickerContainerKey"
         @back="closeSuperPanelPicker"
         @added="handleSuperPanelAdded"
       />
-    </Transition>
 
-    <Transition name="command-editor-slide" @after-enter="handleAliasDialogAfterEnter">
       <!-- alias 编辑面板 -->
       <AliasMappingDialog
-        v-if="showAliasEditor"
+        v-else-if="showAliasEditor"
         ref="aliasDialogRef"
         v-model:visible="aliasDialogVisible"
         :initial-state="aliasDialogState"
@@ -1300,428 +1379,6 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
         @save="handleSaveAliasDialog"
         @cancel="closeAliasDialog"
       />
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>
-
-<style lang="less" scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-}
-
-.tabs-container {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding-bottom: 16px;
-}
-
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  justify-content: center;
-  padding: 6px 14px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.panel-header {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 20px;
-}
-
-.shortcut-list {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.shortcut-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.category-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  padding: 0 4px;
-  margin-bottom: 4px;
-}
-
-.shortcut-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.shortcut-item:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.shortcut-item.built-in {
-  cursor: default;
-  opacity: 0.85;
-}
-
-.shortcut-item.built-in:hover {
-  transform: none;
-}
-
-.shortcut-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.shortcut-key-display {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 4px;
-  font-family: monospace;
-}
-
-.shortcut-desc {
-  font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shortcut-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.auto-copy-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: 8px;
-  flex-shrink: 0;
-}
-
-.auto-copy-label {
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.built-in-toggle {
-  transform: scale(0.85);
-  transform-origin: center;
-}
-
-.alias-table {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alias-table-header,
-.alias-table-row {
-  display: grid;
-  grid-template-columns: 56px minmax(180px, 1.2fr) minmax(180px, 2fr) 56px;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 14px;
-}
-
-.alias-table-header {
-  background: var(--control-bg);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.alias-header-cell {
-  white-space: nowrap;
-}
-
-.alias-table-row {
-  transition: all 0.2s;
-}
-
-.alias-table-row:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.alias-icon-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.alias-command-icon,
-.alias-icon-placeholder,
-.alias-target-option-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  flex-shrink: 0;
-}
-
-.alias-command-icon,
-.alias-target-option-icon {
-  object-fit: contain;
-}
-
-.alias-icon-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--active-bg);
-  color: var(--text-secondary);
-}
-
-.alias-value-cell,
-.alias-target-cell {
-  min-width: 0;
-}
-
-.alias-display-text {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alias-input,
-.alias-target-search {
-  width: 100%;
-}
-
-.alias-target-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alias-target-title.invalid {
-  color: var(--danger-color);
-}
-
-.alias-target-subtitle {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alias-target-change-btn {
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.alias-target-change-btn:hover {
-  text-decoration: underline;
-}
-
-.alias-target-options {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.alias-target-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  background: var(--card-bg);
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.2s;
-}
-
-.alias-target-option:hover {
-  border-color: var(--primary-color);
-  background: var(--primary-light-bg);
-}
-
-.alias-target-option-texts {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.alias-target-option-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alias-target-option-plugin {
-  font-size: 12px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alias-target-empty {
-  padding: 8px 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  text-align: center;
-  background: var(--card-bg);
-  border-radius: 8px;
-}
-
-.alias-actions-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.auto-copy-toggle {
-  margin-right: 8px;
-  transform: scale(0.85);
-  transform-origin: center;
-}
-
-.edit-btn {
-  color: var(--primary-color);
-}
-
-.edit-btn:hover:not(:disabled) {
-  background: var(--primary-light-bg);
-}
-
-.delete-btn {
-  color: var(--danger-color);
-}
-
-.delete-btn:hover:not(:disabled) {
-  background: var(--danger-light-bg);
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-}
-
-.alias-empty-state {
-  border: 2px dashed var(--divider-color);
-  border-radius: 12px;
-  background: var(--card-bg);
-}
-
-.empty-icon {
-  margin-bottom: 16px;
-  opacity: 0.3;
-  color: var(--text-secondary);
-}
-
-.empty-text {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 8px;
-}
-
-.empty-hint {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.empty-state-inline {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  text-align: center;
-}
-
-.empty-text-inline {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin-bottom: 4px;
-}
-
-.empty-hint-inline {
-  font-size: 12px;
-  color: var(--text-secondary);
-  opacity: 0.7;
-}
-</style>

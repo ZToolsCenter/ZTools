@@ -1,4 +1,5 @@
 import { nativeTheme } from 'electron'
+import { normalizePrimaryColor, PRIMARY_COLOR_PALETTE } from '@shared/theme'
 import databaseAPI from '../api/shared/database'
 
 /**
@@ -8,25 +9,6 @@ export interface PluginThemeState {
   isDark: boolean
   primaryColor: string
   customColor?: string
-}
-
-const PRIMARY_COLOR_MAP: Record<'light' | 'dark', Record<string, string>> = {
-  light: {
-    blue: '#0284c7',
-    purple: '#7c3aed',
-    green: '#059669',
-    orange: '#ea580c',
-    red: '#dc2626',
-    pink: '#db2777'
-  },
-  dark: {
-    blue: '#38bdf8',
-    purple: '#a78bfa',
-    green: '#34d399',
-    orange: '#fb923c',
-    red: '#f87171',
-    pink: '#f472b6'
-  }
 }
 
 /**
@@ -48,11 +30,16 @@ export function getCurrentPluginThemeState(): PluginThemeState {
  * @returns 规范化后的十六进制颜色值。
  */
 export function resolvePluginPrimaryColor(themeState: PluginThemeState): string {
-  if (themeState.primaryColor === 'custom' && /^#[\da-f]{6}$/i.test(themeState.customColor || '')) {
-    return themeState.customColor as string
+  const { customColor, isDark } = themeState
+  const primaryColor = normalizePrimaryColor(themeState.primaryColor)
+  // 插件主题直接使用合法的自定义色值，保留用户指定的亮度。
+  if (primaryColor === 'custom' && customColor && /^#[\da-f]{6}$/i.test(customColor)) {
+    return customColor
   }
-  const colorMap = PRIMARY_COLOR_MAP[themeState.isDark ? 'dark' : 'light']
-  return colorMap[themeState.primaryColor] || colorMap.green
+
+  // 无效的名称或自定义色回退到当前明暗模式的绿色。
+  const palette = PRIMARY_COLOR_PALETTE[isDark ? 'dark' : 'light']
+  return palette[primaryColor === 'custom' ? 'green' : primaryColor]
 }
 
 /**

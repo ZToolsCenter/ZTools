@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ZBadge, ZSettingRow } from '@ui'
+
 defineProps<{
   title: string
   description?: string
@@ -12,103 +14,30 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <button type="button" class="card category-card" @click="$emit('click')">
-    <span class="category-card-left">
-      <img v-if="icon" :src="icon" alt="" class="category-icon" draggable="false" />
-      <span class="category-info">
-        <span class="category-title">{{ title }}</span>
-        <span v-if="showDescription && description" class="category-description">
-          {{ description }}
-        </span>
-      </span>
-    </span>
-    <span class="category-card-right">
-      <span v-if="pluginCount !== undefined" class="category-count">{{ pluginCount }}</span>
-      <svg
-        class="category-arrow"
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <polyline points="9 18 15 12 9 6"></polyline>
-      </svg>
-    </span>
-  </button>
+  <ZSettingRow
+    card
+    clickable
+    chevron
+    :label="title"
+    label-class="category-title text-[13.5px] leading-[1.35] font-semibold truncate"
+    class="category-card h-full w-full text-start"
+    @click="$emit('click')"
+  >
+    <template v-if="icon" #leading>
+      <img
+        :src="icon"
+        alt=""
+        class="block size-9 shrink-0 rounded-[8px] object-contain"
+        draggable="false"
+      />
+    </template>
+    <template v-if="showDescription && description" #description>
+      <p class="category-description m-0 truncate text-[12px] leading-[1.4]">
+        {{ description }}
+      </p>
+    </template>
+    <ZBadge v-if="pluginCount !== undefined" size="xs" tone="neutral">
+      {{ pluginCount }}
+    </ZBadge>
+  </ZSettingRow>
 </template>
-
-<style scoped>
-.category-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  text-align: start;
-  font: inherit;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.category-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.category-card-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
-}
-
-.category-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.category-info {
-  min-width: 0;
-}
-
-.category-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-.category-description {
-  display: block;
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.category-card-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  margin-left: 12px;
-}
-
-.category-count {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.category-arrow {
-  color: var(--text-secondary);
-  opacity: 0.6;
-}
-</style>

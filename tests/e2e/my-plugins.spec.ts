@@ -156,11 +156,10 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     expect(await settings(app, 'document.querySelector(".history").innerText')).not.toContain(
       '异平台'
     )
-    const actions =
-      'Array.from(document.querySelectorAll(".history .download-btn, .history .open-btn"), b => b.title).sort()'
+    const actions = `Array.from(document.querySelectorAll('.history .download-btn, .history .open-btn'), b => b.getAttribute('aria-label')).sort()`
     expect(await settings(app, actions)).toEqual(['下载', '下载', '打开'])
     // 勾选框独立操作；点击同一行的插件图标才进入对应的市场详情。
-    await settings(app, 'document.querySelector(".history li input").click()')
+    await settings(app, 'document.querySelector(".history li [role=checkbox]").click()')
     const batchInstallButton = 'document.querySelector(".install-selected-button")'
     expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await settings(app, 'document.querySelector(".history li .logo").click()')
@@ -185,7 +184,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
         )
       )
       .toBe(3)
-    await settings(app, 'document.querySelector(".toolbar input").click()')
+    await settings(app, 'document.querySelector(".toolbar [role=checkbox]").click()')
     await expect.poll(() => settings(app!, batchInstallButton + '.innerText')).toContain('2')
     const screenshot = await app.evaluate(async ({ webContents }) => {
       const view = webContents
@@ -197,13 +196,13 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     // 单项下载必须显示宿主上报的具体进度；取消后恢复图标且保留首次安装时间。
     pauseDownload = true
     await settings(app, 'document.querySelector(".history .download-btn").click()')
-    const ring = 'document.querySelector(".history button[title=取消下载] .progress-value")'
+    const ring = `document.querySelector('.history button[aria-label="取消下载"] .progress-value')`
     await expect
       .poll(() =>
         settings(app!, 'Math.round(Number(' + ring + '?.getAttribute("stroke-dashoffset")))')
       )
       .toBe(31)
-    await settings(app, 'document.querySelector(".history button[title=取消下载]").click()')
+    await settings(app, `document.querySelector('.history button[aria-label="取消下载"]').click()`)
     await expect.poll(() => settings(app!, actions)).toEqual(['下载', '下载', '打开'])
     pauseDownload = false
     // 损坏一个夹具包，验证部分失败时仍处理后续插件，并能独立重试。
@@ -215,7 +214,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
       .poll(() => settings(app!, 'document.querySelector(".history li [role=alert]")?.innerText'))
       .toContain('无效')
     packages.set('/history-2', goodPackage)
-    await settings(app, 'document.querySelector(".history button[title=下载]").click()')
+    await settings(app, `document.querySelector('.history button[aria-label="下载"]').click()`)
     await expect.poll(() => settings(app!, actions)).toEqual(['打开', '打开', '打开'])
     expect(await settings(app, api + '.getMarketInstallHistory()')).toHaveLength(4)
     expect(
@@ -368,9 +367,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
      */
     async function reopenHistory(): Promise<void> {
       await settings(app!, 'document.querySelector(".detail-panel .back-btn").click()')
-      await expect
-        .poll(() => settings(app!, '!!document.querySelector(".plugins-entry")'))
-        .toBe(true)
+      await expect.poll(() => settings(app!, '!document.querySelector(".detail-panel")')).toBe(true)
       await settings(app!, 'document.querySelector(".plugins-entry").click()')
       await expect
         .poll(() => settings(app!, '!!document.querySelector(".history .toolbar")'))
@@ -384,11 +381,11 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
       await settings(app, api + '.deleteMarketInstallHistory("history-user", ["history-0"])')
     ).toMatchObject({ removed: 0, installed: 1 })
     const deleteSingle = `document.querySelector('[aria-label="删除历史插件乙的安装记录"]')`
-    const prompt = 'document.querySelector("[role=dialog] .dialog-message")?.textContent'
-    const confirmButton = 'document.querySelector("[role=dialog] .btn-danger")'
+    const prompt = 'document.querySelector("[role=alertdialog] .dialog-message")?.textContent'
+    const confirmButton = 'document.querySelector("[role=alertdialog] .btn-danger")'
     await settings(app, deleteSingle + '.click()')
     await expect.poll(() => settings(app!, prompt)).toContain('历史插件乙')
-    await settings(app, 'document.querySelector("[role=dialog] .btn-secondary").click()')
+    await settings(app, 'document.querySelector("[role=alertdialog] .btn-secondary").click()')
     await expect.poll(() => settings(app!, deleteSingle + '.disabled')).toBe(false)
     expect(await settings(app, api + '.getMarketInstallHistory()')).toContainEqual(
       expect.objectContaining({ name: 'history-1' })
@@ -398,13 +395,16 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     await settings(app, confirmButton + '.click()')
     await expect.poll(() => settings(app!, 'Boolean(' + deleteSingle + ')')).toBe(false)
 
-    await settings(app, 'document.querySelector(".toolbar input").click()')
+    await settings(app, 'document.querySelector(".toolbar [role=checkbox]").click()')
     const batchDeleteButton = 'document.querySelector(".delete-selected-button")'
     await expect.poll(() => settings(app!, batchDeleteButton + '.innerText')).toContain('2')
     expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await expect
       .poll(() =>
-        settings(app!, 'Boolean(document.querySelector("[role=dialog], .toast-content"))')
+        settings(
+          app!,
+          'Boolean(document.querySelector("[role=alertdialog], [role=dialog], .toast-content"))'
+        )
       )
       .toBe(false)
     const deletionScreenshot = await app.evaluate(async ({ webContents }) => {

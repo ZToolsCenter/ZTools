@@ -6,6 +6,7 @@ import os from 'os'
 import path from 'path'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import providerManager from '../../core/provider/providerManager'
+import { invalidatePluginManifest } from '../../core/pluginManifestCache'
 import { toDevPluginName } from '../../../shared/pluginRuntimeNamespace'
 import { packZpx } from '../../utils/zpxArchive.js'
 import databaseAPI from '../shared/database'
@@ -153,6 +154,8 @@ export class PluginDevProjectsAPI {
       }
     }
 
+    // 开发工具刷新清单时同步清除运行时声明缓存。
+    invalidatePluginManifest(registryEntry.projectPath)
     const now = new Date().toISOString()
     const fallbackConfigPath = path.join(registryEntry.projectPath, 'plugin.json')
     const candidateConfigPaths = [
@@ -505,6 +508,7 @@ export class PluginDevProjectsAPI {
 
       if (killPath) {
         this.deps.pluginManager?.killPlugin(killPath)
+        invalidatePluginManifest(killPath)
       }
 
       if (installedDevPlugin) {
@@ -600,6 +604,7 @@ export class PluginDevProjectsAPI {
 
       if (typeof pluginInfo.path === 'string' && pluginInfo.path) {
         this.deps.pluginManager?.killPlugin(pluginInfo.path)
+        invalidatePluginManifest(pluginInfo.path)
       }
       this.deps.writeInstalledPlugins(
         plugins.filter((p) => !(p?.isDevelopment && p?.name === devEffectiveName))

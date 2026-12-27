@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ZButton, ZInput, ZSettingGroup, ZSettingRow, ZSwitch } from '@ui'
 import { nextTick, onMounted, ref } from 'vue'
 import { DetailPanel } from '@/components'
 
@@ -14,7 +15,7 @@ const emit = defineEmits<{
 const packageName = ref('')
 const useChinaMirror = ref(false)
 const isInstalling = ref(false)
-const packageInput = ref<HTMLInputElement>()
+const packageInput = ref<InstanceType<typeof ZInput>>()
 
 function handleInstall(): void {
   const name = packageName.value.trim()
@@ -51,102 +52,46 @@ defineExpose({
 </script>
 <template>
   <DetailPanel title="从 npm 安装插件" @back="emit('back')">
-    <div class="npm-install-content">
-      <div class="install-form">
-        <div class="input-group">
-          <label>npm 包名</label>
-          <input
-            ref="packageInput"
-            v-model="packageName"
-            type="text"
-            class="input"
-            placeholder="例如：@ztools/example-plugin 或 ztools-example"
-            @keyup.enter="handleInstall"
-          />
-          <p class="input-hint">请输入 npm 包名，支持作用域包（@scope/name）</p>
-        </div>
+    <div class="px-5 py-3.5">
+      <div class="mx-auto flex max-w-[640px] flex-col gap-4">
+        <ZSettingGroup>
+          <ZSettingRow
+            label="npm 包名"
+            description="请输入 npm 包名，支持作用域包（@scope/name）"
+            vertical
+          >
+            <ZInput
+              id="npm-package-name"
+              ref="packageInput"
+              v-model="packageName"
+              type="text"
+              class="w-full"
+              input-class="font-mono text-[12.5px]"
+              placeholder="例如：@ztools/example-plugin 或 ztools-example"
+              @keyup.enter="handleInstall"
+            />
+          </ZSettingRow>
 
-        <div class="checkbox-group">
-          <label class="checkbox-label">
-            <input v-model="useChinaMirror" type="checkbox" class="checkbox" />
-            <span>使用国内镜像（registry.npmmirror.com）</span>
-          </label>
-          <p class="input-hint">国内网络环境下推荐使用，可提高下载速度</p>
-        </div>
+          <ZSettingRow
+            label="使用国内镜像"
+            description="使用 registry.npmmirror.com，国内网络环境推荐开启"
+          >
+            <ZSwitch v-model="useChinaMirror" aria-label="使用国内镜像" />
+          </ZSettingRow>
+        </ZSettingGroup>
 
-        <div class="install-actions">
-          <button class="btn" @click="emit('back')">取消</button>
-          <button
-            class="btn btn-solid"
+        <div class="flex items-center justify-end gap-2.5">
+          <ZButton @click="emit('back')">取消</ZButton>
+          <ZButton
+            variant="solid"
+            :loading="isInstalling"
             :disabled="!packageName.trim() || isInstalling"
             @click="handleInstall"
           >
             {{ isInstalling ? '安装中...' : '安装' }}
-          </button>
+          </ZButton>
         </div>
       </div>
     </div>
   </DetailPanel>
 </template>
-
-<style scoped>
-.npm-install-content {
-  padding: 24px;
-}
-
-.install-form {
-  max-width: 600px;
-  margin: 0 auto;
-}
-
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 24px;
-}
-
-.input-group label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-color);
-}
-
-.input-hint {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.checkbox-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 32px;
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--text-color);
-  cursor: pointer;
-}
-
-.checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: var(--primary-color);
-}
-
-.install-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--divider-color);
-}
-</style>

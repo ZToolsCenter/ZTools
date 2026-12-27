@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(),
+  getHistory: vi.fn(),
+  getImageThumbnail: vi.fn(),
   writeContent: vi.fn(),
   hideWindow: vi.fn(),
   getPreviousActiveWindow: vi.fn(),
@@ -25,6 +27,8 @@ vi.mock('../../src/main/core/native', () => ({
 
 vi.mock('../../src/main/managers/clipboardManager', () => ({
   default: {
+    getHistory: mocks.getHistory,
+    getImageThumbnail: mocks.getImageThumbnail,
     writeContent: mocks.writeContent,
     activateApp: mocks.activateApp
   }
@@ -55,6 +59,22 @@ describe('clipboard write-content IPC', () => {
     await expect(handler({}, data, true)).resolves.toEqual({ success: true })
     expect(mocks.writeContent).toHaveBeenCalledWith(data)
     expect(mocks.simulatePaste).toHaveBeenCalledOnce()
+  })
+
+  it('forwards optional history projection and thumbnail requests', async () => {
+    const historyHandler = mocks.handlers.get('clipboard:get-history')!
+    const thumbnailHandler = mocks.handlers.get('clipboard:get-thumbnail')!
+    const options = { projection: 'summary' }
+    const result = { items: [], total: 0, page: 1, pageSize: 10 }
+    mocks.getHistory.mockResolvedValue(result)
+    mocks.getImageThumbnail.mockResolvedValue('thumbnail.png')
+
+    await expect(historyHandler({}, 1, 10, 'keyword')).resolves.toBe(result)
+    expect(mocks.getHistory).toHaveBeenLastCalledWith(1, 10, 'keyword', undefined)
+    await expect(historyHandler({}, 1, 10, 'keyword', options)).resolves.toBe(result)
+    expect(mocks.getHistory).toHaveBeenLastCalledWith(1, 10, 'keyword', options)
+    await expect(thumbnailHandler({}, 'image-1')).resolves.toBe('thumbnail.png')
+    expect(mocks.getImageThumbnail).toHaveBeenCalledExactlyOnceWith('image-1')
   })
 
   it('does not paste when writing fails or automatic paste is disabled', async () => {

@@ -2,11 +2,17 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import type { RouteRecord, RouteRecordRaw } from 'vue-router'
 
 /**
+ * 侧边栏菜单分组标识
+ */
+export type MenuGroupKey = 'common' | 'extensions' | 'system'
+
+/**
  * 菜单项
  */
 interface IMenuItem {
   label: string
   icon: string
+  group: MenuGroupKey
 }
 
 /**
@@ -18,12 +24,12 @@ export type MenuRouterItemType = (RouteRecord | RouteRecordRaw) & {
   }
 }
 
-// @unocss-include
 const homeRoutes: MenuRouterItemType[] = [
   {
     path: '/',
     redirect: '/generalSetting'
   },
+  // ==================== 常用 ====================
   {
     path: '/generalSetting',
     name: 'GeneralSetting',
@@ -31,7 +37,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '通用设置',
-        icon: 'i-z-settings'
+        icon: 'settings',
+        group: 'common'
       }
     }
   },
@@ -42,62 +49,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '快捷键',
-        icon: 'i-z-keyboard'
-      }
-    }
-  },
-  {
-    path: '/plugins',
-    name: 'Plugins',
-    component: () => import('@/views/PluginsSetting/PluginsSetting.vue'),
-    meta: {
-      menu: {
-        label: '已安装插件',
-        icon: 'i-z-plugin'
-      }
-    }
-  },
-  {
-    path: '/market',
-    name: 'Market',
-    component: () => import('@/views/PluginMarketSetting/PluginMarketSetting.vue'),
-    meta: {
-      menu: {
-        label: '插件市场',
-        icon: 'i-z-store'
-      }
-    }
-  },
-  {
-    path: '/providers',
-    name: 'Providers',
-    component: () => import('@/views/ProvidersSetting/ProvidersSetting.vue'),
-    meta: {
-      menu: {
-        label: '提供商',
-        icon: 'i-z-brain'
-      }
-    }
-  },
-  {
-    path: '/mcpService',
-    name: 'McpService',
-    component: () => import('@/views/McpServiceSetting/McpServiceSetting.vue'),
-    meta: {
-      menu: {
-        label: 'MCP 服务',
-        icon: 'i-z-mcp'
-      }
-    }
-  },
-  {
-    path: '/data',
-    name: 'Data',
-    component: () => import('@/views/DataSetting/DataSetting.vue'),
-    meta: {
-      menu: {
-        label: '我的数据',
-        icon: 'i-z-database'
+        icon: 'keyboard',
+        group: 'common'
       }
     }
   },
@@ -108,7 +61,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '所有指令',
-        icon: 'i-z-list'
+        icon: 'list',
+        group: 'common'
       }
     }
   },
@@ -119,7 +73,70 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '本地启动',
-        icon: 'i-z-folder'
+        icon: 'folder',
+        group: 'common'
+      }
+    }
+  },
+  // ==================== 扩展与 AI ====================
+  {
+    path: '/plugins',
+    name: 'Plugins',
+    component: () => import('@/views/PluginsSetting/PluginsSetting.vue'),
+    meta: {
+      menu: {
+        label: '已安装插件',
+        icon: 'plugin',
+        group: 'extensions'
+      }
+    }
+  },
+  {
+    path: '/market',
+    name: 'Market',
+    component: () => import('@/views/PluginMarketSetting/PluginMarketSetting.vue'),
+    meta: {
+      menu: {
+        label: '插件市场',
+        icon: 'store',
+        group: 'extensions'
+      }
+    }
+  },
+  {
+    path: '/providers',
+    name: 'Providers',
+    component: () => import('@/views/ProvidersSetting/ProvidersSetting.vue'),
+    meta: {
+      menu: {
+        label: '提供商',
+        icon: 'brain',
+        group: 'extensions'
+      }
+    }
+  },
+  {
+    path: '/mcpService',
+    name: 'McpService',
+    component: () => import('@/views/McpServiceSetting/McpServiceSetting.vue'),
+    meta: {
+      menu: {
+        label: 'MCP 服务',
+        icon: 'mcp',
+        group: 'extensions'
+      }
+    }
+  },
+  // ==================== 系统与数据 ====================
+  {
+    path: '/data',
+    name: 'Data',
+    component: () => import('@/views/DataSetting/DataSetting.vue'),
+    meta: {
+      menu: {
+        label: '我的数据',
+        icon: 'database',
+        group: 'system'
       }
     }
   },
@@ -130,7 +147,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '数据同步',
-        icon: 'i-z-cloud'
+        icon: 'cloud',
+        group: 'system'
       }
     }
   },
@@ -141,18 +159,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '定时任务',
-        icon: 'i-z-clock'
-      }
-    }
-  },
-  {
-    path: '/debug',
-    name: 'Debug',
-    component: () => import('@/views/DebugSetting/DebugSetting.vue'),
-    meta: {
-      menu: {
-        label: '调试日志',
-        icon: 'i-z-terminal'
+        icon: 'clock',
+        group: 'system'
       }
     }
   },
@@ -163,7 +171,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '高级权限',
-        icon: 'i-z-ban'
+        icon: 'ban',
+        group: 'system'
       }
     }
   },
@@ -174,7 +183,20 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: 'HTTP 服务',
-        icon: 'i-z-monitor'
+        icon: 'monitor',
+        group: 'system'
+      }
+    }
+  },
+  {
+    path: '/debug',
+    name: 'Debug',
+    component: () => import('@/views/DebugSetting/DebugSetting.vue'),
+    meta: {
+      menu: {
+        label: '调试日志',
+        icon: 'terminal',
+        group: 'system'
       }
     }
   },
@@ -185,7 +207,8 @@ const homeRoutes: MenuRouterItemType[] = [
     meta: {
       menu: {
         label: '关于',
-        icon: 'i-z-info'
+        icon: 'info',
+        group: 'system'
       }
     }
   },

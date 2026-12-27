@@ -1,6 +1,19 @@
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import {
+  ZAlert,
+  ZBadge,
+  ZButton,
+  ZCheckbox,
+  ZEmpty,
+  ZIcon,
+  ZInput,
+  ZNumberInput,
+  ZSelect,
+  ZSettingGroup
+} from '@ui'
 import { computed, ref, watch } from 'vue'
-import { BaseDialog, DetailPanel, Select, type SelectModelValue } from '@/components'
+import { BaseDialog, DetailPanel } from '@/components'
 import {
   AI_API_FORMAT_OPTIONS,
   AI_REASONING_EFFORTS,
@@ -56,16 +69,43 @@ const formData = ref({
 })
 
 /**
- * Select 的 v-model 代理：Select 发出的值类型宽于窄字面量 AiApiFormat，
+ * ZSelect 的 v-model 代理：组件发出的值类型宽于 AiApiFormat，
  * 经 normalizeAiApiFormat 归一化后写回表单，保证类型与取值合法。
  * @returns 可读写的 AiApiFormat 代理
  */
-const apiFormatProxy = computed<SelectModelValue>({
+const apiFormatProxy = computed<string | number>({
   get: () => formData.value.apiFormat,
   set: (value) => {
     formData.value.apiFormat = normalizeAiApiFormat(value)
   }
 })
+
+const reasoningCapabilityOptions = [
+  { value: 'provider-default', label: '供应商默认' },
+  { value: 'unsupported', label: '不支持推理' },
+  { value: 'custom', label: '自定义推理能力' }
+]
+
+const temperatureCapabilityOptions = [
+  { value: 'unsupported', label: '不支持' },
+  { value: 'fixed', label: '固定值' },
+  { value: 'range', label: '可调范围' }
+]
+
+const reasoningProtocolOptions = [
+  { value: 'auto', label: '自动' },
+  { value: 'passthrough', label: '不发送参数' },
+  { value: 'openai-compatible', label: 'OpenAI 兼容' },
+  { value: 'deepseek', label: 'DeepSeek' }
+]
+
+const reasoningResponseFieldOptions = [
+  { value: 'auto', label: '自动' },
+  { value: 'reasoning_content', label: 'reasoning_content' },
+  { value: 'reasoning', label: 'reasoning' },
+  { value: 'reasoning_text', label: 'reasoning_text' },
+  { value: 'reasoning_details', label: 'reasoning_details' }
+]
 
 const reasoningEffortLabels: Record<AiReasoningEffort, string> = {
   off: '关闭',
@@ -577,413 +617,414 @@ function handleSave(): void {
 
 <template>
   <DetailPanel :title="editorTitle" @back="$emit('back')">
-    <div class="editor-wrapper">
-      <div class="editor-content">
-        <div class="connection-fields">
-          <div class="form-group">
-            <label class="form-label">供应商名称 *</label>
-            <input
-              v-model="formData.name"
-              type="text"
-              class="input"
-              placeholder="例如：我的 AI 供应商"
-            />
-          </div>
+    <div class="flex h-full min-h-0 flex-col">
+      <div class="editor-content min-h-0 flex-1 overflow-y-auto px-5 py-5">
+        <div class="mx-auto flex w-full max-w-[840px] flex-col gap-5">
+          <!-- 连接信息分组 -->
+          <ZSettingGroup title="连接配置">
+            <div class="connection-fields grid gap-4 p-4">
+              <div class="min-w-0">
+                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                  供应商名称 *
+                </label>
+                <ZInput
+                  v-model="formData.name"
+                  type="text"
+                  class="box-border"
+                  placeholder="例如：我的 AI 供应商"
+                />
+              </div>
 
-          <div class="form-group">
-            <label class="form-label">API 格式 *</label>
-            <Select
-              v-model="apiFormatProxy"
-              :options="AI_API_FORMAT_OPTIONS"
-              size="medium"
-              placeholder="选择 API 格式"
-              style="width: 100%"
-            />
-          </div>
+              <div class="min-w-0">
+                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                  API 格式 *
+                </label>
+                <ZSelect
+                  v-model="apiFormatProxy"
+                  :options="AI_API_FORMAT_OPTIONS"
+                  placeholder="选择 API 格式"
+                  aria-label="API 格式"
+                />
+              </div>
 
-          <div class="form-group full-width-field">
-            <label class="form-label">API 地址 *</label>
-            <input
-              v-model="formData.apiUrl"
-              type="url"
-              class="input"
-              placeholder="https://api.example.com/v1"
-            />
-          </div>
+              <div class="full-width-field min-w-0">
+                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                  API 地址 *
+                </label>
+                <ZInput
+                  v-model="formData.apiUrl"
+                  type="url"
+                  class="box-border font-mono text-[12.5px]"
+                  placeholder="https://api.example.com/v1"
+                />
+              </div>
 
-          <div class="form-group full-width-field">
-            <label class="form-label">API 密钥 *</label>
-            <div class="input-wrapper">
-              <input
-                v-model="formData.apiKey"
-                :type="showPassword ? 'text' : 'password'"
-                class="input input-with-icon"
-                placeholder="输入 API 密钥"
-              />
-              <button
-                type="button"
-                class="toggle-password"
-                :title="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'"
-                :aria-label="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'"
-                @click="showPassword = !showPassword"
-              >
-                <div v-if="showPassword" class="i-z-eye-off font-size-16px" />
-                <div v-else class="i-z-eye font-size-16px" />
-              </button>
+              <div class="full-width-field min-w-0">
+                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                  API 密钥 *
+                </label>
+                <div class="relative flex items-center">
+                  <ZInput
+                    v-model="formData.apiKey"
+                    :type="showPassword ? 'text' : 'password'"
+                    class="box-border pr-10 font-mono text-[12.5px]"
+                    placeholder="输入 API 密钥"
+                  />
+                  <ZTooltip :content="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'">
+                    <ZButton
+                      variant="icon"
+                      type="button"
+                      class="absolute right-1"
+                      :aria-label="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'"
+                      @click="showPassword = !showPassword"
+                    >
+                      <ZIcon v-if="showPassword" name="eye-off" :size="15" />
+                      <ZIcon v-else name="eye" :size="15" />
+                    </ZButton>
+                  </ZTooltip>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          </ZSettingGroup>
 
-        <div class="models-section">
-          <div class="section-header">
-            <div>
-              <h3>模型</h3>
-              <span>{{ selectedModelIds.size }} 个已选择</span>
-            </div>
-            <button
-              class="btn fetch-models-button"
-              type="button"
-              title="从供应商拉取模型"
-              :disabled="fetching"
-              @click="fetchModels"
-            >
-              <div class="i-z-refresh font-size-16px" :class="{ spinning: fetching }" />
-              <span>{{ fetching ? '获取中...' : '从API获取模型' }}</span>
-            </button>
-          </div>
-
-          <div v-if="fetchError" class="fetch-error">{{ fetchError }}</div>
-
-          <div class="model-tools">
-            <input v-model="modelQuery" class="input" type="search" placeholder="搜索已选模型" />
-            <div class="manual-row">
-              <input
-                v-model="manualModelId"
-                class="input"
-                type="text"
-                placeholder="手动输入模型 ID"
-                @keyup.enter="addManualModel"
-              />
-              <button class="btn" type="button" @click="addManualModel">添加</button>
-            </div>
-          </div>
-
-          <div class="selected-model-list">
-            <div
-              v-for="modelId in filteredSelectedModelIds"
-              :key="modelId"
-              class="selected-model-row"
-            >
-              <div class="selected-model-heading">
-                <strong>{{ modelId }}</strong>
-                <button
-                  type="button"
-                  class="icon-btn selected-model-delete"
-                  :title="`移除 ${modelId}`"
-                  :aria-label="`移除 ${modelId}`"
-                  @click="removeSelectedModel(modelId)"
+          <!-- 模型选择与能力配置 -->
+          <section class="flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-3 px-1">
+              <div class="flex items-baseline gap-2">
+                <h3
+                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
-                  <div class="i-z-trash font-size-14px" />
-                </button>
+                  模型
+                </h3>
+                <span class="text-[11.5px] tabular-nums text-[var(--z-fg-muted)]">
+                  {{ selectedModelIds.size }} 个已选择
+                </span>
               </div>
-              <div v-if="selectedModelConfigs[modelId]" class="model-capability-grid">
-                <label>
-                  <span>上下文（K）</span>
-                  <input
-                    :value="contextWindowK(modelId)"
-                    class="input"
-                    type="number"
-                    :min="contextWindowMinK"
-                    :max="contextWindowMaxK"
-                    step="1"
-                    @input="
-                      updateContextWindowK(
-                        modelId,
-                        Number(($event.target as HTMLInputElement).value)
-                      )
-                    "
+              <ZTooltip content="从供应商拉取模型" :wrap-trigger="fetching">
+                <ZButton
+                  type="button"
+                  class="min-w-[128px]"
+                  :disabled="fetching"
+                  @click="fetchModels"
+                >
+                  <ZIcon
+                    name="refresh"
+                    :size="14"
+                    :class="fetching && 'animate-spin motion-reduce:animate-none'"
                   />
-                </label>
-                <label>
-                  <span>推理能力</span>
-                  <select
-                    class="input"
-                    :value="reasoningCapabilityMode(modelId)"
-                    @change="
-                      setReasoningCapabilityMode(
-                        modelId,
-                        ($event.target as HTMLSelectElement).value as ReasoningCapabilityMode
-                      )
-                    "
-                  >
-                    <option value="provider-default">供应商默认</option>
-                    <option value="unsupported">不支持推理</option>
-                    <option value="custom">自定义推理能力</option>
-                  </select>
-                </label>
-                <label>
-                  <span>温度能力</span>
-                  <select
-                    class="input"
-                    :value="temperatureCapabilityMode(modelId)"
-                    @change="
-                      setTemperatureCapabilityMode(
-                        modelId,
-                        ($event.target as HTMLSelectElement).value as TemperatureCapabilityMode
-                      )
-                    "
-                  >
-                    <option value="unsupported">不支持</option>
-                    <option value="fixed">固定值</option>
-                    <option value="range">可调范围</option>
-                  </select>
-                </label>
+                  <span>{{ fetching ? '获取中...' : '从 API 获取模型' }}</span>
+                </ZButton>
+              </ZTooltip>
+            </div>
+
+            <ZAlert v-if="fetchError" tone="danger" compact :description="fetchError" />
+
+            <div class="model-tools grid gap-2.5">
+              <ZInput
+                v-model="modelQuery"
+                icon="search"
+                clearable
+                class="box-border"
+                type="search"
+                placeholder="搜索已选模型"
+              />
+              <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <ZInput
+                  v-model="manualModelId"
+                  class="box-border font-mono text-[12.5px]"
+                  type="text"
+                  placeholder="手动输入模型 ID"
+                  @keyup.enter="addManualModel"
+                />
+                <ZButton type="button" @click="addManualModel">添加</ZButton>
               </div>
-              <fieldset class="input-modalities-field">
-                <legend>输入模态</legend>
-                <label v-for="modality in inputModalityOptions" :key="modality.value">
-                  <input
-                    type="checkbox"
-                    :checked="
-                      selectedModelConfigs[modelId].inputModalities?.includes(modality.value)
-                    "
-                    @change="
-                      setInputModality(
-                        modelId,
-                        modality.value,
-                        ($event.target as HTMLInputElement).checked
-                      )
-                    "
-                  />
-                  <span>{{ modality.label }}</span>
-                </label>
-              </fieldset>
+            </div>
+
+            <!-- 保持 selected-model-list overflow-y: visible，所有模型配置直接随父容器滚动 -->
+            <div
+              class="selected-model-list min-h-[120px] divide-y divide-[var(--z-divider)] rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]"
+            >
               <div
-                v-if="temperatureCapabilityMode(modelId) === 'fixed'"
-                class="temperature-settings-grid"
+                v-for="modelId in filteredSelectedModelIds"
+                :key="modelId"
+                class="flex flex-col gap-2.5 px-3.5 py-3 text-[13px] text-[var(--z-fg)]"
               >
-                <label>
-                  <span>固定温度</span>
-                  <input
-                    class="input"
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.1"
-                    :value="
-                      temperatureConfig(modelId)?.mode === 'fixed'
-                        ? temperatureConfig(modelId)?.value
-                        : ''
-                    "
-                    @input="
-                      updateTemperatureField(
-                        modelId,
-                        'value',
-                        ($event.target as HTMLInputElement).valueAsNumber
-                      )
-                    "
-                  />
-                </label>
-              </div>
-              <div
-                v-else-if="temperatureCapabilityMode(modelId) === 'range'"
-                class="temperature-settings-grid"
-              >
-                <label>
-                  <span>最小温度</span>
-                  <input
-                    class="input"
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.1"
-                    :value="
-                      temperatureConfig(modelId)?.mode === 'range'
-                        ? temperatureConfig(modelId)?.min
-                        : ''
-                    "
-                    @input="
-                      updateTemperatureField(
-                        modelId,
-                        'min',
-                        ($event.target as HTMLInputElement).valueAsNumber
-                      )
-                    "
-                  />
-                </label>
-                <label>
-                  <span>最大温度</span>
-                  <input
-                    class="input"
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.1"
-                    :value="
-                      temperatureConfig(modelId)?.mode === 'range'
-                        ? temperatureConfig(modelId)?.max
-                        : ''
-                    "
-                    @input="
-                      updateTemperatureField(
-                        modelId,
-                        'max',
-                        ($event.target as HTMLInputElement).valueAsNumber
-                      )
-                    "
-                  />
-                </label>
-                <label>
-                  <span>默认温度</span>
-                  <input
-                    class="input"
-                    type="number"
-                    min="0"
-                    max="2"
-                    step="0.1"
-                    :value="
-                      temperatureConfig(modelId)?.mode === 'range'
-                        ? temperatureConfig(modelId)?.default
-                        : ''
-                    "
-                    @input="
-                      updateTemperatureField(
-                        modelId,
-                        'default',
-                        ($event.target as HTMLInputElement).valueAsNumber
-                      )
-                    "
-                  />
-                </label>
-              </div>
-              <template v-if="reasoningCapabilityMode(modelId) === 'custom'">
-                <div class="reasoning-settings-grid">
-                  <label>
-                    <span>推理协议</span>
-                    <select
-                      class="input"
-                      :value="reasoningConfig(modelId)?.protocol"
-                      @change="
-                        setReasoningProtocol(
-                          modelId,
-                          ($event.target as HTMLSelectElement).value as AiReasoningProtocol
-                        )
-                      "
+                <div class="flex w-full items-center justify-between gap-3">
+                  <strong
+                    class="min-w-0 break-all font-mono text-[13px] font-semibold text-[var(--z-fg)]"
+                  >
+                    {{ modelId }}
+                  </strong>
+                  <ZTooltip :content="`移除 ${modelId}`">
+                    <ZButton
+                      variant="danger-icon"
+                      type="button"
+                      class="icon-btn shrink-0"
+                      :aria-label="`移除 ${modelId}`"
+                      @click="removeSelectedModel(modelId)"
                     >
-                      <option value="auto">自动</option>
-                      <option value="passthrough">不发送参数</option>
-                      <option value="openai-compatible">OpenAI 兼容</option>
-                      <option value="deepseek">DeepSeek</option>
-                    </select>
+                      <ZIcon name="trash" :size="14" />
+                    </ZButton>
+                  </ZTooltip>
+                </div>
+
+                <div
+                  v-if="selectedModelConfigs[modelId]"
+                  class="model-capability-grid grid w-full items-end gap-2"
+                >
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-context-${modelId}`">上下文（K）</label>
+                    <ZNumberInput
+                      :id="`model-context-${modelId}`"
+                      :model-value="contextWindowK(modelId)"
+                      :min="contextWindowMinK"
+                      :max="contextWindowMaxK"
+                      :step="1"
+                      aria-label="上下文（K）"
+                      class="min-w-0 text-[12px]"
+                      @update:model-value="updateContextWindowK(modelId, $event)"
+                    />
+                  </div>
+                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <span>推理能力</span>
+                    <ZSelect
+                      :model-value="reasoningCapabilityMode(modelId)"
+                      :options="reasoningCapabilityOptions"
+                      aria-label="推理能力"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px]"
+                      @change="
+                        setReasoningCapabilityMode(modelId, $event as ReasoningCapabilityMode)
+                      "
+                    />
                   </label>
-                  <label>
-                    <span>默认强度</span>
-                    <select
-                      class="input"
-                      :value="reasoningConfig(modelId)?.defaultEffort"
+                  <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <span>温度能力</span>
+                    <ZSelect
+                      :model-value="temperatureCapabilityMode(modelId)"
+                      :options="temperatureCapabilityOptions"
+                      aria-label="温度能力"
+                      class="box-border h-8 min-w-0 px-2 py-1 text-[12px]"
                       @change="
-                        setDefaultReasoningEffort(
-                          modelId,
-                          ($event.target as HTMLSelectElement).value as AiReasoningEffort
-                        )
+                        setTemperatureCapabilityMode(modelId, $event as TemperatureCapabilityMode)
                       "
-                    >
-                      <option
-                        v-for="effort in supportedReasoningEfforts(modelId)"
-                        :key="effort"
-                        :value="effort"
-                      >
-                        {{ reasoningEffortLabels[effort] }}
-                      </option>
-                    </select>
-                  </label>
-                  <label>
-                    <span>响应字段</span>
-                    <select
-                      class="input"
-                      :value="reasoningConfig(modelId)?.responseField"
-                      @change="
-                        setReasoningResponseField(
-                          modelId,
-                          ($event.target as HTMLSelectElement).value as AiReasoningResponseField
-                        )
-                      "
-                    >
-                      <option value="auto">自动</option>
-                      <option value="reasoning_content">reasoning_content</option>
-                      <option value="reasoning">reasoning</option>
-                      <option value="reasoning_text">reasoning_text</option>
-                      <option value="reasoning_details">reasoning_details</option>
-                    </select>
+                    />
                   </label>
                 </div>
-                <fieldset class="reasoning-efforts-field">
-                  <legend>支持的推理强度与供应商协议值</legend>
-                  <div
-                    v-for="effort in AI_REASONING_EFFORTS"
-                    :key="effort"
-                    class="reasoning-effort-row"
+
+                <fieldset
+                  class="m-0 flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[6px] border border-solid border-[var(--z-divider)] px-2.5 py-1.5"
+                >
+                  <legend class="px-1 text-[11px] text-[var(--z-fg-secondary)]">输入模态</legend>
+                  <ZCheckbox
+                    v-for="modality in inputModalityOptions"
+                    :key="modality.value"
+                    :model-value="
+                      Boolean(
+                        selectedModelConfigs[modelId].inputModalities?.includes(modality.value)
+                      )
+                    "
+                    :label="modality.label"
+                    class="min-h-[24px] text-[11.5px]"
+                    @change="setInputModality(modelId, modality.value, $event)"
+                  />
+                </fieldset>
+
+                <div
+                  v-if="temperatureCapabilityMode(modelId) === 'fixed'"
+                  class="temperature-settings-grid grid min-w-0 gap-2"
+                >
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-fixed-${modelId}`">固定温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-fixed-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="固定温度"
+                      class="min-w-0 text-[12px]"
+                      :model-value="
+                        temperatureConfig(modelId)?.mode === 'fixed'
+                          ? temperatureConfig(modelId)?.value
+                          : undefined
+                      "
+                      @update:model-value="updateTemperatureField(modelId, 'value', $event)"
+                    />
+                  </div>
+                </div>
+                <div
+                  v-else-if="temperatureCapabilityMode(modelId) === 'range'"
+                  class="temperature-settings-grid grid min-w-0 gap-2"
+                >
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-min-${modelId}`">最小温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-min-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="最小温度"
+                      class="min-w-0 text-[12px]"
+                      :model-value="
+                        temperatureConfig(modelId)?.mode === 'range'
+                          ? temperatureConfig(modelId)?.min
+                          : undefined
+                      "
+                      @update:model-value="updateTemperatureField(modelId, 'min', $event)"
+                    />
+                  </div>
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-max-${modelId}`">最大温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-max-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="最大温度"
+                      class="min-w-0 text-[12px]"
+                      :model-value="
+                        temperatureConfig(modelId)?.mode === 'range'
+                          ? temperatureConfig(modelId)?.max
+                          : undefined
+                      "
+                      @update:model-value="updateTemperatureField(modelId, 'max', $event)"
+                    />
+                  </div>
+                  <div class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                    <label :for="`model-temp-default-${modelId}`">默认温度</label>
+                    <ZNumberInput
+                      :id="`model-temp-default-${modelId}`"
+                      :min="0"
+                      :max="2"
+                      :step="0.1"
+                      aria-label="默认温度"
+                      class="min-w-0 text-[12px]"
+                      :model-value="
+                        temperatureConfig(modelId)?.mode === 'range'
+                          ? temperatureConfig(modelId)?.default
+                          : undefined
+                      "
+                      @update:model-value="updateTemperatureField(modelId, 'default', $event)"
+                    />
+                  </div>
+                </div>
+
+                <template v-if="reasoningCapabilityMode(modelId) === 'custom'">
+                  <div class="reasoning-settings-grid grid gap-2">
+                    <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                      <span>推理协议</span>
+                      <ZSelect
+                        :model-value="reasoningConfig(modelId)?.protocol"
+                        :options="reasoningProtocolOptions"
+                        aria-label="推理协议"
+                        class="box-border h-8 min-w-0 px-2 py-1 text-[12px]"
+                        @change="setReasoningProtocol(modelId, $event as AiReasoningProtocol)"
+                      />
+                    </label>
+                    <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                      <span>默认强度</span>
+                      <ZSelect
+                        :model-value="reasoningConfig(modelId)?.defaultEffort"
+                        :options="
+                          supportedReasoningEfforts(modelId).map((value) => ({
+                            label: reasoningEffortLabels[value],
+                            value
+                          }))
+                        "
+                        aria-label="默认强度"
+                        class="box-border h-8 min-w-0 px-2 py-1 text-[12px]"
+                        @change="setDefaultReasoningEffort(modelId, $event as AiReasoningEffort)"
+                      />
+                    </label>
+                    <label class="grid min-w-0 gap-1 text-[11px] text-[var(--z-fg-secondary)]">
+                      <span>响应字段</span>
+                      <ZSelect
+                        :model-value="reasoningConfig(modelId)?.responseField"
+                        :options="reasoningResponseFieldOptions"
+                        aria-label="响应字段"
+                        class="box-border h-8 min-w-0 px-2 py-1 text-[12px]"
+                        @change="
+                          setReasoningResponseField(modelId, $event as AiReasoningResponseField)
+                        "
+                      />
+                    </label>
+                  </div>
+
+                  <fieldset
+                    class="reasoning-efforts-field m-0 grid min-w-0 gap-x-3 gap-y-2 rounded-[6px] border border-solid border-[var(--z-divider)] px-2.5 py-2"
                   >
-                    <label>
-                      <input
-                        type="checkbox"
-                        :checked="
+                    <legend class="px-1 text-[11px] text-[var(--z-fg-secondary)]">
+                      支持的推理强度与供应商协议值
+                    </legend>
+                    <div
+                      v-for="effort in AI_REASONING_EFFORTS"
+                      :key="effort"
+                      class="grid min-w-0 grid-cols-[58px_minmax(0,1fr)] items-center gap-2"
+                    >
+                      <ZCheckbox
+                        :model-value="
                           Object.prototype.hasOwnProperty.call(
                             reasoningConfig(modelId)?.efforts || {},
                             effort
                           )
                         "
-                        @change="
-                          toggleSupportedReasoningEffort(
+                        :label="reasoningEffortLabels[effort]"
+                        class="text-[11.5px]"
+                        @change="toggleSupportedReasoningEffort(modelId, effort, $event)"
+                      />
+                      <ZInput
+                        class="box-border w-full min-w-0 font-mono text-[12px]"
+                        type="text"
+                        :disabled="
+                          !Object.prototype.hasOwnProperty.call(
+                            reasoningConfig(modelId)?.efforts || {},
+                            effort
+                          )
+                        "
+                        :placeholder="effort === 'off' ? '留空表示不发送参数' : effort"
+                        :model-value="reasoningConfig(modelId)?.efforts[effort] ?? ''"
+                        @input="
+                          setReasoningWireValue(
                             modelId,
                             effort,
-                            ($event.target as HTMLInputElement).checked
+                            ($event.target as HTMLInputElement).value
                           )
                         "
                       />
-                      <span>{{ reasoningEffortLabels[effort] }}</span>
-                    </label>
-                    <input
-                      class="input reasoning-wire-input"
-                      type="text"
-                      :disabled="
-                        !Object.prototype.hasOwnProperty.call(
-                          reasoningConfig(modelId)?.efforts || {},
-                          effort
-                        )
-                      "
-                      :placeholder="effort === 'off' ? '留空表示不发送参数' : effort"
-                      :value="reasoningConfig(modelId)?.efforts[effort] ?? ''"
-                      @input="
-                        setReasoningWireValue(
-                          modelId,
-                          effort,
-                          ($event.target as HTMLInputElement).value
-                        )
-                      "
-                    />
-                  </div>
-                </fieldset>
-              </template>
+                    </div>
+                  </fieldset>
+                </template>
+              </div>
+              <ZEmpty
+                v-if="selectedModelIds.size === 0"
+                compact
+                title="暂未添加模型"
+                description="从 API 获取或手动输入模型 ID 添加"
+              />
+              <ZEmpty
+                v-else-if="filteredSelectedModelIds.length === 0"
+                compact
+                title="没有匹配模型"
+              />
             </div>
-            <div v-if="selectedModelIds.size === 0" class="model-empty">暂未添加模型</div>
-            <div v-else-if="filteredSelectedModelIds.length === 0" class="model-empty">
-              没有匹配模型
-            </div>
-          </div>
+          </section>
         </div>
       </div>
 
-      <div class="editor-footer">
-        <span v-if="saveError" class="save-error">{{ saveError }}</span>
-        <button class="btn" @click="$emit('back')">取消</button>
-        <button
-          class="btn btn-solid"
+      <div
+        class="editor-footer flex shrink-0 items-center justify-end gap-2 border-t border-solid border-[var(--z-divider)] bg-[var(--z-surface)] px-5 py-3"
+      >
+        <span v-if="saveError" class="mr-auto min-w-0 break-all text-[12px] text-[var(--z-danger)]">
+          {{ saveError }}
+        </span>
+        <ZButton @click="$emit('back')">取消</ZButton>
+        <ZButton
+          variant="solid"
+          class="btn-solid"
           :disabled="fetching || selectedModelIds.size === 0"
           @click="handleSave"
         >
           保存
-        </button>
+        </ZButton>
       </div>
     </div>
 
@@ -994,457 +1035,95 @@ function handleSave(): void {
       max-width="620px"
       @close="closeModelDialog"
     >
-      <div class="remote-model-dialog">
-        <input
+      <div class="flex min-w-0 flex-col gap-3">
+        <ZInput
           v-model="remoteModelQuery"
-          class="input dialog-search"
+          icon="search"
+          clearable
+          class="box-border w-full"
           type="search"
           placeholder="搜索供应商模型"
         />
 
-        <div class="model-picker">
-          <label
+        <div
+          class="max-h-[min(360px,50vh)] min-h-[220px] divide-y divide-[var(--z-divider)] overflow-y-auto rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)]"
+        >
+          <div
             v-for="model in filteredRemoteModels"
             :key="model.id"
-            class="model-option"
-            :class="{ 'model-option-added': selectedModelIds.has(model.id) }"
+            class="grid min-h-[38px] cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-1.5 text-[12.5px] text-[var(--z-fg)] transition-colors hover:bg-[var(--z-surface-hover)]"
+            :class="{
+              'cursor-default opacity-60 hover:bg-transparent': selectedModelIds.has(model.id)
+            }"
+            @click="togglePendingModel(model.id)"
           >
-            <input
-              type="checkbox"
-              :checked="selectedModelIds.has(model.id) || pendingModelIds.has(model.id)"
+            <ZCheckbox
+              :model-value="selectedModelIds.has(model.id) || pendingModelIds.has(model.id)"
               :disabled="selectedModelIds.has(model.id)"
+              :aria-label="`选择模型 ${model.id}`"
+              @click.stop
               @change="togglePendingModel(model.id)"
             />
-            <span>{{ model.id }}</span>
-            <span v-if="selectedModelIds.has(model.id)" class="added-label">已添加</span>
-          </label>
-          <div v-if="fetchedModels.length === 0" class="model-empty">供应商未返回模型</div>
-          <div v-else-if="filteredRemoteModels.length === 0" class="model-empty">没有匹配模型</div>
+            <span class="break-all font-mono">{{ model.id }}</span>
+            <ZBadge v-if="selectedModelIds.has(model.id)" tone="neutral">已添加</ZBadge>
+          </div>
+          <ZEmpty
+            v-if="fetchedModels.length === 0"
+            compact
+            title="供应商未返回模型"
+            class="min-h-[218px]"
+          />
+          <ZEmpty
+            v-else-if="filteredRemoteModels.length === 0"
+            compact
+            title="没有匹配模型"
+            class="min-h-[218px]"
+          />
         </div>
       </div>
 
       <template #footer>
-        <button class="btn" type="button" @click="closeModelDialog">取消</button>
-        <button
-          class="btn btn-solid"
+        <ZButton type="button" @click="closeModelDialog">取消</ZButton>
+        <ZButton
+          variant="solid"
           type="button"
           :disabled="pendingModelIds.size === 0"
           @click="confirmFetchedModels"
         >
           添加{{ pendingModelIds.size > 0 ? ` ${pendingModelIds.size} 个模型` : '' }}
-        </button>
+        </ZButton>
       </template>
     </BaseDialog>
   </DetailPanel>
 </template>
 
 <style scoped>
-.editor-wrapper {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.editor-content {
-  flex: 1;
-  padding: 24px;
-  overflow-y: auto;
-}
-
 .connection-fields {
-  display: grid;
   grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr);
-  gap: 18px;
 }
 
 .full-width-field {
   grid-column: 1 / -1;
 }
 
-.form-group {
-  min-width: 0;
-}
-
-.form-label {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--text-color);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.input-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.input-with-icon {
-  padding-right: 40px;
-}
-
-.toggle-password {
-  position: absolute;
-  right: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 0.2s ease;
-}
-
-.toggle-password:hover {
-  color: var(--text-color);
-}
-
-.toggle-password:active {
-  transform: scale(0.95);
-}
-
-.models-section {
-  margin-top: 28px;
-  border-top: 1px solid var(--divider-color);
-  padding-top: 20px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-
-.section-header h3 {
-  margin: 0 0 3px;
-  font-size: 15px;
-}
-
-.section-header span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.fetch-models-button {
-  display: inline-flex;
-  min-width: 126px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
 .model-tools {
-  display: grid;
   grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.2fr);
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.manual-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-.selected-model-list {
-  min-height: 120px;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-}
-
-.selected-model-row {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px 12px 12px;
-  border-bottom: 1px solid var(--divider-color);
-  color: var(--text-color);
-  font-size: 13px;
-}
-
-.selected-model-row:last-child {
-  border-bottom: 0;
-}
-
-.selected-model-heading {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.selected-model-heading > strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .model-capability-grid {
-  display: grid;
-  width: 100%;
   grid-template-columns: minmax(110px, 0.8fr) minmax(180px, 1.2fr) auto;
-  gap: 8px;
-  align-items: end;
-}
-
-.model-capability-grid label {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.model-capability-grid .input {
-  min-width: 0;
-  height: 32px;
-  padding: 4px 7px;
-  font-size: 12px;
-}
-
-.input-modalities-field {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-}
-
-.input-modalities-field legend {
-  padding: 0 4px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.input-modalities-field label {
-  display: inline-flex;
-  min-height: 24px;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-color);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.input-modalities-field input[type='checkbox'] {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--primary-color);
 }
 
 .temperature-settings-grid {
-  display: grid;
-  min-width: 0;
   grid-template-columns: repeat(3, minmax(120px, 1fr));
-  gap: 8px;
-}
-
-.temperature-settings-grid label {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.temperature-settings-grid .input {
-  min-width: 0;
-  height: 32px;
-  padding: 4px 7px;
-  font-size: 12px;
 }
 
 .reasoning-settings-grid {
-  display: grid;
   grid-template-columns: repeat(3, minmax(140px, 1fr));
-  gap: 8px;
-}
-
-.reasoning-settings-grid label {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.reasoning-settings-grid .input {
-  min-width: 0;
-  height: 32px;
-  padding: 4px 7px;
-  font-size: 12px;
 }
 
 .reasoning-efforts-field {
-  display: grid;
-  min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 12px;
-  margin: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-}
-
-.reasoning-efforts-field legend {
-  padding: 0 4px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.reasoning-effort-row {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: 58px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.reasoning-effort-row label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-color);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.reasoning-efforts-field input[type='checkbox'] {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--primary-color);
-}
-
-.reasoning-wire-input {
-  width: 100%;
-  min-width: 0;
-  height: 30px;
-  padding: 4px 7px;
-  font-size: 12px;
-}
-
-.selected-model-delete {
-  flex-shrink: 0;
-}
-
-.selected-model-delete:hover:not(:disabled) {
-  background: var(--danger-light-bg);
-  color: var(--danger-color);
-}
-
-.remote-model-dialog {
-  min-width: 0;
-}
-
-.dialog-search {
-  width: 100%;
-  margin-bottom: 12px;
-}
-
-.model-picker {
-  min-height: 220px;
-  max-height: min(360px, 50vh);
-  overflow-y: auto;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-}
-
-.model-option {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--divider-color);
-  color: var(--text-color);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.model-option:last-child {
-  border-bottom: 0;
-}
-
-.model-option:hover {
-  background: var(--hover-bg);
-}
-
-.model-option-added {
-  cursor: default;
-  opacity: 0.65;
-}
-
-.model-option-added:hover {
-  background: transparent;
-}
-
-.model-option span {
-  overflow-wrap: anywhere;
-}
-
-.added-label {
-  color: var(--text-secondary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.fetch-error {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--danger-light-bg);
-  color: var(--danger-color);
-  font-size: 12px;
-}
-
-.model-empty {
-  display: flex;
-  min-height: 218px;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.selected-model-list .model-empty {
-  min-height: 118px;
-}
-
-.editor-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 24px;
-  border-top: 1px solid var(--divider-color);
-}
-
-.save-error {
-  min-width: 0;
-  margin-right: auto;
-  color: var(--danger-color);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.spinning {
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @media (max-width: 700px) {
@@ -1458,10 +1137,6 @@ function handleSave(): void {
 
   .connection-fields .full-width-field {
     grid-column: auto;
-  }
-
-  .model-picker {
-    max-height: 46vh;
   }
 }
 </style>

@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { clipboard } from 'electron'
+import { promises as fs } from 'fs'
+import path from 'node:path'
+import os from 'node:os'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const inputListeners = new Map<string, (event: { returnValue?: boolean }, data: any) => void>()
 
 const clipboardState = {
   imageEmpty: true,
@@ -8,6 +14,11 @@ const clipboardState = {
 const existingFilePaths = new Set<string>()
 
 vi.mock('electron', () => ({
+  BrowserWindow: { fromWebContents: vi.fn(() => null) },
+  ipcMain: {
+    handle: vi.fn(),
+    on: vi.fn((channel: string, listener) => inputListeners.set(channel, listener))
+  },
   clipboard: {
     readImage: vi.fn(() => ({
       isEmpty: () => clipboardState.imageEmpty,
@@ -23,7 +34,11 @@ vi.mock('electron', () => ({
   },
   nativeImage: {
     createFromPath: vi.fn(() => ({ isEmpty: () => true })),
-    createFromDataURL: vi.fn(() => ({ isEmpty: () => true }))
+    createFromDataURL: vi.fn(() => ({ isEmpty: () => true })),
+    createFromBuffer: vi.fn((buffer: Buffer) => ({
+      isEmpty: () => false,
+      toPNG: () => buffer
+    }))
   }
 }))
 
@@ -38,6 +53,7 @@ vi.mock('../../src/main/core/native', () => {
   class ClipboardMonitor {
     start = vi.fn()
     stop = vi.fn()
+    static setClipboardFiles = vi.fn(() => true)
   }
   class WindowMonitor {
     start = vi.fn()
@@ -70,7 +86,7 @@ vi.mock('../../src/main/core/appData/appDataPaths', () => ({
   getClipboardPath: vi.fn(() => '/tmp/ztools-test-clipboard')
 }))
 
-vi.mock('../../src/main/api', () => ({
+vi.mock('../../src/main/api/shared/database', () => ({
   default: { dbGet: vi.fn(() => null) }
 }))
 
@@ -78,20 +94,38 @@ vi.mock('../../src/main/managers/pluginManager', () => ({
   default: { sendPluginMessage: vi.fn() }
 }))
 
-vi.mock('fs', () => ({
-  existsSync: vi.fn((filePath: string) => existingFilePaths.has(filePath)),
-  promises: {
-    mkdir: vi.fn(async () => undefined),
-    writeFile: vi.fn(async () => undefined),
-    stat: vi.fn(async () => ({ size: 0 })),
-    unlink: vi.fn(async () => undefined),
-    readdir: vi.fn(async () => [])
+vi.mock('fs', () => {
+  const existsSync = vi.fn((filePath: string) => existingFilePaths.has(filePath))
+  return {
+    default: { existsSync },
+    existsSync,
+    promises: {
+      mkdir: vi.fn(async () => undefined),
+      readFile: vi.fn(async () => Buffer.alloc(0)),
+      writeFile: vi.fn(async () => undefined),
+      stat: vi.fn(async () => ({ size: 0 })),
+      unlink: vi.fn(async () => undefined),
+      readdir: vi.fn(async () => [])
+    }
   }
-}))
+})
 
-import { writeClipboardFiles } from '../../src/main/utils/clipboardFiles'
+import {
+  hasClipboardFiles,
+  readClipboardFilePaths,
+  readClipboardFiles,
+  writeClipboardFiles
+} from '../../src/main/utils/clipboardFiles'
+import { PluginInputAPI } from '../../src/main/api/plugin/input'
+import lmdbInstance from '../../src/main/core/lmdb/lmdbInstance'
+import { ClipboardThumbnailCache } from '../../src/main/managers/clipboard/thumbnailCache'
+import { computeTextHash } from '../../src/main/managers/clipboard/writebackGuard'
 import clipboardManager from '../../src/main/managers/clipboardManager'
 
+/**
+ * Simulates delivery of a native clipboard notification.
+ * @returns The most recent accepted clipboard content type.
+ */
 async function triggerClipboardChange(): Promise<string | undefined> {
   await (clipboardManager as any).handleClipboardChange()
   return (clipboardManager as any).lastCopiedContent?.type
@@ -185,5 +219,248 @@ describe('clipboard content writing', () => {
     expect(clipboardManager.writeContent({ type: 'image', content: ['invalid'] } as never)).toBe(
       false
     )
+  })
+})
+
+describe('clipboard paste writeback', () => {
+  let now = 0
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    now += 4000
+    vi.setSystemTime(now)
+    vi.clearAllMocks()
+    inputListeners.clear()
+    clipboardState.imageEmpty = true
+    clipboardState.text = ''
+    clipboardState.pngBuffer = Buffer.from('fake-png')
+    ;(clipboardManager as any).lastCopiedContent = null
+    ;(clipboardManager as any).lastCopiedSequence = 0
+    ;(clipboardManager as any).lastSavedHash = null
+    const input = new PluginInputAPI()
+    input.init({} as never, { hideWindow: vi.fn() } as never, clipboardManager)
+  })
+
+  afterEach(() => {
+    vi.advanceTimersByTime(2000)
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('records both user copies after an intervening copy supersedes a coalesced plugin write', async () => {
+    const sequence = clipboardManager.getLastCopiedSequence()
+    const pendingCopy = clipboardManager.waitForNextCopiedContent(sequence, 1000)
+    vi.mocked(clipboard.writeText).mockImplementationOnce((text) => {
+      clipboardState.text = text
+    })
+    const event = {}
+    inputListeners.get('hide-main-window-paste-text')!(event, 'text from plugin')
+    expect(event).toHaveProperty('returnValue', true)
+
+    clipboardState.text = 'text copied by user'
+    await triggerClipboardChange()
+    await expect(pendingCopy).resolves.toMatchObject({ data: 'text copied by user' })
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence + 1)
+
+    // 监听器刚观察到用户内容，接下来相同的插件文本来自另一次用户复制。
+    vi.advanceTimersByTime(400)
+    clipboardState.text = 'text from plugin'
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence + 2)
+    expect(lmdbInstance.promises.put).toHaveBeenCalledTimes(2)
+    expect(lmdbInstance.promises.put).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ content: 'text copied by user' })
+    )
+    expect(lmdbInstance.promises.put).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ content: 'text from plugin' })
+    )
+  })
+
+  it('suppresses a pasted image re-encoded by the OS before publishing or writing it to disk', async () => {
+    const original = Buffer.from('input png')
+    const reencoded = Buffer.from('re-encoded png')
+    vi.mocked(clipboard.writeImage).mockImplementationOnce(() => {
+      clipboardState.imageEmpty = false
+      clipboardState.pngBuffer = reencoded
+    })
+    const sequence = clipboardManager.getLastCopiedSequence()
+    const event = {}
+    inputListeners.get('hide-main-window-paste-image')!(event, original)
+    expect(event).toHaveProperty('returnValue', true)
+
+    vi.advanceTimersByTime(500)
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence)
+    expect(fs.writeFile).not.toHaveBeenCalled()
+    expect(lmdbInstance.promises.put).not.toHaveBeenCalled()
+  })
+
+  it('suppresses pasted text truncated by the OS at an embedded NUL', async () => {
+    vi.mocked(clipboard.writeText).mockImplementationOnce((text) => {
+      clipboardState.text = text.split('\0')[0]
+    })
+    const sequence = clipboardManager.getLastCopiedSequence()
+    const event = {}
+    inputListeners.get('hide-main-window-paste-text')!(event, 'hello\0world')
+    expect(event).toHaveProperty('returnValue', true)
+
+    vi.advanceTimersByTime(420)
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence)
+    expect(lmdbInstance.promises.put).not.toHaveBeenCalled()
+  })
+
+  it.each(['win32', 'darwin'] as const)(
+    'matches OS-normalized file paths on %s',
+    async (platform) => {
+      vi.spyOn(os, 'platform').mockReturnValue(platform)
+      const sequence = clipboardManager.getLastCopiedSequence()
+      const file = path.resolve('plugin-source.txt')
+      const observedFile = path.resolve('plugin-normalized.txt')
+      existingFilePaths.add(file)
+      vi.mocked(readClipboardFilePaths).mockReturnValueOnce([observedFile])
+      const event = {}
+      inputListeners.get('hide-main-window-paste-file')!(event, file)
+      expect(event).toHaveProperty('returnValue', true)
+      existingFilePaths.delete(file)
+
+      vi.mocked(hasClipboardFiles).mockReturnValueOnce(true)
+      vi.mocked(readClipboardFiles).mockReturnValueOnce([
+        { path: observedFile, name: 'plugin-normalized.txt', isDirectory: false }
+      ])
+      await triggerClipboardChange()
+      expect(clipboardManager.getLastCopiedSequence()).toBe(sequence)
+      expect(lmdbInstance.promises.put).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps the zero-argument pause fallback', async () => {
+    const sequence = clipboardManager.getLastCopiedSequence()
+    clipboardManager.temporaryCancelWatch()
+    clipboardState.text = 'paused notification'
+    vi.advanceTimersByTime(299)
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence)
+
+    clipboardState.text = 'user copy after pause'
+    vi.advanceTimersByTime(1)
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence + 1)
+  })
+
+  it('allows a history writeback to re-save an item previously pasted by a plugin', async () => {
+    const text = 'existing text from history'
+    const hash = computeTextHash(text)
+    const doc = { _id: 'CLIPBOARD/existing', type: 'text', content: text, hash }
+    vi.mocked(lmdbInstance.promises.get).mockResolvedValueOnce(doc as never)
+    ;(clipboardManager as any).lastSavedHash = hash
+    clipboardManager.suppressNextWriteback(hash, 'text')
+    expect(await clipboardManager.writeToClipboard('existing')).toBe(true)
+
+    clipboardState.text = text
+    await triggerClipboardChange()
+    expect(lmdbInstance.promises.remove).toHaveBeenCalledWith(doc._id)
+    expect(lmdbInstance.promises.put).toHaveBeenCalledWith(
+      expect.objectContaining({ content: text, hash })
+    )
+  })
+
+  it('preserves pending plugin suppression when a history image write fails to read from disk', async () => {
+    vi.mocked(clipboard.writeText).mockImplementationOnce((text) => {
+      clipboardState.text = text
+    })
+    const sequence = clipboardManager.getLastCopiedSequence()
+    const event = {}
+    inputListeners.get('hide-main-window-paste-text')!(event, 'pending plugin text')
+    expect(event).toHaveProperty('returnValue', true)
+
+    // 历史图片文件已丢失导致写回失败，不应清除此前挂起的插件文本自写抑制。
+    vi.mocked(lmdbInstance.promises.get).mockResolvedValueOnce({
+      _id: 'CLIPBOARD/missing-image',
+      type: 'image',
+      imagePath: '/missing/deleted.png',
+      hash: 'missing-image-hash'
+    } as never)
+    vi.mocked(fs.readFile).mockRejectedValueOnce(new Error('ENOENT'))
+    expect(await clipboardManager.writeToClipboard('missing-image')).toBe(false)
+
+    await triggerClipboardChange()
+    expect(clipboardManager.getLastCopiedSequence()).toBe(sequence)
+    expect(lmdbInstance.promises.put).not.toHaveBeenCalled()
+  })
+})
+
+describe('clipboard history projection and thumbnail cleanup', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('preserves the three-argument response and filters full text before projecting summaries', async () => {
+    const content = 'a'.repeat(512) + 'needle'
+    const large = { _id: 'CLIPBOARD/large', type: 'text', timestamp: 2, content }
+    const small = { _id: 'CLIPBOARD/small', type: 'text', timestamp: 1, content: 'needle' }
+    vi.mocked(lmdbInstance.promises.allDocs).mockResolvedValueOnce([small, large] as never)
+    vi.mocked(lmdbInstance.promises.allDocs).mockResolvedValueOnce([small, large] as never)
+
+    const full = await clipboardManager.getHistory(1, 10, 'needle')
+    const summary = await clipboardManager.getHistory(1, 10, 'needle', { projection: 'summary' })
+    expect(full).toEqual({
+      total: 2,
+      page: 1,
+      pageSize: 10,
+      items: [
+        { id: 'large', ...large },
+        { id: 'small', ...small }
+      ]
+    })
+    expect(summary).toEqual({
+      ...full,
+      items: [
+        {
+          id: 'large',
+          _id: large._id,
+          type: 'text',
+          timestamp: 2,
+          truncated: true,
+          contentLength: content.length
+        },
+        full.items[1]
+      ]
+    })
+  })
+
+  it('looks up thumbnails lazily by image ID or summary and cleans them with history', async () => {
+    const doc = { _id: 'CLIPBOARD/picture', type: 'image', imagePath: path.resolve('picture.png') }
+    const imageLookup = vi
+      .spyOn(ClipboardThumbnailCache.prototype, 'getImageThumbnail')
+      .mockResolvedValue('cached.png')
+    const removeThumbnail = vi
+      .spyOn(ClipboardThumbnailCache.prototype, 'removeThumbnail')
+      .mockResolvedValue(undefined)
+    const clearThumbnails = vi
+      .spyOn(ClipboardThumbnailCache.prototype, 'clearThumbnails')
+      .mockResolvedValue(undefined)
+
+    vi.mocked(lmdbInstance.promises.allDocs).mockResolvedValueOnce([doc] as never)
+    expect((await clipboardManager.getHistory()).items[0]).toEqual({ id: 'picture', ...doc })
+    expect(imageLookup).not.toHaveBeenCalled()
+
+    vi.mocked(lmdbInstance.promises.allDocs).mockResolvedValueOnce([doc] as never)
+    const summary = await clipboardManager.getHistory(1, 10, undefined, { projection: 'summary' })
+    expect(summary.items[0]).toHaveProperty('thumbnailPath', 'cached.png')
+    vi.mocked(lmdbInstance.promises.get).mockResolvedValueOnce(doc as never)
+    await expect(clipboardManager.getImageThumbnail('picture')).resolves.toBe('cached.png')
+    expect(imageLookup).toHaveBeenLastCalledWith(doc.imagePath)
+
+    vi.mocked(lmdbInstance.promises.get).mockResolvedValueOnce(doc as never)
+    await expect(clipboardManager.deleteItem('picture')).resolves.toBe(true)
+    expect(removeThumbnail).toHaveBeenCalledWith(doc.imagePath)
+
+    await clipboardManager.clear('text')
+    expect(clearThumbnails).not.toHaveBeenCalled()
+    await clipboardManager.clear('image')
+    expect(clearThumbnails).toHaveBeenCalledOnce()
   })
 })

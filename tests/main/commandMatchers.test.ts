@@ -1,9 +1,55 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { HistoryAndPinsStore } from '../../src/main/api/renderer/commands/historyAndPinsStore'
 import {
   findCommandIndex,
   filterOutCommand,
   hasCommand
 } from '../../src/main/api/renderer/commandMatchers'
+
+const documents = vi.hoisted(() => new Map<string, any[]>())
+vi.mock('../../src/main/api/shared/database', () => ({
+  default: {
+    dbGet: (key: string) => structuredClone(documents.get(key)),
+    dbPut: (key: string, value: any[]) => documents.set(key, structuredClone(value))
+  }
+}))
+vi.mock('../../src/main/api/plugin/feature', () => ({ pluginFeatureAPI: {} }))
+vi.mock('../../src/main/api/renderer/systemSettings', () => ({ systemSettingsAPI: {} }))
+
+describe.runIf(process.platform === 'win32')('旧固定记录排序', () => {
+  it('日期项多对一时保留隐藏槽位且不会持久化空值', () => {
+    const date = {
+      type: 'direct',
+      subType: 'system-setting',
+      name: '日期和时间',
+      path: 'ms-settings:dateandtime'
+    }
+    const hidden = { type: 'direct', name: '隐藏甲', path: '/a' }
+    const hiddenB = { ...hidden, name: '隐藏乙', path: '/b' }
+    const other = { type: 'direct', name: '其他', path: '/other' }
+    documents.set('pinned-commands', [
+      { ...date, path: 'timedate.cpl' },
+      hidden,
+      null,
+      date,
+      hiddenB,
+      other
+    ])
+    const store = new HistoryAndPinsStore(() => null, vi.fn())
+    store.updatePinnedOrder([other, date])
+    expect(documents.get('pinned-commands')).toMatchObject([other, hidden, hiddenB, date])
+    store.unpinApp(date.path, undefined, date.name)
+    expect(documents.get('pinned-commands')).toMatchObject([other, hidden, hiddenB])
+  })
+
+  it('同一提交下标只能消费一次，损坏空槽不参与匹配', () => {
+    const same = { type: 'direct', path: '/path', name: '同名' }
+    const list = [null, same, same]
+    expect(findCommandIndex(list, same.path, same.type, undefined, same.name, new Set([1]))).toBe(2)
+    expect(hasCommand(list, same.path, undefined, same.name)).toBe(true)
+    expect(filterOutCommand(list, same.path, undefined, same.name)).toEqual([])
+  })
+})
 
 // ========== findCommandIndex ==========
 

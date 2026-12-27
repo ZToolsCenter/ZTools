@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockRequestPluginMarket = vi.hoisted(() => vi.fn())
+const mockHttpGet = vi.hoisted(() => vi.fn())
 
 vi.mock('../../src/main/api/renderer/pluginMarketConfig', () => ({
   PluginMarketAuthRequiredError: class PluginMarketAuthRequiredError extends Error {},
@@ -10,7 +11,7 @@ vi.mock('../../src/main/api/renderer/pluginMarketConfig', () => ({
 }))
 
 vi.mock('../../src/main/utils/httpRequest.js', () => ({
-  httpGet: vi.fn()
+  httpGet: mockHttpGet
 }))
 
 vi.mock('../../src/main/api/shared/database', () => ({
@@ -70,6 +71,30 @@ describe('PluginMarketAPI.fetchLatestPlugin', () => {
       available: false,
       reason: 'not_found'
     })
+  })
+
+  it('invalidates latest versions on catalog refresh and ignores outdated in-flight results', async () => {
+    mockHttpGet.mockImplementation(async (url: string) => ({
+      data: { items: [], type: new URL(url).searchParams.get('type') }
+    }))
+    const stale = Promise.withResolvers<{ data: unknown }>()
+    mockRequestPluginMarket.mockReturnValueOnce(stale.promise).mockResolvedValueOnce({
+      data: { available: true, plugin: { name: 'demo', version: '2.0.0' } }
+    })
+    const api = new PluginMarketAPI()
+    const olderRequest = api.fetchLatestPlugin('demo', 'darwin')
+
+    await expect(api.fetchPluginMarket()).resolves.toMatchObject({ success: true })
+    await expect(api.fetchLatestPlugin('demo', 'darwin')).resolves.toMatchObject({
+      plugin: { version: '2.0.0' }
+    })
+    stale.resolve({ data: { available: true, plugin: { name: 'demo', version: '1.0.0' } } })
+    await olderRequest
+
+    await expect(api.fetchLatestPlugin('demo', 'darwin')).resolves.toMatchObject({
+      plugin: { version: '2.0.0' }
+    })
+    expect(mockRequestPluginMarket).toHaveBeenCalledTimes(2)
   })
 })
 

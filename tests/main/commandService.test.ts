@@ -3,7 +3,14 @@ import { Worker } from 'node:worker_threads'
 import { commandServiceFixture } from '../helpers/commandService'
 import { getCommandId } from '../../src/shared/commandShared'
 import { SearchWorkerClient } from '../../src/main/core/commands/workerClient'
-import { type CommandContext, type CommandSearchRequest } from '../../src/shared/commandService'
+import { CommandService } from '../../src/main/core/commands/service'
+import { buildCommandCatalog } from '../../src/main/core/commands/catalog'
+import { readCommandCatalog } from '../../src/main/core/commands/catalogRead'
+import {
+  type Command,
+  type CommandContext,
+  type CommandSearchRequest
+} from '../../src/shared/commandService'
 
 const context = (searchQuery = '', pastedText: string | null = null): CommandContext => ({
   searchQuery,
@@ -544,6 +551,146 @@ describe('主进程统一指令业务', () => {
     expect(home.pinned).toHaveLength(1)
     expect((await service.execute('main', { command: home.pinned[0] })).success).toBe(true)
     expect(launch).toHaveBeenCalledOnce()
+  })
+
+  it('冷启动先返回尊重禁用配置的持久化主页，Worker 完成后合并通知并校准名称', async () => {
+    const app: Command = {
+      name: 'Cached name',
+      path: '/Editor.app',
+      type: 'direct',
+      subType: 'app'
+    }
+    const disabled: Command = {
+      name: 'Disabled',
+      path: '/Disabled.app',
+      type: 'direct',
+      subType: 'app'
+    }
+    const { input, storage, worker, sources, write, launch, queryMainPush, selectMainPush } =
+      commandServiceFixture(
+        {
+          apps: [{ ...app, name: 'Current name' }, disabled],
+          disabledCommands: [getCommandId(disabled)]
+        },
+        {
+          'command-history': [app, disabled],
+          'pinned-commands': [disabled],
+          'super-panel-pinned': [app]
+        }
+      )
+    const published = Promise.withResolvers<void>()
+    const publish = vi.mocked(worker.publish).getMockImplementation()!
+    vi.mocked(worker.publish).mockImplementation(async (data) => {
+      await published.promise
+      await publish(data)
+    })
+    const stateChanged = vi.fn()
+    const warmHomeIcons = vi.fn()
+    const service = new CommandService({
+      worker,
+      sources,
+      write,
+      launch,
+      queryMainPush,
+      selectMainPush,
+      stateChanged,
+      warmHomeIcons,
+      read: (key) => storage.get(key),
+      homeSources: async () => ({ ...input, apps: [app, disabled] })
+    })
+
+    const first = await service.getHome()
+    expect(first.history.map((item) => item.name)).toEqual(['Cached name'])
+    expect(first.pinned).toEqual([])
+    expect(first.superPanelPinned).toHaveLength(1)
+    expect(warmHomeIcons).toHaveBeenCalledWith(first)
+    expect(worker.publish).not.toHaveBeenCalled()
+
+    const execution = service.execute('main', { command: disabled })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(worker.publish).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+    service.invalidate(false)
+    service.invalidate(false)
+    published.resolve()
+    await expect(execution).resolves.toMatchObject({ success: false })
+    expect(launch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(16)
+    expect(stateChanged).toHaveBeenCalledOnce()
+    const current = await service.getHome()
+    expect(current.history[0]).toMatchObject({ name: 'Current name', persistedName: 'Cached name' })
+  })
+
+  it('主页与执行索引保留旧线性查找的精确匹配和回退顺序', () => {
+    const { input } = commandServiceFixture({
+      apps: [
+        { name: 'First', path: '/same', aliases: ['First alias'] },
+        { name: 'Second', path: '/same' }
+      ],
+      plugins: [plugin(['Text', { type: 'regex', label: 'Rule', match: 'keyword' }])]
+    })
+    const catalog = buildCommandCatalog(input)
+    const app = { name: 'Second', path: '/same', type: 'direct' } as const
+    const moved = {
+      type: 'plugin',
+      path: '/old',
+      name: 'Rule',
+      pluginName: 'fixture',
+      featureCode: 'feature'
+    } as const
+    const pluginByPath = { ...moved, pluginName: undefined, path: '/fixture', name: 'Renamed' }
+    const unspecifiedCode = { ...moved, featureCode: '' }
+    const history = [
+      app,
+      { ...app, name: 'Unknown' },
+      { ...app, name: 'First alias' },
+      moved,
+      pluginByPath,
+      unspecifiedCode
+    ]
+    const available = [...catalog.commands, ...catalog.rules, ...catalog.canonical].filter(
+      (item) => !item.disabled
+    )
+    const expected = history.flatMap((record) => {
+      const matches = available.filter((item) =>
+        record.type === 'plugin'
+          ? (record.pluginName
+              ? item.pluginName === record.pluginName
+              : item.path === record.path) && item.featureCode === record.featureCode
+          : item.path === record.path
+      )
+      const item = matches.find((item) => item.name === record.name) || matches[0]
+      return item ? [{ ...item.expand(), persistedName: record.name }] : []
+    })
+    const operation = {
+      type: 'home',
+      records: { history, pinned: [], superPanelPinned: [] }
+    } as const
+    expect(readCommandCatalog(catalog, operation).history).toEqual(expected)
+    expect(readCommandCatalog(catalog, operation).history).toEqual(expected)
+
+    const rule = catalog.rules.find((item) => item.name === 'Rule')!.expand()
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: false,
+        selected: { ...rule, path: '/old' }
+      })
+    ).toEqual(rule)
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: false,
+        selected: { ...rule, name: 'Renamed' }
+      })
+    ).toEqual(rule)
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: true,
+        selected: { ...app, name: 'Unknown', featureCode: '' }
+      })?.name
+    ).toBe('First')
   })
 
   it.each([

@@ -573,7 +573,7 @@ test('空白退格先编辑输入，再处理粘贴内容，最后才退出插�
   }
 })
 
-test('主搜索组合方向键逐字移动光标，裸方向键切换结果', async () => {
+test('主搜索组合方向键逐字移动光标，Shift 扩选文字，裸方向键切换结果', async () => {
   test.skip(!['darwin', 'win32'].includes(process.platform), '覆盖 macOS 和 Windows 的组合键')
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
   const host = await createSearchHost()
@@ -582,13 +582,13 @@ test('主搜索组合方向键逐字移动光标，裸方向键切换结果', as
     await host.addPlugin('caret-alpha')
     await host.addPlugin('caret-beta')
     const input = page.locator('.search-input')
-    const selected = page.locator('.app-item.selected')
+    const selected = page.locator('.app-item.selected .app-name')
 
     // 用两个实际搜索结果同时覆盖光标编辑和结果导航。
     await input.fill('caret')
     await expect(page.locator('.app-item').filter({ hasText: /caret-(alpha|beta)/ })).toHaveCount(2)
-    await expect(selected).toHaveAttribute('title', /caret-(alpha|beta)/)
-    const initialSelection = (await selected.getAttribute('title'))!
+    await expect(selected).toHaveText(/caret-(alpha|beta)/)
+    const initialSelection = (await selected.textContent())!
     const nextSelection = initialSelection === 'caret-alpha' ? 'caret-beta' : 'caret-alpha'
     await input.press(`${modifier}+ArrowLeft`)
     await expect(input).toHaveJSProperty('selectionStart', 4)
@@ -596,12 +596,23 @@ test('主搜索组合方向键逐字移动光标，裸方向键切换结果', as
     await expect(input).toHaveJSProperty('selectionStart', 3)
     await input.press(`${modifier}+ArrowRight`)
     await expect(input).toHaveJSProperty('selectionStart', 4)
-    await expect(selected).toHaveAttribute('title', initialSelection)
+    await expect(selected).toHaveText(initialSelection)
+
+    // 从没有选区的光标处开始扩选，再缩回到原位置，全程不应切换应用。
+    await input.press('Shift+ArrowLeft')
+    await expect(input).toHaveJSProperty('selectionStart', 3)
+    await expect(input).toHaveJSProperty('selectionEnd', 4)
+    await expect(selected).toHaveText(initialSelection)
+    await input.press('Shift+ArrowRight')
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+    await expect(input).toHaveJSProperty('selectionEnd', 4)
+    await expect(selected).toHaveText(initialSelection)
+
     await input.press('ArrowRight')
-    await expect(selected).toHaveAttribute('title', nextSelection)
+    await expect(selected).toHaveText(nextSelection)
     await expect(input).toHaveJSProperty('selectionStart', 4)
     await input.press('ArrowLeft')
-    await expect(selected).toHaveAttribute('title', initialSelection)
+    await expect(selected).toHaveText(initialSelection)
 
     const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
     if (displayName) {

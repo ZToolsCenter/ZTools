@@ -128,6 +128,7 @@ function renderScheduledTaskRequest(details: ScheduledTaskRequestDetails): strin
           border: 1px solid var(--border);
           border-radius: 8px;
           background: var(--card-bg);
+          box-shadow: var(--card-shadow);
           padding: 2px 12px;
           font-size: 12px;
           line-height: 1.55;
@@ -138,9 +139,13 @@ function renderScheduledTaskRequest(details: ScheduledTaskRequestDetails): strin
           gap: 8px;
           padding: 8px 0;
         }
-        .task-details > div + div { border-top: 1px solid var(--control-bg); }
+        .task-details > div + div { border-top: 1px solid var(--divider); }
         .task-details dt { color: var(--text-secondary); }
-        .task-details dd { overflow-wrap: anywhere; }
+        .task-details dd {
+          overflow-wrap: anywhere;
+          user-select: text;
+          -webkit-user-select: text;
+        }
         .task-details > div:first-child dd { font-weight: 600; }
       `,
       body: `<dl class="task-details">${rows}</dl>`,

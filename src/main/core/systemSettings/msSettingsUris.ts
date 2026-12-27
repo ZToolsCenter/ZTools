@@ -1,4 +1,4 @@
-import type { SystemSetting } from './windowsSettings'
+import type { SystemSetting } from './types'
 
 /**
  * 完整的 ms-settings URI 列表（名称对齐 Windows 11 设置 UI）

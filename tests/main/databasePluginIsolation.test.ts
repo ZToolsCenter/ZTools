@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ipcMain } from 'electron'
 
 const mockAttachmentDb = vi.hoisted(() => ({
   getRange: vi.fn(),
@@ -21,11 +22,6 @@ const mockLmdb = vi.hoisted(() => ({
   getMetaDb: vi.fn(() => mockMetaDb)
 }))
 
-const mockPluginWindowManager = vi.hoisted(() => ({
-  getPluginNameByWebContentsId: vi.fn(),
-  getPluginPathByWebContentsId: vi.fn()
-}))
-
 vi.mock('electron', () => ({
   ipcMain: {
     on: vi.fn(),
@@ -37,10 +33,6 @@ vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
   default: mockLmdb
 }))
 
-vi.mock('../../src/main/core/pluginWindowManager', () => ({
-  default: mockPluginWindowManager
-}))
-
 import { DatabaseAPI } from '../../src/main/api/shared/database'
 import { getPluginDataPath } from '../../src/main/core/appData/appDataPaths'
 import { physicalFs } from '../../src/main/utils/physicalFs'
@@ -48,8 +40,6 @@ import { physicalFs } from '../../src/main/utils/physicalFs'
 describe('database plugin isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockPluginWindowManager.getPluginNameByWebContentsId.mockReturnValue(null)
-    mockPluginWindowManager.getPluginPathByWebContentsId.mockReturnValue(null)
     mockLmdb.allDocs.mockReturnValue([])
     mockLmdb.get.mockReturnValue(null)
     mockLmdb.remove.mockReturnValue({ ok: true })
@@ -57,6 +47,26 @@ describe('database plugin isolation', () => {
     mockAttachmentDb.getRange.mockReturnValue([])
     mockAttachmentDb.get.mockReturnValue(null)
     mockMetaDb.getRange.mockReturnValue([])
+  })
+
+  it('resolves a child window namespace through the bound host before falling back to its session', () => {
+    const database = new DatabaseAPI()
+    expect(() => database.init()).toThrow('数据库插件身份查询尚未初始化')
+    expect(ipcMain.on).not.toHaveBeenCalled()
+
+    const getChildWindowPluginName = vi.fn(() => 'demo__dev')
+    database.setPluginDataHost({
+      getPluginInfoByWebContents: () => null,
+      getChildWindowPluginName
+    })
+    database.init()
+
+    const [, read] = vi.mocked(ipcMain.on).mock.calls.find(([channel]) => channel === 'db:get')!
+    const event = { sender: { id: 42, session: { partition: 'persist:demo' } } }
+    read(event, 'settings')
+
+    expect(getChildWindowPluginName).toHaveBeenCalledWith(42)
+    expect(mockLmdb.get).toHaveBeenCalledWith('PLUGIN/demo__dev/settings')
   })
 
   it('separates installed and development data stats for the same plugin name', async () => {
@@ -228,9 +238,10 @@ describe('database plugin isolation', () => {
 
   it('derives plugin prefix from child window session partition when webContents is not a main view', () => {
     const database = new DatabaseAPI()
-    ;(database as any).pluginManager = {
-      getPluginInfoByWebContents: vi.fn().mockReturnValue(null)
-    }
+    database.setPluginDataHost({
+      getPluginInfoByWebContents: () => null,
+      getChildWindowPluginName: () => null
+    })
 
     const prefix = (database as any).getPluginPrefix({
       sender: {

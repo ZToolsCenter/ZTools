@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import '@ui/styles/markdown.css'
+import { renderSafeMarkdown, ZBadge, ZButton, ZCard, ZEmpty, ZSpinner } from '@ui'
 import type { PluginReleaseHistoryItem } from '@shared/pluginReleaseHistory'
 
 const props = defineProps<{ pluginName: string; version?: string }>()
@@ -14,10 +14,7 @@ let requestId = 0
 const renderedNotes = computed(() =>
   items.value.map((item) => ({
     ...item,
-    html: DOMPurify.sanitize(marked.parse(item.releaseNotes, { async: false }), {
-      USE_PROFILES: { html: true },
-      FORBID_TAGS: ['style', 'form', 'input', 'button']
-    })
+    html: renderSafeMarkdown(item.releaseNotes)
   }))
 )
 
@@ -75,97 +72,64 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="release-notes" aria-label="更新日志" @click="openLink">
-    <div v-if="loading" class="release-state">加载中...</div>
-    <div v-if="error" class="release-state" role="status">
-      {{ error }}
-      <button class="btn btn-sm" :disabled="loading" @click="load(false)">重试</button>
-    </div>
-    <div v-if="!loading && !error && !items.length" class="release-state">暂无更新日志</div>
-    <article v-for="item in renderedNotes" :key="item.version" class="release-item">
-      <div class="release-heading">
-        <strong>v{{ item.version.replace(/^v/, '') }}</strong>
-        <span v-if="item.version.replace(/^v/, '') === currentVersion.replace(/^v/, '')"
-          >当前版本</span
-        >
-        <time v-if="item.publishedAt">{{
-          new Date(item.publishedAt).toLocaleDateString('zh-CN')
-        }}</time>
-      </div>
-      <div class="release-body">
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div v-if="item.releaseNotes" class="markdown-content" v-html="item.html"></div>
-        <p v-else class="release-state">该版本暂无更新日志</p>
-      </div>
-    </article>
-    <button
-      v-if="nextOffset !== undefined"
-      class="btn btn-sm"
-      :disabled="loading"
-      @click="load(true)"
+  <section class="flex flex-col gap-3" aria-label="更新日志" @click="openLink">
+    <div
+      v-if="loading && !items.length"
+      class="flex flex-col items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10 shadow-[var(--z-card-shadow)]"
     >
-      查看更多版本
-    </button>
+      <ZSpinner size="sm" label="正在加载更新日志..." class="flex-col gap-2.5" />
+    </div>
+    <ZCard
+      v-if="error"
+      padding="md"
+      :hoverable="false"
+      class="flex items-center justify-between gap-3 text-[13px] text-[var(--z-danger)]"
+      role="status"
+    >
+      <span>{{ error }}</span>
+      <ZButton size="sm" :disabled="loading" @click="load(false)">重试</ZButton>
+    </ZCard>
+    <ZEmpty v-if="!loading && !error && !items.length" framed title="暂无更新日志" class="py-10" />
+    <ZCard
+      v-if="renderedNotes.length > 0"
+      padding="none"
+      :hoverable="false"
+      class="divide-y divide-[var(--z-divider)] overflow-hidden"
+    >
+      <article v-for="item in renderedNotes" :key="item.version" class="px-4 py-3.5">
+        <div class="mb-2 flex flex-wrap items-center gap-2">
+          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            v{{ item.version.replace(/^v/, '') }}
+          </strong>
+          <ZBadge
+            v-if="item.version.replace(/^v/, '') === currentVersion.replace(/^v/, '')"
+            tone="accent"
+          >
+            当前版本
+          </ZBadge>
+          <time
+            v-if="item.publishedAt"
+            class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+          >
+            {{ new Date(item.publishedAt).toLocaleDateString('zh-CN') }}
+          </time>
+        </div>
+        <div class="min-w-0 break-words">
+          <!-- eslint-disable vue/no-v-html -->
+          <div
+            v-if="item.releaseNotes"
+            class="z-markdown z-markdown-compact markdown-content select-text"
+            v-html="item.html"
+          ></div>
+          <!-- eslint-enable vue/no-v-html -->
+          <p v-else class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]">该版本暂无更新日志</p>
+        </div>
+      </article>
+    </ZCard>
+    <div v-if="nextOffset !== undefined" class="flex justify-center">
+      <ZButton size="sm" :loading="loading" :disabled="loading" @click="load(true)">
+        查看更多版本
+      </ZButton>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.release-item {
-  border-bottom: 1px solid var(--divider-color);
-}
-.release-heading {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 8px;
-  border: 0;
-  background: transparent;
-  color: var(--text-color);
-  text-align: left;
-}
-.release-heading span,
-.release-heading time {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.release-body {
-  padding: 0 8px 12px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.release-state {
-  padding: 20px 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.markdown-content {
-  font-size: 14px;
-  line-height: 1.7;
-}
-.markdown-content :deep(pre) {
-  max-width: 100%;
-  overflow: auto;
-  padding: 12px;
-  background: var(--card-bg);
-}
-.markdown-content :deep(img) {
-  max-width: 100%;
-  height: auto;
-}
-.markdown-content :deep(a) {
-  color: var(--primary-color);
-}
-.markdown-content :deep(table) {
-  display: block;
-  max-width: 100%;
-  overflow: auto;
-  border-collapse: collapse;
-}
-.markdown-content :deep(td),
-.markdown-content :deep(th) {
-  padding: 6px;
-  border: 1px solid var(--divider-color);
-}
-</style>

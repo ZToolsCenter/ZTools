@@ -32,6 +32,7 @@ function createWindow() {
   const win = Object.assign(new EventEmitter(), {
     getNativeWindowHandle: vi.fn(() => hwnd),
     isDestroyed: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
     setBackgroundColor: vi.fn(),
     setOpacity: vi.fn()
   })

@@ -133,13 +133,14 @@ test('插件内 ESC 可直接隐藏主窗口并立即返回搜索', async ({
     expect(
       await executeInSettings(
         electronApp,
-        `(() => {
+        `(async () => {
           const item = Array.from(document.querySelectorAll('.setting-item'))
             .find((element) => element.textContent?.includes('插件内 ESC 直接隐藏'))
-          const input = item?.querySelector('input[type="checkbox"]')
-          if (!(input instanceof HTMLInputElement)) throw new Error('未找到插件 ESC 设置开关')
-          input.click()
-          return input.checked
+          const toggle = item?.querySelector('[role="switch"]')
+          if (!(toggle instanceof HTMLButtonElement)) throw new Error('未找到插件 ESC 设置开关')
+          toggle.click()
+          await new Promise((resolve) => requestAnimationFrame(resolve))
+          return toggle.getAttribute('aria-checked') === 'true'
         })()`
       )
     ).toBe(true)

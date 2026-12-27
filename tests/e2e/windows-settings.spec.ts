@@ -217,19 +217,19 @@ test('Windows 设置支持系统关键词、本机图标和列表分批渲染', 
         .poll(() => context.pages().some((p) => p.url().startsWith(settingsUrl)))
         .toBe(true)
       const settings = context.pages().find((p) => p.url().startsWith(settingsUrl))!
-      const source = settings.locator('.source-item').filter({ hasText: '系统设置' })
-      const list = settings.locator('.commands-content')
-      const cards = list.locator('.command-card')
+      const source = settings.getByRole('button', { name: /^系统设置/ })
+      const cards = settings.locator('.command-card')
+      const list = settings.locator('div.overflow-y-auto').filter({ has: cards }).last()
       await source.click()
       await expect(cards).toHaveCount(40)
-      await expect(source.locator('.source-badge')).toHaveText(String(report.systemCount))
+      await expect(source.getByText(String(report.systemCount), { exact: true })).toBeVisible()
       await expect(settings.locator('.tab-btn.active .tab-count')).toHaveText(
         String(report.systemCount)
       )
 
       // 默认仅挂载功能首项，手动展开后每个子项都有自己的操作菜单。
-      const display = list.locator('.command-card[title="ms-settings:display"]')
-      const toggle = display.locator('.group-toggle')
+      const display = list.locator('.command-card[data-command-path="ms-settings:display"]')
+      const toggle = display.getByRole('button', { name: /相关指令$/ })
       await expect(display).toHaveCount(1)
       await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await expect(toggle).toContainText(`${report.displayCount} 条`)
@@ -247,26 +247,35 @@ test('Windows 设置支持系统关键词、本机图标和列表分批渲染', 
         Buffer.from(screenshot, 'base64')
       )
 
-      // 仅修改隔离测试库，逐条验证禁用状态并恢复。
-      const childMenu = display.nth(1).locator('.card-more-btn')
-      const disable = settings.locator('.dropdown-item').filter({ hasText: '禁用指令' })
+      // 在独立菜单窗口逐条验证隔离测试库中的禁用状态，并在测试结束前恢复。
+      const childMenu = display.nth(1).getByRole('button', { name: '更多操作' })
       await childMenu.click()
+      await expect(childMenu).toHaveAttribute('data-state', 'open')
+      await expect
+        .poll(() => app!.windows().some((p) => p.url().endsWith('/floating-overlay.html')))
+        .toBe(true)
+      const menu = app!.windows().find((p) => p.url().endsWith('/floating-overlay.html'))!
+      const disable = menu.getByRole('menuitem', { name: '禁用指令', exact: true })
       await disable.click()
-      await expect(disable).toHaveCount(0)
-      await display.first().locator('.card-more-btn').click()
+      await expect(childMenu).toHaveAttribute('aria-expanded', 'false')
+      const firstMenu = display.first().getByRole('button', { name: '更多操作' })
+      await firstMenu.click()
       await expect(disable).toBeVisible()
+      await menu.keyboard.press('Escape')
+      await expect(firstMenu).toHaveAttribute('aria-expanded', 'false')
       await childMenu.click()
-      await settings.locator('.dropdown-item').filter({ hasText: '启用指令' }).click()
+      await menu.getByRole('menuitem', { name: '启用指令', exact: true }).click()
+      await expect(childMenu).toHaveAttribute('aria-expanded', 'false')
       await toggle.click()
       await expect(cards).toHaveCount(40)
 
       // 只滚动右侧面板，验证达到底部前已追加下一批。
-      const first = await cards.first().getAttribute('title')
+      const first = await cards.first().locator('.command-title').textContent()
       await list.evaluate((el) => {
         el.scrollTop = el.scrollHeight - el.clientHeight - 120
       })
       await expect(cards).toHaveCount(80)
-      await expect(cards.first()).toHaveAttribute('title', first!)
+      await expect(cards.first().locator('.command-title')).toHaveText(first!)
 
       // 用尚未挂载的内置项验证搜索仍覆盖完整目录，清空后恢复首批。
       const cleanup = cards.filter({ hasText: 'cleanmgr.exe' })

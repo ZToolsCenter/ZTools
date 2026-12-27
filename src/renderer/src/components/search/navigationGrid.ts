@@ -25,13 +25,38 @@ interface BuildAggregateNavigationGridOptions {
   pinnedRows: number
 }
 
+/**
+ * 主窗口应用网格每行展示的列数，供视图渲染、折叠行数和键盘导航共享。
+ */
+export const GRID_COLUMNS = 8
+
+/**
+ * 根据折叠状态和默认可见行数截取当前应展示的列表项。
+ * @param items 原始列表项集合
+ * @param expanded 是否处于展开状态
+ * @param defaultVisibleRows 折叠状态下默认可见的行数
+ * @returns 当前需要展示的列表项数组
+ */
 function getVisibleItems(items: any[], expanded: boolean, defaultVisibleRows: number): any[] {
-  const defaultVisibleCount = 9 * defaultVisibleRows
+  const defaultVisibleCount = GRID_COLUMNS * defaultVisibleRows
   if (items.length <= defaultVisibleCount) return items
   return expanded ? items : items.slice(0, defaultVisibleCount)
 }
 
-function appendGridRows(rows: NavigationGridRow[], type: string, items: any[], columns = 9): void {
+/**
+ * 按网格列数将列表项切分为键盘导航行并追加到目标数组。
+ * @param rows 导航网格行数组
+ * @param type 分组类型标识
+ * @param items 待切分的列表项
+ * @param columns 每行包含的列数，默认使用全局网格列数
+ * @returns 无返回值
+ */
+function appendGridRows(
+  rows: NavigationGridRow[],
+  type: string,
+  items: any[],
+  columns = GRID_COLUMNS
+): void {
   for (let index = 0; index < items.length; index += columns) {
     rows.push({ type, items: items.slice(index, index + columns) })
   }

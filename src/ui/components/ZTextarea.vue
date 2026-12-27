@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { ref, type HTMLAttributes } from 'vue'
+import { zControlSurfaceVariants } from '../styles/variants'
+import { cn } from '../utils/cn'
+
+const props = withDefaults(
+  defineProps<{
+    modelValue?: string
+    placeholder?: string
+    rows?: number
+    /** 允许拖拽调整尺寸的方向；默认仅纵向拉伸，防止横向拉出容器边界。 */
+    resize?: 'none' | 'vertical'
+    disabled?: boolean
+    readonly?: boolean
+    class?: HTMLAttributes['class']
+  }>(),
+  {
+    modelValue: '',
+    rows: 3,
+    resize: 'vertical',
+    disabled: false,
+    readonly: false
+  }
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  focus: [event: FocusEvent]
+  blur: [event: FocusEvent]
+  keydown: [event: KeyboardEvent]
+}>()
+
+const textareaEl = ref<HTMLTextAreaElement | null>(null)
+
+/**
+ * 同步多行文本域内容。
+ *
+ * @param event 原生输入事件。
+ * @returns 无返回值。
+ */
+function handleInput(event: Event): void {
+  // 读取文本域当前内容并同步给父组件。
+  const target = event.target as HTMLTextAreaElement
+  emit('update:modelValue', target.value)
+}
+
+/**
+ * 主动聚焦内部原生 textarea 元素。
+ *
+ * @returns 无返回值。
+ */
+function focus(): void {
+  // 将焦点切换至多行文本域。
+  textareaEl.value?.focus()
+}
+
+/**
+ * 全选多行文本域内容。
+ *
+ * @returns 无返回值。
+ */
+function select(): void {
+  // 选中多行文本域中的全部文本。
+  textareaEl.value?.select()
+}
+
+defineExpose({ focus, select, textareaEl })
+</script>
+
+<template>
+  <textarea
+    ref="textareaEl"
+    :value="modelValue"
+    :placeholder="placeholder"
+    :rows="rows"
+    :disabled="disabled"
+    :readonly="readonly"
+    :class="
+      cn(
+        zControlSurfaceVariants({ size: 'none', focusMode: 'within', disabled }),
+        'appearance-none font-[inherit] block w-full max-w-full max-h-[360px] px-3 py-2 text-[13px] leading-relaxed placeholder:text-[var(--z-fg-placeholder)] outline-none disabled:cursor-not-allowed',
+        resize === 'none' ? 'resize-none' : 'resize-y',
+        props.class
+      )
+    "
+    @input="handleInput"
+    @focus="emit('focus', $event)"
+    @blur="emit('blur', $event)"
+    @keydown="emit('keydown', $event)"
+  />
+</template>

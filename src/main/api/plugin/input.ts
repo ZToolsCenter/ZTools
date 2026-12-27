@@ -5,6 +5,11 @@ import type ClipboardManager from '../../managers/clipboardManager'
 import type { PluginManager } from '../../managers/pluginManager'
 import type WindowManagerInstance from '../../managers/windowManager'
 import { ClipboardMonitor, WindowManager } from '../../core/native/index.js'
+import {
+  computeBufferHash,
+  computeFilePathsHash,
+  computeTextHash
+} from '../../managers/clipboard/writebackGuard'
 
 /**
  * 输入事件API - 插件专用
@@ -13,7 +18,7 @@ export class PluginInputAPI {
   private pluginManager: PluginManager | null = null
   /** 窗口管理器，用于隐藏主窗口和获取主窗口引用 */
   private windowManager: typeof WindowManagerInstance | null = null
-  /** 剪贴板管理器，用于在 paste 操作前暂停剪贴板监听 */
+  /** 剪贴板管理器，用于识别插件粘贴产生的剪贴板变化 */
   private clipboardManager: typeof ClipboardManager | null = null
   private foundInPageListeners = new WeakSet<Electron.WebContents>()
 
@@ -28,6 +33,10 @@ export class PluginInputAPI {
     this.setupIPC()
   }
 
+  /**
+   * 注册插件的输入模拟、页面查找及粘贴处理器。
+   * @returns 无返回值。
+   */
   private setupIPC(): void {
     // 发送输入事件到插件
     ipcMain.handle(
@@ -129,9 +138,10 @@ export class PluginInputAPI {
       }
 
       this.windowManager!.hideWindow(true)
-      // 暂停剪贴板监听，防止写入剪贴板时自我触发
-      this.clipboardManager!.temporaryCancelWatch()
-      clipboard.writeText(String(text))
+      const hash = computeTextHash(text)
+      clipboard.writeText(text)
+      // 立即读回系统文本，兼容系统对原始文本的截断。
+      this.clipboardManager!.suppressCurrentClipboardWriteback('text', hash)
       // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
       setTimeout(() => {
         WindowManager.simulatePaste()
@@ -170,8 +180,10 @@ export class PluginInputAPI {
       }
 
       this.windowManager!.hideWindow(true)
-      this.clipboardManager!.temporaryCancelWatch()
+      const hash = computeBufferHash(nativeImg.toPNG())
       clipboard.writeImage(nativeImg)
+      // 系统可能重新编码图片，登记通知实际可读到的内容。
+      this.clipboardManager!.suppressCurrentClipboardWriteback('image', hash)
       // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
       setTimeout(() => {
         WindowManager.simulatePaste()
@@ -198,9 +210,11 @@ export class PluginInputAPI {
       }
 
       this.windowManager!.hideWindow(true)
-      this.clipboardManager!.temporaryCancelWatch()
-      // 通过原生模块将文件列表写入系统剪贴板
-      ClipboardMonitor.setClipboardFiles(files)
+      const hash = computeFilePathsHash(files)
+      // 仅在原生写入成功后登记系统读回的文件路径。
+      if (ClipboardMonitor.setClipboardFiles(files)) {
+        this.clipboardManager!.suppressCurrentClipboardWriteback('file', hash)
+      }
       // 延迟 50ms 等待剪贴板写入完成后再模拟粘贴
       setTimeout(() => {
         WindowManager.simulatePaste()

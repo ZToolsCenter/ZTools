@@ -56,23 +56,106 @@ test('Windows 和 macOS 共用按主题预览、保存和重置窗口背景色�
       }, source)
 
     /**
-     * 模拟选色或移动滑块，可选择停留在预览阶段。
-     * @param fieldId 色盘或滑块的元素 ID。
-     * @param value 对应输入值。
-     * @param confirm 是否同时确认输入并触发保存。
-     * @returns 输入事件处理完成后结束的 Promise。
+     * 通过真实的 Reka UI 跨窗 ZColorPicker 输入并确认十六进制颜色。
+     * @param fieldId ZColorPicker 触发按钮的元素 ID。
+     * @param value 目标 6 位十六进制颜色值。
+     * @param confirm 是否点击「确定」关闭并持久化保存。
+     * @returns 颜色更新与提交完成后结束的 Promise。
      */
     const changePickerInput = async (
       fieldId: string,
       value: string,
       confirm = true
     ): Promise<void> => {
+      // 在设置插件视图中先滚入可见区域并等待滚动事件落地，再点击 ZColorPicker 触发按钮。
       await settingsScript(`(() => {
-        const field = document.getElementById(${JSON.stringify(fieldId)})
-        field.value = ${JSON.stringify(value)}
-        field.dispatchEvent(new Event('input', { bubbles: true }))
-        if (${confirm}) field.dispatchEvent(new Event('change', { bubbles: true }))
+        const trigger = document.getElementById(${JSON.stringify(fieldId)})
+        if (!(trigger instanceof HTMLElement)) throw new Error('未找到颜色选择器: ' + ${JSON.stringify(fieldId)})
+        trigger.scrollIntoView({ block: 'center' })
       })()`)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      await settingsScript(`(() => {
+        const trigger = document.getElementById(${JSON.stringify(fieldId)})
+        if (!(trigger instanceof HTMLElement)) throw new Error('未找到颜色选择器: ' + ${JSON.stringify(fieldId)})
+        trigger.click()
+      })()`)
+      // 在独立的 floating-overlay.html 窗口中写入 HEX 并按需确认关闭。
+      await expect
+        .poll(
+          () =>
+            app.evaluate(
+              async ({ BrowserWindow }, payload) => {
+                const win = BrowserWindow.getAllWindows().find(
+                  (item) =>
+                    !item.isDestroyed() &&
+                    item.isVisible() &&
+                    item.webContents.getURL().includes('floating-overlay.html')
+                )
+                if (!win) return false
+                return win.webContents.executeJavaScript(`(() => {
+                  const input = document.querySelector('input[aria-label="十六进制颜色值"]')
+                  if (!(input instanceof HTMLInputElement)) return false
+                  input.value = ${JSON.stringify(payload.value)}
+                  input.dispatchEvent(new Event('input', { bubbles: true }))
+                  if (${payload.confirm}) {
+                    const confirmBtn = [...document.querySelectorAll('button')].find(
+                      (btn) => btn.textContent?.trim() === '确定'
+                    )
+                    confirmBtn?.click()
+                  }
+                  return true
+                })()`)
+              },
+              { value, confirm }
+            ),
+          { timeout: 5_000 }
+        )
+        .toBe(true)
+      if (confirm) {
+        await expect
+          .poll(
+            () =>
+              app.evaluate(({ BrowserWindow }) =>
+                BrowserWindow.getAllWindows().some(
+                  (item) =>
+                    !item.isDestroyed() &&
+                    item.isVisible() &&
+                    item.webContents.getURL().includes('floating-overlay.html')
+                )
+              ),
+            { timeout: 5_000 }
+          )
+          .toBe(false)
+      }
+    }
+
+    /**
+     * 计算 Reka UI 水平滑块上对应目标数值的视口坐标。
+     * @param settingsView 设置插件视图页面。
+     * @param thumbId 滑块手柄元素 ID。
+     * @param value 目标 Alpha 数值。
+     * @returns 对应的视口坐标。
+     */
+    const resolveSliderPoint = async (
+      settingsView: Page,
+      thumbId: string,
+      value: number
+    ): Promise<{ x: number; y: number }> => {
+      const thumb = settingsView.locator(`#${thumbId}`)
+      await thumb.scrollIntoViewIfNeeded()
+      return thumb.evaluate((el, target) => {
+        // Reka UI 默认 contain 对齐，轨道有效行程为总宽减去手柄宽度。
+        const root = el.closest('[data-slider-impl]') as HTMLElement
+        const rect = root.getBoundingClientRect()
+        const thumbWidth = el.clientWidth || 16
+        const min = Number(el.getAttribute('aria-valuemin') ?? '0')
+        const max = Number(el.getAttribute('aria-valuemax') ?? '255')
+        const ratio = max > min ? (target - min) / (max - min) : 0
+        return {
+          x: rect.left + thumbWidth / 2 + ratio * (rect.width - thumbWidth),
+          y: rect.top + rect.height / 2
+        }
+      }, value)
     }
 
     /**
@@ -120,13 +203,21 @@ test('Windows 和 macOS 共用按主题预览、保存和重置窗口背景色�
     await page.locator('.app-item,.list-item').filter({ hasText: '通用设置' }).first().click()
     const lightColor = acrylic ? '#f5f5f7' : '#f4f4f4'
     await expect
-      .poll(() => settingsScript("document.getElementById('window-background-light')?.value"))
+      .poll(() =>
+        settingsScript(
+          "document.getElementById('window-background-light')?.getAttribute('data-color-value')"
+        )
+      )
       .toBe(lightColor)
-    expect(await settingsScript("document.getElementById('window-background-dark')?.value")).toBe(
-      '#293846'
-    )
     expect(
-      await settingsScript("document.getElementById('window-background-dark-alpha')?.value")
+      await settingsScript(
+        "document.getElementById('window-background-dark')?.getAttribute('data-color-value')"
+      )
+    ).toBe('#293846')
+    expect(
+      await settingsScript(
+        "document.getElementById('window-background-dark-alpha')?.getAttribute('aria-valuenow')"
+      )
     ).toBe('171')
 
     // 正文和侧栏都能透出宿主，避免在设置页预览时遮住背景色。
@@ -159,23 +250,42 @@ test('Windows 和 macOS 共用按主题预览、保存和重置窗口背景色�
     await changePickerInput('window-background-dark', '#142638')
     await expect.poll(readSavedBackground).toEqual({ dark: '#142638ab' })
 
-    // 持续移动滑块，确认前只更新窗口，随后保存最后一次预览值。
-    await changePickerInput('window-background-dark-alpha', '64', false)
-    await expectTint(page, '#14263840')
-    await changePickerInput('window-background-dark-alpha', '128', false)
-    await expectTint(page, '#14263880')
-    await expectTint(detached, '#14263880')
+    // 持续拖动 Reka UI 滑块，松手前只更新窗口预览，松手后保存最后一次预览值。
+    const darkAlpha64 = await resolveSliderPoint(settingsPage, 'window-background-dark-alpha', 64)
+    const darkAlpha128 = await resolveSliderPoint(settingsPage, 'window-background-dark-alpha', 128)
+    await settingsPage.mouse.move(darkAlpha64.x, darkAlpha64.y)
+    await settingsPage.mouse.down()
+    const firstAlpha = Number(
+      await settingsScript(
+        "document.getElementById('window-background-dark-alpha')?.getAttribute('aria-valuenow')"
+      )
+    )
+    expect(Math.abs(firstAlpha - 64)).toBeLessThanOrEqual(3)
+    const firstColor = `#142638${firstAlpha.toString(16).padStart(2, '0')}`
+    await expectTint(page, firstColor)
+    // 先沿纵向轻移 1px 触发一次 pointermove 以固定手柄水平偏移，再拖到 128 附近。
+    await settingsPage.mouse.move(darkAlpha64.x, darkAlpha64.y + 1)
+    await settingsPage.mouse.move(darkAlpha128.x, darkAlpha128.y)
+    const finalAlpha = Number(
+      await settingsScript(
+        "document.getElementById('window-background-dark-alpha')?.getAttribute('aria-valuenow')"
+      )
+    )
+    expect(Math.abs(finalAlpha - 128)).toBeLessThanOrEqual(3)
+    const finalDarkColor = `#142638${finalAlpha.toString(16).padStart(2, '0')}`
+    await expectTint(page, finalDarkColor)
+    await expectTint(detached, finalDarkColor)
     expect(await readSavedBackground()).toEqual({ dark: '#142638ab' })
-    await settingsScript(`
-      document.getElementById('window-background-dark-alpha')
-        .dispatchEvent(new Event('change', { bubbles: true }))
-    `)
-    await expect.poll(readSavedBackground).toEqual({ dark: '#14263880' })
+    await settingsPage.mouse.up()
+    await expect.poll(readSavedBackground).toEqual({ dark: finalDarkColor })
 
     await page.emulateMedia({ colorScheme: 'light' })
     await detached.emulateMedia({ colorScheme: 'light' })
     await expectTint(page, lightDefault)
-    await changePickerInput('window-background-light-alpha', '0')
+    const lightAlpha0 = await resolveSliderPoint(settingsPage, 'window-background-light-alpha', 0)
+    await settingsPage.mouse.move(lightAlpha0.x, lightAlpha0.y)
+    await settingsPage.mouse.down()
+    await settingsPage.mouse.up()
     await changePickerInput('window-background-light', '#f0e0d0')
     await expectTint(page, '#f0e0d000')
     await expectTint(detached, '#f0e0d000')
@@ -184,24 +294,24 @@ test('Windows 和 macOS 共用按主题预览、保存和重置窗口背景色�
     await page.reload()
     await expectTint(page, '#f0e0d000')
     await page.emulateMedia({ colorScheme: 'dark' })
-    await expectTint(page, '#14263880')
+    await expectTint(page, finalDarkColor)
 
     // 保留无边框透明重置按钮，且重置暗色不影响亮色配置。
     const resetButtonStyle = {
       border: '0px',
       background: 'rgba(0, 0, 0, 0)',
-      hasSvgMask: true,
-      iconWidth: 20
+      hasSvgIcon: true,
+      iconWidth: 14
     }
     expect(
       await settingsScript(`
         Array.from(document.querySelectorAll('.window-background-opacity + button'), (button) => {
           const style = getComputedStyle(button)
-          const icon = button.querySelector('.i-z-reset')
+          const icon = button.querySelector('svg')
           return {
             border: style.borderWidth,
             background: style.backgroundColor,
-            hasSvgMask: icon && getComputedStyle(icon).maskImage.includes('data:image/svg+xml'),
+            hasSvgIcon: Boolean(icon),
             iconWidth: icon?.getBoundingClientRect().width
           }
         })
@@ -224,6 +334,12 @@ test('Windows 和 macOS 共用按主题预览、保存和重置窗口背景色�
     await expectTint(page, lightDefault)
     await expectTint(detached, lightDefault)
     await expect.poll(readSavedBackground).toEqual({})
+    // 亮暗两种背景色均恢复默认后，隐藏对应的重置按钮。
+    expect(
+      await settingsScript(
+        "document.querySelectorAll('.window-background-opacity + button').length"
+      )
+    ).toBe(0)
     const defaultPercent = acrylic ? '72%' : isWindows ? '100%' : '36%'
     expect(
       await settingsScript(

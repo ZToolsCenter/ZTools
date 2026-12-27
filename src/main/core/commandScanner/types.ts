@@ -10,6 +10,8 @@ export interface ApplicationScanResult {
   apps: Command[]
   complete: boolean
   errors: string[]
+  failedDirs?: string[]
+  readableDirs?: number
 }
 
 export interface AppScanner {
