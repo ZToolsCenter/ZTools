@@ -43,10 +43,11 @@ import type {
   ScreenPoint
 } from '@shared/contextMenu'
 import type { WindowBackground } from '@shared/windowBackground'
+import { clampBounds, watchDisplayLayout } from '../utils/displayLayout'
 import {
-  clampBounds,
   createFloatingOverlayWindow,
   findWebContentsHost,
+  getAnchorCenter,
   getAnchoredBounds,
   getFloatingOverlayAppearance,
   hideFloatingOverlayWindow,
@@ -226,18 +227,6 @@ function parsePayload(payload?: FloatingPopoverPayload): FloatingPopoverPayload 
   }
   const { kind, value, clearable, locale } = payload
   return { kind, value, clearable, locale }
-}
-
-/**
- * 获取锚点底边所在显示器的工作区。
- * @param anchor 转换为屏幕坐标后的锚点边界。
- * @returns 最接近锚点底边中点的显示器工作区。
- */
-function getPopoverWorkArea(anchor: FloatingPopoverAnchor): Rectangle {
-  return screen.getDisplayNearestPoint({
-    x: Math.round(anchor.left / 2 + anchor.right / 2),
-    y: Math.round(anchor.bottom)
-  }).workArea
 }
 
 interface FloatingOverlayHost {
@@ -470,7 +459,7 @@ class FloatingOverlayWindowManager {
   }
 
   /**
-   * 监听调用方导航、宿主与调用方滚动，以及菜单测量期间的后续按下。
+   * 监听显示器布局、调用方导航、宿主与调用方滚动，以及菜单测量期间的后续按下。
    * @param caller 调用方 WebContents，托盘菜单为 null。
    * @param host 宿主窗口，托盘菜单为 null。
    * @param onInvalidate 锚点失效时调用的关闭回调。
@@ -507,16 +496,19 @@ class FloatingOverlayWindowManager {
       }
     }
 
+    // 托盘菜单没有宿主，仍需在测量或显示期间响应工作区失效。
+    const stopWatchingLayout = watchDisplayLayout(onInvalidate)
     // 导航只跟踪创建浮层的页面，以免无关页面更新触发关闭。
     for (const contents of targets) contents.on('input-event', handleInputEvent)
     navigationTarget?.once('did-start-navigation', onInvalidate)
     navigationTarget?.once('did-navigate-in-page', onInvalidate)
 
     /**
-     * 移除本次浮层安装的输入和导航监听。
+     * 移除本次浮层安装的显示器、输入和导航监听。
      * @returns 无返回值。
      */
     return (): void => {
+      stopWatchingLayout()
       for (const contents of targets) contents.removeListener('input-event', handleInputEvent)
       navigationTarget?.removeListener('did-start-navigation', onInvalidate)
       navigationTarget?.removeListener('did-navigate-in-page', onInvalidate)
@@ -681,9 +673,7 @@ class FloatingOverlayWindowManager {
       Number.isFinite(y)
         ? { x: Math.round(x), y: Math.round(y) }
         : screen.getCursorScreenPoint()
-    const displayPoint = anchor
-      ? { x: Math.round((anchor.left + anchor.right) / 2), y: Math.round(anchor.bottom) }
-      : cursor
+    const displayPoint = anchor ? getAnchorCenter(anchor) : cursor
     const workArea = screen.getDisplayNearestPoint(displayPoint).workArea
     // 宽度只接受正有限值，角色默认采用普通菜单。
     const { minWidth, maxWidth } = options ?? {}
@@ -783,7 +773,7 @@ class FloatingOverlayWindowManager {
     const anchor = resolveScreenAnchor(caller, request.anchor, target.origin)
     if (!anchor) return false
 
-    const workArea = getPopoverWorkArea(anchor)
+    const workArea = screen.getDisplayNearestPoint(getAnchorCenter(anchor)).workArea
     const host = target.window
     const hostWasFocused = host.isFocusable() && host.isFocused()
     this.beginOverlay()
@@ -878,7 +868,7 @@ class FloatingOverlayWindowManager {
     const nextAnchor = anchor === undefined ? null : resolveScreenAnchor(caller, anchor)
     let workArea: FloatingPopoverWindowSync['workArea']
     if (nextAnchor) {
-      const nextWorkArea = getPopoverWorkArea(nextAnchor)
+      const nextWorkArea = screen.getDisplayNearestPoint(getAnchorCenter(nextAnchor)).workArea
       const { width, height } = nextWorkArea
       if (width !== session.workArea.width || height !== session.workArea.height) {
         workArea = { width, height }

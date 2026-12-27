@@ -9,6 +9,7 @@ import { WindowPlacement } from '../../src/main/managers/window/windowPlacement'
 const { screen } = vi.hoisted(() => ({
   screen: {
     getCursorScreenPoint: vi.fn(),
+    getDisplayMatching: vi.fn(),
     getDisplayNearestPoint: vi.fn(),
     getPrimaryDisplay: vi.fn()
   }
@@ -91,12 +92,13 @@ describe('主窗口控制器', () => {
     const primary = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }
     const secondary = { id: 2, workArea: { x: -1600, y: -200, width: 1600, height: 900 } }
     screen.getCursorScreenPoint.mockReturnValue({ x: -850, y: 120 })
+    screen.getDisplayMatching.mockReturnValue(secondary)
     screen.getDisplayNearestPoint.mockImplementation(({ x }) => (x < 0 ? secondary : primary))
     const setBounds = vi.fn()
     const setPosition = vi.fn()
+    const getBounds = vi.fn(() => ({ x: -800, y: -20, width: 400, height: 100 }))
     const window = {
-      getPosition: () => [-800, -20],
-      getBounds: () => ({ x: -800, y: -20, width: 400, height: 100 }),
+      getBounds,
       setBounds,
       setPosition
     } as unknown as BrowserWindow
@@ -104,7 +106,7 @@ describe('主窗口控制器', () => {
 
     placement.saveWindowPosition(primary.id, 600, 150)
     placement.saveWindowPosition(secondary.id, -800, -20)
-    placement.setLayoutHeight(350)
+    placement.getInitialBounds(350)
     placement.moveWindowToCursor()
     expect(placement.getCurrentDisplayId()).toBe(secondary.id)
     expect(setBounds).toHaveBeenLastCalledWith({
@@ -117,7 +119,7 @@ describe('主窗口控制器', () => {
     expect(placement.isPointInsideMainWindow({ x: -400, y: -20 })).toBe(false)
     expect(placement.isPointInsideMainWindow({ x: -800, y: 80 })).toBe(false)
 
-    placement.setLayoutHeight(undefined)
+    getBounds.mockReturnValue({ x: -800, y: -20, width: WINDOW_WIDTH, height: 350 })
     placement.updateWindowPositionStrategy('lastActive')
     placement.moveWindowToCursor({ x: -1100, y: -250, width: 801, height: 501 })
     expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: -700, y: 0 })
@@ -126,6 +128,68 @@ describe('主窗口控制器', () => {
       -200 + Math.floor((900 - WINDOW_DEFAULT_HEIGHT) / 2),
       false
     )
+  })
+
+  it('按窗口最大相交屏幕限制尺寸，跨屏拖动无舍入累积且松手恢复原请求高度', () => {
+    const upper = {
+      id: 1,
+      scaleFactor: 1.5,
+      workArea: { x: 0, y: -1392, width: 1600, height: 1392 }
+    }
+    const lower = { id: 2, scaleFactor: 2, workArea: { x: 0, y: 0, width: 1280, height: 800 } }
+    screen.getDisplayNearestPoint.mockReturnValue(upper)
+    screen.getDisplayMatching.mockReturnValue(lower)
+    const getBounds = vi.fn(() => ({ x: 100, y: -10, width: 800, height: 58 }))
+    const setBounds = vi.fn()
+    const window = { getBounds, setBounds } as unknown as BrowserWindow
+    const placement = new WindowPlacement(() => window)
+
+    // 左上角与鼠标均在上屏，多数面积在下屏。
+    placement.resizeMainWindow(898)
+    expect(screen.getDisplayMatching).toHaveBeenCalledWith(getBounds())
+    expect(screen.getDisplayNearestPoint).not.toHaveBeenCalled()
+    expect(placement.getCurrentDisplayId()).toBe(lower.id)
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: 0, width: 800, height: 800 })
+
+    // 模拟非整数缩放下原生回读多出一个 DIP，拖动中始终使用上次应用的尺寸。
+    placement.setSizeLock(true)
+    getBounds.mockReturnValue({ x: 100, y: -810, width: 801, height: 801 })
+    screen.getDisplayMatching.mockReturnValue(upper)
+    placement.applyMainWindowPosition(100, -300)
+    placement.fitCurrentDisplay()
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: -300, width: 800, height: 800 })
+    placement.applyMainWindowPosition(100, -810)
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: -810, width: 800, height: 800 })
+    placement.setSizeLock(false)
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: -898, width: 800, height: 898 })
+
+    // 从上屏拖回下屏，压缩必须发生在松手时。
+    placement.setSizeLock(true)
+    screen.getDisplayMatching.mockReturnValue(lower)
+    placement.applyMainWindowPosition(100, 10)
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: 10, width: 800, height: 898 })
+    getBounds.mockReturnValue({ x: 100, y: 10, width: 800, height: 898 })
+    placement.setSizeLock(false)
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: 0, width: 800, height: 800 })
+  })
+
+  it('约束重排后失效的记忆坐标与窄屏尺寸，并按主屏策略恢复布局', () => {
+    const workArea = { x: -740, y: -510, width: 720, height: 480 }
+    screen.getDisplayNearestPoint.mockReturnValue({ id: 2, workArea })
+    screen.getPrimaryDisplay.mockReturnValue({
+      id: 1,
+      workArea: { x: 10, y: 20, width: 1600, height: 1000 }
+    })
+    const setBounds = vi.fn()
+    const window = { getBounds: () => workArea, setBounds, setPosition: vi.fn() }
+    const placement = new WindowPlacement(() => window as unknown as BrowserWindow)
+    expect(placement.getInitialBounds(760)).toEqual(workArea)
+    placement.saveWindowPosition(2, -1800, 700)
+    placement.moveWindowToCursor()
+    expect(window.setPosition).toHaveBeenCalledWith(-740, -510, false)
+    placement.updateWindowPositionStrategy('primary')
+    placement.moveWindowToCursor()
+    expect(setBounds).toHaveBeenLastCalledWith({ x: 410, y: 220, width: 800, height: 760 })
   })
 
   it('显示取消隐藏倒计时，休眠后并发唤醒等待同一个宿主的搜索就绪事件', async () => {

@@ -10,7 +10,7 @@ import { WindowManager as NativeWindowManager } from '../core/native/index.js'
 import { recordMacWindowHide } from '../core/screenCapture'
 import clipboardManager from './clipboardManager'
 
-import { WINDOW_DEFAULT_HEIGHT, WINDOW_WIDTH } from '../common/constants'
+import { watchDisplayLayout } from '../utils/displayLayout'
 import {
   applyHostWindowOpacity,
   broadcastToTrustedHostWindows,
@@ -539,31 +539,20 @@ class WindowManager {
   }
 
   /**
-   * 创建主窗口
-   *
+   * 创建主窗口，绑定当前宿主的显示器、插件尺寸与焦点生命周期。
    * @returns 创建完成的主窗口实例。
    */
   public createWindow(): BrowserWindow {
-    // 智能检测：在鼠标所在的显示器上打开窗口
-    const { width, height, x: displayX, y: displayY } = this.placement.getDisplayAtCursor()
-
     // 创建窗口前读取布局偏好，避免首次显示后再跳变高度。
     const settings = databaseAPI.dbGet('settings-general')
     this.setCompactMainWindowHeader(settings?.compactMainWindowHeader === true)
-    const initialHeight = this.getMainWindowHeaderHeight()
-    // 基于展开后的窗口尺寸居中，避免窗口扩展时超出屏幕。
-    const x = displayX + Math.floor((width - WINDOW_WIDTH) / 2)
-    const y = displayY + Math.floor((height - WINDOW_DEFAULT_HEIGHT) / 2)
 
     // 根据平台设置不同的窗口配置
     const windowConfig: Electron.BrowserWindowConstructorOptions = {
       type: 'panel',
       title: 'ZTools',
-      width: WINDOW_WIDTH,
-      height: initialHeight,
+      ...this.placement.getInitialBounds(this.getMainWindowHeaderHeight()),
       alwaysOnTop: true,
-      x,
-      y,
       frame: false, // 无边框
       resizable: false, // 禁止用户手动调整窗口大小
       maximizable: false, // 禁用最大化
@@ -600,8 +589,6 @@ class WindowManager {
     }
 
     this.mainWindow = new BrowserWindow(windowConfig)
-    // Windows 拖动时继续使用应用请求的布局高度，而不是读回 DPI 舍入后的边界。
-    this.placement.setLayoutHeight(platform.isWindows ? initialHeight : undefined)
     initializeWindowsHostWindowMaterial(this.mainWindow)
     if (isWindows11()) {
       // 在首次显示前指定原生圆角，避免 DWM 隐藏过渡回退为直角矩形。
@@ -624,6 +611,23 @@ class WindowManager {
 
     // 生命周期以原生可见性为准，覆盖快捷键、失焦、插件和直接 hide()。
     const host = this.mainWindow
+    /**
+     * 显示器变化时校正可见宿主，隐藏窗口留到下次呼出按用户策略定位。
+     * @returns 无返回值。
+     */
+    const onLayoutChange = (): void => {
+      if (this.mainWindow !== host || host.isDestroyed() || !host.isVisible()) return
+      this.placement.fitCurrentDisplay()
+    }
+    const stopWatchingLayout = watchDisplayLayout(onLayoutChange)
+    /**
+     * 在原生窗口完成尺寸调整后，将实际内容区同步给当前嵌入视图。
+     * @returns 无返回值。
+     */
+    const onHostResize = (): void => {
+      if (this.mainWindow === host && !host.isDestroyed()) pluginManager.updatePluginViewBounds()
+    }
+    host.on('resize', onHostResize)
     this.mainWindowSleep.trackSearchPage(host)
     // macOS Space 迁移会临时显示和隐藏窗口，只在实际退出时清除悬停。
     installWindowHoverReset(host, () => !this.isPreparingMacSpace)
@@ -656,6 +660,7 @@ class WindowManager {
     }
     host.on('hide', onHostHidden)
     host.once('closed', () => {
+      stopWatchingLayout()
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
       if (this.mainWindow === host) this.cancelSummonBlur()
     })
@@ -1267,16 +1272,18 @@ class WindowManager {
   }
 
   /**
-   * 判断主窗口移动时是否直接使用应用记录的布局尺寸。
-   * @returns Windows 主窗口已记录布局高度时返回 true。
+   * 在拖动期间固定主窗口尺寸，松手后校正到落点工作区。
+   * @param lock 是否开始拖动。
+   * @returns 无返回值。
+   * @throws Electron 无法调整窗口边界时抛出原错误。
    */
-  public tracksMainWindowLayoutSize(): boolean {
-    return this.placement.tracksMainWindowLayoutSize()
+  public setWindowSizeLock(lock: boolean): void {
+    this.placement.setSizeLock(lock)
   }
 
   /**
    * 按应用布局调整主窗口尺寸。
-   * @param height 已按工作区约束的主窗口高度，单位为 DIP。
+   * @param height 已按顶部栏约束的主窗口请求高度，单位为 DIP。
    * @returns 无返回值。
    * @throws Electron 无法调整窗口边界时抛出原错误。
    */
@@ -1288,16 +1295,11 @@ class WindowManager {
    * 将主窗口定位到指定显示器坐标。
    * @param x 目标横坐标。
    * @param y 目标纵坐标。
-   * @param lockedSize 拖动时需要固定的可选窗口尺寸。
    * @returns 无返回值。
    * @throws Electron 无法调整窗口位置或边界时抛出原错误。
    */
-  public applyMainWindowPosition(
-    x: number,
-    y: number,
-    lockedSize?: { width: number; height: number }
-  ): void {
-    this.placement.applyMainWindowPosition(x, y, lockedSize)
+  public applyMainWindowPosition(x: number, y: number): void {
+    this.placement.applyMainWindowPosition(x, y)
   }
 
   /**

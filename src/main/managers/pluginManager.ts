@@ -202,6 +202,8 @@ export class PluginManager extends MainWindowClient {
     })
   }
   private pluginView: WebContentsView | null = null
+  // 当前挂载视图的请求高度独立于可见高度和缓存，mainHide 可临时请求零高度。
+  private requestedPluginHeight = 0
   private currentPluginPath: string | null = null
   private pluginViews: Array<PluginViewInfo> = []
   private activeLaunch: PluginLaunchRequest | null = null
@@ -832,10 +834,9 @@ export class PluginManager extends MainWindowClient {
     // 在安装器销毁旧视图前保存原指令和高度，避免升级完成后丢失进入状态。
     const cached = this.pluginViews.find((plugin) => plugin.path === pluginPath)
     const lastEnterState = this.pluginLastEnterState.get(pluginPath)
-    const currentBounds = this.pluginView.getBounds()
     const height =
-      currentBounds.height > 0
-        ? currentBounds.height
+      this.requestedPluginHeight > 0
+        ? this.requestedPluginHeight
         : cached?.height && cached.height > 0
           ? cached.height
           : this.pluginDefaultHeight
@@ -1376,14 +1377,25 @@ export class PluginManager extends MainWindowClient {
    * 只取最终值在下次 vsync 渲染，+1px 中间状态从未触达 GPU 合成阶段，修复失效。
    * 用 setImmediate 将第二次调用推入下一 tick，使两次变化各自落在不同 vsync 周期，
    * 从而确保第一次 +1px 真正触发 compositor 重绘。
+   * @param view 等待重新合成的插件视图。
+   * @returns 无返回值。
    */
   private forceRepaintView(view: WebContentsView): void {
     if (view.webContents.isDestroyed()) return
     const bounds = view.getBounds()
     if (bounds.height <= 0) return
-    view.setBounds({ ...bounds, height: bounds.height + 1 })
+    const temporary = { ...bounds, height: bounds.height + 1 }
+    view.setBounds(temporary)
     setImmediate(() => {
-      if (!view.webContents.isDestroyed()) {
+      if (view.webContents.isDestroyed()) return
+      // 跨屏或插件主动调高可能已替换临时布局，此时不能回写旧尺寸。
+      const current = view.getBounds()
+      if (
+        current.height === temporary.height &&
+        current.width === temporary.width &&
+        current.y === temporary.y &&
+        current.x === temporary.x
+      ) {
         view.setBounds(bounds)
       }
     })
@@ -1400,39 +1412,25 @@ export class PluginManager extends MainWindowClient {
 
   /**
    * 设置主窗口插件视图高度，并按当前顶部栏高度同步窗口尺寸和视图偏移。
-   * @param height 插件正文期望高度，单位为像素。
+   * @param height 插件正文期望高度，单位为 DIP。
    * @param updateCache 是否更新当前插件缓存中的正文高度。
    * @returns 无返回值。
    */
   public setExpendHeight(height: number, updateCache: boolean = true): void {
-    if (!this.mainWindow || !this.pluginView) return
+    if (!this.mainWindow || !this.pluginView || !Number.isFinite(height)) return
 
-    console.log('[Plugin] 设置插件高度:', height)
-
-    // 顶部栏高度由当前紧凑模式统一决定。
-    const mainContentHeight = this.host.mainWindow.getMainWindowHeaderHeight()
-    // 计算总窗口高度
-    const totalHeight = height + mainContentHeight
-
-    // 使用固定宽度常量，避免多显示器 DPI 缩放导致 getSize() 返回被缩放的值
-    const width = WINDOW_WIDTH
-
-    // 交给窗口 API 处理主窗高度限制和布局事件。
-    this.host.resizeWindow(totalHeight)
-
-    // 调整插件视图大小
-    this.pluginView.setBounds({
-      x: 0,
-      y: mainContentHeight,
-      width: width,
-      height: height
-    })
+    // 先保存请求值，确保同步触发的 resize 事件也按新高度布局。
+    this.requestedPluginHeight = Math.max(0, Math.ceil(height))
+    const headerHeight = this.host.mainWindow.getMainWindowHeaderHeight()
+    this.host.resizeWindow(this.requestedPluginHeight + headerHeight)
+    // 相同宿主尺寸不会触发 resize，新挂载的视图仍需立即定位。
+    this.updatePluginViewBounds()
 
     // 更新缓存中的高度
     if (updateCache) {
       const cached = this.pluginViews.find((v) => v.view === this.pluginView)
       if (cached) {
-        cached.height = height
+        cached.height = this.requestedPluginHeight
       }
     }
   }
@@ -1469,31 +1467,23 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 根据主窗口尺寸更新当前插件视图边界。
-   * @param width 主窗口内容宽度，单位为像素。
-   * @param height 主窗口内容高度，单位为像素。
+   * 按主窗口实际内容区约束嵌入视图，不将临时可见高度写回缓存。
    * @returns 无返回值。
    */
-  public updatePluginViewBounds(width: number, height: number): void {
-    if (!this.pluginView) return
+  public updatePluginViewBounds(): void {
+    const win = this.mainWindow
+    const view = this.pluginView
+    if (!win || win.isDestroyed() || !view || view.webContents.isDestroyed()) return
 
-    const mainContentHeight = this.host.mainWindow.getMainWindowHeaderHeight()
-    const viewHeight = height - mainContentHeight
-
-    if (viewHeight > 0) {
-      this.pluginView.setBounds({
-        x: 0,
-        y: mainContentHeight,
-        width: width,
-        height: viewHeight
-      })
-
-      // 更新缓存中的高度
-      const cached = this.pluginViews.find((v) => v.view === this.pluginView)
-      if (cached) {
-        cached.height = viewHeight
-      }
-    }
+    // 宿主宽度可能因工作区过窄而缩小，高度需扣除当前密度的顶部栏。
+    const { width, height } = win.getContentBounds()
+    const headerHeight = this.host.mainWindow.getMainWindowHeaderHeight()
+    view.setBounds({
+      x: 0,
+      y: headerHeight,
+      width: Math.min(width, WINDOW_WIDTH),
+      height: Math.min(this.requestedPluginHeight, Math.max(0, height - headerHeight))
+    })
   }
 
   /**
@@ -1503,9 +1493,8 @@ export class PluginManager extends MainWindowClient {
   public refreshMainWindowHeaderLayout(): void {
     if (!this.pluginView) return
 
-    // 使用当前视图真实高度，避免切换密度时覆盖插件主动设置的高度。
-    const { height } = this.pluginView.getBounds()
-    this.setExpendHeight(height, false)
+    // 保留小屏限制前的高度和 mainHide 的临时零高度。
+    this.setExpendHeight(this.requestedPluginHeight, false)
   }
 
   /**

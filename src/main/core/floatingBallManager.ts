@@ -6,15 +6,18 @@ import { normalizePrimaryColor, resolvePrimaryColorHex } from '../../ui/utils/th
 import databaseAPI from '../api/shared/database'
 import pluginManager from '../managers/pluginManager'
 import windowManager from '../managers/windowManager'
+import { watchDisplayLayout } from '../utils/displayLayout'
 import { getCurrentUserInfo } from './account/userProfileStore'
 import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 
 // 透明窗口画布尺寸：居中容纳 48px 可见球体，四周各留 16px 安全边距防止阴影被窗口矩形裁切
 const BALL_WINDOW_SIZE = 80
-// 历史版本悬浮球窗口尺寸，用于无 windowSize 字段的旧位置记录保持球心不变
-const LEGACY_BALL_WINDOW_SIZE = 56
+// 无尺寸标记的记录无法区分中间开发版，优先按主线旧窗口的 48 DIP 保持球心。
+const LEGACY_BALL_WINDOW_SIZE = 48
 // 初始停靠在主屏右侧时，透明窗口右边距（叠加 16px 内边距后可见球体距屏边约 34px）
 const BALL_DEFAULT_RIGHT_GAP = 18
+
+type SavedBallPosition = { x?: unknown; y?: unknown; windowSize?: unknown }
 
 /**
  * 悬浮球管理器
@@ -30,6 +33,7 @@ class FloatingBallManager {
   // 拖拽状态：记录拖拽开始时鼠标相对窗口左上角的偏移
   private dragOffsetX = 0
   private dragOffsetY = 0
+  private dragging = false
 
   /**
    * 注册悬浮球 IPC，加载配置并同步托盘初始状态。
@@ -92,6 +96,8 @@ class FloatingBallManager {
     ipcMain.on('floating-ball-dragging', (event) => {
       const win = this.ballWindow
       if (!win || win.isDestroyed() || event.sender !== win.webContents) return
+      // 普通点击也会发送 drag-start，仅越过拖动阈值后才会收到 drag-end。
+      this.dragging = true
       const cursor = screen.getCursorScreenPoint()
       win.setBounds(
         {
@@ -105,7 +111,9 @@ class FloatingBallManager {
     })
 
     // 拖拽结束 → 保存位置
-    ipcMain.on('floating-ball-drag-end', () => {
+    ipcMain.on('floating-ball-drag-end', (event) => {
+      if (event.sender !== this.ballWindow?.webContents) return
+      this.dragging = false
       this.savePosition()
     })
 
@@ -244,14 +252,7 @@ class FloatingBallManager {
    * @param savedPosition 已保存的历史坐标，缺省时从通用设置读取。
    * @returns 可直接用于窗口创建的整数坐标。
    */
-  private resolveInitialPosition(savedPosition?: {
-    x?: unknown
-    y?: unknown
-    windowSize?: unknown
-  }): {
-    x: number
-    y: number
-  } {
+  private resolveInitialPosition(savedPosition?: SavedBallPosition): { x: number; y: number } {
     const candidate = savedPosition ?? databaseAPI.dbGet('settings-general')?.floatingBallPosition
     if (
       candidate &&
@@ -287,11 +288,11 @@ class FloatingBallManager {
   }
 
   /**
-   * 创建悬浮球窗口并绑定外观更新。
+   * 创建悬浮球窗口并绑定外观和显示器布局更新。
    * @param savedPosition 可选的历史位置，传入时跳过重复读库。
    * @returns 无返回值。
    */
-  private createBallWindow(savedPosition?: { x?: unknown; y?: unknown }): void {
+  private createBallWindow(savedPosition?: SavedBallPosition): void {
     if (this.ballWindow && !this.ballWindow.isDestroyed()) {
       this.ballWindow.show()
       return
@@ -336,8 +337,29 @@ class FloatingBallManager {
       skipTransformProcessType: true
     })
 
-    // 等页面绑定接收器后再同步初始外观，后续跟随 Electron 的主题事件。
+    // 新建窗口时清除上个窗口可能未结束的拖动。
     const win = this.ballWindow
+    this.dragging = false
+    /**
+     * 根据当前窗口重新校正球体，不重复迁移历史坐标，也不覆盖用户保存的停靠点。
+     * @returns 无返回值。
+     */
+    const onLayoutChange = (): void => {
+      // 拖动中的边界由松手逻辑统一处理，避免跨屏期间吸附。
+      if (win !== this.ballWindow || win.isDestroyed() || this.dragging) return
+      const bounds = win.getBounds()
+      const { x, y } = this.clampBallPosition(bounds.x, bounds.y)
+      if (
+        bounds.x !== x ||
+        bounds.y !== y ||
+        bounds.width !== BALL_WINDOW_SIZE ||
+        bounds.height !== BALL_WINDOW_SIZE
+      ) {
+        win.setBounds({ x, y, width: BALL_WINDOW_SIZE, height: BALL_WINDOW_SIZE }, false)
+      }
+    }
+    const stopWatchingLayout = watchDisplayLayout(onLayoutChange)
+    // 等页面绑定接收器后再同步初始外观，后续跟随 Electron 的主题事件。
     nativeTheme.on('updated', this.onNativeThemeUpdated)
     win.webContents.on('did-finish-load', () => {
       if (win !== this.ballWindow || win.isDestroyed()) return
@@ -345,6 +367,7 @@ class FloatingBallManager {
       this.updateThemeAppearance()
     })
     win.on('closed', () => {
+      stopWatchingLayout()
       nativeTheme.removeListener('updated', this.onNativeThemeUpdated)
       if (win === this.ballWindow) this.ballWindow = null
     })

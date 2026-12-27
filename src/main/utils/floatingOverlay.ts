@@ -11,6 +11,7 @@ import type { FloatingPopoverAlign, FloatingPopoverAnchor } from '@shared/floati
 import type { WindowBackground } from '@shared/windowBackground'
 import databaseAPI from '../api/shared/database'
 import { getPreloadPath, getRendererPath } from './appBundlePath'
+import { clampBounds } from './displayLayout'
 import {
   attachHostWindowAppearance,
   getCurrentHostWindowOpacity,
@@ -120,19 +121,15 @@ export function resolveScreenAnchor(
 }
 
 /**
- * 将浮层窗口限制在当前显示器的可用工作区。
- * @param bounds 浮层测量得到的窗口边界。
- * @param workArea 当前显示器的工作区。
- * @returns Electron 使用的整数窗口边界。
+ * 获取用于选择菜单和组件浮层显示器的触发器中心。
+ * @param anchor 转换为屏幕 DIP 坐标的触发器边界。
+ * @returns 向下取整的中心点，避免贴边时舍入到右侧或下方屏幕。
  */
-export function clampBounds(bounds: Rectangle, workArea: Rectangle): Rectangle {
-  const width = Math.min(Math.max(1, Math.ceil(bounds.width)), workArea.width)
-  const height = Math.min(Math.max(1, Math.ceil(bounds.height)), workArea.height)
+export function getAnchorCenter(anchor: FloatingPopoverAnchor): ScreenPoint {
+  // 分别折半再相加，避免两个有限坐标相加时溢出。
   return {
-    x: Math.max(workArea.x, Math.min(Math.round(bounds.x), workArea.x + workArea.width - width)),
-    y: Math.max(workArea.y, Math.min(Math.round(bounds.y), workArea.y + workArea.height - height)),
-    width,
-    height
+    x: Math.floor(anchor.left / 2 + anchor.right / 2),
+    y: Math.floor(anchor.top / 2 + anchor.bottom / 2)
   }
 }
 
