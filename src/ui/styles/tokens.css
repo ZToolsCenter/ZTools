@@ -1445,6 +1445,16 @@ body {
     box-shadow: var(--z-switch-thumb-on-shadow);
   }
 
+  /* 滑块双环主题芯手柄：统一置于 tokens.css 的 components 层，避免 SFC 提前注册 components 层覆盖全局层序。 */
+  .z-slider-thumb {
+    background-color: var(--z-slider-thumb-ring);
+    background-image: radial-gradient(
+      circle,
+      var(--z-accent-solid) 0 38%,
+      var(--z-slider-thumb-ring) 42% 100%
+    );
+  }
+
   .z-status-pulse {
     animation: z-status-pulse 1.8s ease-in-out infinite;
   }

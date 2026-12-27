@@ -143,17 +143,3 @@ function setTooltipVisible(visible: boolean): void {
     </div>
   </div>
 </template>
-
-<style>
-@layer components {
-  /* 滑块双环主题芯手柄：置于 components 层以便悬停与焦点工具类稳定生效。 */
-  .z-slider-thumb {
-    background-color: var(--z-slider-thumb-ring);
-    background-image: radial-gradient(
-      circle,
-      var(--z-accent-solid) 0 38%,
-      var(--z-slider-thumb-ring) 42% 100%
-    );
-  }
-}
-</style>
