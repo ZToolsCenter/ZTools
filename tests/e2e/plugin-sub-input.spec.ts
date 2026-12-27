@@ -573,35 +573,59 @@ test('空白退格先编辑输入，再处理粘贴内容，最后才退出插�
   }
 })
 
-test('主搜索组合方向键逐字移动光标，裸方向键切换结果', async () => {
-  test.skip(!['darwin', 'win32'].includes(process.platform), '覆盖 macOS 和 Windows 的组合键')
-  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+test('主搜索默认编辑文本，上下或 Tab 选择结果后可用左右键导航', async () => {
   const host = await createSearchHost()
   try {
     const { app, page } = host
-    await host.addPlugin('caret-alpha')
-    await host.addPlugin('caret-beta')
+    // 隔离系统的 caret 相关设置项和插件市场推荐，固定为单行两项。
+    const mainWindow = await app.browserWindow(page)
+    await mainWindow.evaluate((win) => win.webContents.send('update-match-recommendation', false))
+    await mainWindow.dispose()
+    await host.addPlugin('zqxvk-alpha')
+    await host.addPlugin('zqxvk-beta')
     const input = page.locator('.search-input')
-    const selected = page.locator('.app-item.selected')
+    const selected = page.locator('.app-item.selected .app-name')
 
     // 用两个实际搜索结果同时覆盖光标编辑和结果导航。
-    await input.fill('caret')
-    await expect(page.locator('.app-item').filter({ hasText: /caret-(alpha|beta)/ })).toHaveCount(2)
-    await expect(selected).toHaveAttribute('title', /caret-(alpha|beta)/)
-    const initialSelection = (await selected.getAttribute('title'))!
-    const nextSelection = initialSelection === 'caret-alpha' ? 'caret-beta' : 'caret-alpha'
-    await input.press(`${modifier}+ArrowLeft`)
-    await expect(input).toHaveJSProperty('selectionStart', 4)
-    await input.press(`${modifier}+ArrowLeft`)
-    await expect(input).toHaveJSProperty('selectionStart', 3)
-    await input.press(`${modifier}+ArrowRight`)
-    await expect(input).toHaveJSProperty('selectionStart', 4)
-    await expect(selected).toHaveAttribute('title', initialSelection)
+    await input.fill('zqxvk')
+    const names = page.locator('.app-item .app-name')
+    await expect(names).toHaveText([/^zqxvk-(alpha|beta)$/, /^zqxvk-(alpha|beta)$/])
+    const [initialSelection, nextSelection] = await names.allTextContents()
+    await expect(selected).toHaveText(initialSelection)
+    // 输入末尾再次向右仍保留编辑，普通左右键由 Chromium 移动光标。
     await input.press('ArrowRight')
-    await expect(selected).toHaveAttribute('title', nextSelection)
+    await expect(input).toHaveJSProperty('selectionStart', 5)
+    await input.press('ArrowLeft')
     await expect(input).toHaveJSProperty('selectionStart', 4)
     await input.press('ArrowLeft')
-    await expect(selected).toHaveAttribute('title', initialSelection)
+    await expect(input).toHaveJSProperty('selectionStart', 3)
+    await input.press('ArrowRight')
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+    await expect(selected).toHaveText(initialSelection)
+
+    // 首次按下即切换单行中的结果，左右继续导航且光标不动。
+    await input.press('ArrowDown')
+    await expect(selected).toHaveText(nextSelection)
+    await input.press('ArrowLeft')
+    await expect(selected).toHaveText(initialSelection)
+    await expect(input).toHaveJSProperty('selectionStart', 4)
+
+    // 扩选立即恢复编辑，选区不能吞掉导航 Tab。
+    await input.press('Shift+ArrowLeft')
+    await expect(input).toHaveJSProperty('selectionStart', 3)
+    await expect(input).toHaveJSProperty('selectionEnd', 4)
+    await expect(selected).toHaveText(initialSelection)
+    await input.press('Tab')
+    await expect(selected).toHaveText(nextSelection)
+    await input.press('Shift+Tab')
+    await expect(selected).toHaveText(initialSelection)
+    // 用户主动导航后，原选区不再拦截左右键。
+    await input.press('ArrowRight')
+    await expect(input).toHaveJSProperty('selectionStart', 3)
+    await expect(input).toHaveJSProperty('selectionEnd', 4)
+    await expect(selected).toHaveText(nextSelection)
+    await input.press('ArrowLeft')
+    await expect(selected).toHaveText(initialSelection)
 
     const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
     if (displayName) {
@@ -620,18 +644,33 @@ test('主搜索组合方向键逐字移动光标，裸方向键切换结果', as
       expect(await window.evaluate((win) => win.isFocused())).toBe(false)
     }
 
-    // 一次跳过整个 Emoji，插入文字时保持字符完整。
+    // 点击已经聚焦的输入框也应恢复编辑，无需假设字体或点击位置。
+    await input.click()
+    const caret = await input.evaluate((element: HTMLInputElement) => element.selectionStart!)
+    await input.press(caret > 0 ? 'ArrowLeft' : 'ArrowRight')
+    await expect(input).toHaveJSProperty('selectionStart', caret > 0 ? caret - 1 : 1)
+    await expect(selected).toHaveText(initialSelection)
+
+    // 合成期间上下键留给候选词，合成结束后可以重新导航。
+    await input.dispatchEvent('compositionstart')
+    await input.press('ArrowDown')
+    await expect(selected).toHaveText(initialSelection)
+    await input.dispatchEvent('compositionend')
+    await input.press('ArrowDown')
+    await expect(selected).toHaveText(nextSelection)
+
+    // 重新输入恢复原生编辑，一次跳过整个 Emoji，插入时保持字符完整。
     await input.fill('a👩‍💻b')
-    await input.press(`${modifier}+ArrowLeft`)
+    await input.press('ArrowLeft')
     await expect(input).toHaveJSProperty('selectionStart', 'a👩‍💻'.length)
-    await input.press(`${modifier}+ArrowLeft`)
+    await input.press('ArrowLeft')
     await expect(input).toHaveJSProperty('selectionStart', 1)
     await page.keyboard.type('!')
     await expect(input).toHaveValue('a!👩‍💻b')
 
-    // 有文本选区时按方向收起选区，下次按键再移动一格。
+    // 有文本选区时按方向收起选区。
     await input.evaluate((element: HTMLInputElement) => element.setSelectionRange(1, 2))
-    await input.press(`${modifier}+ArrowRight`)
+    await input.press('ArrowRight')
     await expect(input).toHaveJSProperty('selectionStart', 2)
     await expect(input).toHaveJSProperty('selectionEnd', 2)
   } finally {

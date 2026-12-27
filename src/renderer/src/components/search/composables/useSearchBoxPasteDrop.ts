@@ -64,7 +64,7 @@ export function useSearchBoxPasteDrop(
   })
 
   /**
-   * 读取剪贴板并更新搜索词或粘贴预览。
+   * 按当前选区或光标位置粘贴文本，或更新搜索框的粘贴预览。
    * @param event 输入框的粘贴事件。
    * @returns 剪贴板内容处理完成后结束的 Promise。
    */
@@ -114,8 +114,8 @@ export function useSearchBoxPasteDrop(
               }
             })
           } else {
-            // 在光标位置插入文本
-            const cursorPos = input?.selectionStart || currentValue.length
+            // 行首的 0 是有效光标位置，只有读不到选区时才追加到末尾。
+            const cursorPos = input?.selectionStart ?? currentValue.length
             const newValue =
               currentValue.substring(0, cursorPos) + text + currentValue.substring(cursorPos)
             emit('update:modelValue', newValue)

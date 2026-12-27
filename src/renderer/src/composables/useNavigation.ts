@@ -1,8 +1,10 @@
 import { computed, ref, watch, type Ref } from 'vue'
 
 /**
- * 导航逻辑 Composable
- * 处理键盘导航、选中状态等
+ * 维护结果列表与聚合网格的键盘选中位置。
+ * @param mode 当前结果展示模式。
+ * @param navigationGrid 当前可导航的行和项目。
+ * @returns 选中位置、选中项和键盘导航操作。
  */
 export function useNavigation(
   mode: Ref<'aggregate' | 'list'>,
@@ -11,7 +13,7 @@ export function useNavigation(
   selectedRow: Ref<number>
   selectedCol: Ref<number>
   selectedItem: any
-  handleKeydown: (event: KeyboardEvent, onSelect: (item: any) => void) => void
+  handleKeydown: (event: KeyboardEvent, onSelect: (item: any) => void) => boolean
   resetSelection: () => void
 } {
   const selectedRow = ref(0)
@@ -85,12 +87,23 @@ export function useNavigation(
     }
   }
 
-  // 聚合模式键盘导航
+  /**
+   * 按聚合网格的行列移动，单行时上下键也可以逐项选择。
+   * @param event 原生键盘事件。
+   * @param onSelect 回车确认选中项时的回调。
+   * @returns 无返回值。
+   */
   function handleAggregateModeKeydown(event: KeyboardEvent, onSelect: (item: any) => void): void {
     const grid = navigationGrid.value
     if (!grid || grid.length === 0) return
 
-    switch (event.key) {
+    // 单行没有相邻行，复用左右键的逐项循环规则。
+    let key = event.key
+    if (grid.length === 1) {
+      if (key === 'ArrowDown') key = 'ArrowRight'
+      else if (key === 'ArrowUp') key = 'ArrowLeft'
+    }
+    switch (key) {
       case 'ArrowDown': {
         event.preventDefault()
         if (selectedRow.value < grid.length - 1) {
@@ -183,13 +196,22 @@ export function useNavigation(
     }
   }
 
-  // 键盘导航处理
-  function handleKeydown(event: KeyboardEvent, onSelect: (item: any) => void): void {
+  /**
+   * 处理结果导航，并区分实际移动与只有一个结果时的原地循环。
+   * @param event 原生键盘事件。
+   * @param onSelect 回车确认选中项时的回调。
+   * @returns 选中位置是否发生变化。
+   */
+  function handleKeydown(event: KeyboardEvent, onSelect: (item: any) => void): boolean {
+    // 阻止默认行为不代表选中位置发生了变化。
+    const row = selectedRow.value
+    const col = selectedCol.value
     if (mode.value === 'list') {
       handleListModeKeydown(event, onSelect)
     } else {
       handleAggregateModeKeydown(event, onSelect)
     }
+    return row !== selectedRow.value || col !== selectedCol.value
   }
 
   // 重置选中状态

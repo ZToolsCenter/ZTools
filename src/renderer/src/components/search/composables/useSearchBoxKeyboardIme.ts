@@ -35,6 +35,8 @@ interface PasteActions {
 
 interface KeyboardIme {
   isComposing: Ref<boolean>
+  resumeEditing: () => void
+  startResultNavigation: () => void
   onCompositionStart: () => void
   onCompositionEnd: (event: Event) => void
   onInput: (event: Event) => void
@@ -46,8 +48,7 @@ interface KeyboardIme {
  * 管理输入法组合、键盘导航、焦点与输入框测量。
  * @param props 搜索词、当前视图与粘贴状态。
  * @param emit 搜索框的输入和键盘事件派发器。
- * @param windowStore 提供插件状态和紧凑顶部栏设置的窗口状态。
- * @param platform 当前运行平台，用于匹配光标修饰键。
+ * @param windowStore 提供插件、搜索模式和紧凑顶部栏设置的窗口状态。
  * @param elements 输入框、测量元素、容器和右侧操作栏的模板引用。
  * @param pasteActions 删除键使用的粘贴清理操作。
  * @returns 模板所需的输入法状态和输入事件处理函数。
@@ -55,15 +56,33 @@ interface KeyboardIme {
 export function useSearchBoxKeyboardIme(
   props: InputProps,
   emit: InputEmit,
-  windowStore: Pick<ReturnType<typeof useWindowStore>, 'currentPlugin' | 'compactMainWindowHeader'>,
-  platform: string,
+  windowStore: Pick<
+    ReturnType<typeof useWindowStore>,
+    'currentPlugin' | 'compactMainWindowHeader' | 'searchMode'
+  >,
   { inputRef, measureRef, searchBoxRef, searchActionsRef }: InputElements,
   pasteActions: PasteActions
 ): KeyboardIme {
-  const caretSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  let navigatingResults = false
   const isComposing = ref(false) // 是否正在输入法组合
   const composingText = ref('') // 正在组合的文本
   let disposed = false
+
+  /**
+   * 将非空主搜索框的左右键交还给原生文本编辑。
+   * @returns 无返回值。
+   */
+  function resumeEditing(): void {
+    navigatingResults = false
+  }
+
+  /**
+   * 仅在聚合结果已实际移动后允许左右键继续导航。
+   * @returns 无返回值。
+   */
+  function startResultNavigation(): void {
+    navigatingResults = windowStore.searchMode === 'aggregate'
+  }
 
   /**
    * 进入输入法组合状态并通知父组件。
@@ -71,6 +90,7 @@ export function useSearchBoxKeyboardIme(
    */
   function onCompositionStart(): void {
     // 先切换本地状态，后续 input 与 keydown 才能识别组合事件。
+    resumeEditing()
     isComposing.value = true
     emit('composing', true)
   }
@@ -94,6 +114,8 @@ export function useSearchBoxKeyboardIme(
    * @returns 无返回值。
    */
   function onInput(event: Event): void {
+    // 即使替换选区后文本相同，也应恢复编辑。
+    resumeEditing()
     // 如果正在输入法组合中,不触发更新
     if (isComposing.value) {
       composingText.value = (event.target as HTMLInputElement).value
@@ -109,9 +131,15 @@ export function useSearchBoxKeyboardIme(
    * @returns 快捷键处理或事件转发完成后结束的 Promise。
    */
   async function onKeydown(event: KeyboardEvent): Promise<void> {
-    // 如果正在输入法组合中,不触发键盘事件
-    if (isComposing.value && event.key === 'Enter') {
+    // 原生组合标记与组件状态的起止时机可能不同，任一生效都让输入法优先。
+    if (isComposing.value || event.isComposing) {
+      resumeEditing()
       return
+    }
+
+    // 光标已到边界时删除和定位可能不触发 input 或 select。
+    if (['Backspace', 'Delete', 'Home', 'End'].includes(event.key)) {
+      resumeEditing()
     }
 
     // 检测 Command+, (Mac) 或 Ctrl+, (Windows/Linux) 快捷键 - 打开设置
@@ -177,63 +205,26 @@ export function useSearchBoxKeyboardIme(
   }
 
   /**
-   * 在主搜索框中折叠选区，或把光标移动一个可见字符。
-   * @param input 主搜索输入框。
-   * @param direction 光标移动方向。
-   * @returns 无返回值。
-   */
-  function moveSearchCaret(input: HTMLInputElement, direction: 'left' | 'right'): void {
-    const { selectionStart, selectionEnd, value } = input
-    if (selectionStart === null || selectionEnd === null) return
-
-    // 有选区时先收起选区，连续按键才继续移动。
-    let position = direction === 'left' ? selectionStart : selectionEnd
-    if (selectionStart === selectionEnd) {
-      // 按字素边界移动，避免把 Emoji 或组合字符从中间拆开。
-      const segments = caretSegmenter.segment(value)
-      if (direction === 'left') {
-        position = segments.containing(position - 1)?.index ?? 0
-      } else {
-        const segment = segments.containing(position)
-        position = segment ? segment.index + segment.segment.length : value.length
-      }
-    }
-
-    input.setSelectionRange(position, position)
-  }
-
-  /**
-   * 处理主搜索框的光标快捷键，并向上层派发其他导航按键。
+   * 保留主搜索框的原生文本编辑，并向上层派发其他导航按键。
    * @param event 键盘事件对象。
    * @param direction 按键动作类型（'left' | 'right' | 'up' | 'down' | 'enter' | 'tab'）。
    * @returns 无返回值。
    */
   function keydownEvent(event: KeyboardEvent, direction: NavDirectionKey): void {
     // 处于输入法组合态时，忽略导航与按键转发，避免打断拼音选词
-    if (isComposing.value) {
+    if (isComposing.value || event.isComposing) {
       return
     }
 
     const input = inputRef.value
-    if (props.currentView !== 'plugin' && input) {
-      // 组合键由输入框处理，避免 Chromium 跳到行首行尾或按词移动，也避免切换选中的结果。
-      const caretModifier =
-        (platform === 'darwin' && event.metaKey && !event.ctrlKey) ||
-        (platform === 'win32' && event.ctrlKey && !event.metaKey)
-      if (
-        (direction === 'left' || direction === 'right') &&
-        caretModifier &&
-        !event.altKey &&
-        !event.shiftKey
-      ) {
-        event.preventDefault()
-        event.stopPropagation()
-        moveSearchCaret(input, direction)
-        return
-      }
-
-      // 已有文本选区时允许浏览器处理原生编辑行为，避免列表响应同一个按键。
-      if (input.selectionStart !== input.selectionEnd) {
+    if (props.currentView !== 'plugin' && input && direction !== 'enter' && direction !== 'tab') {
+      // 组合方向键始终按系统规则移动或扩选，选区不影响 Tab、回车和裸上下键。
+      const modified = event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+      const horizontal = direction === 'left' || direction === 'right'
+      // 新选区由 select 事件恢复编辑；用户随后主动导航时，保留的选区不再抢走左右键。
+      if (modified || (horizontal && input.value && !navigatingResults)) {
+        // 只阻止窗口导航，边界和按住连发也由浏览器处理。
+        resumeEditing()
         event.stopPropagation()
         return
       }
@@ -309,6 +300,12 @@ export function useSearchBoxKeyboardIme(
     }
   )
 
+  // 粘贴、外部设值或切换视图后，不沿用上一次结果导航状态。
+  watch(
+    [() => props.modelValue, () => props.currentView, () => windowStore.searchMode],
+    resumeEditing
+  )
+
   // 子输入框重新挂载时搜索词可能仍为空，必须按新元素重算宽度。
   watch(inputRef, updateInputWidth, { flush: 'post' })
   watch(() => props.modelValue, updateInputWidth)
@@ -327,6 +324,8 @@ export function useSearchBoxKeyboardIme(
 
   return {
     isComposing,
+    resumeEditing,
+    startResultNavigation,
     onCompositionStart,
     onCompositionEnd,
     onInput,
