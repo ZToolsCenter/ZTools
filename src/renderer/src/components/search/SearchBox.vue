@@ -98,8 +98,20 @@
       <div
         v-if="pastedFiles && pastedFiles.length > 0"
         class="pasted-files relative inline-flex h-9 max-w-[200px] shrink items-center gap-2 rounded-[6px] border border-solid border-(--z-control-border) bg-(--z-control) px-3 shadow-(--z-control-shadow) select-none [-webkit-app-region:no-drag]"
+        :class="{ 'has-thumbnail': fileThumbnailUrl }"
       >
+        <img
+          v-if="fileThumbnailUrl"
+          :key="fileThumbnailUrl"
+          :src="fileThumbnailUrl"
+          class="file-thumbnail size-6 shrink-0 rounded-[4px] border border-solid border-(--z-border) bg-[color-mix(in_srgb,var(--z-fg)_6%,transparent)] object-cover"
+          alt=""
+          decoding="async"
+          draggable="false"
+          @error="handleFileThumbnailError"
+        />
         <div
+          v-else
           class="file-icon flex shrink-0 items-center justify-center text-(--z-accent) opacity-80"
         >
           <ZIcon name="file" :size="16" :stroke-width="2" />
@@ -296,7 +308,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
@@ -343,6 +355,47 @@ const searchBoxRef = ref<HTMLDivElement | null>(null)
 const searchActionsRef = ref<HTMLDivElement | null>(null)
 const inputRef = ref<HTMLInputElement>()
 const measureRef = ref<HTMLSpanElement>()
+
+// 仅标记这次输入的文件对象，再次粘贴同一路径时允许重新加载。
+const failedThumbnailFile = shallowRef<FileItem>()
+const fileThumbnailUrl = computed(() => {
+  const file = props.pastedFiles?.[0]
+  return file && file !== failedThumbnailFile.value ? toLocalImageFileUrl(file) : null
+})
+
+/**
+ * 将本地绝对路径的图片文件项转换为正确转义的 file:// URL。
+ * 排除目录、UNC 网络路径、相对路径及非本地协议地址。
+ * @param file 待解析的首个粘贴文件项。
+ * @returns 可用于原生 img 标签的本地 file:// URL；不符合条件时返回 null。
+ */
+function toLocalImageFileUrl(file: FileItem): string | null {
+  // 只尝试浏览器可解码的图片，不对目录或其他文件发起请求。
+  const path = file.path
+  if (file.isDirectory || !path || path.includes('\0')) return null
+  if (!/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|jfif|apng)$/i.test(path)) {
+    return null
+  }
+
+  // 只允许当前平台的本地绝对路径，保留盘符并编码文件名里的 #、% 和 ?。
+  const windows = platform === 'win32'
+  if (windows ? !/^[a-z]:[\\/]/i.test(path) : !/^\/(?!\/)/.test(path)) return null
+  const drive = windows ? path.slice(0, 2) : ''
+  const rest = windows ? path.slice(2).replaceAll('\\', '/') : path
+  return `file://${windows ? '/' : ''}${drive}${rest.split('/').map(encodeURIComponent).join('/')}`
+}
+
+/**
+ * 在首项图片加载失败时回退到默认文件图标。
+ * @param event 缩略图加载错误事件。
+ * @returns 无返回值。
+ */
+function handleFileThumbnailError(event: Event): void {
+  // 更换路径会重建图片节点，忽略旧节点延迟派发的错误。
+  if ((event.currentTarget as HTMLImageElement).isConnected) {
+    failedThumbnailFile.value = props.pastedFiles?.[0]
+  }
+}
 
 /**
  * 根据当前上下文选择搜索框占位文案。
@@ -485,10 +538,23 @@ defineExpose({
   height: 38px;
 }
 
+.pasted-files.has-thumbnail {
+  padding-left: 6px;
+}
+
 .search-box.is-compact .pasted-files,
 .search-box.is-compact .pasted-text {
   height: 32px;
   padding-inline: 10px;
+}
+
+.search-box.is-compact .pasted-files.has-thumbnail {
+  padding-left: 5px;
+}
+
+.search-box.is-compact .pasted-files .file-thumbnail {
+  width: 22px;
+  height: 22px;
 }
 
 .search-box.is-compact .plugin-tag {

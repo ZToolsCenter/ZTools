@@ -224,6 +224,32 @@ describe('搜索框剪贴板与文件拖放', () => {
     }
   })
 
+  it('拖放跳过失效文件时保留后续图片的原文件名和路径', async () => {
+    const files = [{ name: 'missing.txt' }, { name: '截图 #1.png' }]
+    const stats = files.map(({ name }, index) => ({
+      path: `/tmp/${name}`,
+      exists: index !== 0,
+      isDirectory: false
+    }))
+    vi.stubGlobal('window', {
+      ztools: {
+        checkFilePaths: vi.fn().mockResolvedValue(stats),
+        getPathForFile: (file: File) => `/tmp/${file.name}`
+      }
+    })
+    const { searchBox, emit, unmount } = mountSearchInput({ modelValue: '' }, 'linux')
+    try {
+      await nextTick()
+      searchBox.dispatchEvent(Object.assign(new Event('drop'), { dataTransfer: { files } }))
+      await nextTick()
+      expect(emit).toHaveBeenCalledWith('update:pastedFiles', [
+        { path: '/tmp/截图 #1.png', name: '截图 #1.png', isDirectory: false }
+      ])
+    } finally {
+      unmount()
+    }
+  })
+
   it('跟踪嵌套拖放深度，放置重置蒙版，卸载移除监听并忽略在途结果', async () => {
     const path = 'C:\\Users\\test\\demo.txt'
     const stats = [{ path, exists: true, isDirectory: false }]

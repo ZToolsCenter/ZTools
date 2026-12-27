@@ -228,14 +228,12 @@ export function useSearchBoxPasteDrop(
       const fileStats = await window.ztools.checkFilePaths(paths)
       if (disposed) return
 
-      // 转换为 FileItem[] 格式
-      const fileItems: FileItem[] = fileStats
-        .filter((stat) => stat.exists)
-        .map((stat, index) => ({
-          path: stat.path,
-          name: names[index],
-          isDirectory: stat.isDirectory
-        }))
+      // 校验结果与拖入顺序一致，跳过失效路径时仍用原下标匹配文件名。
+      const fileItems: FileItem[] = []
+      for (const [index, stat] of fileStats.entries()) {
+        if (!stat.exists) continue
+        fileItems.push({ path: stat.path, name: names[index], isDirectory: stat.isDirectory })
+      }
 
       // 触发粘贴文件事件（和粘贴文件一样的处理）
       if (fileItems.length > 0) {
