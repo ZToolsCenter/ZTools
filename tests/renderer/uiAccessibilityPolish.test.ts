@@ -855,7 +855,7 @@ describe('UI 无障碍与交互修复回归测试', () => {
         __esModule: true,
         default: createPassthroughComponent('span')
       },
-      '@ui/components/ZAdaptiveIcon.vue': {
+      '@ui/components/ZAppIcon.vue': {
         __esModule: true,
         default: createPassthroughComponent('img')
       },
