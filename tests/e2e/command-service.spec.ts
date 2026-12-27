@@ -780,3 +780,78 @@ test('超级面板固定本地指令后点击进入启动器并写入历史', as
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
+
+test('普通搜索在真实 Worker 链路中按偏好、匹配层级与使用频率排序', async () => {
+  const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-usage-sort-e2e-'))
+  let app: ElectronApplication | undefined
+  await fs.mkdir(path.join(dataRoot, 'legacy'), { recursive: true })
+  try {
+    app = await electron.launch({
+      args: [projectRoot],
+      cwd: projectRoot,
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter((entry): entry is [string, string] => !!entry[1])
+        ),
+        ZTOOLS_DATA_ROOT: dataRoot,
+        ZTOOLS_LEGACY_USER_DATA_PATH: path.join(dataRoot, 'legacy'),
+        ZTOOLS_E2E: '1',
+        ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+      }
+    })
+    const page = await app.firstWindow()
+    await expect(page.locator('.search-input')).toBeVisible()
+    const order = await page.evaluate(async (root) => {
+      const prefix = root + '/usage-fixture/'
+      await window.ztools.dbPut('local-shortcuts', [
+        { name: 'alpha', path: prefix + 'alpha', type: 'file' },
+        { name: 'alpha helper', path: prefix + 'alpha-helper', type: 'file' },
+        { name: 'alpha studio', path: prefix + 'alpha-studio', type: 'file' },
+        { name: 'beta alpha', path: prefix + 'beta-alpha', type: 'file' }
+      ])
+      await window.ztools.dbPut('command-usage-stats', [
+        { path: prefix + 'alpha-helper', type: 'app', name: 'alpha helper', useCount: 5 },
+        { path: prefix + 'alpha-studio', type: 'app', name: 'alpha studio', useCount: 1 },
+        { path: prefix + 'beta-alpha', type: 'app', name: 'beta alpha', useCount: 100 }
+      ])
+      const byUsage = await window.ztools.commands.query({
+        sessionId: 'usage-sort',
+        requestId: 1,
+        context: { searchQuery: 'alpha', pastedText: null, pastedImage: null, pastedFiles: null }
+      })
+      if (byUsage.error) throw new Error(byUsage.error)
+      window.ztools.commands.releaseSearch(byUsage.sessionId, byUsage.requestId)
+      const listMatches =
+        JSON.stringify(
+          byUsage.allListModeResults
+            .slice(0, byUsage.bestSearchResults.length)
+            .map((item) => item.resultId)
+        ) === JSON.stringify(byUsage.bestSearchResults.map((item) => item.resultId))
+      await window.ztools.dbPut('search-preference', {
+        alpha: { path: prefix + 'beta-alpha', name: 'beta alpha', featureCode: '' }
+      })
+      const withPreference = await window.ztools.commands.query({
+        sessionId: 'usage-sort',
+        requestId: 2,
+        context: { searchQuery: 'alpha', pastedText: null, pastedImage: null, pastedFiles: null }
+      })
+      if (withPreference.error) throw new Error(withPreference.error)
+      window.ztools.commands.releaseSearch(withPreference.sessionId, withPreference.requestId)
+      return {
+        listMatches,
+        byUsage: byUsage.bestSearchResults
+          .filter((item) => item.path.startsWith(prefix))
+          .map((item) => item.name),
+        withPreference: withPreference.bestSearchResults
+          .filter((item) => item.path.startsWith(prefix))
+          .map((item) => item.name)
+      }
+    }, dataRoot)
+    expect(order.listMatches).toBe(true)
+    expect(order.byUsage).toEqual(['alpha helper', 'alpha studio', 'alpha', 'beta alpha'])
+    expect(order.withPreference).toEqual(['beta alpha', 'alpha helper', 'alpha studio', 'alpha'])
+  } finally {
+    await app?.close()
+    await fs.rm(dataRoot, { recursive: true, force: true })
+  }
+})

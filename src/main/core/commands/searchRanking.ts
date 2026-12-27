@@ -15,10 +15,7 @@ export const NAME_SCORE = {
   compactPenalty: 10,
   alternativePenalty: 20,
   positionPenalty: 2,
-  lengthPenalty: 1,
-  preferenceBonus: 2000,
-  usageBonus: 1,
-  maxUsageBonus: 8
+  lengthPenalty: 1
 } as const
 
 export interface NameScoreConfig {
@@ -112,19 +109,14 @@ export class NameScorer {
 }
 
 /**
- * 为名称基础分叠加用户信号，普通名称由调用方传入零使用次数。
- * @param match 最佳命中
- * @param preferred 是否为当前查询的历史选择
- * @param usage 内容或窗口候选的使用次数
- * @returns 最终排序分；用户信号与匹配信号直接相加，不进行全名或层级保护
+ * 将命中结果归入统一匹配层级，避免设置关键词兜底越级到标题命中之上。
+ * @param match 最佳命中事实
+ * @returns 匹配层级；2 为名称完全/前缀命中，1 为名称中间包含，0 为系统设置关键词兜底
  */
-export function scoreNameResult(match: NameMatch, preferred: boolean, usage: number): number {
-  // 历史选择参与统一评分，允许跨匹配方式提升；内容使用次数使用对数平滑。
-  return (
-    match.score +
-    (preferred ? NAME_SCORE.preferenceBonus : 0) +
-    Math.min(NAME_SCORE.maxUsageBonus, Math.log2(1 + Math.max(0, usage)) * NAME_SCORE.usageBonus)
-  )
+export function getMatchTier(match: NameMatch): number {
+  // 系统设置关键词属于低权重补充命中，需与标题匹配形态隔离。
+  if (match.field === 'setting-keyword') return 0
+  return match.shape === 'exact' || match.shape === 'prefix' ? 2 : 1
 }
 
 /**
@@ -138,11 +130,18 @@ export function compareNameMatches(a: NameMatch, b: NameMatch): number {
 }
 
 /**
- * 按最终分排列显示表示，等分时使用稳定身份保证列表不抖动。
+ * 按偏好、匹配层级、使用频率与名称基础分排列显示表示，等分时使用稳定身份保证列表不抖动。
  * @param a 第一条表示
  * @param b 第二条表示
  * @returns 小于零时第一条优先
  */
 export function compareRankedNames(a: RankedName, b: RankedName): number {
-  return b.score - a.score || (a.stableKey < b.stableKey ? -1 : a.stableKey > b.stableKey ? 1 : 0)
+  // 偏好置顶优先级最高，其余依次比较匹配层级、累计使用频率与名称基础分。
+  return (
+    Number(b.preferred) - Number(a.preferred) ||
+    b.tier - a.tier ||
+    b.usage - a.usage ||
+    b.score - a.score ||
+    (a.stableKey < b.stableKey ? -1 : a.stableKey > b.stableKey ? 1 : 0)
+  )
 }
