@@ -103,9 +103,11 @@ export class SystemAPI extends MainWindowClient {
       /**
        * 关闭该渲染进程打开的独立菜单。
        * @param event 调用方的 IPC 事件。
+       * @param callerRequestId 可选的调用方请求序号，传入时仅关闭指定菜单。
        * @returns 找到并关闭该调用方的菜单时为 true。
        */
-      (event) => floatingOverlayWindowManager.closeMenu(event.sender)
+      (event, callerRequestId?: number) =>
+        floatingOverlayWindowManager.closeMenu(event.sender, callerRequestId)
     )
     ipcMain.handle(
       'floating-popover:open',

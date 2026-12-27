@@ -123,6 +123,7 @@ vi.mock('electron', async () => {
     WebContentsView: TestView,
     screen: {
       getDisplayNearestPoint: vi.fn(() => ({ workArea })),
+      screenToDipPoint: vi.fn(({ x, y }) => ({ x: x / 2, y: y / 2 })),
       getCursorScreenPoint: vi.fn(() => ({ x: 90, y: 90 }))
     }
   }
@@ -1031,6 +1032,43 @@ describe('浮层原生开合', () => {
     }
   })
 
+  it('迟到的取消和测量结果不会影响同一页面的下一次右键', async () => {
+    const items = [{ id: 'item', label: '条目' }]
+    const first = manager.showMenu(host.webContents, items, { callerRequestId: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+    const root = BrowserWindow.getAllWindows()[0]
+    const oldOpen = vi.mocked(root.webContents.send).mock.calls.at(-1)?.[1]
+
+    // 本地按下已取消第一轮，后续 IPC 仍可能补发同一轮的关闭。
+    host.webContents.emit('input-event', {}, { type: 'mouseDown' })
+    await expect(first).resolves.toBeNull()
+    const second = manager.showMenu(host.webContents, items, { callerRequestId: 2 })
+    await vi.advanceTimersByTimeAsync(0)
+    const newOpen = vi.mocked(root.webContents.send).mock.calls.at(-1)?.[1]
+    expect(manager.closeMenu(host.webContents, 1)).toBe(false)
+    ipcMain.emit('context-menu:ready', { sender: root.webContents }, { ...oldOpen, ...size })
+    expect(root.show).not.toHaveBeenCalled()
+    ipcMain.emit('context-menu:ready', { sender: root.webContents }, { ...newOpen, ...size })
+    expect(root.isVisible()).toBe(true)
+    expect(manager.closeMenu(host.webContents, 2)).toBe(true)
+    await expect(second).resolves.toBeNull()
+  })
+
+  it('托盘菜单等待测量时忽略触发按下，后续窗外按下会取消打开', async () => {
+    const result = manager.showMenu(null, [{ id: 'item', label: '条目' }], { x: 90, y: 90 })
+    await vi.advanceTimersByTimeAsync(0)
+    const root = BrowserWindow.getAllWindows()[0]
+    const request = vi.mocked(root.webContents.send).mock.calls.at(-1)?.[1]
+
+    // 测试屏幕缩放为 200%，原生坐标 (180, 180) 对应菜单触发点。
+    mouseHook.emit('mousedown', { x: 180, y: 180 })
+    expect(manager.isOpen()).toBe(true)
+    mouseHook.emit('mousedown', { x: 20, y: 20 })
+    await expect(result).resolves.toBeNull()
+    ipcMain.emit('context-menu:ready', { sender: root.webContents }, { ...request, ...size })
+    expect(root.isVisible()).toBe(false)
+  })
+
   it('嵌入插件滚动关闭菜单时立即隐藏且不交还焦点', async () => {
     const pluginView = new WebContentsView()
     Object.defineProperty(host.contentView, 'children', { value: [pluginView] })
@@ -1103,7 +1141,7 @@ describe('浮层原生开合', () => {
     }
   )
 
-  it.each(['选择', 'Escape', '失焦'] as const)(
+  it.each(['选择', 'Escape', '失焦', '菜单外按下'] as const)(
     'Windows 亚克力菜单直接显示在最终位置，%s时同步隐藏所有层级',
     async (reason) => {
       vi.mocked(getHostWindowMaterial).mockReturnValue('acrylic')
@@ -1152,8 +1190,22 @@ describe('浮层原生开合', () => {
       expect(child.setBounds).toHaveBeenLastCalledWith({ x: 336, y: 314, ...size })
       expect(child.getBounds()).toEqual({ x: 336, y: 314, ...size })
 
-      // 等待失焦宽限期结束，给父子菜单间的焦点切换留出时间。
-      if (reason === '失焦') {
+      if (reason === '菜单外按下') {
+        // 先命中父、子菜单，再点击两窗之间的间隙，全程不发出 blur。
+        vi.mocked(host.getBounds).mockReturnValue({ x: 460, y: 300, width: 140, height: 100 })
+        mouseHook.emit('mousedown', { x: 920, y: 620 })
+        mouseHook.emit('mousedown', { x: 910, y: 630 })
+        expect(root.isVisible()).toBe(true)
+        expect(child.isVisible()).toBe(true)
+        windowManager.recheckBlurHideAfterFloatingOverlay.mockClear()
+        const release = windowManager.acquireBlurHideSuppression.mock.results.at(-1)!.value
+        mouseHook.emit('mousedown', { x: 912, y: 630 })
+        expect(release).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(50)
+        expect(release).toHaveBeenCalledOnce()
+        expect(windowManager.recheckBlurHideAfterFloatingOverlay).toHaveBeenCalledOnce()
+      } else if (reason === '失焦') {
+        // 等待失焦宽限期结束，给父子菜单间的焦点切换留出时间。
         vi.mocked(root.isFocused).mockReturnValue(false)
         root.emit('blur')
         await vi.advanceTimersByTimeAsync(30)
@@ -1183,7 +1235,7 @@ describe('浮层原生开合', () => {
       expect(root.hide).toHaveBeenCalledOnce()
       expect(child.hide).toHaveBeenCalledOnce()
       expect(NativeWindowManager.hideNativeWindowForScreenshot).not.toHaveBeenCalled()
-      if (reason === '失焦') {
+      if (reason === '失焦' || reason === '菜单外按下') {
         expect(host.focus).not.toHaveBeenCalled()
       } else {
         expect(host.focus).toHaveBeenCalledOnce()
@@ -1372,7 +1424,7 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     platform.isLinux = false
     vi.mocked(host.isFocusable).mockReturnValue(false)
     const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
-    expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    expect(mouseHook.listenerCount('mousedown')).toBe(kind === '菜单' ? 1 : 0)
     ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
     expect(mouseHook.listenerCount('mousedown')).toBe(1)
     mouseHook.emit('mousedown', root.getBounds())
@@ -1410,13 +1462,14 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
     expect(mouseHook.listenerCount('mousedown')).toBe(0)
   })
 
-  it('定位前的鼠标按下和宿主焦点事件不取消浮层', async () => {
+  it('定位前忽略原始点击的全局按下、页面松开和宿主焦点事件', async () => {
     const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
     expect(host.listenerCount('focus')).toBe(0)
 
-    // 模拟打开浮层的原始交互仍在派发。
+    // 全局钩子可能迟到，页面中打开浮层的那次按下已经先于打开请求派发。
+    mouseHook.emit('mousedown', { x: 90, y: 90 })
     for (const contents of [host.webContents, pluginView.webContents]) {
-      contents.emit('input-event', {}, { type: 'mouseDown' })
+      contents.emit('input-event', {}, { type: 'mouseUp' })
     }
     host.emit('focus')
     expect(manager.isOpen()).toBe(true)
@@ -1424,6 +1477,18 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
 
     ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
     expect(root.isVisible()).toBe(true)
+  })
+
+  it.each(['宿主', '调用方'])('测量期间%s的下一次按下只取消菜单', async (source) => {
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    const contents = source === '宿主' ? host.webContents : pluginView.webContents
+    contents.emit('input-event', {}, { type: 'mouseDown' })
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(root.isVisible()).toBe(kind === '组件浮层')
+    if (menuResult) {
+      await expect(menuResult).resolves.toBeNull()
+      expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    }
   })
 
   it.each(['宿主页面', '调用方', '嵌入的同级视图', '宿主焦点'] as const)(

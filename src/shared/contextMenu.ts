@@ -29,6 +29,8 @@ export interface GlassContextMenuAnchor {
 }
 
 export interface GlassContextMenuShowOptions {
+  /** 调用页面用于定向取消异步打开请求的序号。 */
+  callerRequestId?: number
   x?: number
   y?: number
   anchor?: GlassContextMenuAnchor
@@ -89,7 +91,7 @@ export interface GlassContextMenuBridge {
     items: GlassContextMenuItem[],
     options?: GlassContextMenuShowOptions
   ) => Promise<string | null>
-  closeGlassContextMenu?: () => Promise<boolean>
+  closeGlassContextMenu?: (callerRequestId?: number) => Promise<boolean>
   onContextMenuOpen: (callback: (data: ContextMenuOpen) => void) => () => void
   onContextMenuReset: (callback: () => void) => () => void
   onContextMenuPositioned: (callback: (data: ContextMenuPositioned) => void) => () => void

@@ -107,12 +107,13 @@ export function registerWindowAndTheme(context: InternalRegistrarContext): void 
     /**
      * 关闭该插件视图打开的独立菜单。
      * @param event 调用方的 IPC 事件。
+     * @param callerRequestId 可选的调用方请求序号，传入时仅关闭指定菜单。
      * @returns 找到并关闭该调用方的菜单时为 true。
      * @throws 调用方没有此内部 API 的权限时抛出权限错误。
      */
-    (event) => {
+    (event, callerRequestId?: number) => {
       // 内部通道先鉴权，再由浮层管理器校验菜单归属。
-      return floatingOverlayWindowManager.closeMenu(event.sender)
+      return floatingOverlayWindowManager.closeMenu(event.sender, callerRequestId)
     }
   )
   handleProtectedInternal(

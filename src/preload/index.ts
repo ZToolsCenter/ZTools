@@ -479,9 +479,11 @@ const api = {
   ): Promise<string | null> => ipcRenderer.invoke('show-glass-context-menu', menuItems, options),
   /**
    * 请求立即关闭当前页面打开的独立菜单。
+   * @param callerRequestId 可选的调用方请求序号，传入时仅取消该次打开。
    * @returns 菜单已关闭时返回 true 的 Promise。
    */
-  closeGlassContextMenu: (): Promise<boolean> => ipcRenderer.invoke('close-glass-context-menu'),
+  closeGlassContextMenu: (callerRequestId?: number): Promise<boolean> =>
+    ipcRenderer.invoke('close-glass-context-menu', callerRequestId),
   /**
    * 请求打开一个通用浮层会话。
    * @param request 调用方生成的会话 ID、锚点和载荷。

@@ -2,8 +2,10 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { visibleOverlays } from './fixtures/floating-overlay'
 
 const projectRoot = path.resolve(__dirname, '../..')
+const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
 
 /**
  * 在设置插件 WebContentsView 中执行脚本，视图未就绪时返回 null。
@@ -27,14 +29,7 @@ async function executeInSettings(electronApp: ElectronApplication, script: strin
  * @returns 浮层窗口可见时返回 true。
  */
 async function isFloatingOverlayVisible(electronApp: ElectronApplication): Promise<boolean> {
-  return electronApp.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().some(
-      (win) =>
-        !win.isDestroyed() &&
-        win.isVisible() &&
-        win.webContents.getURL().includes('floating-overlay.html')
-    )
-  )
+  return (await visibleOverlays(electronApp)).length > 0
 }
 
 test('设置页滚动鼠标滚轮时，主进程统一自动关闭已展开的 ZDropdown 与 ZSelect 浮层', async () => {
@@ -46,7 +41,9 @@ test('设置页滚动鼠标滚轮时，主进程统一自动关闭已展开的 Z
   try {
     // 使用源码入口与隔离临时数据目录启动 Electron，避免触碰真实 ~/.ztools。
     electronApp = await electron.launch({
-      args: [projectRoot],
+      args: displayName
+        ? ['-r', path.join(__dirname, 'fixtures/background-display.cjs'), projectRoot]
+        : [projectRoot],
       cwd: projectRoot,
       env: {
         ...Object.fromEntries(
@@ -117,12 +114,29 @@ test('设置页滚动鼠标滚轮时，主进程统一自动关闭已展开的 Z
     })
     await expect.poll(() => isFloatingOverlayVisible(electronApp!)).toBe(false)
 
+    // 同一触发器的防重开时间过后，验证插件正文的普通按下也能关闭下拉菜单。
+    await page.waitForTimeout(220)
+    await executeInSettings(
+      electronApp,
+      `document.querySelector('button[role="combobox"]').click()`
+    )
+    await expect.poll(() => isFloatingOverlayVisible(electronApp!)).toBe(true)
+    await electronApp.evaluate(({ webContents }) => {
+      const settings = webContents
+        .getAllWebContents()
+        .find((item) => item.getURL().startsWith('http://127.0.0.1:15177'))!
+      for (const type of ['mouseDown', 'mouseUp'] as const) {
+        settings.sendInputEvent({ type, x: 420, y: 300, button: 'left', clickCount: 1 })
+      }
+    })
+    await expect.poll(() => isFloatingOverlayVisible(electronApp!)).toBe(false)
+
     // 3. 切换到「已安装插件」展开「更多」ZDropdown，向设置视图发送真实 mouseWheel 后确认立即关闭。
     await executeInSettings(
       electronApp,
       `Array.from(document.querySelectorAll('.menu-item')).find((el) => el.textContent?.includes('已安装插件'))?.click()`
     )
-    // 等待「已安装插件」正文和顶栏子输入框同步并完成聚焦后再点击「更多」。
+    // 等待「已安装插件」正文和顶栏子输入框同步，后台实例必须保持非激活。
     await expect
       .poll(() => executeInSettings(electronApp!, 'document.body.innerText'))
       .toContain('管理已安装插件与版本更新')
@@ -135,7 +149,7 @@ test('设置页滚动鼠标滚轮时，主进程统一自动关闭已展开的 Z
             ?.isFocused()
         )
       )
-      .toBe(true)
+      .toBe(!displayName)
 
     const moreClicked = await executeInSettings(
       electronApp,

@@ -1515,9 +1515,11 @@ window.ztools = {
       await electron.ipcRenderer.invoke('internal:show-glass-context-menu', items, options),
     /**
      * 请求立即关闭该插件视图打开的独立菜单。
+     * @param {number} [callerRequestId] 可选的调用方请求序号，传入时仅关闭指定菜单。
      * @returns {Promise<boolean>} 菜单是否已关闭。
      */
-    closeGlassContextMenu: () => electron.ipcRenderer.invoke('internal:close-glass-context-menu'),
+    closeGlassContextMenu: (callerRequestId) =>
+      electron.ipcRenderer.invoke('internal:close-glass-context-menu', callerRequestId),
     /**
      * 为插件视图打开一个独立浮层会话。
      * @param {object} request 会话 ID、锚点与浮层载荷。

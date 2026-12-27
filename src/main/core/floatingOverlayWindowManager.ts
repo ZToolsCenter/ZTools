@@ -70,6 +70,7 @@ const SCROLL_INPUT_EVENTS = new Set<InputEvent['type']>([
 
 interface PendingMenu {
   id: number
+  callerRequestId?: number
   sender: WebContents | null
   host: BrowserWindow | null
   materialReferenceWindow: BrowserWindow | null
@@ -466,13 +467,13 @@ class FloatingOverlayWindowManager {
   }
 
   /**
-   * 监听调用方导航及调用方和宿主的滚动输入，锚点失效时关闭浮层。
+   * 监听调用方导航、宿主与调用方滚动，以及菜单测量期间的后续按下。
    * @param caller 调用方 WebContents，托盘菜单为 null。
    * @param host 宿主窗口，托盘菜单为 null。
    * @param onInvalidate 锚点失效时调用的关闭回调。
    * @returns 可重复调用的监听清理函数。
    */
-  private watchCallerScrollAndNavigation(
+  private watchCallerInputAndNavigation(
     caller: WebContents | null,
     host: BrowserWindow | null,
     onInvalidate: () => void
@@ -487,13 +488,20 @@ class FloatingOverlayWindowManager {
     const navigationTarget = caller && targets.has(caller) ? caller : null
 
     /**
-     * 仅在收到滚动输入时使锚点失效。
+     * 响应锚点滚动和菜单显示前到达的新点击。
      * @param _event Electron 输入事件对象。
      * @param inputEvent 原生输入的类型及数据。
      * @returns 无返回值。
      */
     const handleInputEvent = (_event: Event, inputEvent: InputEvent): void => {
-      if (SCROLL_INPUT_EVENTS.has(inputEvent.type)) onInvalidate()
+      // 定位后由宿主交互监听接管，避免焦点交接期间的原生事件误关菜单。
+      const measuringMenu = this.pending && !this.pending.levels[0]?.positioned
+      if (
+        SCROLL_INPUT_EVENTS.has(inputEvent.type) ||
+        (measuringMenu && inputEvent.type === 'mouseDown')
+      ) {
+        onInvalidate()
+      }
     }
 
     // 导航只跟踪创建浮层的页面，以免无关页面更新触发关闭。
@@ -571,13 +579,15 @@ class FloatingOverlayWindowManager {
   }
 
   /**
-   * 在 macOS 上补足 NSPanel 未派发失焦、宿主页面也未收到输入的窗外点击。
-   * @param overlay 已显示根窗口的菜单或组件浮层会话。
+   * 在菜单和 macOS 组件浮层未收到失焦或页面输入时处理窗外点击。
+   * @param overlay 正在打开的菜单或已显示的组件浮层会话。
    * @returns 本次全局监听的清理函数，平台不支持或监听不可用时返回 undefined。
    */
-  private watchMacOutsideClick(overlay: PendingMenu | PopoverSession): (() => void) | undefined {
-    // 复用进程级鼠标钩子，原生模块不可用时仍由宿主交互与窗口失焦处理。
-    if (!platform.isMacOS || !globalInputManager.acquire(OVERLAY_INPUT_CONSUMER)) return
+  private watchOutsideClick(overlay: PendingMenu | PopoverSession): (() => void) | undefined {
+    if (!platform.isMacOS && !('levels' in overlay)) return
+    // E2E 仅订阅进程内回放，避免启动系统钩子。原生模块不可用时保留宿主输入与失焦处理。
+    if (process.env.ZTOOLS_E2E !== '1' && !globalInputManager.acquire(OVERLAY_INPUT_CONSUMER))
+      return
 
     /**
      * 鼠标在浮层栈外按下时关闭当前会话。
@@ -588,6 +598,10 @@ class FloatingOverlayWindowManager {
       // 已经进入派发队列的旧事件不能关闭复用同一窗口的新会话。
       if (this.pending !== overlay && this.session !== overlay) return
 
+      // 窗口边界使用 DIP。Windows 按事件所在屏幕换算，Linux 由 Electron 处理桌面缩放。
+      if (platform.isWindows) point = screen.screenToDipPoint(point)
+      if (platform.isLinux) point = screen.getCursorScreenPoint()
+
       /**
        * 检查点击是否落在仍可见的原生窗口内。
        * @param win 待检查的浮层或宿主窗口。
@@ -597,6 +611,12 @@ class FloatingOverlayWindowManager {
         if (!win || win.isDestroyed() || !win.isVisible()) return false
         const { x, y, width, height } = win.getBounds()
         return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+      }
+
+      // 初始按下可能迟于打开 IPC 到达。测量期间宿主内的新点击交给页面输入处理。
+      if ('levels' in overlay && !overlay.levels[0]?.positioned) {
+        if (containsPoint(overlay.host)) return
+        if (point.x === overlay.cursor.x && point.y === overlay.cursor.y) return
       }
 
       // 只命中活动层级，忽略池中已收起或尚在测量的子窗口。
@@ -626,7 +646,7 @@ class FloatingOverlayWindowManager {
    * 请求打开独立菜单，等待用户选择或关闭。
    * @param senderWebContents 调用菜单的渲染进程，从托盘打开时为 null。
    * @param items 可跨 IPC 序列化的菜单项。
-   * @param options 可选的屏幕坐标、触发器位置、对齐方式、宽度限制和根菜单角色。
+   * @param options 可选的调用方请求序号、定位参数、宽度限制和根菜单角色。
    * @param materialReferenceWindow 主进程指定的材质参考窗口。null 使用平台默认材质，省略时使用宿主或主窗口。
    * @returns 选中的条目 ID，取消或失败时为 null。
    */
@@ -688,6 +708,7 @@ class FloatingOverlayWindowManager {
       // 同时跟踪调用方和宿主的生命周期与锚点变化。
       this.pending = {
         id,
+        callerRequestId: options?.callerRequestId,
         sender: senderWebContents,
         host,
         materialReferenceWindow: liveReferenceWindow,
@@ -713,10 +734,12 @@ class FloatingOverlayWindowManager {
         onHostHidden,
         onHostMoved: cancel,
         onHostBlurBeforeReady: cancel,
-        disposeCallerWatch: this.watchCallerScrollAndNavigation(senderWebContents, host, cancel),
+        disposeCallerWatch: this.watchCallerInputAndNavigation(senderWebContents, host, cancel),
         hostWasFocused,
         levels: []
       }
+      // 首次加载或复用窗口等待测量时，也允许窗外点击撤销此次打开。
+      this.pending.disposeOutsideClickWatch = this.watchOutsideClick(this.pending)
       senderWebContents?.once('destroyed', cancel)
       senderWebContents?.once('render-process-gone', cancel)
       host?.once('hide', onHostHidden)
@@ -784,7 +807,7 @@ class FloatingOverlayWindowManager {
       workArea,
       positioned: false,
       hostWasFocused,
-      disposeCallerWatch: this.watchCallerScrollAndNavigation(caller, host, onHostMoved),
+      disposeCallerWatch: this.watchCallerInputAndNavigation(caller, host, onHostMoved),
       /**
        * 宿主隐藏时取消本次浮层。
        * @returns 无返回值。
@@ -887,12 +910,15 @@ class FloatingOverlayWindowManager {
   /**
    * 应调用方的请求立即关闭由它打开的菜单。
    * @param sender 发出关闭请求的 WebContents。
+   * @param callerRequestId 可选的调用方请求序号，避免迟到的取消关闭同一页面的新菜单。
    * @returns 调用方持有活动菜单且已关闭时为 true。
    */
-  public closeMenu(sender: WebContents): boolean {
+  public closeMenu(sender: WebContents, callerRequestId?: number): boolean {
     if (this.pending?.sender !== sender) return false
+    if (callerRequestId !== undefined && this.pending.callerRequestId !== callerRequestId)
+      return false
 
-    // 调用方滚动或离开页面时直接撤掉浮层，由当前操作决定焦点。
+    // 页面交互取消菜单时，由当前操作决定焦点。
     this.finishMenu(null, false)
     return true
   }
@@ -1230,9 +1256,8 @@ class FloatingOverlayWindowManager {
     level.positioned = true
     this.showPositionedWindow(level)
 
-    // 根窗口完成焦点交接后只订阅一次，托盘菜单也需要监听窗外点击。
+    // 根窗口完成焦点交接后再监听宿主视图树和宿主重新聚焦。
     if (level.depth !== 0 || this.pending !== pending) return
-    pending.disposeOutsideClickWatch = this.watchMacOutsideClick(pending)
     if (host && sender) {
       /**
        * 用户返回宿主时结束本次菜单，不要求宿主取得系统焦点。
@@ -1297,7 +1322,7 @@ class FloatingOverlayWindowManager {
 
     // 宿主收到交互时即使未取得原生焦点，也应继续保持可见。
     if (this.session === session) {
-      session.disposeOutsideClickWatch = this.watchMacOutsideClick(session)
+      session.disposeOutsideClickWatch = this.watchOutsideClick(session)
       /**
        * 用户返回宿主时结束本次组件浮层，跳过宿主焦点复查。
        * @returns 无返回值。

@@ -137,6 +137,7 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 const scrollContainerRef = ref<HTMLElement>()
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
 let contextMenuRequestId = 0
+let submittedMenuRequestId: number | undefined
 const showGlassContextMenu = (window.ztools as Partial<GlassContextMenuBridge> | undefined)
   ?.showGlassContextMenu
 
@@ -319,7 +320,7 @@ watch(
   () => commandDataStore.result.requestId,
   () => {
     // 结果集变更时作废尚未返回的右键菜单请求，避免菜单命中过期项。
-    contextMenuRequestId++
+    invalidateContextMenuRequest()
     resetSelection()
     // 重置所有折叠状态
     isRecentExpanded.value = false
@@ -447,6 +448,23 @@ function findContextMenuItem(
 }
 
 /**
+ * 取消仍在构建或已经提交给主进程的搜索结果菜单。
+ * @returns 无返回值。
+ */
+function invalidateContextMenuRequest(): void {
+  // 先作废还在读取插件配置的请求，防止异步完成后重新弹出菜单。
+  contextMenuRequestId++
+  if (submittedMenuRequestId === undefined) return
+
+  // 原生按下可能先于打开 IPC 到达主进程，沿同一通道补发该次请求的取消。
+  const requestId = submittedMenuRequestId
+  submittedMenuRequestId = undefined
+  void window.ztools.closeGlassContextMenu?.(requestId).catch((error) => {
+    console.error('[SearchResults] 取消右键菜单失败:', error)
+  })
+}
+
+/**
  * 通过独立 Glass 窗口展示右键菜单，并丢弃已被新请求覆盖的过期结果。
  *
  * @param items 已构建好的右键菜单项列表。
@@ -463,7 +481,8 @@ async function openContextMenu(
   if (!showGlassContextMenu || requestId !== contextMenuRequestId || items.length === 0) return
 
   try {
-    const id = await showGlassContextMenu(items, screenPoint)
+    submittedMenuRequestId = requestId
+    const id = await showGlassContextMenu(items, { ...screenPoint, callerRequestId: requestId })
     // 等待期间右键目标可能变化，仅允许当前请求执行原始命令。
     if (id !== null && requestId === contextMenuRequestId) {
       const item = findContextMenuItem(items, id)
@@ -471,6 +490,9 @@ async function openContextMenu(
     }
   } catch (error) {
     console.error('[SearchResults] 打开右键菜单失败:', error)
+  } finally {
+    // 被替换的旧菜单可能在下一次打开后才返回。
+    if (submittedMenuRequestId === requestId) submittedMenuRequestId = undefined
   }
 }
 
@@ -1086,13 +1108,16 @@ function resetCollapseState(): void {
 let cleanupContextMenuListener: (() => void) | null = null
 
 onMounted(() => {
+  // 捕获整个宿主页面的下一次按下，覆盖搜索框和阻止冒泡的子组件。
+  window.addEventListener('pointerdown', invalidateContextMenuRequest, true)
   // 先清理之前可能残留的监听器
   cleanupContextMenuListener?.()
   cleanupContextMenuListener = window.ztools.onContextMenuCommand(handleContextMenuCommand)
 })
 
 onUnmounted(() => {
-  contextMenuRequestId++
+  window.removeEventListener('pointerdown', invalidateContextMenuRequest, true)
+  invalidateContextMenuRequest()
   cleanupContextMenuListener?.()
   cleanupContextMenuListener = null
 })
