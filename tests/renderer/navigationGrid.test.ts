@@ -33,25 +33,6 @@ function keyboardEvent(key: string): KeyboardEvent {
 }
 
 describe('aggregate navigation grid', () => {
-  it('单行上下键逐项循环，空结果和单项不会报告选中位置改变', () => {
-    const grid = ref<NavigationGridRow[]>([])
-    const navigation = useNavigation(ref('aggregate'), grid)
-    expect(navigation.handleKeydown(keyboardEvent('ArrowDown'), vi.fn())).toBe(false)
-    grid.value = [{ type: 'bestSearch', items: [1] }]
-    expect(navigation.handleKeydown(keyboardEvent('Tab'), vi.fn())).toBe(false)
-    expect(navigation.handleKeydown(keyboardEvent('ArrowUp'), vi.fn())).toBe(false)
-
-    grid.value = [{ type: 'bestSearch', items: [1, 2, 3] }]
-    expect(navigation.handleKeydown(keyboardEvent('ArrowDown'), vi.fn())).toBe(true)
-    expect(navigation.selectedItem.value).toBe(2)
-    navigation.handleKeydown(keyboardEvent('ArrowUp'), vi.fn())
-    expect(navigation.selectedItem.value).toBe(1)
-    navigation.handleKeydown(keyboardEvent('ArrowUp'), vi.fn())
-    expect(navigation.selectedItem.value).toBe(3)
-    navigation.handleKeydown(keyboardEvent('ArrowDown'), vi.fn())
-    expect(navigation.selectedItem.value).toBe(1)
-  })
-
   it('keeps mainPush before window to match the rendered section order', () => {
     const grid = buildGrid({
       mainPushGroups: [

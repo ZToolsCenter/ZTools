@@ -95,7 +95,6 @@ const searchMode = computed(() => windowStore.searchMode)
 const emit = defineEmits<{
   (e: 'height-changed'): void
   (e: 'focus-input'): void
-  (e: 'navigate'): void
   (e: 'restore-match', state: any): void
 }>()
 
@@ -807,7 +806,7 @@ async function handleEnterMainPushApp(group: MainPushGroup): Promise<void> {
 }
 
 /**
- * 执行当前选择，实际移动选中项时通知搜索框。
+ * 执行当前选择并处理其他导航按键。
  * @param event 键盘事件
  * @returns 按键处理结束的 Promise
  */
@@ -854,13 +853,9 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
   }
 
   // 其他导航键交给 useNavigation 处理
-  const moved = handleNavigationKeydown(event, () => {
+  handleNavigationKeydown(event, () => {
     // 这个回调不会被调用，因为 Enter 键已经在上面处理了
   })
-  // 仅上下键和用于切换选中项的 Tab 能从编辑切入结果导航。
-  if (moved && ['ArrowUp', 'ArrowDown', 'Tab'].includes(event.key)) {
-    emit('navigate')
-  }
 }
 
 /**

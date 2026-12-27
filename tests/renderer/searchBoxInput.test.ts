@@ -27,15 +27,12 @@ interface SearchInputFixture {
 /**
  * 在现有内存渲染器中挂载搜索输入与粘贴拖放逻辑。
  * @param props 模拟由父组件管理的输入值和粘贴状态。
- * @param searchMode 搜索结果的展示模式。
+ * @param platform 被测快捷键平台。
  * @returns 输入处理函数、测试元素和卸载句柄。
  */
-function mountSearchInput(
-  props: InputProps,
-  searchMode: 'aggregate' | 'list' = 'aggregate'
-): SearchInputFixture {
+function mountSearchInput(props: InputProps, platform: string): SearchInputFixture {
   const input = {
-    value: props.modelValue,
+    value: '',
     selectionStart: 0,
     selectionEnd: 0,
     style: {},
@@ -61,7 +58,8 @@ function mountSearchInput(
       keyboard = useSearchBoxKeyboardIme(
         props,
         emit,
-        { currentPlugin: null, compactMainWindowHeader: false, searchMode },
+        { currentPlugin: null, compactMainWindowHeader: false },
+        platform,
         {
           inputRef,
           searchBoxRef,
@@ -99,8 +97,8 @@ afterEach(() => {
 })
 
 describe('搜索框键盘与输入法', () => {
-  it('组合时拦截导航，确认候选词后恢复转发', async () => {
-    const { keyboard, emit, input, unmount } = mountSearchInput({ modelValue: '' })
+  it.each(['win32', 'darwin', 'linux'])('%s 组合时拦截导航', async (platform) => {
+    const { keyboard, emit, input, unmount } = mountSearchInput({ modelValue: '' }, platform)
     try {
       input.value = 'ni'
       keyboard.onCompositionStart()
@@ -133,131 +131,47 @@ describe('搜索框键盘与输入法', () => {
     }
   })
 
-  it('仅原生组合标记生效时也保留候选操作', async () => {
-    const { keyboard, emit, unmount } = mountSearchInput({ modelValue: '拼' })
+  it.each([
+    ['darwin', { metaKey: true }, true],
+    ['win32', { ctrlKey: true }, true],
+    ['linux', { ctrlKey: true }, false]
+  ] as const)('在 %s 按对应修饰键处理字素光标或转发导航', (platform, modifiers, movesCaret) => {
+    const { keyboard, emit, input, unmount } = mountSearchInput({ modelValue: '' }, platform)
     try {
-      const tab = keyEvent('Tab', { isComposing: true })
-      await keyboard.onKeydown(tab)
-      keyboard.keydownEvent(tab, 'tab')
-      expect(emit).not.toHaveBeenCalled()
-      expect(tab.defaultPrevented).toBe(false)
-    } finally {
-      unmount()
-    }
-  })
+      input.value = 'a👍🏽b'
+      input.selectionStart = input.selectionEnd = 1
+      const arrow = keyEvent('ArrowRight', modifiers)
+      const stop = vi.spyOn(arrow, 'stopPropagation')
+      keyboard.keydownEvent(arrow, 'right')
 
-  it('边界连发保持编辑，聚合导航后左右选结果，重新输入或定位恢复编辑', async () => {
-    const props = reactive({ modelValue: 'a👍🏽b', currentView: 'search' })
-    const { keyboard, emit, input, unmount } = mountSearchInput(props)
-    try {
-      const left = keyEvent('ArrowLeft', { repeat: true })
-      const stop = vi.spyOn(left, 'stopPropagation')
-      keyboard.keydownEvent(left, 'left')
-      expect(stop).toHaveBeenCalledOnce()
-      expect(left.defaultPrevented).toBe(false)
-      expect(emit).not.toHaveBeenCalled()
-
-      // 只有结果组件确认移动，才接管下一次左右键。
-      keyboard.startResultNavigation()
-      keyboard.keydownEvent(left, 'left')
-      expect(emit).toHaveBeenCalledWith('arrow-keydown', left, 'left')
-      keyboard.onInput({ target: input } as unknown as Event)
-      keyboard.keydownEvent(left, 'left')
-      expect(stop).toHaveBeenCalledTimes(2)
-
-      // 边界删除和定位即使没有改变文本也表达编辑意图。
-      for (const key of ['Backspace', 'Delete', 'Home', 'End']) {
-        keyboard.startResultNavigation()
-        await keyboard.onKeydown(keyEvent(key))
-        const arrow = keyEvent('ArrowRight')
-        keyboard.keydownEvent(arrow, 'right')
-        expect(arrow.cancelBubble).toBe(true)
+      expect(arrow.defaultPrevented).toBe(movesCaret)
+      if (movesCaret) {
+        expect(input.setSelectionRange).toHaveBeenCalledWith(5, 5)
+        expect(stop).toHaveBeenCalledOnce()
+        expect(emit).not.toHaveBeenCalled()
+      } else {
+        expect(input.setSelectionRange).not.toHaveBeenCalled()
+        expect(emit).toHaveBeenCalledWith('arrow-keydown', arrow, 'right')
       }
-
-      keyboard.startResultNavigation()
-      props.modelValue = '粘贴'
-      await nextTick()
-      keyboard.keydownEvent(left, 'left')
-      expect(stop).toHaveBeenCalledTimes(3)
-      keyboard.startResultNavigation()
-      props.currentView = 'plugin'
-      await nextTick()
-      props.currentView = 'search'
-      await nextTick()
-      keyboard.keydownEvent(left, 'left')
-      expect(stop).toHaveBeenCalledTimes(4)
-    } finally {
-      unmount()
-    }
-  })
-
-  it.each(['metaKey', 'ctrlKey', 'altKey', 'shiftKey'])('%s 方向键按原生规则编辑', (modifier) => {
-    const { keyboard, emit, input, unmount } = mountSearchInput({ modelValue: 'a👍🏽b' })
-    try {
-      for (const direction of ['right', 'up'] as const) {
-        keyboard.startResultNavigation()
-        const arrow = keyEvent(direction === 'right' ? 'ArrowRight' : 'ArrowUp', {
-          [modifier]: true
-        })
-        keyboard.keydownEvent(arrow, direction)
-        expect(arrow.defaultPrevented).toBe(false)
-        expect(arrow.cancelBubble).toBe(true)
-        keyboard.keydownEvent(keyEvent('ArrowLeft'), 'left')
-      }
-      expect(input.setSelectionRange).not.toHaveBeenCalled()
-      expect(emit).not.toHaveBeenCalled()
-    } finally {
-      unmount()
-    }
-  })
-
-  it('选区保留原生左右编辑，仍允许 Tab、回车、上下选择和插件按键转发', () => {
-    const props = { modelValue: 'abc', currentView: 'search' }
-    const { keyboard, emit, input, unmount } = mountSearchInput(props)
-    try {
-      keyboard.startResultNavigation()
-      input.selectionEnd = 2
-      // 模拟输入框创建新选区时派发的 select 事件。
-      keyboard.resumeEditing()
-      keyboard.keydownEvent(keyEvent('ArrowRight'), 'right')
-      expect(emit).not.toHaveBeenCalled()
-      keyboard.keydownEvent(keyEvent('Tab', { shiftKey: true }), 'tab')
-      keyboard.keydownEvent(keyEvent('Enter'), 'enter')
-      keyboard.keydownEvent(keyEvent('ArrowDown'), 'down')
-      props.currentView = 'plugin'
-      keyboard.keydownEvent(keyEvent('ArrowLeft', { ctrlKey: true }), 'left')
-      expect(emit.mock.calls.map((call) => call[2])).toEqual(['tab', 'enter', 'down', 'left'])
-    } finally {
-      unmount()
-    }
-  })
-
-  it('列表有文本时始终编辑，空输入仍传递方向键', () => {
-    const { keyboard, emit, input, unmount } = mountSearchInput({ modelValue: 'abc' }, 'list')
-    try {
-      keyboard.startResultNavigation()
-      keyboard.keydownEvent(keyEvent('ArrowLeft'), 'left')
-      expect(emit).not.toHaveBeenCalled()
-      input.value = ''
-      const right = keyEvent('ArrowRight')
-      keyboard.keydownEvent(right, 'right')
-      expect(emit).toHaveBeenCalledWith('arrow-keydown', right, 'right')
     } finally {
       unmount()
     }
   })
 
   it('空输入的 Backspace 恢复并全选粘贴文本，组合时保留粘贴状态', async () => {
-    const { keyboard, emit, input, unmount } = mountSearchInput({
-      modelValue: '',
-      pastedText: '粘贴文本'
-    })
+    const { keyboard, emit, input, unmount } = mountSearchInput(
+      { modelValue: '', pastedText: '粘贴文本' },
+      'darwin'
+    )
     try {
       keyboard.onCompositionStart()
       const backspace = keyEvent('Backspace')
       await keyboard.onKeydown(backspace)
       expect(backspace.defaultPrevented).toBe(false)
-      expect(emit.mock.calls).toEqual([['composing', true]])
+      expect(emit.mock.calls).toEqual([
+        ['composing', true],
+        ['keydown', backspace]
+      ])
 
       keyboard.onCompositionEnd({ target: input } as unknown as Event)
       emit.mockClear()
@@ -276,16 +190,15 @@ describe('搜索框键盘与输入法', () => {
 })
 
 describe('搜索框剪贴板与文件拖放', () => {
-  it('区分空输入的文本预览、选区替换、行首插入和图片粘贴', async () => {
+  it('区分空输入的文本预览、选区替换和图片粘贴', async () => {
     const getLastCopiedContent = vi
       .fn()
       .mockResolvedValueOnce({ type: 'text', data: '文本' })
       .mockResolvedValueOnce({ type: 'text', data: '新' })
-      .mockResolvedValueOnce({ type: 'text', data: '前缀' })
       .mockResolvedValueOnce({ type: 'image', data: 'data:image/png;base64,test' })
     vi.stubGlobal('window', { ztools: { getLastCopiedContent } })
     const props = reactive({ modelValue: '' })
-    const { pasteDrop, emit, input, unmount } = mountSearchInput(props)
+    const { pasteDrop, emit, input, unmount } = mountSearchInput(props, 'win32')
     try {
       const event = new Event('paste', { cancelable: true }) as ClipboardEvent
       await pasteDrop.handlePaste(event)
@@ -298,11 +211,6 @@ describe('搜索框剪贴板与文件拖放', () => {
       await pasteDrop.handlePaste(event)
       expect(emit).toHaveBeenCalledWith('update:modelValue', 'a新c')
       expect(input.setSelectionRange).toHaveBeenCalledWith(2, 2)
-
-      // Home 或左移到行首后，粘贴位置应保留为 0。
-      input.selectionStart = input.selectionEnd = 0
-      await pasteDrop.handlePaste(event)
-      expect(emit).toHaveBeenCalledWith('update:modelValue', '前缀abc')
 
       emit.mockClear()
       await pasteDrop.handlePaste(event)
@@ -329,7 +237,7 @@ describe('搜索框剪贴板与文件拖放', () => {
         getPathForFile: (file: File) => `/tmp/${file.name}`
       }
     })
-    const { searchBox, emit, unmount } = mountSearchInput({ modelValue: '' })
+    const { searchBox, emit, unmount } = mountSearchInput({ modelValue: '' }, 'linux')
     try {
       await nextTick()
       searchBox.dispatchEvent(Object.assign(new Event('drop'), { dataTransfer: { files } }))
@@ -351,7 +259,7 @@ describe('搜索框剪贴板与文件拖放', () => {
       .mockResolvedValueOnce(stats)
       .mockReturnValueOnce(pendingStats.promise)
     vi.stubGlobal('window', { ztools: { checkFilePaths, getPathForFile: () => path } })
-    const { pasteDrop, searchBox, emit, unmount } = mountSearchInput({ modelValue: '' })
+    const { pasteDrop, searchBox, emit, unmount } = mountSearchInput({ modelValue: '' }, 'win32')
     const removeListener = vi.spyOn(searchBox, 'removeEventListener')
     const drop = Object.assign(new Event('drop', { cancelable: true }), {
       dataTransfer: { files: [{ name: 'demo.txt' }] }

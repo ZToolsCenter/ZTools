@@ -32,10 +32,6 @@
           placeholder=""
           class="search-input h-12 w-auto border-none bg-transparent leading-[1.3] outline-none select-text [-webkit-app-region:no-drag]"
           @input="onInput"
-          @pointerdown="resumeEditing"
-          @focus="resumeEditing"
-          @select="resumeEditing"
-          @paste.capture="resumeEditing"
           @compositionstart="onCompositionStart"
           @compositionend="onCompositionEnd"
           @keydown="onKeydown"
@@ -461,22 +457,15 @@ const {
   handlePastedTextClick
 } = pasteDrop
 
-const {
-  isComposing,
-  resumeEditing,
-  startResultNavigation,
-  onCompositionStart,
-  onCompositionEnd,
-  onInput,
-  onKeydown,
-  keydownEvent
-} = useSearchBoxKeyboardIme(
-  props,
-  emit,
-  windowStore,
-  { inputRef, measureRef, searchBoxRef, searchActionsRef },
-  pasteDrop
-)
+const { isComposing, onCompositionStart, onCompositionEnd, onInput, onKeydown, keydownEvent } =
+  useSearchBoxKeyboardIme(
+    props,
+    emit,
+    windowStore,
+    platform,
+    { inputRef, measureRef, searchBoxRef, searchActionsRef },
+    pasteDrop
+  )
 
 const {
   handleMouseDown,
@@ -517,8 +506,6 @@ function handleClosePlugin(): void {
 }
 
 defineExpose({
-  resumeEditing,
-  startResultNavigation,
   focus: () => inputRef.value?.focus(),
   selectAll: () => inputRef.value?.select()
 })

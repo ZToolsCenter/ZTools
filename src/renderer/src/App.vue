@@ -41,7 +41,6 @@
           :pasted-text="pastedTextData"
           @height-changed="updateWindowHeight"
           @focus-input="handleFocusInput"
-          @navigate="searchBoxRef?.startResultNavigation()"
           @restore-match="handleRestoreMatch"
         />
 
@@ -91,7 +90,7 @@ const searchQuery = ref('')
 const isComposing = ref(false)
 const currentView = ref<ViewMode>(ViewMode.Search)
 let searchFocusVersion = 0
-const searchBoxRef = ref<InstanceType<typeof SearchBox> | null>(null)
+const searchBoxRef = ref<{ focus: () => void; selectAll: () => void } | null>(null)
 const searchResultsRef = ref<{
   handleKeydown: (e: KeyboardEvent) => void
   resetSelection: () => void
@@ -371,13 +370,13 @@ watch(currentView, (newView) => {
 })
 
 /**
- * 组合输入期间让输入法优先，其余时间分发快捷键、Tab 导航和分步退出。
+ * 分发快捷键、Tab 导航和分步退出；退格仅在按键前输入已为空时进入退出流程。
  * @param event 键盘事件对象。
  * @returns 操作完成后的 Promise。
  */
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
   // 如果正在输入法组合中,忽略所有键盘事件
-  if (isComposing.value || event.isComposing) {
+  if (isComposing.value) {
     return
   }
 
@@ -433,11 +432,10 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
           launchTabTarget(target, searchQuery.value)
         }
         return
+      } else {
+        searchResultsRef.value?.handleKeydown(event)
+        return
       }
-      // 仅 Tab 和 Shift+Tab 用于切换结果，其他组合保留系统行为。
-      if (event.ctrlKey || event.metaKey || event.altKey) return
-      searchResultsRef.value?.handleKeydown(event)
-      return
     } else if (currentView.value === ViewMode.Plugin && windowStore.currentPlugin) {
       // 插件模式下若未被输入框拦截（如焦点位于窗口其他区域），同样拦截并转发 Tab，避免在宿主 DOM 间跳转
       if (!event.defaultPrevented) {
@@ -670,7 +668,7 @@ onMounted(async () => {
   })
 
   /**
-   * 在唤出时恢复搜索上下文、编辑状态、输入焦点和窗口布局。
+   * 在唤出时恢复搜索上下文、输入焦点和窗口布局。
    * @param windowInfo 唤出前的活动窗口信息。
    * @param input 显式搜索输入，优先于自动清空和自动粘贴。
    * @returns 本次搜索布局请求完成后结束的 Promise。
@@ -705,8 +703,6 @@ onMounted(async () => {
       pastedTextData.value = null // 清除粘贴的文本
     }
 
-    // 原输入框可能始终持有焦点，不能仅依赖 focus 事件恢复编辑。
-    searchBoxRef.value?.resumeEditing()
     searchResultsRef.value?.resetSelection()
     // 重置所有列表的折叠状态
     searchResultsRef.value?.resetCollapseState()
