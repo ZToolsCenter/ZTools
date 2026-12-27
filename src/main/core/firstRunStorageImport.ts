@@ -1,6 +1,6 @@
-import { is } from '@electron-toolkit/utils'
 import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
-import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
+import { getPreloadPath } from '../utils/appBundlePath'
+import { loadBootstrapWindow } from './accessibilityPermissionGate'
 import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
@@ -110,11 +110,8 @@ function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
     NativeWindowManager.setNativeWindowRoundedCorners(importWindow.getNativeWindowHandle())
   }
 
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    importWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/legacy-import.html`)
-  } else {
-    importWindow.loadFile(getRendererPath('legacy-import.html'))
-  }
+  // 等待原生亚克力初始化完成后再向页面提供实际材质。
+  loadBootstrapWindow(importWindow, 'legacy-import.html')
 
   importWindow.once('ready-to-show', () => {
     importWindow.show()

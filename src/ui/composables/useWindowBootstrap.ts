@@ -15,6 +15,8 @@ import {
  * 窗口外观初始化配置。
  */
 export interface WindowBootstrapOptions {
+  /** 迁移前引导窗口随页面加载的只读外观参数。 */
+  initialAppearance?: URLSearchParams
   /** 查询当前窗口材质（仅 Windows 11 可能返回 acrylic）。 */
   getWindowMaterial?: () => Promise<string> | string
   /** 监听窗口材质变化，返回取消监听函数。 */
@@ -79,6 +81,13 @@ export function useWindowBootstrap(options: WindowBootstrapOptions = {}): {
       customColor.value = nextCustom
     }
     applyPrimaryColor(normalized, customColor.value, isDark.value)
+  }
+
+  // 引导页在通用 IPC 注册前显示，首帧渲染前直接应用宿主快照。
+  const initial = options.initialAppearance
+  if (initial) {
+    if (os === 'windows') syncMaterial(initial.get('material') ?? 'none')
+    syncPrimaryColor(initial.get('primaryColor'), initial.get('customColor') ?? undefined)
   }
 
   // 监听双轨明暗切换（html.dark / html.light 与系统媒体查询）：自定义色与亚克力遮罩需同步重算。

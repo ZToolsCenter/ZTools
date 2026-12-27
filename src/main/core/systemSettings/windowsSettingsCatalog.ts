@@ -1,7 +1,7 @@
 import { access } from 'node:fs/promises'
 import { win32 as path } from 'node:path'
 import type { WindowsSettingsIndexEntry } from './windowsSettingsIndex'
-import { WINDOWS_SETTINGS } from './windowsSettings'
+import { INDEXED_SETTING_PREFIX, WINDOWS_SETTINGS, type WindowsSetting } from './windowsSettings'
 import type { SystemSetting } from './types'
 import {
   resolveWindowsSettingTarget,
@@ -12,11 +12,11 @@ import {
   type WindowsSettingTarget
 } from './windowsSettingsTargets'
 
-export const INDEXED_SETTING_PREFIX = 'ztools-windows-setting:'
+export { INDEXED_SETTING_PREFIX }
 const securityHost = '{6e6ddbcb-9c89-434b-a994-d5f22239523b}'
 
 export interface WindowsSettingsCatalog {
-  settings: SystemSetting[]
+  settings: WindowsSetting[]
   targets: Map<string, WindowsSettingTarget>
 }
 
@@ -153,20 +153,27 @@ function isSettingSuffixAlias(dynamicName: string, staticName: string): boolean 
 }
 
 /**
- * 将重合动态条目的名称、关键词和系统图标吸收到既有设置项中，避免列表出现重复项且不丢失搜索召回。
+ * 合并重复条目的搜索信息，并保留按旧路径和名称恢复的身份。
  *
  * @param existing 已发布的既有设置项。
  * @param aliasName 重合动态条目的本地化显示名。
+ * @param uri 旧目录对外发布的入口。
  * @param extraKeywords 重合动态条目的搜索关键词。
  * @param rowIcon 动态索引携带的图标来源（可选）。
  * @returns 无返回值。
  */
 function mergeDuplicateIntoSetting(
-  existing: SystemSetting,
+  existing: WindowsSetting,
   aliasName: string,
+  uri: string,
   extraKeywords: string[],
   rowIcon: string
 ): void {
+  // 身份随目录快照传入 Worker，不把路径作为可搜索的关键词。
+  if (uri !== existing.uri || aliasName !== existing.name) {
+    const identities = (existing.legacyIdentities ??= [])
+    identities.push({ uri, name: aliasName })
+  }
   // 合并别名与关键词并去重，避免把条目自身标题重复写入 keywords。
   const normalizedOwnName = existing.name.trim().toLowerCase()
   const mergedKeywords = new Set(existing.keywords ?? [])
@@ -301,7 +308,9 @@ export async function buildWindowsSettingsCatalog(
         ? staticByUri.get(uri)?.find((item) => isSettingSuffixAlias(name, item.name))
         : undefined)
     if (existing) {
-      mergeDuplicateIntoSetting(existing, name, keywords, row.icon)
+      mergeDuplicateIntoSetting(existing, name, uri, keywords, row.icon)
+      // 仍可能有旧面板直接提交索引 ID，只绑定本轮已通过校验的目标。
+      if (!modern) targets.set(uri, targets.get(existing.uri) ?? target)
       continue
     }
 

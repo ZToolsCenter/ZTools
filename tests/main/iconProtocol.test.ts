@@ -1,3 +1,4 @@
+import { promises as fs } from 'fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -13,6 +14,8 @@ const { getPath, extractNative, extractSetting, readShortcutLink, isTrashQuerySu
     isTrashQuerySupported: vi.fn<() => boolean>(() => true)
   }))
 
+const mockExecFile = vi.hoisted(() => vi.fn())
+vi.mock('child_process', () => ({ execFile: mockExecFile }))
 vi.mock('electron', () => ({
   app: { getPath },
   protocol: {},
@@ -84,6 +87,7 @@ describe('icon protocol', () => {
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     vi.unstubAllEnvs()
     Object.defineProperty(process, 'platform', originalPlatformDescriptor)
     await rm(dataRoot, { recursive: true, force: true })
@@ -387,14 +391,78 @@ describe('icon protocol', () => {
     expect(binResp.status).toBe(200)
     expect(extractSetting).toHaveBeenCalledWith('shell:::{645FF040-5081-101B-9F08-00AA002F954E}')
 
-    // 任意目录或路径穿越不得进入原生设置图标提取器。
+    // 任意目录或路径穿越不得进入原生设置图标提取器，仅安全返回内置兜底图标。
     extractSetting.mockClear()
     const blockedResp = await request('windows-setting:C:\\Users\\evil\\app.exe')
-    expect(blockedResp.status).toBe(404)
+    expect(blockedResp.status).toBe(200)
+    expect(Buffer.from(await blockedResp.arrayBuffer())).not.toEqual(png)
     expect(extractSetting).not.toHaveBeenCalled()
     const traversalResp = await request('windows-setting:C:\\Windows\\..\\Users\\evil.exe')
-    expect(traversalResp.status).toBe(404)
+    expect(traversalResp.status).toBe(200)
+    expect(Buffer.from(await traversalResp.arrayBuffer())).not.toEqual(png)
     expect(extractSetting).not.toHaveBeenCalled()
+  })
+
+  it('Linux 状态未知时优先跨主题查找空桶，确认清空后不再尝试满桶', async () => {
+    const mod = await loadIconProtocol('linux')
+    const read = vi.spyOn(fs, 'readFile').mockResolvedValue(png)
+    // 第一套主题缺少空桶时，优先查找下一套主题的空桶。
+    read.mockRejectedValueOnce(new Error('missing'))
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    expect(read.mock.calls.map(([file]) => file)).toEqual([
+      '/usr/share/icons/Adwaita/128x128/places/user-trash.png',
+      '/usr/share/icons/Yaru/128x128/places/user-trash.png'
+    ])
+
+    // 模拟所有空桶图标均缺失，已空时只能使用应用兜底资源。
+    mod.invalidateSystemTrashIconCache('empty')
+    read.mockClear().mockImplementation(async (file) => {
+      if (String(file).endsWith('/user-trash.png')) throw new Error('missing')
+      return png
+    })
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    expect(read.mock.calls[0][0]).toMatch(/\/user-trash\.png$/)
+    expect(read.mock.calls.flat()).not.toContainEqual(expect.stringContaining('user-trash-full'))
+  })
+
+  it('macOS 回退优先使用 TrashIcon，清空后不读取 FullTrashIcon 或调用 Finder', async () => {
+    isTrashQuerySupported.mockReturnValue(false)
+    const mod = await loadIconProtocol('darwin')
+    const access = vi.spyOn(fs, 'access').mockResolvedValue(undefined)
+    vi.spyOn(fs, 'readFile').mockResolvedValue(png)
+    vi.spyOn(fs, 'unlink').mockResolvedValue(undefined)
+    mockExecFile.mockImplementation((_file, _args, callback) => callback(null))
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    expect(mockExecFile).toHaveBeenCalledExactlyOnceWith(
+      'sips',
+      expect.arrayContaining([expect.stringMatching(/\/TrashIcon\.icns$/)]),
+      expect.any(Function)
+    )
+
+    // 现有清空回调以无参形式刷新，空桶缺失也不能改取满桶。
+    mod.invalidateSystemTrashIconCache()
+    access.mockClear().mockRejectedValue(new Error('missing'))
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    expect(access).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/TrashIcon\.icns$/))
+    expect(mockExecFile).toHaveBeenCalledTimes(1)
+    expect(extractNative).not.toHaveBeenCalled()
+  })
+
+  it('清空前启动的图标提取不会阻止重新请求或覆盖新缓存', async () => {
+    const mod = await loadIconProtocol('win32')
+    const pending = Promise.withResolvers<Buffer>()
+    extractSetting.mockReturnValueOnce(pending.promise).mockResolvedValue(png)
+    const first = mod.getFileIconAsBase64('system-trash')
+    await vi.waitFor(() => expect(extractSetting).toHaveBeenCalledTimes(1))
+    mod.invalidateSystemTrashIconCache('empty')
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    // 旧任务更晚完成时不应替换新图标。
+    const stale = Buffer.from(png)
+    stale[40] ^= 1
+    pending.resolve(stale)
+    await first
+    await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
+    expect(extractSetting).toHaveBeenCalledTimes(2)
   })
 
   it('resolves ztools-icon://system-trash to native OS trash icons and invalidates memory cache', async () => {
@@ -425,6 +493,7 @@ describe('icon protocol', () => {
     // 旧版 macOS 动态库不支持原生回收站能力时，不得把 'trash' 误传给旧 Swift 提取器。
     extractNative.mockClear()
     isTrashQuerySupported.mockReturnValue(false)
+    vi.spyOn(fs, 'access').mockRejectedValue(new Error('missing'))
     const legacyMacProtocol = await loadIconProtocol('darwin')
     const legacyMacRequest = createProtocolRequest(legacyMacProtocol.registerIconProtocolForSession)
     await legacyMacRequest('system-trash')

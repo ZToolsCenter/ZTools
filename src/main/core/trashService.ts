@@ -35,8 +35,8 @@ export interface ConfirmAndEmptyTrashOptions {
   acquireBlurHideSuppression?: () => () => void
   /** 用户确认后、执行实际清空前的回调（可用于立即收起搜索主窗）。 */
   onConfirmed?: () => void
-  /** 清空成功后的回调（如刷新系统回收站图标内存缓存）。 */
-  onEmptied?: () => void
+  /** 确认已空后通知调用方刷新系统回收站图标。 */
+  onEmptied?: (state: 'empty') => void
   /** 状态提示回调（由调用方接入主进程 Toast 服务，避免核心层直接依赖插件 API）。 */
   onNotify?: (payload: TrashToastPayload) => void
   /** 覆盖平台检测，仅供单元测试使用。 */
@@ -122,11 +122,11 @@ export function buildConfirmDetail(
 }
 
 /**
- * 判断错误是否为可执行文件不存在（ENOENT）。
- * @param error 子进程调用抛出的异常对象。
+ * 判断命令或文件是否不存在（ENOENT）。
+ * @param error 子进程或文件操作抛出的异常对象。
  * @returns 错误码为 ENOENT 时返回 true。
  */
-function isCommandNotFoundError(error: unknown): boolean {
+function isNotFoundError(error: unknown): boolean {
   return Boolean(
     error && typeof error === 'object' && (error as { code?: unknown }).code === 'ENOENT'
   )
@@ -157,7 +157,7 @@ async function assertOwnedRealDirectory(dirPath: string): Promise<string | null>
   try {
     stat = await fs.lstat(dirPath)
   } catch (error: unknown) {
-    if (isCommandNotFoundError(error)) return null
+    if (isNotFoundError(error)) return null
     throw error
   }
 
@@ -267,6 +267,17 @@ async function emptyWindowsTrashFallback(): Promise<EmptyTrashResult> {
 }
 
 /**
+ * 通过 GIO 统计所有挂载卷的回收站项目，清空后复查时也使用同一后端。
+ * @returns GIO 列出的项目数。
+ * @throws 无法启动 gio 或列出回收站内容时抛出错误。
+ */
+async function countLinuxTrashViaGio(): Promise<number> {
+  const { stdout } = await execFileAsync('gio', ['list', 'trash:///'])
+  // 仅忽略空行，纯空格也可能是有效文件名。
+  return stdout.split(/\r?\n/).filter(Boolean).length
+}
+
+/**
  * 查询 Linux 回收站项目数。
  * 优先使用 `gio list trash:///` 与 `gio trash --empty` 保持多挂载卷统计口径一致；
  * 仅在未安装 `gio`（ENOENT）时回退读取经边界校验的本机 `$XDG_DATA_HOME/Trash/files`。
@@ -274,15 +285,10 @@ async function emptyWindowsTrashFallback(): Promise<EmptyTrashResult> {
  */
 async function queryLinuxTrash(): Promise<TrashQueryResult> {
   try {
-    const { stdout } = await execFileAsync('gio', ['list', 'trash:///'])
-    const entries = stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-    return { success: true, itemCount: entries.length, totalSize: -1 }
+    return { success: true, itemCount: await countLinuxTrashViaGio(), totalSize: -1 }
   } catch (error: unknown) {
     // gio 存在但执行失败时不得降级为局部目录统计，避免外接卷非空却误报已空。
-    if (!isCommandNotFoundError(error)) {
+    if (!isNotFoundError(error)) {
       return {
         success: false,
         itemCount: -1,
@@ -322,28 +328,55 @@ async function queryLinuxTrash(): Promise<TrashQueryResult> {
 
 /**
  * 清空 Linux 回收站。
- * 优先调用 `gio trash --empty`；仅当系统确实未安装 `gio`（ENOENT）时，
- * 才在严格校验真实目录与属主边界后逐项删除 `files` 及其配对的 `info/<name>.trashinfo`。
+ * 仅在启动清空命令时缺少 gio 才允许文件系统回退，命令成功后必须通过 GIO 复查。
  * @returns 清空结果 Promise。
  */
 async function emptyLinuxTrash(): Promise<EmptyTrashResult> {
   try {
     await execFileAsync('gio', ['trash', '--empty'])
-    return { success: true, alreadyEmpty: false, itemCount: -1, totalSize: -1 }
   } catch (error: unknown) {
     // gio 存在但返回错误（如权限不足或文件锁定）时直接上报，绝不绕过 gio 强删文件系统。
-    if (!isCommandNotFoundError(error)) {
+    if (isNotFoundError(error)) return emptyLinuxTrashViaFilesystem()
+    return {
+      success: false,
+      alreadyEmpty: false,
+      itemCount: -1,
+      totalSize: -1,
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  // gio 可能忽略枚举或删除错误并返回 0，复查失败（包括 ENOENT）也不能改用本地目录。
+  try {
+    const remaining = await countLinuxTrashViaGio()
+    if (remaining > 0) {
       return {
         success: false,
         alreadyEmpty: false,
         itemCount: -1,
         totalSize: -1,
-        error: error instanceof Error ? error.message : String(error)
+        error: `回收站未能完全清空（仍剩余 ${remaining} 项）`
       }
     }
+    return { success: true, alreadyEmpty: false, itemCount: -1, totalSize: -1 }
+  } catch (error: unknown) {
+    return {
+      success: false,
+      alreadyEmpty: false,
+      itemCount: -1,
+      totalSize: -1,
+      error: `无法验证回收站是否已清空：${error instanceof Error ? error.message : String(error)}`
+    }
   }
+}
 
+/**
+ * 仅在缺少 gio 时校验用户回收站边界，并按快照删除文件及配对的元数据。
+ * @returns 本地回收站清空结果，包含校验或删除失败的原因。
+ */
+async function emptyLinuxTrashViaFilesystem(): Promise<EmptyTrashResult> {
   try {
+    // 删除前先验证根目录和两个子目录的属主与真实路径。
     const trashDir = getLinuxTrashDir()
     const trashReal = await assertOwnedRealDirectory(trashDir)
     if (!trashReal) {
@@ -371,17 +404,16 @@ async function emptyLinuxTrash(): Promise<EmptyTrashResult> {
     // 仅逐项删除本次快照中的文件及其对应的 .trashinfo，避免二次扫表误删并发移入项的元信息。
     for (const entry of entries) {
       if (entry === '.' || entry === '..' || entry.includes(path.sep)) continue
-      const targetFile = path.join(filesReal, entry)
-      const stat = await fs.lstat(targetFile).catch(() => null)
-      if (!stat) continue
-      await fs.rm(targetFile, { recursive: !stat.isSymbolicLink(), force: true })
+      try {
+        const targetFile = path.join(filesReal, entry)
+        const stat = await fs.lstat(targetFile)
+        await fs.rm(targetFile, { recursive: stat.isDirectory() })
 
-      if (infoReal) {
-        const infoFile = path.join(infoReal, `${entry}.trashinfo`)
-        const infoStat = await fs.lstat(infoFile).catch(() => null)
-        if (infoStat && !infoStat.isDirectory()) {
-          await fs.unlink(infoFile).catch(() => undefined)
-        }
+        // unlink 不跟随符号链接，也不会递归删除意外出现的元数据目录。
+        if (infoReal) await fs.unlink(path.join(infoReal, `${entry}.trashinfo`))
+      } catch (error: unknown) {
+        // 仅容忍条目或配对元数据已被并发移除，权限和 I/O 错误必须上报。
+        if (!isNotFoundError(error)) throw error
       }
     }
 
@@ -554,6 +586,7 @@ async function runConfirmAndEmptyTrash(
   const query = await querySystemTrash(platform)
   if (query.success && query.itemCount === 0) {
     options.onConfirmed?.()
+    options.onEmptied?.('empty')
     options.onNotify?.({ message: copy.alreadyEmptyMessage, type: 'info' })
     return { success: true, alreadyEmpty: true, cancelled: false }
   }
@@ -574,7 +607,7 @@ async function runConfirmAndEmptyTrash(
     platform
   )
   if (result.success) {
-    options.onEmptied?.()
+    options.onEmptied?.('empty')
     options.onNotify?.({
       message: result.alreadyEmpty ? copy.alreadyEmptyMessage : copy.emptiedMessage,
       type: result.alreadyEmpty ? 'info' : 'success'

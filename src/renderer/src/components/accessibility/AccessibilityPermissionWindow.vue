@@ -104,41 +104,9 @@ import ZButton from '@ui/components/ZButton.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
 import logo from '@shared/assets/icons/ztools-logo.png'
 
-interface GeneralAppearanceSettings {
-  primaryColor?: unknown
-  customColor?: string
-}
-
-/**
- * 安全读取通用设置中的用户主题色配置，用于初始化窗口主色与前景色。
- *
- * @returns 主题色初始化配置；无数据库桥接或读取异常时返回 null。
- */
-async function loadInitialPrimaryColor(): Promise<{
-  primaryColor?: unknown
-  customColor?: string
-} | null> {
-  // 无数据库桥接时回退默认主题色。
-  if (!window.ztools?.dbGet) return null
-
-  try {
-    const settings = (await window.ztools.dbGet(
-      'settings-general'
-    )) as GeneralAppearanceSettings | null
-    if (!settings) return null
-    return {
-      primaryColor: settings.primaryColor,
-      customColor: settings.customColor
-    }
-  } catch {
-    return null
-  }
-}
-
-// 统一接入平台标识、窗口材质、亚克力柔和叠色与用户主题色。
+// 引导页加载时通用设置和材质 IPC 尚未注册。
 useWindowBootstrap({
-  getWindowMaterial: window.ztools?.getWindowMaterial,
-  getInitialPrimaryColor: loadInitialPrimaryColor,
+  initialAppearance: new URLSearchParams(window.location.search),
   onPrimaryColorChange: window.ztools?.onUpdatePrimaryColor,
   acrylicOverlay: true
 })

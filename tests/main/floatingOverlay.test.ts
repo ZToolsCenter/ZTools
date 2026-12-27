@@ -1,9 +1,11 @@
+import { EventEmitter } from 'node:events'
 import { BrowserWindow, ipcMain, screen, session, WebContentsView } from 'electron'
 import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FloatingPopoverOpenRequest, FloatingPopoverWindowOpen } from '@shared/floatingPopover'
 import type { ContextMenuOpen } from '@shared/contextMenu'
 import manager from '../../src/main/core/floatingOverlayWindowManager'
+import { setUiohookModuleForTesting } from '../../src/main/core/globalInputManager'
 import { WindowManager as NativeWindowManager } from '../../src/main/core/native/index.js'
 import {
   clampBounds,
@@ -20,7 +22,7 @@ import {
 } from '../../src/main/utils/windowMaterial'
 import { isWindows11 } from '../../src/main/utils/windowUtils'
 
-const platform = vi.hoisted(() => ({ isLinux: true, isWindows: false }))
+const platform = vi.hoisted(() => ({ isLinux: true, isWindows: false, isMacOS: false }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false }, platform }))
 
 vi.mock('electron', async () => {
@@ -151,6 +153,8 @@ const windowManager = {
   getMainWindow: vi.fn<() => BrowserWindow | null>(() => null),
   recheckBlurHideAfterFloatingOverlay: vi.fn()
 }
+const mouseHook = Object.assign(new EventEmitter(), { start: vi.fn(), stop: vi.fn() })
+setUiohookModuleForTesting({ uIOhook: mouseHook } as never)
 manager.setHost({
   mainWindow: windowManager,
   superPanel: { recheckBlurHideAfterFloatingOverlay: vi.fn() },
@@ -788,6 +792,7 @@ describe('浮层原生开合', () => {
     host.destroy()
     vi.mocked(getHostWindowMaterial).mockReturnValue('none')
     platform.isWindows = false
+    platform.isMacOS = false
     platform.isLinux = true
     vi.useRealTimers()
   })
@@ -845,6 +850,44 @@ describe('浮层原生开合', () => {
     manager.cleanup()
     await expect(result).resolves.toBeNull()
     expect(manager.isOpen()).toBe(false)
+  })
+
+  it('macOS 托盘菜单只监听一次全局按下，保留子菜单内点击并在栈外关闭', async () => {
+    platform.isWindows = false
+    platform.isMacOS = true
+    windowManager.recheckBlurHideAfterFloatingOverlay.mockClear()
+    const { root, request, result } = await openPositionedMenu(null)
+    expect(manager.isSuppressingBlurForHost(null)).toBe(false)
+    ipcMain.emit(
+      'context-menu:open-submenu',
+      { sender: root.webContents },
+      {
+        ...request,
+        depth: 1,
+        parentIndex: 0,
+        parentRowRect: { top: 8, bottom: 30, height: 22 },
+        items: [{ id: 'child', label: '子菜单' }]
+      }
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    const child = BrowserWindow.getAllWindows()[0]
+    const childRequest = vi.mocked(child.webContents.send).mock.calls[0][1]
+    ipcMain.emit('context-menu:ready', { sender: child.webContents }, { ...childRequest, ...size })
+
+    // 父子窗口共用一份监听，两个窗口的左上角都属于活动栈。
+    expect(mouseHook.listenerCount('mousedown')).toBe(1)
+    mouseHook.emit('mousedown', root.getBounds())
+    mouseHook.emit('mousedown', child.getBounds())
+    expect(manager.isOpen()).toBe(true)
+
+    // 子菜单收起后，复用池中的旧矩形不能再挡住窗外点击。
+    ipcMain.emit('context-menu:close-submenus', { sender: root.webContents }, request)
+    mouseHook.emit('mousedown', child.getBounds())
+    expect(manager.isOpen()).toBe(false)
+    await expect(result).resolves.toBeNull()
+    expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windowManager.recheckBlurHideAfterFloatingOverlay).toHaveBeenCalledOnce()
   })
 
   it('菜单沿用非主窗口宿主的材质，托盘菜单切回主窗口材质', async () => {
@@ -1218,6 +1261,8 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
   afterEach(() => {
     manager.cleanup()
     host.destroy()
+    platform.isMacOS = false
+    platform.isLinux = true
     menuResult = undefined
     vi.useRealTimers()
   })
@@ -1297,10 +1342,13 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
 
   it('交接焦点前启用保护，交接后可按调用方立即关闭', async () => {
     const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    expect(manager.isSuppressingBlurForHost(host)).toBe(false)
     expect(acquire).not.toHaveBeenCalled()
     expect(host.listenerCount('blur')).toBe(1)
     vi.mocked(root.focus).mockImplementationOnce(() => {
       expect(acquire).toHaveBeenCalledOnce()
+      expect(manager.isSuppressingBlurForHost(host)).toBe(true)
+      expect(manager.isSuppressingBlurForHost(root)).toBe(false)
       host.emit('blur')
       host.emit('focus')
       host.webContents.emit('input-event', {}, { type: 'mouseDown' })
@@ -1314,8 +1362,52 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
 
     manager.closeForWebContents(pluginView.webContents)
     expect(manager.isOpen()).toBe(false)
+    expect(manager.isSuppressingBlurForHost(host)).toBe(false)
     expect(root.hide).toHaveBeenCalledOnce()
     if (menuResult) await expect(menuResult).resolves.toBeNull()
+  })
+
+  it.each(['宿主内', '宿主外'] as const)('macOS 不可聚焦宿主在%s按下时关闭浮层', async (area) => {
+    platform.isMacOS = true
+    platform.isLinux = false
+    vi.mocked(host.isFocusable).mockReturnValue(false)
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(mouseHook.listenerCount('mousedown')).toBe(1)
+    mouseHook.emit('mousedown', root.getBounds())
+    expect(root.isVisible()).toBe(true)
+
+    // 新挂载的嵌入页面与原生拖拽区均不依赖宿主焦点或页面输入通知。
+    host.contentView.children.push(new WebContentsView())
+    mouseHook.emit('mousedown', { x: area === '宿主内' ? 30 : 600, y: 40 })
+    expect(root.isVisible()).toBe(false)
+    expect(mouseHook.listenerCount('mousedown')).toBe(0)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(windowManager.recheckBlurHideAfterFloatingOverlay).toHaveBeenCalledTimes(
+      area === '宿主外' ? 1 : 0
+    )
+  })
+
+  it('macOS 复用窗口后忽略旧监听，退出时释放全局按下监听', async () => {
+    platform.isMacOS = true
+    platform.isLinux = false
+    const first = await openOverlay(pluginView.webContents)
+    ipcMain.emit(
+      first.readyChannel,
+      { sender: first.root.webContents },
+      { ...first.readyMessage, ...size }
+    )
+    const [staleListener] = mouseHook.listeners('mousedown')
+    manager.closeForWebContents(pluginView.webContents)
+
+    // 模拟前一次会话已进入派发队列的全局事件。
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    staleListener({ x: -1, y: -1 })
+    expect(root.isVisible()).toBe(true)
+    manager.cleanup()
+    expect(mouseHook.listenerCount('mousedown')).toBe(0)
   })
 
   it('定位前的鼠标按下和宿主焦点事件不取消浮层', async () => {
@@ -1382,6 +1474,21 @@ describe.each(['菜单', '组件浮层'] as const)('%s 的宿主保护', (kind) 
       expect(windowManager.recheckBlurHideAfterFloatingOverlay).not.toHaveBeenCalled()
     }
   )
+
+  it('清理宿主交互监听时跳过已销毁的同级视图', async () => {
+    const sibling = new WebContentsView()
+    host.contentView.children.push(sibling)
+    const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)
+    ipcMain.emit(readyChannel, { sender: root.webContents }, { ...readyMessage, ...size })
+    expect(sibling.webContents.listenerCount('input-event')).toBe(1)
+
+    // 同级视图已销毁，关闭会话只需清理其他仍存活的页面。
+    vi.mocked(sibling.webContents.isDestroyed).mockReturnValue(true)
+    const remove = vi.spyOn(sibling.webContents, 'removeListener')
+    manager.closeForWebContents(pluginView.webContents)
+    expect(remove).not.toHaveBeenCalled()
+    expect(host.webContents.listenerCount('input-event')).toBe(0)
+  })
 
   it.each(['宿主', '浮层', '调用方'] as const)('%s 销毁时清理宿主交互监听', async (target) => {
     const { root, readyChannel, readyMessage } = await openOverlay(pluginView.webContents)

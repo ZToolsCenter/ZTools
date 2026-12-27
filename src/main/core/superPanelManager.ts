@@ -590,8 +590,10 @@ class SuperPanelManager extends MainWindowClient {
 
     // 失去焦点时关闭
     win.on('blur', () => {
-      // Space 迁移或浮层暂时接管焦点时，保留超级面板与当前内容。
-      if (this.isPreparingMacSpace || floatingOverlayWindowManager.isOpen()) return
+      // 只在 Space 迁移或本面板的浮层已接管焦点时保留面板。
+      if (this.isPreparingMacSpace || floatingOverlayWindowManager.isSuppressingBlurForHost(win)) {
+        return
+      }
       this.hideWindow()
     })
 
@@ -741,13 +743,13 @@ class SuperPanelManager extends MainWindowClient {
    */
   public recheckBlurHideAfterFloatingOverlay(): void {
     const panel = this.superPanelWindow
-    // Space 迁移、浮层接管焦点或面板已恢复焦点时，保留当前内容。
+    // 其他窗口的浮层及仍在测量的请求不能阻止面板失焦隐藏。
     if (
       !panel ||
       panel.isDestroyed() ||
       !panel.isVisible() ||
       this.isPreparingMacSpace ||
-      floatingOverlayWindowManager.isOpen() ||
+      floatingOverlayWindowManager.isSuppressingBlurForHost(panel) ||
       panel.isFocused()
     ) {
       return

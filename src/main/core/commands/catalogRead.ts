@@ -5,6 +5,7 @@ import type {
   CommandHomeState
 } from '../../../shared/commandService'
 import { LEGACY_EMPTY_RECYCLE_BIN_URI } from '../trashConstants'
+import { findLegacyWindowsSetting } from '../systemSettings/windowsSettings'
 import type { FeatureCatalog, FeatureCmd } from './catalog'
 
 export type CommandCatalogListing = Pick<CommandCatalog, 'canonical' | 'plugins'>
@@ -64,6 +65,9 @@ export function readCommandCatalog(
     case 'resolve': {
       const { selected, allowFeatureFallback } = operation
       const index = getLookupIndex(catalog)
+      // 旧规则 ID 仍指向合并前的任务，必须在按功能回退前重新绑定。
+      const legacy = resolveLegacySetting(catalog, index, selected)
+      if (legacy !== undefined) return legacy?.expand()
       const available = (index.resolve ??= buildResolveIndex(catalog))
       const feature = [selected.path, selected.featureCode || '']
       // 旧面板可能将缺省功能代码保存为空字符串，匹配时使用同一身份。
@@ -98,6 +102,28 @@ export function readCommandCatalog(
         .map((item) => item.expand())
     }
   }
+}
+
+/**
+ * 用完整旧身份解析设置，区分非旧记录与目标已禁用或不可用的旧记录。
+ * @param catalog 当前目录的兼容索引。
+ * @param index 包含可用静态设置的查找表。
+ * @param record 持久化或待执行的指令。
+ * @returns 可用目标，已失效时返回 null，非旧设置返回 undefined。
+ */
+function resolveLegacySetting(
+  catalog: FeatureCatalog,
+  index: CatalogLookupIndex,
+  record: Command
+): FeatureCmd | null | undefined {
+  if (record.type !== 'direct' || (record.subType && record.subType !== 'system-setting'))
+    return undefined
+  // 本机索引的精确旧身份优先于静态表。禁用后不允许改用同页的其他任务。
+  const alias = catalog.legacySettings.get(JSON.stringify([record.path, record.name]))
+  if (alias) return alias.disabled ? null : alias
+  const setting = findLegacyWindowsSetting(record.path, record.name)
+  if (!setting) return undefined
+  return index.home.get(JSON.stringify(['path', setting.uri, setting.name])) ?? null
 }
 
 /**
@@ -215,6 +241,10 @@ function restoreHomeCommands(catalog: FeatureCatalog, records: HomeCommands): Ho
     return items.flatMap<Command>((record) => {
       if (record.path === 'special:last-match') return [{ ...record, type: 'builtin' }]
       if (record.type === 'file') return [record]
+      // 名称和路径同时变化的设置同样保留原名，便于维护旧固定记录。
+      const legacy = resolveLegacySetting(catalog, index, record)
+      if (legacy !== undefined)
+        return legacy ? [{ ...legacy.expand(), persistedName: record.name }] : []
       const code = [record.featureCode === undefined, record.featureCode]
       const identity =
         record.type === 'plugin'

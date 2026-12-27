@@ -1,3 +1,4 @@
+import { promises as fs } from 'fs'
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -52,6 +53,24 @@ import {
   querySystemTrash
 } from '../../src/main/core/trashService'
 
+/**
+ * 为下一次命令调用安排输出或错误，模拟 GIO 两次独立的进程结果。
+ * @param result 命令标准输出或执行错误。
+ * @returns 无返回值。
+ */
+function queueGioResult(result: string | Error): void {
+  mockExecFile.mockImplementationOnce(
+    (
+      _file: string,
+      _args: string[],
+      callback: (err: Error | null, output?: { stdout: string }) => void
+    ) => {
+      if (typeof result === 'string') callback(null, { stdout: result })
+      else callback(result)
+    }
+  )
+}
+
 describe('trashService', () => {
   let tempRoot: string | null = null
 
@@ -62,6 +81,7 @@ describe('trashService', () => {
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     vi.unstubAllEnvs()
     if (tempRoot) {
       await rm(tempRoot, { recursive: true, force: true })
@@ -109,11 +129,13 @@ describe('trashService', () => {
   it('回收站已空时直接提示并跳过确认框和清空调用', async () => {
     mockNativeQuery.mockResolvedValue({ success: true, itemCount: 0, totalSize: 0, hresult: 0 })
     const onConfirmed = vi.fn()
+    const onEmptied = vi.fn()
     const onNotify = vi.fn()
 
     const outcome = await confirmAndEmptyTrash({
       platform: 'win32',
       onConfirmed,
+      onEmptied,
       onNotify
     })
 
@@ -121,6 +143,7 @@ describe('trashService', () => {
     expect(mockShowMessageBox).not.toHaveBeenCalled()
     expect(mockNativeEmpty).not.toHaveBeenCalled()
     expect(onConfirmed).toHaveBeenCalledTimes(1)
+    expect(onEmptied).toHaveBeenCalledExactlyOnceWith('empty')
     expect(onNotify).toHaveBeenCalledWith({ message: '回收站已经是空的', type: 'info' })
   })
 
@@ -176,7 +199,7 @@ describe('trashService', () => {
 
     expect(outcome).toEqual({ success: true, alreadyEmpty: false, cancelled: false })
     expect(onConfirmed).toHaveBeenCalledTimes(1)
-    expect(onEmptied).toHaveBeenCalledTimes(1)
+    expect(onEmptied).toHaveBeenCalledExactlyOnceWith('empty')
     expect(mockNativeEmpty).toHaveBeenCalledWith({
       noConfirmation: true,
       noProgressUi: true,
@@ -285,6 +308,89 @@ describe('trashService', () => {
     const empty = await emptySystemTrash({}, 'linux')
     expect(empty.success).toBe(false)
     expect(empty.error).toContain('Permission denied')
+  })
+
+  it('Linux 仅在 gio 清空后复查无剩余项目时通知刷新空桶图标', async () => {
+    queueGioResult('demo.txt\n')
+    queueGioResult('')
+    queueGioResult('')
+    const onEmptied = vi.fn()
+    const result = await confirmAndEmptyTrash({ platform: 'linux', skipConfirm: true, onEmptied })
+    expect(result).toEqual({ success: true, alreadyEmpty: false, cancelled: false })
+    expect(mockExecFile.mock.calls.map(([file, args]) => [file, args])).toEqual([
+      ['gio', ['list', 'trash:///']],
+      ['gio', ['trash', '--empty']],
+      ['gio', ['list', 'trash:///']]
+    ])
+    expect(onEmptied).toHaveBeenCalledExactlyOnceWith('empty')
+  })
+
+  it.each([
+    { verification: 'one\ntwo\n', message: '仍剩余 2 项' },
+    {
+      verification: new Error('GVfs unavailable'),
+      message: '无法验证回收站是否已清空：GVfs unavailable'
+    },
+    {
+      verification: Object.assign(new Error('gio missing'), { code: 'ENOENT' }),
+      message: '无法验证回收站是否已清空：gio missing'
+    }
+  ])('Linux gio 复查异常不得回退或报成功（$message）', async ({ verification, message }) => {
+    // 即使复查时 gio 消失，也不得读取或删除本地回收站。
+    tempRoot = await mkdtemp(path.join(tmpdir(), 'ztools-trash-verify-'))
+    vi.stubEnv('XDG_DATA_HOME', tempRoot)
+    const lstat = vi.spyOn(fs, 'lstat')
+    queueGioResult('one\ntwo\n')
+    queueGioResult('')
+    queueGioResult(verification)
+    const onEmptied = vi.fn()
+    const onNotify = vi.fn()
+    const result = await confirmAndEmptyTrash({
+      platform: 'linux',
+      skipConfirm: true,
+      onEmptied,
+      onNotify
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toContain(message)
+    expect(onNotify).toHaveBeenCalledExactlyOnceWith({ type: 'error', message: result.error })
+    expect(onEmptied).not.toHaveBeenCalled()
+    expect(lstat).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { operation: 'lstat', code: 'EACCES' },
+    { operation: 'lstat', code: 'ENOENT' },
+    { operation: 'rm', code: 'EIO' },
+    { operation: 'rm', code: 'ENOENT' },
+    { operation: 'unlink', code: 'EACCES' },
+    { operation: 'unlink', code: 'ENOENT' }
+  ] as const)('Linux 本地回退仅忽略 ENOENT（$operation / $code）', async ({ operation, code }) => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), 'ztools-trash-errors-'))
+    vi.stubEnv('XDG_DATA_HOME', tempRoot)
+    const trash = path.join(tempRoot, 'Trash')
+    await mkdir(path.join(trash, 'files'), { recursive: true })
+    await mkdir(path.join(trash, 'info'))
+    await writeFile(path.join(trash, 'files', 'demo.txt'), 'trash')
+    await writeFile(path.join(trash, 'info', 'demo.txt.trashinfo'), 'info')
+    queueGioResult(Object.assign(new Error('gio missing'), { code: 'ENOENT' }))
+
+    // 保留三层真实目录校验，仅在处理快照中的条目时注入异常。
+    const error = Object.assign(new Error(code), { code })
+    if (operation === 'lstat') {
+      const originalLstat = fs.lstat
+      vi.spyOn(fs, 'lstat').mockImplementation(async (file) => {
+        if (path.basename(String(file)) === 'demo.txt') throw error
+        return originalLstat(file)
+      })
+    } else {
+      vi.spyOn(fs, operation).mockRejectedValueOnce(error)
+    }
+
+    const result = await emptySystemTrash({}, 'linux')
+    expect(vi.mocked(fs[operation]).mock.lastCall?.[0]).toContain('demo.txt')
+    expect(result.success).toBe(code === 'ENOENT')
+    if (code !== 'ENOENT') expect(result.error).toContain(code)
   })
 
   it('Linux 缺少 gio 时若 Trash 子目录是符号链接则拒绝删除外部真实目录', async () => {

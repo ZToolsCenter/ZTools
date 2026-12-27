@@ -1,6 +1,23 @@
 import { MS_SETTINGS_URIS } from './msSettingsUris'
 import type { SystemSetting } from './types'
 
+export const INDEXED_SETTING_PREFIX = 'ztools-windows-setting:'
+
+/** 被合并的旧入口只参与恢复与执行，不生成搜索结果。 */
+export interface WindowsSetting extends SystemSetting {
+  legacyIdentities?: Pick<SystemSetting, 'uri' | 'name'>[]
+  legacyOnly?: boolean
+}
+
+// 应用扫描关闭或未命中时，仅允许恢复旧静态表中明确列出的系统工具。
+export const LEGACY_WINDOWS_TOOLS: WindowsSetting[] = [
+  { name: 'Windows Terminal', uri: 'wt.exe', category: '系统' },
+  { name: '记事本', uri: 'notepad.exe', category: '应用' },
+  { name: '计算器', uri: 'calc.exe', category: '应用' },
+  { name: '画图', uri: 'mspaint.exe', category: '应用' },
+  { name: '截图工具', uri: 'snippingtool.exe', category: '应用' }
+].map((tool) => ({ ...tool, legacyOnly: true }))
+
 // 合并所有系统设置并统一添加图标
 const allSettings: Omit<SystemSetting, 'icon'>[] = [
   // === ms-settings URI（来自微软官方文档和 SS64）===
@@ -249,3 +266,28 @@ const allSettings: Omit<SystemSetting, 'icon'>[] = [
 
 // 导出系统设置（图标由前端统一渲染）
 export const WINDOWS_SETTINGS: SystemSetting[] = allSettings
+
+// 启动首帧尚无本机索引。只迁移已知的旧路径与任务名组合，避免误替换同页其他任务。
+const legacySettings = [
+  ['rundll32 shell32.dll,#61', '打开运行', '打开运行'],
+  ['rundll32 sysdm.cpl,EditEnvironmentVariables', '编辑用户环境变量', '编辑用户环境变量'],
+  ['SystemPropertiesAdvanced.exe', '系统属性', '编辑系统环境变量'],
+  ['timedate.cpl', '日期和时间', '日期和时间'],
+  ['ms-settings:display', '夜间模式', '夜间模式'],
+  [INDEXED_SETTING_PREFIX, '编辑账户的环境变量', '编辑用户环境变量']
+] as const
+
+/**
+ * 按旧版入口和任务名定位可在索引发布前确定的静态目标。
+ * @param uri 持久化的设置路径。
+ * @param name 旧任务名称。
+ * @returns 已知的规范设置，其他记录留给本机目录解析。
+ */
+export function findLegacyWindowsSetting(uri: string, name: string): SystemSetting | undefined {
+  // 旧版存储中可能残留缺少路径的记录，不能影响其他指令恢复。
+  if (typeof uri !== 'string') return undefined
+  // 账户环境变量的索引 ID 随系统版本变化，仍须同时匹配任务名和索引协议。
+  const path = uri.startsWith(INDEXED_SETTING_PREFIX) ? INDEXED_SETTING_PREFIX : uri
+  const entry = legacySettings.find(([oldPath, oldName]) => oldPath === path && oldName === name)
+  return entry && WINDOWS_SETTINGS.find((item) => item.name === entry[2])
+}

@@ -18,22 +18,27 @@ import {
 const execFileAsync = promisify(execFile)
 const ICON_CACHE_VERSION = 2
 const SYSTEM_TRASH_ICON_KEY = 'system-trash'
-const MAC_TRASH_ICON_PATHS = [
-  '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/FullTrashIcon.icns',
+const MAC_EMPTY_TRASH_ICON_PATHS = [
   '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns'
 ]
-const LINUX_TRASH_ICON_PATHS = [
-  '/usr/share/icons/Adwaita/128x128/places/user-trash-full.png',
+const MAC_TRASH_ICON_PATHS = [
+  ...MAC_EMPTY_TRASH_ICON_PATHS,
+  '/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/FullTrashIcon.icns'
+]
+const LINUX_EMPTY_TRASH_ICON_PATHS = [
   '/usr/share/icons/Adwaita/128x128/places/user-trash.png',
-  '/usr/share/icons/Yaru/128x128/places/user-trash-full.png',
   '/usr/share/icons/Yaru/128x128/places/user-trash.png',
-  '/usr/share/icons/breeze/places/64/user-trash-full.png',
   '/usr/share/icons/breeze/places/64/user-trash.png',
-  '/usr/share/icons/hicolor/128x128/places/user-trash-full.png',
   '/usr/share/icons/hicolor/128x128/places/user-trash.png',
-  '/usr/share/icons/hicolor/64x64/places/user-trash-full.png',
   '/usr/share/icons/hicolor/64x64/places/user-trash.png'
 ]
+const LINUX_TRASH_ICON_PATHS = [
+  ...LINUX_EMPTY_TRASH_ICON_PATHS,
+  ...LINUX_EMPTY_TRASH_ICON_PATHS.map((file) =>
+    file.replace('user-trash.png', 'user-trash-full.png')
+  )
+]
+let systemTrashState: 'empty' | 'unknown' = 'unknown'
 const DISK_CACHE_FILE_LIMIT = 1024
 const DISK_CACHE_CLEANUP_INTERVAL = 64
 // 仅回收超过 5 分钟仍未发布的遗留临时文件，避免误删并发写入中的文件。
@@ -552,15 +557,20 @@ async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
         .catch(() => undefined)
       if (nativeBuffer && isPngBuffer(nativeBuffer)) return nativeBuffer
     }
-    // 旧版 dylib 或原生提取未命中时，经 macOS 内置 sips 转换系统 CoreTypes 废纸篓 .icns。
-    for (const icnsPath of MAC_TRASH_ICON_PATHS) {
+    // 仅转换系统图标，不查询 Finder。已确认清空时禁止回退到满桶图标。
+    const candidates =
+      systemTrashState === 'empty' ? MAC_EMPTY_TRASH_ICON_PATHS : MAC_TRASH_ICON_PATHS
+    for (const icnsPath of candidates) {
       const pngBuffer = await convertMacIcnsToPng(icnsPath)
       if (pngBuffer) return pngBuffer
     }
   }
 
   if (process.platform === 'linux') {
-    for (const candidate of LINUX_TRASH_ICON_PATHS) {
+    // 优先尝试所有主题的空桶图标，只有状态未知时才允许使用满桶资源兜底。
+    const candidates =
+      systemTrashState === 'empty' ? LINUX_EMPTY_TRASH_ICON_PATHS : LINUX_TRASH_ICON_PATHS
+    for (const candidate of candidates) {
       const png = await pngQueue.run(priority, () => readPng(candidate))
       if (png) return png
     }
@@ -574,14 +584,18 @@ async function loadSystemTrashIcon(priority: IconPriority): Promise<Buffer> {
 }
 
 /**
- * 主动失效系统回收站 / 废纸篓图标的内存缓存与负缓存，确保清空后及时刷新为空桶图标。
+ * 记录静态图标回退所用的回收站状态，并使下次请求重新提取原生图标。
+ * @param state 已知状态，现有无参调用来自清空成功回调，默认标记已空。
  * @returns 无返回值。
  */
-export function invalidateSystemTrashIconCache(): void {
+export function invalidateSystemTrashIconCache(state: 'empty' | 'unknown' = 'empty'): void {
+  systemTrashState = state
+  // 解除旧请求的共享，避免清空前启动的提取覆盖刷新后的图标。
   const keys = [SYSTEM_TRASH_ICON_KEY, WINDOWS_SETTING_ICON_PREFIX + WINDOWS_RECYCLE_BIN_ICON]
   for (const key of keys) {
     iconMemoryCache.delete(key)
     failedIcons.delete(key)
+    inFlightIcons.delete(key)
   }
 }
 
@@ -685,13 +699,14 @@ async function getIcon(iconPath: string, foreground: boolean): Promise<Buffer> {
   inFlightIcons.set(iconPath, task)
   try {
     const buffer = await task.promise
-    iconMemoryCache.set(iconPath, buffer)
+    // 已失效的任务只向原请求返回结果，不再发布缓存或移除后续任务。
+    if (inFlightIcons.get(iconPath) === task) iconMemoryCache.set(iconPath, buffer)
     return buffer
   } catch (error) {
-    failedIcons.set(iconPath, true)
+    if (inFlightIcons.get(iconPath) === task) failedIcons.set(iconPath, true)
     throw error
   } finally {
-    inFlightIcons.delete(iconPath)
+    if (inFlightIcons.get(iconPath) === task) inFlightIcons.delete(iconPath)
   }
 }
 

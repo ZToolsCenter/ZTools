@@ -26,6 +26,7 @@ import {
   type CommandCatalogListing
 } from './catalogRead'
 import { buildCommandCatalog } from './catalog'
+import { findLegacyWindowsSetting, type WindowsSetting } from '../systemSettings/windowsSettings'
 import { applyPanelMutation, normalizePanelState } from './panelState'
 import type { PanelMutation, PanelMutationResult } from '../../../shared/commandService'
 import { normalizeSearchText } from './searchNormalization'
@@ -569,7 +570,7 @@ export class CommandService {
   }
 
   /**
-   * 从持久化来源恢复当前主页涉及的目标，复用正式目录的别名和禁用规则。
+   * 从持久化来源恢复当前主页涉及的目标，保留旧路径指向的规范设置及禁用规则。
    * @param input 持久化来源及当前配置。
    * @param operation 需要恢复的历史、固定和面板记录。
    * @returns 轻量主页指令快照。
@@ -588,6 +589,11 @@ export class CommandService {
     ]) {
       if (record.type === 'file' || record.path === 'special:last-match') continue
       paths.add(record.path)
+      // 初次启动可能尚未发布动态索引，也可能仍有未写回的旧版记录。
+      if (record.type === 'direct') {
+        const setting = findLegacyWindowsSetting(record.path, record.name)
+        if (setting) paths.add(setting.uri)
+      }
       if (record.type === 'plugin' && record.pluginName) pluginNames.add(record.pluginName)
     }
 
@@ -598,7 +604,10 @@ export class CommandService {
       plugins: input.plugins.filter(
         (plugin) => paths.has(plugin?.path) || pluginNames.has(plugin?.name)
       ),
-      settings: input.settings.filter((setting) => paths.has(setting?.uri)),
+      settings: input.settings.filter(
+        (setting: WindowsSetting) =>
+          paths.has(setting?.uri) || setting?.legacyIdentities?.some(({ uri }) => paths.has(uri))
+      ),
       localShortcuts: input.localShortcuts.filter((shortcut) => paths.has(shortcut?.path))
     })
     return readCommandCatalog(catalog, operation)

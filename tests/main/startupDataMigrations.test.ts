@@ -20,11 +20,13 @@ vi.mock('../../src/shared/pluginRuntimeNamespace.js', () => ({
 }))
 
 vi.mock('../../src/main/core/internalPlugins.js', () => ({
+  getInternalPluginPath: vi.fn(() => '/system'),
   isBundledInternalPlugin: vi.fn(() => false)
 }))
 
 import {
   cleanupLegacyWebSearchReferences,
+  migrateLegacyWindowsCommands,
   migrateLegacyFileUrls,
   migrateHostStorageKeys
 } from '../../src/main/core/startupDataMigrations'
@@ -32,6 +34,56 @@ import {
 describe('startupDataMigrations', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it.runIf(process.platform === 'win32')('迁移旧版 Windows 设置并保留面板内冲突的身份', () => {
+    const commands = [
+      ['打开运行', 'rundll32 shell32.dll,#61'],
+      ['编辑用户环境变量', 'rundll32 sysdm.cpl,EditEnvironmentVariables'],
+      ['日期和时间', 'timedate.cpl'],
+      ['记事本', 'notepad.exe'],
+      ['夜间模式', 'ms-settings:display'],
+      ['编辑账户的环境变量', 'ztools-windows-setting:dup-env-vars'],
+      ['系统属性', 'SystemPropertiesAdvanced.exe'],
+      ['屏幕', 'ms-settings:display']
+    ].map(([name, path]) => ({ name, path, type: 'direct', ruleId: '旧规则' }))
+    const stores: Record<string, any[]> = {
+      'command-history': structuredClone(commands),
+      'pinned-commands': structuredClone(commands),
+      'super-panel-pinned': [
+        structuredClone(commands[1]),
+        { isFolder: true, items: structuredClone(commands.filter((_, i) => i !== 1)) }
+      ]
+    }
+    mockDbGet.mockImplementation((key: string) => structuredClone(stores[key]))
+    mockDbPut.mockImplementation((key: string, value: any[]) => {
+      stores[key] = value
+    })
+
+    migrateLegacyWindowsCommands()
+
+    const expected = [
+      { path: 'rundll32.exe shell32.dll,#61' },
+      { path: 'rundll32.exe sysdm.cpl,EditEnvironmentVariables' },
+      { path: 'ms-settings:dateandtime' },
+      commands[3],
+      { path: 'ms-settings:nightlight' },
+      { name: '编辑用户环境变量', path: 'rundll32.exe sysdm.cpl,EditEnvironmentVariables' },
+      { name: '编辑系统环境变量', path: 'SystemPropertiesAdvanced.exe' },
+      commands[7]
+    ]
+    expect(stores['command-history']).toMatchObject(expected)
+    expect(stores['pinned-commands']).toMatchObject(expected)
+    expect(stores['pinned-commands'][4]).not.toHaveProperty('ruleId')
+    expect(stores['pinned-commands'][4].settingUri).toBe('ms-settings:nightlight')
+    // 两个环境变量入口指向同一指令，保留后者原始键，避免面板重复校验失败。
+    expect(stores['super-panel-pinned']).toMatchObject([
+      expected[1],
+      { items: [expected[0], ...expected.slice(2, 5), commands[5], ...expected.slice(6)] }
+    ])
+    mockDbPut.mockClear()
+    migrateLegacyWindowsCommands()
+    expect(mockDbPut).not.toHaveBeenCalled()
   })
 
   it('removes legacy web search command references from flat command lists', () => {

@@ -3,6 +3,8 @@ import { isDevelopmentPluginName, toDevPluginName } from '../../shared/pluginRun
 import { getInternalPluginPath, isBundledInternalPlugin } from './internalPlugins.js'
 import { SYSTEM_TRASH_ICON_URL } from '../common/iconUtils.js'
 import { isLegacyEmptyRecycleBinUri } from './trashConstants.js'
+import { findLegacyWindowsSetting } from './systemSettings/windowsSettings.js'
+import { getPanelItemKey } from '../../shared/commandService.js'
 import { HOST_STORAGE_KEYS, LEGACY_CAMEL_CASE_STORAGE_KEYS } from '../../shared/storageKeys.js'
 import { getZToolsDataLayout, type AppDataPathOptions } from './appData/appDataPaths.js'
 import { rewriteLegacyStoragePaths } from './storage/legacyPathRewriter.js'
@@ -84,7 +86,7 @@ export function runStartupDataMigrations(): void {
   migrateLegacyFileUrls()
   migrateHostStorageKeys()
   migrateDevPluginNames()
-  migrateLegacyEmptyRecycleBinCommands()
+  migrateLegacyWindowsCommands()
   cleanupLegacyWebSearchReferences()
 
   if (process.platform !== 'darwin') return
@@ -346,19 +348,32 @@ export function cleanupLegacyWebSearchReferences(): void {
 }
 
 /**
- * 递归将持久化列表中的旧版「清空回收站」PowerShell 记录迁移为 system 插件原生指令。
+ * 递归迁移旧版静态设置、已知索引任务和「清空回收站」指令。
  * @param items 待迁移的历史、固定项或超级面板条目数组（含文件夹子节点）。
  * @param systemPluginPath 内置 system 插件目录路径。
+ * @param panelKeys 面板内已经占用的指令身份，其他列表无需校验。
  * @returns 是否至少迁移了一条记录。
  */
-function migrateLegacyEmptyRecycleBinList(items: any[], systemPluginPath: string): boolean {
+function migrateLegacyWindowsList(
+  items: any[],
+  systemPluginPath: string,
+  panelKeys?: Set<string>
+): boolean {
   if (!Array.isArray(items)) return false
   let changed = false
 
   for (const item of items) {
     if (!item || typeof item !== 'object') continue
 
-    if (typeof item.path === 'string' && isLegacyEmptyRecycleBinUri(item.path)) {
+    // 文件夹与顶层指令共享身份空间，不能把两个合法旧入口写成重复项。
+    if (
+      Array.isArray(item.items) &&
+      migrateLegacyWindowsList(item.items, systemPluginPath, panelKeys)
+    ) {
+      changed = true
+    }
+    if (typeof item.path !== 'string') continue
+    if (isLegacyEmptyRecycleBinUri(item.path)) {
       item.path = systemPluginPath
       item.type = 'plugin'
       item.pluginName = 'system'
@@ -369,24 +384,35 @@ function migrateLegacyEmptyRecycleBinList(items: any[], systemPluginPath: string
       delete item.subType
       delete item.confirmDialog
       changed = true
+      continue
     }
 
-    if (
-      Array.isArray(item.items) &&
-      migrateLegacyEmptyRecycleBinList(item.items, systemPluginPath)
-    ) {
-      changed = true
-    }
+    // 不改写同路径的文件、本地快捷方式或插件。未知的动态 ID 由本机目录解析。
+    if (item.type !== 'direct' || (item.subType && item.subType !== 'system-setting')) continue
+    const setting = findLegacyWindowsSetting(item.path, item.name)
+    if (!setting) continue
+    const key = getPanelItemKey({ ...item, path: setting.uri, name: setting.name })
+    if (panelKeys?.has(key)) continue
+    panelKeys?.add(key)
+    item.path = item.settingUri = setting.uri
+    item.name = setting.name
+    item.subType = 'system-setting'
+    item.category = setting.category
+    // 旧规则键包含路径和名称，重新读取目录时再生成当前身份。
+    delete item.targetId
+    delete item.ruleId
+    delete item.resultId
+    changed = true
   }
 
   return changed
 }
 
 /**
- * 将历史记录、固定指令和超级面板中的旧版 Windows 清空回收站静态条目迁移到 system 插件。
+ * 启动时统一更新 Windows 旧设置入口，保留面板内冲突的旧身份供目录按需解析。
  * @returns 无返回值。
  */
-export function migrateLegacyEmptyRecycleBinCommands(): void {
+export function migrateLegacyWindowsCommands(): void {
   if (process.platform !== 'win32') return
 
   const systemPluginPath = getInternalPluginPath('system')
@@ -396,12 +422,21 @@ export function migrateLegacyEmptyRecycleBinCommands(): void {
     try {
       const data = databaseAPI.dbGet(key)
       if (!Array.isArray(data)) continue
-      if (migrateLegacyEmptyRecycleBinList(data, systemPluginPath)) {
+      // 预留顶层及文件夹内已有的身份，迁移结果不依赖规范条目的排列顺序。
+      const panelKeys =
+        key === 'super-panel-pinned'
+          ? new Set(
+              data
+                .flatMap((item) => (item?.isFolder ? item.items || [] : [item]))
+                .map(getPanelItemKey)
+            )
+          : undefined
+      if (migrateLegacyWindowsList(data, systemPluginPath, panelKeys)) {
         databaseAPI.dbPut(key, data)
-        console.log(`[StartupMigration] 已迁移旧版清空回收站记录: ${key}`)
+        console.log(`[StartupMigration] 已迁移旧版 Windows 指令: ${key}`)
       }
     } catch (error) {
-      console.error(`[StartupMigration] 迁移旧版清空回收站记录失败: ${key}`, error)
+      console.error(`[StartupMigration] 迁移旧版 Windows 指令失败: ${key}`, error)
     }
   }
 }

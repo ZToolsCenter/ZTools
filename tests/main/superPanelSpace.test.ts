@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   windows: [] as any[],
   prepare: vi.fn(),
+  isSuppressingBlurForHost: vi.fn(() => false),
   platform: { isMacOS: true, isLinux: false, isWindows: false },
   applyBlur: vi.fn(),
   clearBlur: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('electron', () => ({
       once: vi.fn((event, handler) => handlers.set(event, handler)),
       emit: (event: string) => handlers.get(event)?.(),
       isVisible: vi.fn(() => visible),
+      isFocused: vi.fn(() => false),
       show: vi.fn(() => {
         visible = true
       }),
@@ -76,7 +78,7 @@ vi.mock('../../src/main/core/provider/providerManager.js', () => ({ default: {} 
 vi.mock('../../src/main/utils/common', () => ({}))
 vi.mock('../../src/main/core/commands/runtime', () => ({ registerCommandHost: vi.fn() }))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
-  default: { isOpen: () => false }
+  default: { isSuppressingBlurForHost: mocks.isSuppressingBlurForHost }
 }))
 
 describe('super panel Space summons', () => {
@@ -117,6 +119,36 @@ describe('super panel Space summons', () => {
     win.emit('blur')
     expect(win.hide).toHaveBeenCalledTimes(1)
     expect(mocks.recordHide).toHaveBeenCalledWith(win)
+  })
+
+  it('本面板浮层尚未就绪时，切换应用会正常隐藏面板', async () => {
+    const { default: manager } = await import('../../src/main/core/superPanelManager')
+    ;(manager as any).showWindow(100, 100)
+    const win = mocks.windows[0]
+    win.emit('ready-to-show')
+
+    // 浮层尚未获得保护，取消后也不会补发焦点复查。
+    win.emit('blur')
+    expect(mocks.isSuppressingBlurForHost).toHaveBeenCalledWith(win)
+    expect(win.hide).toHaveBeenCalledOnce()
+  })
+
+  it('失焦和延迟复查都只接受当前面板已定位的浮层保护', async () => {
+    const { default: manager } = await import('../../src/main/core/superPanelManager')
+    ;(manager as any).showWindow(100, 100)
+    const win = mocks.windows[0]
+    win.emit('ready-to-show')
+
+    // 菜单接管面板焦点时，原生失焦和旧会话的延迟复查均不能隐藏面板。
+    mocks.isSuppressingBlurForHost.mockReturnValueOnce(true).mockReturnValueOnce(true)
+    win.emit('blur')
+    manager.recheckBlurHideAfterFloatingOverlay()
+    expect(win.hide).not.toHaveBeenCalled()
+
+    // 只有其他宿主持有浮层时，复查应隐藏已失焦的面板。
+    manager.recheckBlurHideAfterFloatingOverlay()
+    expect(mocks.isSuppressingBlurForHost.mock.calls).toEqual([[win], [win], [win]])
+    expect(win.hide).toHaveBeenCalledOnce()
   })
 
   it('Linux 面板等毛玻璃快照就绪才记录显示时刻，隐藏时记录并释放快照', async () => {
