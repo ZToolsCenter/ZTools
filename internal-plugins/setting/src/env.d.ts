@@ -58,7 +58,12 @@ declare global {
 
       // 剪贴板历史管理 API（对应 resources/preload.js 暴露的 window.ztools.clipboard）
       clipboard: {
-        getHistory: (page?: number, pageSize?: number, filter?: string) => Promise<any>
+        getHistory: (
+          page?: number,
+          pageSize?: number,
+          filter?: string,
+          options?: { type?: 'text' | 'image' | 'file'; projection?: 'full' | 'summary' }
+        ) => Promise<any>
         search: (keyword: string) => Promise<any[]>
         delete: (id: string) => Promise<{ success: boolean }>
         clear: (type?: string) => Promise<{ success: boolean; count: number }>

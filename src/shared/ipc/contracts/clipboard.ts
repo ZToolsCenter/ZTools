@@ -3,6 +3,7 @@ import { defineIpcContract } from './types'
 export type ClipboardType = 'text' | 'image' | 'file'
 
 export interface ClipboardHistoryOptions {
+  type?: ClipboardType
   projection?: 'full' | 'summary'
 }
 
@@ -32,6 +33,8 @@ interface ClipboardItem {
 
 export interface ClipboardHistoryPage {
   items: ClipboardItem[]
+  /** 请求按类型筛选时回传，便于插件兼容忽略筛选参数的旧宿主。 */
+  type?: ClipboardType
   total: number
   page: number | null
   pageSize: number | null
@@ -57,9 +60,7 @@ export type ClipboardWriteContentData =
   | { type: 'file'; content: string | string[] }
 
 export interface ClipboardConfigUpdate {
-  maxItems?: number
   maxImageSize?: number
-  maxTotalImageSize?: number
   retentionDays?: number
 }
 

@@ -682,8 +682,8 @@ window.ztools = {
      * @param {number} page 页码。
      * @param {number} pageSize 每页条数。
      * @param {string} [filter] 搜索关键词。
-     * @param {{projection?: 'full' | 'summary'}} [options] 返回内容的投影方式。
-     * @returns {Promise<object>} 当前页历史及分页信息。
+     * @param {{type?: 'text' | 'image' | 'file', projection?: 'full' | 'summary'}} [options] 分页前筛选的类型和返回内容的投影方式。
+     * @returns {Promise<object>} 当前页及筛选后的总数，指定类型时回传 type。
      */
     getHistory: async (page, pageSize, filter, options) =>
       await electron.ipcRenderer.invoke(

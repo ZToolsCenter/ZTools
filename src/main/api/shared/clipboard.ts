@@ -21,10 +21,9 @@ const writeContentSchema = z.discriminatedUnion('type', [
     ])
   })
 ])
-const configSchema = z.looseObject({
-  maxItems: z.number().optional(),
+// 旧插件仍可能传入历史条数或图片总容量，忽略这些已移除的配置。
+const configSchema = z.object({
   maxImageSize: z.number().optional(),
-  maxTotalImageSize: z.number().optional(),
   retentionDays: z.number().optional()
 })
 const unavailableStatus = {
@@ -95,7 +94,12 @@ export class ClipboardAPI {
           z.number().nullish(),
           z.number().nullish(),
           z.string().nullish(),
-          z.looseObject({ projection: z.enum(['full', 'summary']).optional() }).nullish()
+          z
+            .looseObject({
+              type: z.enum(['text', 'image', 'file']).optional(),
+              projection: z.enum(['full', 'summary']).optional()
+            })
+            .nullish()
         ]),
         onValidationError: (_error, [page, pageSize]) => emptyHistory(page, pageSize)
       }

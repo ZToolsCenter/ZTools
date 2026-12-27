@@ -4,6 +4,7 @@ import fs from 'fs'
 import { DbDoc, DbResult, LmdbConfig, ChangeEntry, SyncMeta, AttachmentMetadata } from './types'
 import { SyncApi } from './syncApi'
 import { PromiseApi } from './promiseApi'
+import { safeJsonParse } from './utils'
 
 /**
  * LMDB 数据库主类
@@ -167,6 +168,19 @@ export default class LmdbDatabase extends EventEmitter {
    */
   allDocs(key?: string | string[]): DbDoc[] {
     return this.syncApi.allDocs(key)
+  }
+
+  /**
+   * 只读遍历指定前缀的文档，构建索引时避免将全部正文同时载入内存。
+   * @param prefix 文档 ID 前缀。
+   * @returns 仅供同步遍历的文档迭代器。
+   */
+  *iterateDocs(prefix: string): IterableIterator<DbDoc> {
+    for (const { key, value } of this.mainDb.getRange({ start: prefix })) {
+      if (!key.startsWith(prefix)) break
+      const doc = safeJsonParse(value)
+      if (doc) yield doc
+    }
   }
 
   /**
