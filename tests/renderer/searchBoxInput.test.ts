@@ -158,6 +158,34 @@ describe('搜索框键盘与输入法', () => {
     }
   })
 
+  it('Shift 方向键从光标处原生扩选，空输入、Shift+Tab 和插件仍按原规则转发', () => {
+    const props = { modelValue: 'abc', currentView: 'search' }
+    const { keyboard, emit, input, unmount } = mountSearchInput(props, 'win32')
+    try {
+      input.value = props.modelValue
+      input.selectionStart = input.selectionEnd = 1
+      for (const direction of ['left', 'right', 'up', 'down'] as const) {
+        const arrow = keyEvent(`Arrow${direction[0].toUpperCase()}${direction.slice(1)}`, {
+          shiftKey: true
+        })
+        keyboard.keydownEvent(arrow, direction)
+        expect(arrow.cancelBubble).toBe(true)
+        expect(arrow.defaultPrevented).toBe(false)
+      }
+      expect(emit).not.toHaveBeenCalled()
+
+      keyboard.keydownEvent(keyEvent('Tab', { shiftKey: true }), 'tab')
+      input.value = ''
+      keyboard.keydownEvent(keyEvent('ArrowRight', { shiftKey: true }), 'right')
+      props.currentView = 'plugin'
+      input.value = 'abc'
+      keyboard.keydownEvent(keyEvent('ArrowLeft', { shiftKey: true }), 'left')
+      expect(emit.mock.calls.map((call) => call[2])).toEqual(['tab', 'right', 'left'])
+    } finally {
+      unmount()
+    }
+  })
+
   it('空输入的 Backspace 恢复并全选粘贴文本，组合时保留粘贴状态', async () => {
     const { keyboard, emit, input, unmount } = mountSearchInput(
       { modelValue: '', pastedText: '粘贴文本' },
@@ -190,11 +218,12 @@ describe('搜索框键盘与输入法', () => {
 })
 
 describe('搜索框剪贴板与文件拖放', () => {
-  it('区分空输入的文本预览、选区替换和图片粘贴', async () => {
+  it('区分空输入的文本预览、选区替换、行首插入和图片粘贴', async () => {
     const getLastCopiedContent = vi
       .fn()
       .mockResolvedValueOnce({ type: 'text', data: '文本' })
       .mockResolvedValueOnce({ type: 'text', data: '新' })
+      .mockResolvedValueOnce({ type: 'text', data: '前缀-' })
       .mockResolvedValueOnce({ type: 'image', data: 'data:image/png;base64,test' })
     vi.stubGlobal('window', { ztools: { getLastCopiedContent } })
     const props = reactive({ modelValue: '' })
@@ -211,6 +240,12 @@ describe('搜索框剪贴板与文件拖放', () => {
       await pasteDrop.handlePaste(event)
       expect(emit).toHaveBeenCalledWith('update:modelValue', 'a新c')
       expect(input.setSelectionRange).toHaveBeenCalledWith(2, 2)
+
+      // 行首粘贴后，光标应停在新插入的文本和原文之间。
+      input.selectionStart = input.selectionEnd = 0
+      await pasteDrop.handlePaste(event)
+      expect(emit).toHaveBeenCalledWith('update:modelValue', '前缀-abc')
+      expect(input.setSelectionRange).toHaveBeenLastCalledWith(3, 3)
 
       emit.mockClear()
       await pasteDrop.handlePaste(event)

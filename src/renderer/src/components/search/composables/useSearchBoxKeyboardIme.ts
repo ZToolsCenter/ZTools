@@ -203,7 +203,7 @@ export function useSearchBoxKeyboardIme(
   }
 
   /**
-   * 处理主搜索框的光标快捷键，并向上层派发其他导航按键。
+   * 处理主搜索框的原生扩选和光标快捷键，并向上层派发其他导航按键。
    * @param event 键盘事件对象。
    * @param direction 按键动作类型（'left' | 'right' | 'up' | 'down' | 'enter' | 'tab'）。
    * @returns 无返回值。
@@ -216,6 +216,12 @@ export function useSearchBoxKeyboardIme(
 
     const input = inputRef.value
     if (props.currentView !== 'plugin' && input) {
+      // 首次扩选时还没有选区，只拦截结果导航，让浏览器按系统习惯选择文本。
+      if (input.value && event.shiftKey && event.key.startsWith('Arrow')) {
+        event.stopPropagation()
+        return
+      }
+
       // 组合键由输入框处理，避免 Chromium 跳到行首行尾或按词移动，也避免切换选中的结果。
       const caretModifier =
         (platform === 'darwin' && event.metaKey && !event.ctrlKey) ||
