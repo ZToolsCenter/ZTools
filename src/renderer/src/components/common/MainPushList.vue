@@ -5,14 +5,8 @@
       @click="$emit('enter-app')"
     >
       <div class="section-title-row flex items-center gap-[5px]">
-        <div class="section-icon-wrap relative size-[15px] shrink-0">
-          <img
-            v-if="icon"
-            :src="icon"
-            class="section-icon size-[15px] rounded-[3px] object-contain"
-            alt=""
-            draggable="false"
-          />
+        <div class="section-icon-wrap relative flex size-[15px] shrink-0">
+          <ZAppIcon :src="icon" :name="title" :size="15" class="section-icon rounded-[3px]" />
           <span
             v-if="pluginName && isDevelopmentPluginName(pluginName)"
             class="section-dev-badge absolute -right-2 -bottom-1.5 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
@@ -64,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import type { MainPushItem } from '../../composables/useMainPushResults'
 import { highlightSubstring } from '../../utils/highlight'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'

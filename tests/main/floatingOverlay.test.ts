@@ -7,8 +7,8 @@ import type { ContextMenuOpen } from '@shared/contextMenu'
 import manager from '../../src/main/core/floatingOverlayWindowManager'
 import { setUiohookModuleForTesting } from '../../src/main/core/globalInputManager'
 import { WindowManager as NativeWindowManager } from '../../src/main/core/native/index.js'
+import { clampBounds } from '../../src/main/utils/displayLayout'
 import {
-  clampBounds,
   FloatingOverlayBlurSuppression,
   getAnchoredBounds,
   hideFloatingOverlayWindow,
@@ -123,11 +123,11 @@ vi.mock('electron', async () => {
     session: { defaultSession },
     systemPreferences: { isTrustedAccessibilityClient },
     WebContentsView: TestView,
-    screen: {
+    screen: Object.assign(new EventEmitter(), {
       getDisplayNearestPoint: vi.fn(() => ({ workArea })),
       screenToDipPoint: vi.fn(({ x, y }) => ({ x: x / 2, y: y / 2 })),
       getCursorScreenPoint: vi.fn(() => ({ x: 90, y: 90 }))
-    }
+    })
   }
 })
 
@@ -441,7 +441,7 @@ describe('浮层窗口会话', () => {
       expect(
         manager.syncPopover(host.webContents, request.sessionId, updatedPayload, nextAnchor)
       ).toBe(true)
-      expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: 165, y: 282 })
+      expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: 165, y: 231 })
       expect(root.setBounds).toHaveBeenLastCalledWith({ x: 120, y: 286, ...size })
       expect(root.webContents.send).toHaveBeenLastCalledWith('floating-popover:window-sync', {
         sessionId,
@@ -844,6 +844,31 @@ describe('浮层原生开合', () => {
     ipcMain.emit('context-menu:ready', { sender: root.webContents }, { ...request, ...size })
     return { root, request, result }
   }
+
+  it('按缩放后的触发器中心选屏，避免取整跨过零坐标的下边和右边', async () => {
+    vi.mocked(host.webContents.getZoomFactor).mockReturnValue(1.5)
+    const anchor = { left: -0.5, top: -0.5, right: 0, bottom: 0 }
+    const result = manager.showMenu(host.webContents, [{ id: 'item', label: '条目' }], { anchor })
+    expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: -1, y: -1 })
+    // 未完成测量的菜单也必须在显示器移除时失效。
+    screen.emit('display-removed', {}, {})
+    await expect(result).resolves.toBeNull()
+    expect(screen.listenerCount('display-removed')).toBe(0)
+    expect(manager.openPopover(host.webContents, { ...pluginPopoverRequest, anchor })).toBe(true)
+    expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: -1, y: -1 })
+    screen.emit('display-metrics-changed', {}, {}, ['scaleFactor'])
+    expect(manager.isOpen()).toBe(false)
+    expect(screen.listenerCount('display-metrics-changed')).toBe(0)
+  })
+
+  it('鼠标菜单沿用指定坐标，显示器添加时关闭可见菜单并释放订阅', async () => {
+    const { root, result } = await openPositionedMenu(null)
+    expect(screen.getDisplayNearestPoint).toHaveBeenLastCalledWith({ x: 580, y: 390 })
+    screen.emit('display-added', {}, {})
+    await expect(result).resolves.toBeNull()
+    expect(root.isVisible()).toBe(false)
+    expect(screen.listenerCount('display-added')).toBe(0)
+  })
 
   it('没有宿主和调用方的托盘菜单可以打开和清理', async () => {
     const { root, result } = await openPositionedMenu(null)

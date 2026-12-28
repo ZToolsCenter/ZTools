@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZEmpty,
@@ -503,16 +503,20 @@ onUnmounted(() => {
                 <ZIcon name="database" :size="20" />
               </ZIconBox>
               <!-- 插件图标 -->
-              <ZAdaptiveIcon
-                v-else-if="getPluginLogo(pluginData)"
-                :src="getPluginLogo(pluginData)!"
-                class="size-10 rounded-[8px] object-contain"
+              <ZAppIcon
+                v-else
+                :src="getPluginLogo(pluginData)"
+                :name="getDisplayName(pluginData)"
+                :size="40"
+                class="rounded-[8px]"
                 alt="插件图标"
-                draggable="false"
-              />
-              <ZIconBox v-else size="lg">
-                <ZIcon name="plugin" :size="20" />
-              </ZIconBox>
+              >
+                <template #fallback>
+                  <ZIconBox size="lg">
+                    <ZIcon name="plugin" :size="20" />
+                  </ZIconBox>
+                </template>
+              </ZAppIcon>
             </div>
           </template>
 

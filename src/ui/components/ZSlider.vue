@@ -121,7 +121,7 @@ function setTooltipVisible(visible: boolean): void {
     >
       <SliderTrack
         as="div"
-        class="relative w-full h-[4px] rounded-full bg-[color-mix(in_srgb,var(--z-fg)_12%,transparent)] overflow-hidden transition-colors duration-150 group-hover:bg-[color-mix(in_srgb,var(--z-fg)_16%,transparent)]"
+        class="relative w-full h-[4px] rounded-full bg-[var(--z-track-bg)] overflow-hidden transition-colors duration-150 group-hover:bg-[color-mix(in_srgb,var(--z-track-bg)_82%,var(--z-fg)_8%)]"
       >
         <SliderRange as="div" class="absolute h-full rounded-full bg-[var(--z-accent-solid)]" />
       </SliderTrack>
@@ -129,7 +129,7 @@ function setTooltipVisible(visible: boolean): void {
         :id="id"
         as="div"
         :aria-label="ariaLabel"
-        class="block size-[16px] rounded-full border border-solid border-[color-mix(in_srgb,var(--z-fg)_18%,transparent)] bg-white dark:bg-[var(--z-fg)] shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.04)] cursor-pointer outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out hover:scale-110 hover:border-[var(--z-accent)] active:scale-105 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)]"
+        class="z-slider-thumb block size-[16px] rounded-full border border-solid border-[var(--z-control-border)] shadow-[var(--z-slider-thumb-shadow)] cursor-pointer outline-none transition-[transform,box-shadow,border-color] duration-150 ease-out motion-reduce:transition-none hover:scale-110 hover:border-[var(--z-accent)] active:scale-105 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2px_var(--z-accent-ring)]"
       />
     </SliderRoot>
 

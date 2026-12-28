@@ -14,15 +14,11 @@
         @click="$emit('select', apps[virtualRow.index])"
         @contextmenu.prevent="$emit('contextmenu', apps[virtualRow.index], $event)"
       >
-        <div
-          class="item-icon relative flex size-8 shrink-0 items-center justify-center [&>img]:size-full [&>img]:object-contain"
-        >
-          <ZAdaptiveIcon
-            v-if="apps[virtualRow.index].icon"
-            :src="apps[virtualRow.index].icon!"
-            class="size-full object-contain"
-            alt=""
-            draggable="false"
+        <div class="item-icon relative flex size-8 shrink-0 items-center justify-center">
+          <ZAppIcon
+            :src="apps[virtualRow.index].icon"
+            :name="apps[virtualRow.index].name"
+            :size="32"
           />
           <span
             v-if="
@@ -64,7 +60,7 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, ref, watch } from 'vue'
-import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
+import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import type { Command } from '../../stores/commandDataStore'
 import { highlightMatch } from '../../utils/highlight'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'

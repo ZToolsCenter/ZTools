@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { useIntersectionObserver } from '@vueuse/core'
-import { ZAdaptiveIcon, ZBadge, ZCard, ZTooltip } from '@ui'
-import { ref, type ComponentPublicInstance } from 'vue'
+import { ZAppIcon, ZBadge, ZCard, ZTooltip } from '@ui'
 
 interface Command {
   name: string
@@ -18,72 +16,34 @@ defineOptions({ inheritAttrs: false })
 defineProps<{
   command: Command
 }>()
-
-const hasError = ref(false)
-const isVisible = ref(false)
-const cardRef = ref<ComponentPublicInstance | HTMLElement | null>(null)
-
-/**
- * 标记图标加载失败以展示首字母占位符。
- *
- * @returns 无返回值。
- */
-function handleIconError(): void {
-  hasError.value = true
-}
-
-// 提前 200px 进入视口即触发图标渲染并停止观察，减少长列表首次渲染与滚动延迟。
-const { stop, isSupported } = useIntersectionObserver(
-  cardRef,
-  ([entry]) => {
-    if (entry?.isIntersecting) {
-      isVisible.value = true
-      stop()
-    }
-  },
-  { rootMargin: '200px' }
-)
-
-// 缺少 IntersectionObserver 的环境下直接展示图标。
-if (!isSupported.value) {
-  isVisible.value = true
-}
 </script>
 <template>
   <ZTooltip :content="command.path || ''">
     <ZCard
-      ref="cardRef"
       padding="none"
       class="command-card flex cursor-default items-center px-4 py-3"
       :data-command-path="command.path || undefined"
       v-bind="$attrs"
     >
       <div class="command-icon">
-        <!-- 未进入可视区域时显示轻量占位符 -->
-        <div v-if="!isVisible" class="icon-placeholder icon-lazy-placeholder">
-          {{ command.name.charAt(0).toUpperCase() }}
-        </div>
-        <template v-else>
-          <span v-if="command.icon && command.icon.length <= 2" class="icon-emoji">
-            {{ command.icon }}
-          </span>
-          <!-- 特殊图标使用渐变背景 -->
-          <div
-            v-else-if="command.icon && !hasError && command.needsIconFilter"
-            class="command-mask-icon"
-            :style="{ '--icon-url': `url(${command.icon})` }"
-          ></div>
-          <!-- 普通图标 -->
-          <ZAdaptiveIcon
-            v-else-if="command.icon && !hasError"
-            :src="command.icon"
-            draggable="false"
-            @error="handleIconError"
-          />
-          <div v-else class="icon-placeholder">
-            {{ command.name.charAt(0).toUpperCase() }}
-          </div>
-        </template>
+        <span v-if="command.icon?.trim() && command.icon.length <= 2" class="icon-emoji">
+          {{ command.icon }}
+        </span>
+        <!-- 特殊图标使用渐变背景 -->
+        <div
+          v-else-if="command.icon?.trim() && command.needsIconFilter"
+          class="command-mask-icon"
+          :style="{ '--icon-url': `url(${command.icon})` }"
+        ></div>
+        <!-- 普通图标与通用首字占位 -->
+        <ZAppIcon
+          v-else
+          :src="command.icon"
+          :name="command.name"
+          :size="36"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
       <div class="command-details">
         <div class="command-title">{{ command.name }}</div>
@@ -123,7 +83,6 @@ if (!isSupported.value) {
   flex-shrink: 0;
 }
 
-.command-icon img,
 .command-icon .command-mask-icon {
   width: 100%;
   height: 100%;
@@ -134,19 +93,6 @@ if (!isSupported.value) {
 .icon-emoji {
   font-size: 24px;
   line-height: 1;
-}
-
-.icon-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--z-control);
-  color: var(--z-fg-secondary);
-  font-size: 16px;
-  font-weight: 600;
-  border-radius: 6px;
 }
 
 .command-details {
@@ -191,11 +137,6 @@ if (!isSupported.value) {
 .command-card:focus-within .command-actions,
 .command-card:has([data-state='open']) .command-actions {
   opacity: 1;
-}
-
-/* 懒加载占位符 - 轻量级骨架效果 */
-.icon-lazy-placeholder {
-  opacity: 0.4;
 }
 </style>
 

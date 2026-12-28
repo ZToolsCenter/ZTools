@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ZAdaptiveIcon, ZButton, ZCard, ZIcon, ZIconBox } from '@ui'
-import { computed, onMounted, ref, watch } from 'vue'
+import { ZAppIcon, ZButton, ZCard, ZIcon, ZIconBox } from '@ui'
+import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 import CommandEditorLayout from './CommandEditorLayout.vue'
 import CommandTargetSelector from './CommandTargetSelector.vue'
@@ -56,16 +56,7 @@ const options = ref<PickerOption[]>([])
 // 选择器选项继承 HistoryState 索引签名，指令载荷按 commandId 单独保存。
 const commandMap = new Map<string, PinnedCommand>()
 const selected = ref<PickerOption | null>(null)
-const selectedIconError = ref(false)
 const targetContainerKey = ref<string | null>(props.initialContainerKey || null)
-
-watch(
-  () => selected.value?.icon,
-  () => {
-    // 切换待添加指令时重置图标加载失败状态，避免残留上一项的失败标记。
-    selectedIconError.value = false
-  }
-)
 
 const availableOptions = computed(() =>
   options.value.filter((option) => {
@@ -346,17 +337,13 @@ onMounted(() => {
           v-if="selected"
           class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
         >
-          <ZAdaptiveIcon
-            v-if="selected.icon && !selectedIconError"
+          <ZAppIcon
             :src="selected.icon"
-            class="size-8 shrink-0 rounded-[8px] object-contain"
+            :name="selected.cmdName"
+            :size="32"
+            class="rounded-[8px]"
             alt="指令图标"
-            draggable="false"
-            @error="selectedIconError = true"
           />
-          <ZIconBox v-else size="sm" tone="accent">
-            <ZIcon name="command" :size="15" />
-          </ZIconBox>
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
               {{ selected.cmdName }}

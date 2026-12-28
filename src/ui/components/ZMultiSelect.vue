@@ -324,6 +324,7 @@ watch(
       cn(
         zControlSurfaceVariants({
           size: `multi-${size}`,
+          surface: 'control',
           focusMode: 'interactive',
           open: popover.open.value,
           disabled
@@ -344,7 +345,7 @@ watch(
           :key="toValueKey(item.value)"
           :class="
             cn(
-              'inline-flex max-w-full items-center gap-1 rounded-[4px] border border-solid border-[var(--z-card-border)] bg-[var(--z-selection-bg)] px-1.5 py-[1px] text-[11.5px] leading-[1.35] font-medium text-[var(--z-fg)]',
+              'inline-flex max-w-full items-center gap-1 rounded-[4px] border border-solid border-[var(--z-divider)] bg-[var(--z-chip-bg)] px-1.5 py-[1px] text-[11.5px] leading-[1.35] font-medium text-[var(--z-fg)]',
               mono && 'font-mono'
             )
           "
@@ -353,7 +354,7 @@ watch(
           <button
             v-if="!disabled"
             type="button"
-            class="appearance-none inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] transition-colors duration-100 hover:bg-[var(--z-control-active)] hover:text-[var(--z-fg)]"
+            class="appearance-none inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--z-fg-secondary)] transition-colors duration-100 hover:bg-[var(--z-active)] hover:text-[var(--z-fg)]"
             :aria-label="`移除 ${item.label}`"
             @pointerdown.stop
             @click.stop="removeTag(item.value)"
@@ -365,7 +366,7 @@ watch(
           v-if="overflowCount > 0"
           :class="
             cn(
-              'inline-flex shrink-0 items-center rounded-[4px] bg-[var(--z-control-hover)] px-1.5 py-[1px] text-[11px] leading-[1.35] font-medium tabular-nums text-[var(--z-fg-secondary)]',
+              'inline-flex shrink-0 items-center rounded-[4px] border border-solid border-[var(--z-divider)] bg-[var(--z-chip-bg)] px-1.5 py-[1px] text-[11px] leading-[1.35] font-medium tabular-nums text-[var(--z-fg-secondary)]',
               mono && 'font-mono'
             )
           "
@@ -382,7 +383,7 @@ watch(
       <button
         v-if="selectedItems.length > 0 && !disabled"
         type="button"
-        class="appearance-none inline-flex size-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--z-fg-muted)] opacity-75 transition-colors duration-100 hover:bg-[var(--z-control-active)] hover:text-[var(--z-fg)] hover:opacity-100"
+        class="appearance-none inline-flex size-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--z-fg-muted)] opacity-75 transition-colors duration-100 hover:bg-[var(--z-active)] hover:text-[var(--z-fg)] hover:opacity-100"
         aria-label="清空已选"
         @pointerdown.stop
         @click.stop="clearAll"

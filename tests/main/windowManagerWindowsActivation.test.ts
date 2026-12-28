@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   registerDoubleTap: vi.fn<(modifier: string, callback: () => void) => void>(),
   registerAccelerator: vi.fn((_accelerator: string, _callback: () => void) => true),
   getCursorScreenPoint: vi.fn(() => ({ x: 0, y: 0 })),
+  updatePluginViewBounds: vi.fn(),
   globalInputOn:
     vi.fn<
       (consumer: string, event: string, callback: (event: { button: number }) => void) => void
@@ -147,13 +148,14 @@ vi.mock('electron', () => ({
   app: { getAppPath: vi.fn(() => '/tmp/ztools'), focus: vi.fn() },
   BrowserWindow: MockBrowserWindow,
   globalShortcut: { register: mocks.registerAccelerator, unregister: vi.fn() },
-  screen: {
+  screen: Object.assign(new EventEmitter(), {
     getCursorScreenPoint: mocks.getCursorScreenPoint,
+    getDisplayMatching: vi.fn(),
     getDisplayNearestPoint: vi.fn(() => ({
       id: 1,
       workArea: { x: 0, y: 0, width: 1920, height: 1080 }
     }))
-  }
+  })
 }))
 
 vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: mocks.dbGet } }))
@@ -196,6 +198,7 @@ vi.mock('../../src/main/managers/clipboardManager', () => ({
 vi.mock('../../src/main/managers/pluginManager', () => ({
   default: {
     hidePluginView: mocks.hidePluginView,
+    updatePluginViewBounds: mocks.updatePluginViewBounds,
     invalidateLaunchPrechecks: mocks.invalidateLaunchPrechecks,
     onMainWindowVisibilityChanged: vi.fn(),
     getCurrentPluginPath: mocks.getCurrentPluginPath,
@@ -279,9 +282,43 @@ describe('WindowManager Windows hotkey activation (#488)', () => {
     mocks.getCurrentWindow.mockReturnValue(null)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    const { screen } = await import('electron')
+    screen.removeAllListeners()
     vi.useRealTimers()
     vi.unstubAllEnvs()
+  })
+
+  it('仅校正可见窗口，屏幕变化与窗口重建都不会重复绑定监听', async () => {
+    const manager = await loadWindowManager()
+    const { screen } = await import('electron')
+    vi.mocked(screen.getDisplayMatching).mockReturnValue({
+      id: 2,
+      workArea: { x: -1200, y: 0, width: 1200, height: 800 }
+    } as Electron.Display)
+    const win = manager.createWindow()
+    screen.emit('display-removed', {}, {})
+    expect(win.setBounds).not.toHaveBeenCalled()
+    win.show()
+    screen.emit('display-metrics-changed', {}, {}, ['colorSpace'])
+    expect(win.setBounds).not.toHaveBeenCalled()
+
+    // 工作区变化不应跟随另一块屏幕上的鼠标重新居中。
+    for (const key of ['workArea', 'rotation', 'scaleFactor', 'bounds']) {
+      screen.emit('display-metrics-changed', {}, {}, [key])
+    }
+    screen.emit('display-added', {}, {})
+    screen.emit('display-removed', {}, {})
+    expect(win.setBounds).toHaveBeenCalledTimes(6)
+    expect(win.setBounds).toHaveBeenLastCalledWith({ x: -800, y: 100, width: 800, height: 58 })
+    win.emit('resize')
+    expect(mocks.updatePluginViewBounds).toHaveBeenCalledOnce()
+    win.destroy()
+    expect(screen.listenerCount('display-metrics-changed')).toBe(0)
+    const recreated = manager.createWindow()
+    expect(screen.listenerCount('display-added')).toBe(1)
+    recreated.destroy()
+    expect(screen.listenerCount('display-removed')).toBe(0)
   })
 
   it('旧插件先等待休眠重建时，显式文件输入在同一就绪回执前作废旧预检', async () => {

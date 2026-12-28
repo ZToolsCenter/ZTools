@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ZAlert,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZCard,
@@ -42,7 +43,6 @@ const { success, error: showError } = useToast()
 const loading = ref(true)
 const errorMsg = ref('')
 const pluginInfo = ref<PluginInfo | null>(null)
-const logoError = ref(false)
 const installing = ref(false)
 const installed = ref(false)
 const installedPlugin = ref<any | null>(null)
@@ -55,7 +55,14 @@ const securityDialogMessage = computed(
     }」。`
 )
 
+/**
+ * 读取安装包信息，供插件预览和后续安装使用。
+ *
+ * @param filePath 待读取的插件安装包路径。
+ * @returns 插件信息或错误提示更新后结束的 Promise。
+ */
 async function loadPluginInfo(filePath?: string): Promise<void> {
+  // 缺少路径时提前退出，避免向主进程发起无效请求。
   if (!filePath) {
     errorMsg.value = '未提供插件文件路径'
     loading.value = false
@@ -65,8 +72,7 @@ async function loadPluginInfo(filePath?: string): Promise<void> {
   try {
     const result = await window.ztools.internal.readPluginInfoFromZpx(filePath)
     if (result.success && result.pluginInfo) {
-      // 载入新插件信息时复位图标错误状态，避免沿用旧安装包的失败标记。
-      logoError.value = false
+      // 仅在读取成功后更新预览和对应的安装路径。
       pluginInfo.value = result.pluginInfo
       installFilePath.value = filePath
     } else {
@@ -223,17 +229,20 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
     <!-- 插件信息 -->
     <div v-else-if="pluginInfo" class="mx-auto flex w-full max-w-[500px] flex-col gap-4">
       <ZCard :hoverable="false" padding="lg" class="flex items-center gap-4">
-        <img
-          v-if="pluginInfo.logo && !logoError"
+        <ZAppIcon
+          :key="installFilePath"
           :src="pluginInfo.logo"
-          class="size-16 shrink-0 rounded-[12px] object-contain"
+          :name="pluginInfo.title || pluginInfo.name"
+          :size="64"
+          class="rounded-[12px]"
           alt="插件图标"
-          draggable="false"
-          @error="logoError = true"
-        />
-        <ZIconBox v-else class="size-16 rounded-[12px]">
-          <ZIcon name="plugin" :size="28" />
-        </ZIconBox>
+        >
+          <template #fallback>
+            <ZIconBox class="size-16 rounded-[12px]">
+              <ZIcon name="plugin" :size="28" />
+            </ZIconBox>
+          </template>
+        </ZAppIcon>
         <div class="min-w-0 flex-1">
           <h2 class="m-0 truncate text-[18px] font-semibold tracking-[-0.015em] text-[var(--z-fg)]">
             {{ pluginInfo.title || pluginInfo.name }}

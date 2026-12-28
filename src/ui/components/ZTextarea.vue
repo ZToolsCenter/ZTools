@@ -77,7 +77,13 @@ defineExpose({ focus, select, textareaEl })
     :readonly="readonly"
     :class="
       cn(
-        zControlSurfaceVariants({ size: 'none', focusMode: 'within', disabled }),
+        zControlSurfaceVariants({
+          size: 'none',
+          surface: 'field',
+          focusMode: 'within',
+          readonly,
+          disabled
+        }),
         'appearance-none font-[inherit] block w-full max-w-full max-h-[360px] px-3 py-2 text-[13px] leading-relaxed placeholder:text-[var(--z-fg-placeholder)] outline-none disabled:cursor-not-allowed',
         resize === 'none' ? 'resize-none' : 'resize-y',
         props.class

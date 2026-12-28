@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZDropdown,
@@ -539,7 +539,10 @@ const systemCommands = computed(() => {
   return systemSourceCommands(activeSource.value)
 })
 
-// 按 feature 分组的插件功能
+/**
+ * 按功能合并插件指令，优先展示功能自己的图标。
+ * @returns 当前来源的功能卡片，保留原有指令顺序。
+ */
 const groupedFeatures = computed(() => {
   if (!activeSource.value || !activeSource.value.path) return []
 
@@ -562,6 +565,10 @@ const groupedFeatures = computed(() => {
         })
       }
       const feature = featureMap.get(key)!
+      // 无主页面的插件会把同名入口挂到首个文本功能，不能让入口的插件标志盖住功能图标。
+      if (cmd.icon && (!feature.icon || feature.icon === source.logo)) {
+        feature.icon = cmd.icon
+      }
       if (cmd.cmdType === 'text') {
         // 对于功能指令，name 就是指令文本
         feature.textCmds.push({
@@ -876,13 +883,17 @@ onMounted(async () => {
                 :size="16"
                 :stroke-width="1.85"
               />
-              <ZAdaptiveIcon
-                v-else-if="plugin.logo"
+              <ZAppIcon
+                v-else
                 :src="plugin.logo"
-                class="size-[18px] shrink-0 rounded-[4px] object-contain"
-                draggable="false"
-              />
-              <ZIcon v-else name="plugin" :size="16" :stroke-width="1.85" />
+                :name="plugin.title || plugin.name"
+                :size="18"
+                class="rounded-[4px]"
+              >
+                <template #fallback>
+                  <ZIcon name="plugin" :size="16" :stroke-width="1.85" />
+                </template>
+              </ZAppIcon>
             </template>
             {{ plugin.title }}
             <template #trailing>
@@ -909,13 +920,16 @@ onMounted(async () => {
             @click="selectSource(plugin)"
           >
             <template #leading>
-              <ZAdaptiveIcon
-                v-if="plugin.logo"
+              <ZAppIcon
                 :src="plugin.logo"
-                class="size-[18px] shrink-0 rounded-[4px] object-contain"
-                draggable="false"
-              />
-              <ZIcon v-else name="plugin" :size="16" :stroke-width="1.85" />
+                :name="plugin.title || plugin.name"
+                :size="18"
+                class="rounded-[4px]"
+              >
+                <template #fallback>
+                  <ZIcon name="plugin" :size="16" :stroke-width="1.85" />
+                </template>
+              </ZAppIcon>
             </template>
             {{ plugin.title || plugin.name }}
             <template #trailing>

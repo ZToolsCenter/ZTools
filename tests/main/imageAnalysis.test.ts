@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { is } from '@electron-toolkit/utils'
 
 const { createFromBuffer, readFile, stat, realpath } = vi.hoisted(() => ({
   createFromBuffer: vi.fn<
@@ -11,7 +12,11 @@ const { createFromBuffer, readFile, stat, realpath } = vi.hoisted(() => ({
   realpath: vi.fn(async (p: string) => p)
 }))
 
-vi.mock('electron', () => ({ app: {}, ipcMain: {}, nativeImage: { createFromBuffer } }))
+vi.mock('electron', () => ({
+  app: { getAppPath: () => path.resolve('ZTools dev') },
+  ipcMain: {},
+  nativeImage: { createFromBuffer }
+}))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
 vi.mock('fs/promises', () => ({ default: { readFile, stat, realpath } }))
 
@@ -25,6 +30,48 @@ import { analyzeImage } from '../../src/main/api/shared/imageAnalysis'
 function image(index: number): string {
   return `data:image/png;base64,${Buffer.from(String(index)).toString('base64')}`
 }
+
+describe('Vite shared icons', () => {
+  const icon = path.resolve('ZTools dev', 'src/shared/assets/icons/ztools-logo.png')
+  const source = '/@fs/' + encodeURI(icon.replaceAll('\\', '/').replace(/^\//, ''))
+
+  afterEach(() => {
+    is.dev = false
+    vi.clearAllMocks()
+  })
+
+  it('analyzes a development icon once across Vite URLs and the native path', async () => {
+    is.dev = true
+    stat.mockResolvedValueOnce({ mtimeMs: 1, size: 4 })
+    stat.mockResolvedValueOnce({ mtimeMs: 1, size: 4 })
+    stat.mockResolvedValueOnce({ mtimeMs: 1, size: 4 })
+    readFile.mockResolvedValueOnce(Buffer.from('logo'))
+    const result = await analyzeImage(source + '?t=42#logo')
+    expect(await analyzeImage(source)).toBe(result)
+    expect(await analyzeImage(icon)).toBe(result)
+    expect(readFile).toHaveBeenCalledExactlyOnceWith(icon)
+    expect(createFromBuffer).toHaveBeenCalledTimes(1)
+  })
+
+  it('never probes arbitrary Vite paths or resolves Vite URLs in production', async () => {
+    await analyzeImage(source)
+    is.dev = true
+    await analyzeImage('/@fs/E:/other/src/shared/assets/icons/ztools-logo.png')
+    await analyzeImage(source.replace('icons/', 'icons/%2e%2e/'))
+    await analyzeImage(source.replace('logo.png', 'logo.txt'))
+    expect(realpath).not.toHaveBeenCalled()
+    expect(readFile).not.toHaveBeenCalled()
+  })
+
+  it('rejects a shared icon symlink whose target is outside the directory', async () => {
+    is.dev = true
+    realpath
+      .mockResolvedValueOnce(path.dirname(icon))
+      .mockResolvedValueOnce(path.resolve('out.png'))
+    expect((await analyzeImage(source)).needsAdaptation).toBe(false)
+    expect(readFile).not.toHaveBeenCalled()
+  })
+})
 
 describe('image analysis cache', () => {
   beforeEach(() => {

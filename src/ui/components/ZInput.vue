@@ -105,7 +105,13 @@ defineExpose({ focus, select, inputEl })
     :style="wrapperStyle"
     :class="
       cn(
-        zControlSurfaceVariants({ size, focusMode: 'within', disabled }),
+        zControlSurfaceVariants({
+          size,
+          surface: 'field',
+          focusMode: 'within',
+          readonly,
+          disabled
+        }),
         'relative flex w-full items-center gap-2',
         props.class
       )
@@ -115,14 +121,20 @@ defineExpose({ focus, select, inputEl })
       v-if="typeof icon === 'string'"
       :name="icon"
       :size="iconSize"
-      class="shrink-0 text-[var(--z-fg-muted)] transition-colors duration-150 group-focus-within:text-[var(--z-accent)]"
+      :class="
+        cn(
+          'shrink-0 text-[var(--z-fg-muted)] transition-colors duration-150',
+          !readonly && 'group-focus-within:text-[var(--z-accent)]'
+        )
+      "
     />
     <component
       :is="icon"
       v-else-if="icon"
       :class="
         cn(
-          'shrink-0 text-[var(--z-fg-muted)] transition-colors duration-150 group-focus-within:text-[var(--z-accent)]',
+          'shrink-0 text-[var(--z-fg-muted)] transition-colors duration-150',
+          !readonly && 'group-focus-within:text-[var(--z-accent)]',
           size === 'sm' ? 'size-[13px]' : 'size-[14px]'
         )
       "
@@ -152,7 +164,7 @@ defineExpose({ focus, select, inputEl })
       v-if="clearable && hasValue && !disabled && !readonly"
       type="button"
       tabindex="-1"
-      class="appearance-none border-0 bg-transparent p-0 inline-flex items-center justify-center size-4 rounded-full text-[var(--z-fg-muted)] hover:text-[var(--z-fg)] hover:bg-[var(--z-control-hover)] transition-colors duration-150 cursor-pointer shrink-0 outline-none"
+      class="appearance-none border-0 bg-transparent p-0 inline-flex items-center justify-center size-4 rounded-full text-[var(--z-fg-muted)] hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-colors duration-150 cursor-pointer shrink-0 outline-none"
       aria-label="清空"
       @click="handleClear"
     >

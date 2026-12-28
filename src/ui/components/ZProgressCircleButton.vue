@@ -50,7 +50,7 @@ const resolvedTitle = computed(() =>
 
 const buttonClass = computed(() =>
   cn(
-    'progress-circle-button relative border-0 p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-active)]',
+    'progress-circle-button relative p-0 text-[var(--z-accent)] hover:enabled:bg-[var(--z-hover)] hover:enabled:text-[var(--z-accent)] active:enabled:bg-[var(--z-active)]',
     {
       active: props.active,
       indeterminate: props.active && normalizedProgress.value === null
@@ -136,7 +136,7 @@ const buttonClass = computed(() =>
 }
 
 .progress-track {
-  stroke: var(--z-divider);
+  stroke: var(--z-track-bg);
 }
 
 .progress-circle-button.active .progress-track,

@@ -164,7 +164,12 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
     :disabled="disabled"
     :class="
       cn(
-        zControlSurfaceVariants({ size, focusMode: 'visible', open: nativeOpen }),
+        zControlSurfaceVariants({
+          size,
+          surface: 'control',
+          focusMode: 'visible',
+          open: nativeOpen
+        }),
         TRIGGER_BASE_CLASSES,
         props.class
       )

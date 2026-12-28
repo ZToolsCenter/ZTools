@@ -216,7 +216,7 @@ export class PluginMarketAPI {
    * 获取插件市场列表。
    * 缓存策略：
    * 1. 优先请求线上聚合 API
-   * 2. 网络失败时降级使用本地缓存
+   * 2. 网络失败时降级使用本地缓存，聚合请求遇到 HTTP/2 PING 失败且无缓存时重试一次
    * @returns 插件列表和可选的 storefront 视图数据
    */
   public async fetchPluginMarket(): Promise<PluginMarketResult> {
@@ -249,18 +249,31 @@ export class PluginMarketAPI {
       }
     }
 
+    let pingFallback: PluginMarketResult | null = null
     try {
       const marketApiBase = getPluginMarketApiBase()
       const timestamp = Date.now()
       const platform = process.platform
+      const marketUrl = `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
 
       console.log('[Plugins] 从 ZTools 插件市场获取列表...', marketApiBase)
 
       const [marketResponse, recommendations, popularRanking, recentRanking, tags] =
         await Promise.all([
-          httpGet(
-            `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
-          ),
+          httpGet(marketUrl).catch((error: unknown) => {
+            if (!(error instanceof Error) || error.message !== 'net::ERR_HTTP2_PING_FAILED') {
+              throw error
+            }
+
+            // 有缓存时让 Promise.all 立即结束，无需等待推荐、排行和标签请求。
+            try {
+              pingFallback = getCachedResult()
+            } catch {
+              // 缓存读取失败也允许重试聚合请求。
+            }
+            if (pingFallback) throw error
+            return httpGet(marketUrl)
+          }),
           this.fetchPluginMarketRecommendations(PLUGIN_MARKET_RECOMMEND_LIMIT).catch((error) => {
             console.warn('[Plugins] 获取推荐插件失败，将仅使用市场聚合数据:', error)
             return []
@@ -301,6 +314,10 @@ export class PluginMarketAPI {
         storefront: this.addTagsToStorefront(storefront, tags)
       }
     } catch (error: unknown) {
+      if (pingFallback) {
+        console.warn('[Plugins] 获取插件市场列表失败，降级使用本地缓存:', error)
+        return pingFallback
+      }
       console.error('[Plugins] 获取插件市场列表失败:', error)
       try {
         const cachedResult = getCachedResult()

@@ -472,18 +472,73 @@ describe('icon protocol', () => {
     expect(extractNative).not.toHaveBeenCalled()
   })
 
-  it('清空前启动的图标提取不会阻止重新请求或覆盖新缓存', async () => {
+  it('Windows 回收站和清空指令共享原生提取、失败重试和缓存失效', async () => {
     const mod = await loadIconProtocol('win32')
-    const pending = Promise.withResolvers<Buffer>()
+    const request = createProtocolRequest(mod.registerIconProtocolForSession)
+    const shell = 'shell:::{645FF040-5081-101B-9F08-00AA002F954E}'
+    const key = 'windows-setting:' + shell
+    extractSetting.mockResolvedValueOnce(null).mockResolvedValue(png)
+
+    // 两个入口并发出现时，即使首次提取失败也只重试一次。
+    const [bin, action] = await Promise.all([request(key), mod.getFileIconAsBase64('system-trash')])
+    expect(Buffer.from(await bin.arrayBuffer())).toEqual(png)
+    expect(bin.headers.get('cache-control')).toBe('no-store')
+    expect(action).toBe(dataUrl)
+    await request(key.toLowerCase())
+    expect(extractSetting.mock.calls).toEqual([[shell], [shell]])
+
+    mod.invalidateSystemTrashIconCache()
+    await request(key)
+    await request('system-trash')
+    expect(extractSetting).toHaveBeenCalledTimes(3)
+  })
+
+  it('Windows Shell 连续失败时临时使用系统空桶，下次请求恢复实时图标', async () => {
+    vi.stubEnv('SystemRoot', 'D:\\Windows')
+    const mod = await loadIconProtocol('win32')
+    const request = createProtocolRequest(mod.registerIconProtocolForSession)
+    const shell = 'shell:::{645FF040-5081-101B-9F08-00AA002F954E}'
+    extractSetting
+      .mockRejectedValueOnce(new Error('Shell unavailable'))
+      .mockResolvedValueOnce(Buffer.from('invalid'))
+      .mockResolvedValue(png)
+
+    const fallback = await request('system-trash')
+    expect(Buffer.from(await fallback.arrayBuffer())).toEqual(png)
+    expect(fallback.headers.get('cache-control')).toBe('no-store')
+    await request('system-trash')
+    expect(extractSetting.mock.calls).toEqual([
+      [shell],
+      [shell],
+      ['D:\\Windows\\System32\\imageres.dll,-55'],
+      [shell]
+    ])
+  })
+
+  it('Windows 回收站资源全部不可用时不返回通用设置齿轮', async () => {
+    const mod = await loadIconProtocol('win32')
+    const request = createProtocolRequest(mod.registerIconProtocolForSession)
+    extractSetting.mockResolvedValue(null)
+    const response = await request('system-trash')
+    expect(response.status).toBe(404)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(extractSetting).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['正常', '失败'])('旧请求%s返回时不覆盖新缓存或重复提取', async (state) => {
+    const mod = await loadIconProtocol('win32')
+    const pending = Promise.withResolvers<Buffer | null>()
     extractSetting.mockReturnValueOnce(pending.promise).mockResolvedValue(png)
     const first = mod.getFileIconAsBase64('system-trash')
     await vi.waitFor(() => expect(extractSetting).toHaveBeenCalledTimes(1))
     mod.invalidateSystemTrashIconCache('empty')
     await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
-    // 旧任务更晚完成时不应替换新图标。
-    const stale = Buffer.from(png)
-    stale[40] ^= 1
-    pending.resolve(stale)
+    // 旧任务更晚完成时，有效图标不覆盖新缓存，失败也无需重新提取。
+    const stale = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=',
+      'base64'
+    )
+    pending.resolve(state === '正常' ? stale : null)
     await first
     await expect(mod.getFileIconAsBase64('system-trash')).resolves.toBe(dataUrl)
     expect(extractSetting).toHaveBeenCalledTimes(2)

@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import type { RouteRecord, RouteRecordRaw } from 'vue-router'
+import { createSettingLifecycle } from './settingLifecycle'
 
 /**
  * 侧边栏菜单分组标识
@@ -233,3 +234,6 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: homeRoutes
 })
+
+// 缓存的视图保留菜单和路由，正文等本次进入的目标确定后再挂载。
+export const { settingPageVisible, enterSetting, leaveSetting } = createSettingLifecycle(router)

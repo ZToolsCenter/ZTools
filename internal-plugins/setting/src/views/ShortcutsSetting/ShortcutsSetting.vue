@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZButton,
   ZEmpty,
   ZIcon,
@@ -1097,21 +1097,13 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
             :key="row.id"
             class="grid grid-cols-[36px_minmax(130px,1fr)_minmax(160px,2fr)_auto] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
           >
-            <div class="flex items-center justify-center">
-              <ZAdaptiveIcon
-                v-if="getAliasDisplayIcon(row)"
-                :src="getAliasDisplayIcon(row)!"
-                class="size-[34px] shrink-0 rounded-[8px] object-contain"
-                alt="指令图标"
-                draggable="false"
-              />
-              <div
-                v-else
-                class="flex size-[34px] shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-              >
-                <ZIcon name="command" :size="16" />
-              </div>
-            </div>
+            <ZAppIcon
+              :src="getAliasDisplayIcon(row)"
+              :name="row.alias"
+              :size="34"
+              class="justify-self-center"
+              alt="指令图标"
+            />
 
             <div class="min-w-0">
               <div class="truncate text-[13.5px] font-semibold text-[var(--z-fg)]">

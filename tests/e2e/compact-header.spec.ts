@@ -296,6 +296,10 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
       .first()
     await expect(detachedSettingsResult).toBeVisible()
     await detachedSettingsResult.click()
+    // 缓存页面在离开后仍能返回正文，需等待它重新挂载到当前宿主再跨屏分离。
+    await expect
+      .poll(async () => (await readMainWindowLayout(electronApp!)).pluginBounds?.height ?? 0)
+      .toBeGreaterThan(0)
     await expect
       .poll(() => readSettingsText(electronApp!), { timeout: 15_000 })
       .toContain('紧凑顶部栏')
@@ -315,7 +319,8 @@ test('紧凑顶部栏同时作用于搜索页和插件页并可持久化', async
       })
       return display.id
     })
-    expect(await page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
+    const detached = await page.evaluate(() => window.ztools.detachPlugin())
+    expect(detached, JSON.stringify(detached)).toMatchObject({
       success: true
     })
     await expect

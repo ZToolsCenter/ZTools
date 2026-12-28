@@ -50,17 +50,13 @@
           v-if="currentTarget"
           class="target-card flex items-center gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2"
         >
-          <ZAdaptiveIcon
-            v-if="currentTarget.icon && !targetIconError"
+          <ZAppIcon
             :src="currentTarget.icon"
-            class="size-8 shrink-0 rounded-[8px] object-contain"
+            :name="currentTarget.label"
+            :size="32"
+            class="rounded-[8px]"
             alt="目标图标"
-            draggable="false"
-            @error="targetIconError = true"
           />
-          <ZIconBox v-else size="sm" tone="accent">
-            <ZIcon name="command" :size="15" />
-          </ZIconBox>
           <div class="min-w-0 flex-1">
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
               {{ currentTarget.label }}
@@ -132,7 +128,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ZAdaptiveIcon, ZBadge, ZButton, ZCard, ZIcon, ZIconBox, ZSwitch } from '@ui'
+import { ZAppIcon, ZBadge, ZButton, ZCard, ZIcon, ZIconBox, ZSwitch } from '@ui'
 import { HotkeyInput } from '@/components'
 import CommandEditorLayout from '@/views/ShortcutsSetting/components/CommandEditorLayout.vue'
 import CommandTargetSelector from '@/views/ShortcutsSetting/components/CommandTargetSelector.vue'
@@ -171,15 +167,6 @@ const targetCommand = ref('')
 const preScreenshotOptimization = ref(false)
 
 const currentTarget = computed(() => resolveShortcutTargetOption(targetCommand.value))
-const targetIconError = ref(false)
-
-watch(
-  () => currentTarget.value?.icon,
-  () => {
-    // 切换目标指令后重置图标失败标记，确保新目标图标重新尝试渲染。
-    targetIconError.value = false
-  }
-)
 
 // 初始化编辑数据
 watch(

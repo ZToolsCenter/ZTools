@@ -372,10 +372,10 @@ function handleConfirm(): void {
           <div
             :class="
               cn(
-                'flex h-[28px] items-center rounded-[6px] border border-solid bg-[var(--z-control)] px-2 shadow-[var(--z-control-shadow)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--z-accent)] focus-within:shadow-[0_0_0_2px_var(--z-accent-ring)]',
+                'flex h-[28px] items-center rounded-[7px] border border-solid bg-[var(--z-field-bg)] px-2 shadow-[var(--z-field-shadow)] transition-[background-color,border-color,box-shadow] duration-150 focus-within-ring:bg-[var(--z-field-focus)] focus-within-ring:border-[var(--z-accent)] focus-within-ring:shadow-[var(--z-focus-inset-shadow)]',
                 isHexInvalid
-                  ? 'border-[var(--z-danger)] focus-within:border-[var(--z-danger)] focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--z-danger)_28%,transparent)]'
-                  : 'border-[var(--z-control-border)]'
+                  ? 'border-[var(--z-danger)] focus-within-ring:border-[var(--z-danger)] focus-within-ring:shadow-[inset_0_0_0_0.5px_var(--z-danger)]'
+                  : 'border-[var(--z-field-border)] hover:bg-[var(--z-field-hover)] hover:border-[var(--z-field-border-hover)]'
               )
             "
           >

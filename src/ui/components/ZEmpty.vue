@@ -31,7 +31,7 @@ const props = withDefaults(
         'flex w-full flex-col items-center justify-center text-center select-none',
         compact ? 'px-4 py-6' : 'px-6 py-12',
         framed &&
-          'rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)]',
+          'z-group-surface rounded-[10px] border border-solid border-[var(--z-group-border)] bg-[var(--z-group-bg)] shadow-[var(--z-card-shadow)]',
         props.class
       )
     "
@@ -39,7 +39,7 @@ const props = withDefaults(
     <div
       :class="
         cn(
-          'inline-flex items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] text-[var(--z-fg-secondary)] shadow-[var(--z-card-shadow)]',
+          'inline-flex items-center justify-center text-[var(--z-fg-secondary)]',
           compact ? 'mb-2 size-9' : 'mb-3 size-11'
         )
       "

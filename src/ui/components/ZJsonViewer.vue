@@ -122,7 +122,7 @@ const normalizedVirtualHeight = computed(() =>
   <div
     :class="
       cn(
-        'z-json-viewer group relative overflow-hidden rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]',
+        'z-json-viewer group relative overflow-hidden rounded-[9px] border border-solid border-[var(--z-card-border)] bg-[var(--z-code-bg)] shadow-none',
         isDarkTheme && 'is-dark',
         props.class
       )

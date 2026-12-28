@@ -111,7 +111,7 @@ function handleValueChange(nextValue: string | string[] | undefined): void {
       :data-testid="item.testId"
       :class="
         cn(
-          'overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] shadow-[var(--z-card-shadow)] transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out select-none',
+          'z-accordion-surface overflow-hidden rounded-[10px] border border-solid border-[var(--z-accordion-border)] bg-[var(--z-accordion-bg)] shadow-[var(--z-card-shadow)] transition-[background-color,border-color,box-shadow,opacity] duration-150 ease-out select-none data-[state=open]:border-[var(--z-control-border)] data-[state=open]:bg-[var(--z-accordion-open-bg)]',
           itemClass,
           item.class
         )

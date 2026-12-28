@@ -47,7 +47,7 @@ const fallbackDelayDuration = computed(() => props.delayDuration ?? 320)
 
 const contentClasses = computed(() =>
   cn(
-    'pointer-events-none z-[30020] max-w-[260px] rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-popover)] px-2.5 py-1 font-sans text-[11.5px] font-medium leading-snug text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none data-[state=delayed-open]:animate-[z-tooltip-in_0.13s_cubic-bezier(0.22,1,0.36,1)] data-[state=instant-open]:animate-[z-tooltip-in_0.1s_cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-[z-tooltip-out_0.09s_ease-in] motion-reduce:animate-none',
+    'pointer-events-none z-[30020] max-w-[260px] rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-tooltip-bg)] px-2.5 py-1 font-sans text-[11.5px] font-medium leading-snug text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none data-[state=delayed-open]:animate-[z-tooltip-in_0.13s_cubic-bezier(0.22,1,0.36,1)] data-[state=instant-open]:animate-[z-tooltip-in_0.1s_cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-[z-tooltip-out_0.09s_ease-in] motion-reduce:animate-none',
     props.contentClass
   )
 )

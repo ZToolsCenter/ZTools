@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockRequestPluginMarket = vi.hoisted(() => vi.fn())
 const mockHttpGet = vi.hoisted(() => vi.fn())
@@ -22,6 +22,77 @@ vi.mock('../../src/main/api/shared/database', () => ({
 }))
 
 import { PluginMarketAPI } from '../../src/main/api/renderer/pluginMarket'
+import databaseAPI from '../../src/main/api/shared/database'
+
+describe('PluginMarketAPI.fetchPluginMarket', () => {
+  const pingError = new Error('net::ERR_HTTP2_PING_FAILED')
+  const catalog = vi.fn()
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    catalog.mockReset().mockResolvedValue({ data: { items: [] } })
+    // 按地址隔离聚合请求，避免并发请求消耗预设的故障响应。
+    mockHttpGet.mockReset().mockImplementation(async (url: string) => {
+      if (url.includes('/plugins?limit=')) return catalog(url)
+      return { data: { items: [], type: new URL(url).searchParams.get('type') } }
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.mocked(databaseAPI.dbGet).mockReset()
+  })
+
+  it('warns and immediately uses cached plugins on a ping failure', async () => {
+    const plugins = [{ name: 'cached', version: '1.0.0' }]
+    vi.mocked(databaseAPI.dbGet).mockReturnValueOnce(plugins)
+    catalog.mockRejectedValueOnce(pingError)
+
+    await expect(new PluginMarketAPI().fetchPluginMarket()).resolves.toEqual({
+      success: true,
+      data: plugins
+    })
+    expect(catalog).toHaveBeenCalledTimes(1)
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('本地缓存'), pingError)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('retries only the catalog once when a ping fails without cache', async () => {
+    catalog.mockRejectedValueOnce(pingError)
+
+    await expect(new PluginMarketAPI().fetchPluginMarket()).resolves.toMatchObject({
+      success: true
+    })
+    expect(catalog).toHaveBeenCalledTimes(2)
+    expect(catalog.mock.calls[1]).toEqual(catalog.mock.calls[0])
+    expect(mockHttpGet).toHaveBeenCalledTimes(6)
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it('reports persistent ping failures after one retry', async () => {
+    catalog.mockRejectedValue(pingError)
+
+    await expect(new PluginMarketAPI().fetchPluginMarket()).resolves.toEqual({
+      success: false,
+      error: pingError.message
+    })
+    expect(catalog).toHaveBeenCalledTimes(2)
+    expect(console.error).toHaveBeenCalledWith('[Plugins] 获取插件市场列表失败:', pingError)
+  })
+
+  it('does not retry other network errors', async () => {
+    const error = new Error('net::ERR_CONNECTION_RESET')
+    catalog.mockRejectedValueOnce(error)
+
+    await expect(new PluginMarketAPI().fetchPluginMarket()).resolves.toEqual({
+      success: false,
+      error: error.message
+    })
+    expect(catalog).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledWith('[Plugins] 获取插件市场列表失败:', error)
+  })
+})
 
 describe('PluginMarketAPI.fetchLatestPlugin', () => {
   beforeEach(() => {

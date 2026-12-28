@@ -37,10 +37,27 @@ function defaultAnalysis(): ImageAnalysisResult {
 /**
  * 将文件 URL 和应用资源路径转换为统一的本地路径。
  * @param source 本地图片路径或文件 URL。
- * @returns 规范化的图片路径。
- * @throws 文件 URL 无法转换为本地路径时抛出错误。
+ * @returns 规范化的图片路径，不支持的 Vite 资源返回 undefined。
+ * @throws 文件 URL 无法转换或开发图标无法解析时抛出错误。
  */
-async function resolveImagePath(source: string): Promise<string> {
+async function resolveImagePath(source: string): Promise<string | undefined> {
+  // /@fs/ 是 Vite 的资源 URL，不能把它当作盘符根目录下的文件，也不能直接剥掉前缀读盘。
+  if (source.startsWith('/@fs/')) {
+    if (!is.dev) return
+    const requested = decodeURIComponent(source.slice('/@fs/'.length).split(/[?#]/, 1)[0])
+    const name = path.posix.basename(requested)
+    if (!/^[\w-]+\.png$/i.test(name)) return
+
+    // 仅从项目内的共享图标目录构造候选路径，兼容 Vite 对 POSIX 根斜杠的省略。
+    const directory = path.join(app.getAppPath(), 'src', 'shared', 'assets', 'icons')
+    const candidate = path.join(directory, name)
+    const expected = candidate.replaceAll('\\', '/')
+    if (requested !== expected && `/${requested}` !== expected) return
+
+    // 拒绝通过图标符号链接跳到目录外，真实路径继续复用本地文件分析缓存。
+    const [root, target] = await Promise.all([fs.realpath(directory), fs.realpath(candidate)])
+    return path.dirname(target) === root ? target : undefined
+  }
   const filePath = source.startsWith('file:') ? fileURLToPath(source) : source
 
   // Windows 会把 /src/ 判为绝对路径，先按 Vite 开发资源解析。
@@ -237,6 +254,7 @@ export async function analyzeImage(imagePath: string): Promise<ImageAnalysisResu
     // 在查询进行中的任务前统一文件 URL 与本地路径，合并同文件的不同写法。
     const isDataUrl = imagePath.startsWith('data:image/')
     const source = isDataUrl ? imagePath : await resolveImagePath(imagePath)
+    if (source === undefined) return defaultAnalysis()
     const pending = analysisInFlight.get(source)
     if (pending) return pending
 

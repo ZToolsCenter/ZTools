@@ -249,8 +249,13 @@ defineExpose({
     :data-color-value="normalizedHex"
     :class="
       cn(
-        zControlSurfaceVariants({ size: 'none', focusMode: 'visible', open: popover.open.value }),
-        'inline-flex items-center gap-2 rounded-[6px] font-sans',
+        zControlSurfaceVariants({
+          size: 'none',
+          surface: 'control',
+          focusMode: 'visible',
+          open: popover.open.value
+        }),
+        'inline-flex items-center gap-2 font-sans',
         TRIGGER_SIZE_CLASSES[size],
         props.class
       )

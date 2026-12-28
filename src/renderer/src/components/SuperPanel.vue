@@ -87,18 +87,15 @@
             <template v-if="isFolder(cmd)">
               <div class="folder-icon">
                 <template v-for="i in 4" :key="i">
-                  <ZAdaptiveIcon
-                    v-if="cmd.items[i - 1]?.icon && !iconErrors.has(getItemKey(cmd.items[i - 1]))"
-                    :src="cmd.items[i - 1].icon!"
+                  <ZAppIcon
+                    v-if="cmd.items[i - 1]"
+                    :src="cmd.items[i - 1].icon"
+                    :name="cmd.items[i - 1].name"
+                    size="fill"
                     :loading="index < 9 ? 'eager' : 'lazy'"
                     decoding="async"
                     class="folder-thumb"
-                    draggable="false"
-                    @error="iconErrors.add(getItemKey(cmd.items[i - 1]))"
                   />
-                  <div v-else-if="cmd.items[i - 1]" class="folder-thumb-placeholder">
-                    {{ cmd.items[i - 1].name.charAt(0).toUpperCase() }}
-                  </div>
                   <div v-else class="folder-thumb-empty" />
                 </template>
               </div>
@@ -107,18 +104,14 @@
             <!-- 普通指令图标 -->
             <template v-else>
               <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
-                <ZAdaptiveIcon
-                  v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
+                <ZAppIcon
                   :src="cmd.icon"
+                  :name="cmd.name"
+                  :size="36"
                   :loading="index < 9 ? 'eager' : 'lazy'"
                   decoding="async"
                   class="grid-icon"
-                  draggable="false"
-                  @error="iconErrors.add(getItemKey(cmd))"
                 />
-                <div v-else class="grid-icon-placeholder">
-                  {{ cmd.name.charAt(0).toUpperCase() }}
-                </div>
                 <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
@@ -194,7 +187,7 @@
 
         <!-- 翻译结果 -->
         <div v-if="translationText" class="translation-bar">
-          <span class="translation-label">译</span>
+          <ZBadge tone="accent" size="xs" shape="tag" class="shrink-0">译</ZBadge>
           <span class="translation-text">{{ translationText }}</span>
         </div>
 
@@ -209,18 +202,14 @@
             @mouseenter="selectedIndex = index"
           >
             <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
-              <ZAdaptiveIcon
-                v-if="result.icon && !iconErrors.has(getItemKey(result))"
+              <ZAppIcon
                 :src="result.icon"
+                :name="result.name"
+                :size="28"
                 :loading="index < 10 ? 'eager' : 'lazy'"
                 decoding="async"
                 class="list-icon"
-                draggable="false"
-                @error="iconErrors.add(getItemKey(result))"
               />
-              <div v-else class="list-icon-placeholder">
-                {{ result.name.charAt(0).toUpperCase() }}
-              </div>
               <ZBadge
                 v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
                 size="xs"
@@ -336,18 +325,14 @@
               @contextmenu.prevent="handleFolderItemContextMenu(idx)"
             >
               <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
-                <ZAdaptiveIcon
-                  v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
+                <ZAppIcon
                   :src="cmd.icon"
+                  :name="cmd.name"
+                  :size="36"
                   :loading="idx < 9 ? 'eager' : 'lazy'"
                   decoding="async"
                   class="grid-icon"
-                  draggable="false"
-                  @error="iconErrors.add(getItemKey(cmd))"
                 />
-                <div v-else class="grid-icon-placeholder">
-                  {{ cmd.name.charAt(0).toUpperCase() }}
-                </div>
                 <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
@@ -475,18 +460,14 @@
                 @mouseenter="windowMatchSelectedIndex = fileLocationJumpTargets.length + index"
               >
                 <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
-                  <ZAdaptiveIcon
-                    v-if="item.icon && !iconErrors.has(getItemKey(item))"
+                  <ZAppIcon
                     :src="item.icon"
+                    :name="item.name"
+                    :size="28"
                     :loading="index < 10 ? 'eager' : 'lazy'"
                     decoding="async"
                     class="list-icon"
-                    draggable="false"
-                    @error="iconErrors.add(getItemKey(item))"
                   />
-                  <div v-else class="list-icon-placeholder">
-                    {{ item.name.charAt(0).toUpperCase() }}
-                  </div>
                   <ZBadge
                     v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
                     size="xs"
@@ -533,7 +514,7 @@ import ZTooltip from '@ui/components/ZTooltip.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
 import { cn } from '@ui/utils/cn'
-import ZAdaptiveIcon from '@ui/components/ZAdaptiveIcon.vue'
+import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import ZBackButton from '@ui/components/ZBackButton.vue'
 import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
@@ -614,13 +595,21 @@ type FileLocationAddressBarTarget = Pick<
   | 'axSubrole'
 >
 
+interface SuperPanelDataPayload {
+  type: string
+  commands?: GridItem[]
+  results?: CommandItem[]
+  snapshot?: PanelSearchSnapshot
+  clipboardContent?: ClipboardContent | null
+  windowInfo?: CurrentWindowInfo | null
+}
+
 const mode = ref<'pinned' | 'search' | 'loading'>('pinned')
 const pinnedCommands = ref<GridItem[]>([])
 const searchResults = ref<CommandItem[]>([])
 const contentSnapshot = ref<PanelSearchSnapshot>()
 const windowSnapshot = ref<PanelSearchSnapshot>()
 const selectedIndex = ref(0)
-const iconErrors = ref<Set<string>>(new Set())
 // 保存当前的剪贴板内容（由搜索结果携带）
 const currentClipboardContent = ref<ClipboardContent | null>(null)
 // 翻译结果
@@ -1667,53 +1656,69 @@ async function loadInitialAppearanceSettings(): Promise<{
   }
 }
 
+/**
+ * 处理主进程推送的超级面板数据。
+ *
+ * @param data 主进程发送的面板载荷，包含模式类型、列表数据、查询快照与窗口信息。
+ * @returns 无返回值。
+ */
+function handleSuperPanelData(data: SuperPanelDataPayload): void {
+  // 兼容当前运行的剪贴板结束通知：直接忽略，避免重置用户当前操作与视图状态。
+  if (data.type === 'clipboard-settled') {
+    return
+  }
+
+  // 新数据可能替换整个视图，先取消手势，避免旧身份写回新列表。
+  cancelDrag()
+  closeFolderPopup()
+  console.log(
+    '[SuperPanel] 收到数据, type:',
+    data.type,
+    'count:',
+    data.commands?.length || data.results?.length || 0
+  )
+  // 保存窗口信息
+  currentWindowInfo.value = data.windowInfo ?? null
+  // 收到新数据时关闭窗口匹配面板、重置闪动状态
+  showWindowMatch.value = false
+  fileLocationJumpRequestId++
+  windowMatchBlink.value = false
+  windowMatchResults.value = []
+  replaceSearchSnapshot('window')
+  fileLocationJumpTargets.value = []
+  fileLocationJumpLoading.value = false
+
+  // 自动发起窗口匹配搜索（用于判断是否需要闪动图标）
+  if (data.windowInfo) {
+    window.ztools.superPanelSearchWindowCommands(JSON.parse(JSON.stringify(data.windowInfo)))
+  }
+
+  if (data.type === 'pinned' || data.type === 'pinned-pending') {
+    mode.value = 'pinned'
+    pinnedCommands.value = data.commands || []
+    // 清空上一轮的搜索结果、剪贴板内容、待匹配翻译与快照，避免旧内容误用。
+    searchResults.value = []
+    selectedIndex.value = 0
+    currentClipboardContent.value = null
+    pendingTranslation.value = null
+    syncTranslationForClipboardContent(null)
+    replaceSearchSnapshot('content')
+    scrollToTop()
+  } else if (data.type === 'search') {
+    mode.value = 'search'
+    searchResults.value = data.results || []
+    replaceSearchSnapshot('content', data.snapshot)
+    selectedIndex.value = 0
+    // 保存搜索结果携带的剪贴板内容
+    currentClipboardContent.value = data.clipboardContent || null
+    syncTranslationForClipboardContent(currentClipboardContent.value)
+    scrollToTop()
+  }
+}
+
 onMounted(() => {
   // 监听超级面板数据（从主进程发送）
-  window.ztools.onSuperPanelData((data) => {
-    // 新数据可能替换整个视图，先取消手势，避免旧身份写回新列表。
-    cancelDrag()
-    closeFolderPopup()
-    console.log(
-      '[SuperPanel] 收到数据, type:',
-      data.type,
-      'count:',
-      data.commands?.length || data.results?.length || 0
-    )
-    // 保存窗口信息
-    currentWindowInfo.value = data.windowInfo ?? null
-    // 收到新数据时关闭窗口匹配面板、重置闪动状态
-    showWindowMatch.value = false
-    fileLocationJumpRequestId++
-    windowMatchBlink.value = false
-    windowMatchResults.value = []
-    replaceSearchSnapshot('window')
-    fileLocationJumpTargets.value = []
-    fileLocationJumpLoading.value = false
-
-    // 自动发起窗口匹配搜索（用于判断是否需要闪动图标）
-    if (data.windowInfo) {
-      window.ztools.superPanelSearchWindowCommands(JSON.parse(JSON.stringify(data.windowInfo)))
-    }
-
-    if (data.type === 'pinned') {
-      mode.value = 'pinned'
-      pinnedCommands.value = data.commands || []
-      selectedIndex.value = 0
-      currentClipboardContent.value = null
-      syncTranslationForClipboardContent(null)
-      replaceSearchSnapshot('content')
-      scrollToTop()
-    } else if (data.type === 'search') {
-      mode.value = 'search'
-      searchResults.value = data.results || []
-      replaceSearchSnapshot('content', data.snapshot)
-      selectedIndex.value = 0
-      // 保存搜索结果携带的剪贴板内容
-      currentClipboardContent.value = data.clipboardContent || null
-      syncTranslationForClipboardContent(currentClipboardContent.value)
-      scrollToTop()
-    }
-  })
+  window.ztools.onSuperPanelData(handleSuperPanelData)
 
   // 监听窗口匹配搜索结果
   window.ztools.onSuperPanelWindowCommandsData((data) => {
@@ -1944,29 +1949,6 @@ onUnmounted(() => {
   height: 28px;
 }
 
-.grid-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.grid-icon-placeholder {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  border: 1px solid var(--z-accent-border);
-  background: var(--z-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--z-accent);
-  font-size: 16px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
 .grid-name {
   font-size: 11px;
   font-weight: 500;
@@ -2031,18 +2013,6 @@ onUnmounted(() => {
   min-height: 0;
 }
 
-.translation-label {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--z-accent);
-  background: var(--z-accent-soft);
-  border: 1px solid var(--z-accent-border);
-  border-radius: 4px;
-  padding: 0 4px;
-  flex-shrink: 0;
-  line-height: 15px;
-}
-
 .translation-text {
   font-size: 12px;
   color: var(--z-fg);
@@ -2062,29 +2032,6 @@ onUnmounted(() => {
 
 .list-item.selected {
   background: var(--z-selection-bg);
-}
-
-.list-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.list-icon-placeholder {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--z-accent-border);
-  background: var(--z-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--z-accent);
-  font-size: 13px;
-  font-weight: bold;
-  flex-shrink: 0;
 }
 
 /* ========== 空状态和加载状态 ========== */
@@ -2163,26 +2110,6 @@ onUnmounted(() => {
   gap: 1px;
   flex-shrink: 0;
   overflow: hidden;
-}
-
-.folder-thumb {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  object-fit: contain;
-}
-
-.folder-thumb-placeholder {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--z-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--z-accent);
-  font-size: 7px;
-  font-weight: bold;
 }
 
 .folder-thumb-empty {

@@ -2,11 +2,11 @@
 import {
   useClipboardCopy,
   ZAccordion,
+  ZAppIcon,
   ZBadge,
   ZButton,
   ZEmpty,
   ZIcon,
-  ZIconBox,
   ZJsonViewer,
   ZNavigationStack,
   ZPageShell,
@@ -266,15 +266,12 @@ onMounted(() => {
                   class="shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-200"
                   :class="open ? 'rotate-0' : '-rotate-90'"
                 />
-                <img
-                  v-if="plugin.pluginLogo"
+                <ZAppIcon
                   :src="plugin.pluginLogo"
+                  :name="plugin.pluginName"
+                  :size="28"
                   :alt="plugin.pluginName"
-                  class="size-7 shrink-0 rounded-[6px] object-contain"
                 />
-                <ZIconBox v-else size="xs" class="text-[12.5px] font-semibold">
-                  {{ plugin.pluginName.slice(0, 1) }}
-                </ZIconBox>
                 <div class="flex min-w-0 flex-col gap-0.5">
                   <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
                     {{ plugin.pluginName }}

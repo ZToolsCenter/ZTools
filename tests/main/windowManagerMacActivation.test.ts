@@ -53,9 +53,11 @@ const mocks = vi.hoisted(() => {
       setHasShadow: vi.fn(),
       setAlwaysOnTop: vi.fn(),
       setIgnoreMouseEvents: vi.fn(),
+      setBounds: vi.fn(),
       setPosition: vi.fn(),
       getPosition: vi.fn(() => [100, 100]),
-      getBounds: vi.fn(() => ({ x: 100, y: 100, width: 800, height: 600 })),
+      // 激活用例的宿主只展示默认顶部栏，落点测试固定使用此屏幕坐标。
+      getBounds: vi.fn(() => ({ x: 100, y: 100, width: 800, height: 58 })),
       isFocused: vi.fn(() => false),
       isVisible: vi.fn(() => false),
       isDestroyed: vi.fn(() => false),
@@ -136,6 +138,8 @@ vi.mock('electron', () => ({
     }))
   },
   screen: {
+    on: vi.fn(),
+    removeListener: vi.fn(),
     // 光标固定在“副屏”（x<0），用于验证窗口/锚点的跨显示器同步
     getCursorScreenPoint: vi.fn(() => ({ x: -600, y: 800 })),
     getDisplayNearestPoint: vi.fn((point: { x: number; y: number }) =>

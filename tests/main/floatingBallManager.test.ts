@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { ipcMain } from 'electron'
+import { ipcMain, screen } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockState = vi.hoisted(() => {
@@ -9,6 +9,8 @@ const mockState = vi.hoisted(() => {
     destroy: ReturnType<typeof vi.fn>
     show: ReturnType<typeof vi.fn>
     loadFile: ReturnType<typeof vi.fn>
+    bounds: Electron.Rectangle
+    setBounds: ReturnType<typeof vi.fn>
   }> = []
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
   const dbStore = new Map<string, Record<string, unknown>>()
@@ -32,8 +34,11 @@ vi.mock('electron', async () => {
     show = vi.fn()
     setAlwaysOnTop = vi.fn()
     setVisibleOnAllWorkspaces = vi.fn()
-    getPosition = vi.fn(() => [100, 100])
-    setBounds = vi.fn()
+    getPosition = vi.fn(() => [this.bounds.x, this.bounds.y])
+    getBounds = vi.fn(() => this.bounds)
+    setBounds = vi.fn((bounds: Electron.Rectangle) => {
+      this.bounds = bounds
+    })
     loadFile = vi.fn(async () => {})
     destroy = vi.fn(() => {
       if (this.destroyed) return
@@ -43,9 +48,10 @@ vi.mock('electron', async () => {
 
     /**
      * 记录新建的悬浮球测试窗口，供断言读取其 webContents 消息。
-     * @returns 无返回值。
+     * @param bounds 初始窗口边界。
+     * @returns 测试窗口。
      */
-    constructor() {
+    constructor(public bounds: Electron.Rectangle) {
       super()
       mockState.createdWindows.push(this)
     }
@@ -65,7 +71,7 @@ vi.mock('electron', async () => {
     BrowserWindow: MockBrowserWindow,
     ipcMain: ipcMainEmitter,
     nativeTheme: nativeThemeEmitter,
-    screen: {
+    screen: Object.assign(new NodeEventEmitter(), {
       getPrimaryDisplay: vi.fn(() => ({
         workArea: { x: 0, y: 0, width: 1440, height: 900 }
       })),
@@ -73,7 +79,7 @@ vi.mock('electron', async () => {
         workArea: { x: 0, y: 0, width: 1440, height: 900 }
       })),
       getCursorScreenPoint: vi.fn(() => ({ x: 100, y: 100 }))
-    }
+    })
   }
 })
 
@@ -132,6 +138,60 @@ describe('FloatingBallManager 头像同步与配置清理', () => {
   afterEach(() => {
     floatingBallManager.cleanup()
     ipcMain.removeAllListeners()
+  })
+
+  it.each([
+    [undefined, 84],
+    [48, 84],
+    [56, 88],
+    [80, 100]
+  ])('按历史尺寸 %s 保持球心，保存并重建后不再偏移', async (windowSize, expected) => {
+    mockState.dbStore.set('settings-general', {
+      floatingBallEnabled: true,
+      floatingBallPosition: { x: 100, y: 100, windowSize }
+    })
+    await floatingBallManager.init()
+    const ball = mockState.createdWindows[0]
+    const position = { x: expected, y: expected }
+    expect(ball.bounds).toMatchObject({ ...position, width: 80, height: 80 })
+    ipcMain.emit('floating-ball-drag-end', { sender: ball.webContents })
+    expect(mockState.dbStore.get('settings-general')?.floatingBallPosition).toEqual({
+      ...position,
+      windowSize: 80
+    })
+    await floatingBallManager.setEnabled(false)
+    await floatingBallManager.setEnabled(true)
+    expect(mockState.createdWindows[1].bounds).toMatchObject(position)
+  })
+
+  it('显示器移除时按当前坐标校正，拖动时允许跨屏且销毁后解除监听', async () => {
+    mockState.dbStore.set('settings-general', {
+      floatingBallEnabled: true,
+      floatingBallPosition: { x: 100, y: 100, windowSize: 80 }
+    })
+    await floatingBallManager.init()
+    await floatingBallManager.setEnabled(true)
+    const ball = mockState.createdWindows[0]
+    const event = { sender: ball.webContents }
+    expect(screen.listenerCount('display-removed')).toBe(1)
+    // 单击也会发送 drag-start，未越过拖动阈值时仍要响应重排。
+    ipcMain.emit('floating-ball-drag-start', event)
+    vi.mocked(screen.getDisplayNearestPoint).mockReturnValueOnce({
+      scaleFactor: 1.5,
+      workArea: { x: -1200, y: -800, width: 1200, height: 800 }
+    } as Electron.Display)
+    screen.emit('display-removed', {}, {})
+    expect(ball.bounds).toEqual({ x: -80, y: -80, width: 80, height: 80 })
+    ipcMain.emit('floating-ball-drag-start', event)
+    vi.mocked(screen.getCursorScreenPoint).mockReturnValueOnce({ x: 160, y: 160 })
+    ipcMain.emit('floating-ball-dragging', event)
+    screen.emit('display-metrics-changed', {}, {}, ['workArea'])
+    expect(ball.bounds).toEqual({ x: -20, y: -20, width: 80, height: 80 })
+    ipcMain.emit('floating-ball-drag-end', event)
+    expect(ball.bounds).toEqual({ x: 0, y: 0, width: 80, height: 80 })
+    floatingBallManager.cleanup()
+    expect(screen.listenerCount('display-removed')).toBe(0)
+    expect(screen.listenerCount('display-metrics-changed')).toBe(0)
   })
 
   it('拖入文件使用显式搜索，未配置双击仍普通唤出，已配置时只投递指令', async () => {

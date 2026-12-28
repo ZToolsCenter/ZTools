@@ -16,7 +16,7 @@
     {
       "code": "clear-history",
       "explain": "清除使用记录",
-      "icon": "clear.png",
+      "icon": "clear-history.png",
       "cmds": ["清除使用记录", "Clear History"]
     },
     {
@@ -98,7 +98,7 @@
     {
       "code": "copy-path",
       "explain": "复制路径",
-      "icon": "folder.png",
+      "icon": "copy-path.png",
       "cmds": [
         {
           "type": "window",

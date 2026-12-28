@@ -217,6 +217,23 @@ test('Windows 设置支持系统关键词、本机图标和列表分批渲染', 
         .poll(() => context.pages().some((p) => p.url().startsWith(settingsUrl)))
         .toBe(true)
       const settings = context.pages().find((p) => p.url().startsWith(settingsUrl))!
+      // 「系统」入口和停止指令同组，卡片应优先显示功能图标，且不与清除记录共用。
+      await settings.getByRole('button', { name: /^系统\s*\d+$/ }).click()
+      for (const [title, icon] of [
+        ['停止所有插件', '/clear.png'],
+        ['清除使用记录', '/clear-history.png'],
+        ['清空回收站', 'ztools-icon://system-trash']
+      ]) {
+        const card = settings.locator('.feature-card').filter({
+          has: settings.getByText(title, { exact: true })
+        })
+        const image = card.locator('.feature-icon img')
+        await image.scrollIntoViewIfNeeded()
+        await expect
+          .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+          .toBeGreaterThan(0)
+        expect((await image.getAttribute('src'))?.endsWith(icon)).toBe(true)
+      }
       const source = settings.getByRole('button', { name: /^系统设置/ })
       const cards = settings.locator('.command-card')
       const list = settings.locator('div.overflow-y-auto').filter({ has: cards }).last()

@@ -109,7 +109,9 @@ describe('ZAdaptiveIcon loading and analysis IPC', () => {
         slots.default?.(),
       '@ui/components/ZEmpty.vue': {},
       '@ui/components/ZIcon.vue': {},
-      '@ui/components/ZAdaptiveIcon.vue': ObservedIcon
+      '@ui/components/ZAppIcon.vue': loadVueSfc('src/ui/components/ZAppIcon.vue', {
+        './ZAdaptiveIcon.vue': ObservedIcon
+      })
     })
     const apps = Array.from({ length: 80 }, (_, i) => ({
       name: String(i),
@@ -147,7 +149,7 @@ describe('ZAdaptiveIcon loading and analysis IPC', () => {
 
       images[47].trigger('error')
       await nextTick()
-      expect(container.querySelector('.app-icon-placeholder')?.textContent).toBe('4')
+      expect(container.querySelector('.z-app-icon-placeholder')?.textContent).toBe('4')
     } finally {
       mounted.unmount()
     }

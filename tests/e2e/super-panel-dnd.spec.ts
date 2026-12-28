@@ -307,6 +307,27 @@ async function pressItem(
   return point
 }
 
+test('超级面板切换到文本搜索时图标和说明保持左右排列', async () => {
+  const items = createPinnedItems(false)
+  await withPanel(items, async (panel, app) => {
+    // 在同一个窗口从宫格切换到带描述的搜索结果，覆盖构建后样式的实际层叠顺序。
+    const win = await app.browserWindow(panel)
+    await win.evaluate((host, command) => {
+      host.webContents.send('super-panel-data', {
+        type: 'search',
+        results: [{ ...command, pluginExplain: '翻译选中的文本' }],
+        clipboardContent: { type: 'text', text: 'Hello' }
+      })
+    }, items[0])
+    const row = panel.locator('.list-item').filter({ hasText: '翻译选中的文本' })
+    await expect(row).toBeVisible()
+    const icon = await row.locator('.list-icon-wrap').boundingBox()
+    const info = await row.locator('.list-info').boundingBox()
+    expect(icon!.x + icon!.width).toBeLessThanOrEqual(info!.x)
+    expect(Math.abs(icon!.y + icon!.height / 2 - info!.y - info!.height / 2)).toBeLessThan(2)
+  })
+})
+
 test('末位项目停留 350ms 提示合并，预览不写库且松手保存', async () => {
   const initial = createPinnedItems(false)
   await withPanel(initial, async (panel) => {

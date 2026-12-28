@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  ZAdaptiveIcon,
+  ZAppIcon,
   ZAlert,
   ZBadge,
   ZButton,
@@ -8,6 +8,7 @@ import {
   ZCheckbox,
   ZEmpty,
   ZIcon,
+  ZIconBox,
   ZSpinner,
   ZTooltip
 } from '@ui'
@@ -44,34 +45,9 @@ const busy = computed(
 let stopSyncListener: (() => void) | undefined
 let disposed = false
 let loadVersion = 0
-let catalogRequest: ReturnType<typeof api.fetchPluginMarket> | undefined
+let catalogRequest: Promise<Map<string, MarketItem>> | undefined
+const catalogReady = ref(false)
 const failures = ref<Record<string, string>>({})
-// 记录加载失败的插件图标地址，便于回退到默认图标占位盒。
-const failedLogos = ref<Set<string>>(new Set())
-
-/**
- * 判断指定历史记录图标是否已加载失败。
- *
- * @param src 插件图标地址。
- * @returns 已记录为失败时返回 true，否则返回 false。
- */
-function isLogoFailed(src?: string): boolean {
-  return Boolean(src && failedLogos.value.has(src))
-}
-
-/**
- * 记录加载失败的插件图标地址并触发回退占位展示。
- *
- * @param src 加载失败的插件图标地址。
- * @returns 无返回值。
- */
-function markLogoFailed(src?: string): void {
-  if (!src || failedLogos.value.has(src)) return
-  // 替换 Set 实例确保 Vue 响应式检测到更新。
-  const next = new Set(failedLogos.value)
-  next.add(src)
-  failedLogos.value = next
-}
 const removable = computed(() => rows.value.filter((row) => !row.path))
 const downloadable = computed(() => removable.value.filter((row) => row.market))
 const selectedDownloadable = computed(() =>
@@ -176,67 +152,118 @@ async function deleteRecords(names: string[]): Promise<void> {
 }
 
 /**
- * 将账号安装记录与当前设备的插件路径、当前平台的商店目录对应起来。
- * @returns 列表加载完成后结束的 Promise。
+ * 仅将成功返回的市场目录索引为当前页面可复用的查询表。
+ * @returns 按插件名索引的当前平台市场目录。
+ * @throws 市场请求失败或缺少有效目录时抛出错误，避免将缺失数据误判为下架。
+ */
+async function fetchCatalog(): Promise<Map<string, MarketItem>> {
+  const catalog = await api.fetchPluginMarket()
+  // 失败响应即使附带数据，也不能用于确认下载资格。
+  if (!catalog.success || !Array.isArray(catalog.data)) {
+    throw new Error(catalog.error || '暂时无法获取插件市场')
+  }
+  return new Map(catalog.data.map((item: MarketItem) => [item.name, item]))
+}
+
+/**
+ * 按当前平台的兼容性依据更新列表，并保留仍可删除的勾选项。
+ * @param history 当前账号的安装记录。
+ * @param local 本机非开发版插件索引。
+ * @param platform 本机平台标识。
+ * @param market 已核实的目录，缺省时只使用历史中的兼容性信息。
+ * @returns 无返回值。
+ */
+function publishRows(
+  history: MarketInstallRecord[],
+  local: Map<string, { path: string; logo?: string }>,
+  platform: string,
+  market?: Map<string, MarketItem>
+): void {
+  rows.value = history.flatMap((record) => {
+    const item = market?.get(record.name)
+    const restriction = item ? item.platform : record.platform
+    const platforms = typeof restriction === 'string' ? [restriction] : restriction
+    if (platforms?.length && !platforms.includes(platform)) return []
+    // 若目录没有该项，只展示曾在本平台安装或明确支持本平台的历史快照。
+    if (!item && record.installedOn !== platform && !platforms?.includes(platform)) return []
+    const plugin = local.get(record.name)
+    return [
+      {
+        ...record,
+        title: item?.title || record.title,
+        logo: item?.logo || record.logo || plugin?.logo,
+        path: plugin?.path,
+        market: item
+      }
+    ]
+  })
+  selected.value = selected.value.filter((name) => removable.value.some((row) => row.name === name))
+  // 暂无本地兼容记录时仍需等待目录确认，避免提前显示空态。
+  catalogReady.value = !!market
+  loading.value = !market && !rows.value.length && !loadError.value
+}
+
+/**
+ * 读取本机安装状态，先展示可确认的历史，再用页面共享的市场目录补全。
+ * @returns 本机数据读取并安排目录更新后结束的 Promise。
  */
 async function load(): Promise<void> {
   const version = ++loadVersion
+  const owner = account.uid
+  /**
+   * 校验异步结果是否仍属于当前页面及账号。
+   * @returns 当前加载仍有效时返回 true。
+   */
+  function isCurrent(): boolean {
+    return !disposed && version === loadVersion && account.loggedIn && account.uid === owner
+  }
+
   if (!rows.value.length) loading.value = true
   loadError.value = ''
   try {
+    // 两项本机读取并行执行，空历史不发起目录请求。
     const [history, installed] = await Promise.all([
       api.getMarketInstallHistory(),
       api.getPlugins()
     ])
-    if (version !== loadVersion) return
+    if (!isCurrent()) return
     if (!history.length) {
       rows.value = []
       selected.value = []
+      loading.value = false
       return
     }
-    // 商店目录已按宿主平台查询；离线时仍可打开有兼容性依据的历史插件。
-    // 远端历史变更只需重读账号库及本机状态，共用当前页面的市场目录。
-    catalogRequest ??= api.fetchPluginMarket()
-    const catalog = await catalogRequest
-    if (version !== loadVersion) return
-    if (!catalog.success) {
-      catalogRequest = undefined
-      loadError.value = catalog.error || '暂时无法获取插件市场'
-    }
-    const market = new Map<string, MarketItem>(
-      (catalog.data || []).map((item: MarketItem) => [item.name, item])
-    )
+    const platform = api.getPlatform()
     const local = new Map(
       installed.filter((item) => !item.isDevelopment).map((item) => [item.name, item])
     )
-    const platform = api.getPlatform()
-    rows.value = history.flatMap((record) => {
-      const item = market.get(record.name)
-      const restriction = item ? item.platform : record.platform
-      const platforms = typeof restriction === 'string' ? [restriction] : restriction
-      if (platforms?.length && !platforms.includes(platform)) return []
-      // 若目录没有该项，只展示曾在本平台安装或明确支持本平台的历史快照。
-      if (!item && record.installedOn !== platform && !platforms?.includes(platform)) return []
-      const plugin = local.get(record.name)
-      return [
-        {
-          ...record,
-          title: item?.title || record.title,
-          logo: item?.logo || record.logo || plugin?.logo,
-          path: plugin?.path,
-          market: item
-        }
-      ]
+
+    // 同步、删除和合并共用进行中或已成功的请求。首帧前返回时跳过中间列表。
+    const request = (catalogRequest ??= fetchCatalog())
+    let frame: number | undefined = requestAnimationFrame(() => {
+      frame = undefined
+      if (isCurrent()) publishRows(history, local, platform)
     })
-    selected.value = selected.value.filter((name) =>
-      removable.value.some((row) => row.name === name)
+    void request.then(
+      (market) => {
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        if (isCurrent()) publishRows(history, local, platform, market)
+      },
+      (err) => {
+        // 失效的加载也要释放失败请求，供后续刷新重试。
+        if (catalogRequest === request) catalogRequest = undefined
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        if (!isCurrent()) return
+        loadError.value = err instanceof Error ? err.message : '暂时无法获取插件市场'
+        if (frame !== undefined) publishRows(history, local, platform)
+        loading.value = false
+      }
     )
   } catch (err) {
-    if (version !== loadVersion) return
-    catalogRequest = undefined
+    // 本机读取失败不影响可复用的市场目录。
+    if (!isCurrent()) return
     loadError.value = err instanceof Error ? err.message : '加载安装记录失败'
-  } finally {
-    if (version === loadVersion) loading.value = false
+    loading.value = false
   }
 }
 
@@ -423,31 +450,26 @@ onUnmounted(() => {
             />
             <button
               type="button"
-              class="history-detail group inline-flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-3 self-stretch rounded-[6px] border-0 bg-transparent px-1 py-0.5 text-left font-[inherit] font-normal whitespace-normal text-inherit outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-not-allowed disabled:opacity-45"
+              class="history-detail group inline-flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-3 self-stretch rounded-[6px] border-0 bg-transparent px-1 py-0.5 text-left font-[inherit] font-normal whitespace-normal text-inherit outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-default"
+              :class="{ 'opacity-45': catalogReady && !row.market }"
               :disabled="!row.market"
               :aria-label="'查看' + row.title + '的市场详情'"
               @click="openMarketDetail(row)"
             >
-              <span
-                v-if="row.logo && !isLogoFailed(row.logo)"
-                class="logo inline-flex size-9 shrink-0 items-center justify-center"
+              <ZAppIcon
+                :src="row.logo"
+                :name="row.title"
+                :size="36"
+                loading="lazy"
+                class="logo"
                 aria-hidden="true"
               >
-                <ZAdaptiveIcon
-                  :src="row.logo"
-                  loading="lazy"
-                  class="size-full rounded-[8px] object-contain"
-                  draggable="false"
-                  @error="markLogoFailed(row.logo)"
-                />
-              </span>
-              <span
-                v-else
-                class="logo inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
-                aria-hidden="true"
-              >
-                <ZIcon name="plugin" :size="18" />
-              </span>
+                <template #fallback>
+                  <ZIconBox size="md">
+                    <ZIcon name="plugin" :size="18" />
+                  </ZIconBox>
+                </template>
+              </ZAppIcon>
               <span class="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
                 <span class="flex flex-wrap items-center gap-1.5">
                   <strong
@@ -477,6 +499,7 @@ onUnmounted(() => {
               </span>
             </button>
             <MarketPluginActionButton
+              v-if="row.path || catalogReady"
               :installed="!!row.path"
               :unavailable="!row.market"
               :disabled="busy && installingPlugin !== row.name"
