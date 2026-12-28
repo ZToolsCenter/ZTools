@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, type HTMLAttributes } from 'vue'
+import { computed, nextTick, ref, type HTMLAttributes } from 'vue'
 import {
   TooltipContent,
   TooltipPortal,
@@ -45,6 +45,29 @@ const hasAncestorProvider = injectTooltipProviderContext(null) !== null
 const isTooltipDisabled = computed(() => props.disabled || !props.content.trim())
 const fallbackDelayDuration = computed(() => props.delayDuration ?? 320)
 
+const skipExitAnimation = ref(false)
+
+/**
+ * 将宿主清理悬停时的 mouseleave 转给依赖 pointerleave 的 Reka UI。
+ * @param event 触发器收到的鼠标离开事件。
+ * @returns 浮层恢复正常挂载后结束的 Promise。
+ */
+async function handleMouseLeave(event: MouseEvent): Promise<void> {
+  // 仅处理 clearWebContentsHover 约定的窗口外坐标，正常移出由 Reka UI 自行处理。
+  const { clientX, clientY, currentTarget } = event
+  if (clientX !== -1 || clientY !== -1 || isTooltipDisabled.value) return
+
+  // 让触发器关闭提示、取消延迟并重置再次悬停的标志。
+  currentTarget?.dispatchEvent(
+    new PointerEvent('pointerleave', { pointerType: 'mouse', clientX, clientY })
+  )
+
+  // 本轮更新直接移除浮层，避免快速唤出时仍能看到退场动画。
+  skipExitAnimation.value = true
+  await nextTick()
+  skipExitAnimation.value = false
+}
+
 const contentClasses = computed(() =>
   cn(
     'pointer-events-none z-[30020] max-w-[260px] rounded-[7px] border border-solid border-[var(--z-control-border)] bg-[var(--z-tooltip-bg)] px-2.5 py-1 font-sans text-[11.5px] font-medium leading-snug text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none data-[state=delayed-open]:animate-[z-tooltip-in_0.13s_cubic-bezier(0.22,1,0.36,1)] data-[state=instant-open]:animate-[z-tooltip-in_0.1s_cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-[z-tooltip-out_0.09s_ease-in] motion-reduce:animate-none',
@@ -59,13 +82,18 @@ const contentClasses = computed(() =>
     :delay-duration="delayDuration"
     :disabled="isTooltipDisabled"
   >
-    <TooltipTrigger v-if="wrapTrigger" as="span" class="inline-flex shrink-0">
+    <TooltipTrigger
+      v-if="wrapTrigger"
+      as="span"
+      class="inline-flex shrink-0"
+      @mouseleave="handleMouseLeave"
+    >
       <slot />
     </TooltipTrigger>
-    <TooltipTrigger v-else as-child>
+    <TooltipTrigger v-else as-child @mouseleave="handleMouseLeave">
       <slot />
     </TooltipTrigger>
-    <TooltipPortal>
+    <TooltipPortal v-if="!skipExitAnimation">
       <TooltipContent
         :side="side"
         :align="align"
@@ -86,13 +114,18 @@ const contentClasses = computed(() =>
     ignore-non-keyboard-focus
   >
     <TooltipRoot :disabled="isTooltipDisabled">
-      <TooltipTrigger v-if="wrapTrigger" as="span" class="inline-flex shrink-0">
+      <TooltipTrigger
+        v-if="wrapTrigger"
+        as="span"
+        class="inline-flex shrink-0"
+        @mouseleave="handleMouseLeave"
+      >
         <slot />
       </TooltipTrigger>
-      <TooltipTrigger v-else as-child>
+      <TooltipTrigger v-else as-child @mouseleave="handleMouseLeave">
         <slot />
       </TooltipTrigger>
-      <TooltipPortal>
+      <TooltipPortal v-if="!skipExitAnimation">
         <TooltipContent
           :side="side"
           :align="align"
