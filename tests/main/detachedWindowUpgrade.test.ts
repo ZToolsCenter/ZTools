@@ -1,9 +1,52 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import databaseAPI from '../../src/main/api/shared/database'
+import { getDetachedWindowSizeKey } from '../../src/shared/pluginRuntimeNamespace'
+
+const { loadTitlebar } = vi.hoisted(() => ({ loadTitlebar: vi.fn() }))
+
+class MockDetachedWindow extends EventEmitter {
+  private visible = false
+  readonly webContents = Object.assign(new EventEmitter(), {
+    id: 1,
+    send: vi.fn(),
+    insertCSS: vi.fn(),
+    isDestroyed: () => false
+  })
+  readonly contentView = {
+    children: [] as Electron.View[],
+    addChildView: vi.fn((view: Electron.View) => this.contentView.children.push(view))
+  }
+  readonly loadURL = loadTitlebar
+  readonly getContentBounds = vi.fn(() => ({ x: 0, y: 0, width: 820, height: 10 }))
+  readonly isDestroyed = vi.fn(() => false)
+  readonly isMaximized = vi.fn(() => false)
+  readonly isMinimized = vi.fn(() => false)
+  readonly isFullScreen = vi.fn(() => false)
+  readonly isVisible = vi.fn(() => this.visible)
+  readonly hide = vi.fn(() => {
+    this.visible = false
+  })
+
+  /**
+   * 模拟分离窗口首次映射，子视图几何尺寸可晚于 show 事件更新。
+   * @returns 无返回值。
+   */
+  show(): void {
+    this.visible = true
+    this.emit('show')
+  }
+}
 
 vi.mock('electron', () => ({
   app: { dock: { hide: vi.fn(), show: vi.fn() } },
-  BrowserWindow: class {},
+  BrowserWindow: MockDetachedWindow,
   ipcMain: { off: vi.fn(), on: vi.fn() },
+  nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: true }),
+  screen: {
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1600, height: 900 } })
+  },
   Menu: { buildFromTemplate: vi.fn() },
   WebContentsView: class {}
 }))
@@ -52,9 +95,8 @@ vi.mock('../../src/main/utils/appBundlePath', () => ({
   getRendererPath: vi.fn(() => '/renderer')
 }))
 
-import detachedWindowManager, {
-  DETACHED_TITLEBAR_HEIGHT
-} from '../../src/main/core/detachedWindowManager'
+const { default: detachedWindowManager, DETACHED_TITLEBAR_HEIGHT } =
+  await import('../../src/main/core/detachedWindowManager')
 
 describe('DetachedWindowManager plugin upgrade surface', () => {
   beforeEach(() => {
@@ -139,5 +181,118 @@ describe('DetachedWindowManager plugin upgrade surface', () => {
     expect(snapshot).toBeNull()
     expect(setContentSize).not.toHaveBeenCalled()
     expect(setBounds).not.toHaveBeenCalled()
+  })
+})
+
+class MockPluginView {
+  readonly webContents = Object.assign(new EventEmitter(), {
+    id: 2,
+    isDestroyed: () => false,
+    focus: vi.fn(),
+    close: vi.fn()
+  })
+  readonly setBounds = vi.fn()
+}
+
+describe('Linux 分离窗口正文加载与布局', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
+    ;(detachedWindowManager as any).detachedWindowMap = new Map()
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    for (const info of detachedWindowManager.getAllWindows()) {
+      info.window.emit('closed')
+    }
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    Object.defineProperty(process, 'platform', platform)
+  })
+
+  it('首次显示和挂载会同步正文，标题栏重载不会重复挂载或写入初始窗口尺寸', async () => {
+    const titlebar = Promise.withResolvers<void>()
+    loadTitlebar.mockReturnValue(titlebar.promise)
+    const view = new MockPluginView()
+    const win = detachedWindowManager.createDetachedWindow(
+      '/plugins/demo',
+      'demo',
+      view as unknown as Electron.WebContentsView,
+      { width: 820, height: 420, title: 'Demo' }
+    ) as unknown as MockDetachedWindow
+
+    // 标题栏一直未就绪时，Linux 的首次 show 仍会按落定后的几何尺寸同步正文。
+    win.getContentBounds.mockReturnValue({ x: 0, y: 0, width: 820, height: 472 })
+    await vi.advanceTimersByTimeAsync(120)
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: DETACHED_TITLEBAR_HEIGHT,
+      width: 820,
+      height: 420
+    })
+    expect(win.contentView.addChildView).not.toHaveBeenCalled()
+
+    detachedWindowManager.notifyPluginLoadError(view.webContents.id, '插件加载失败')
+    expect(win.webContents.send).not.toHaveBeenCalled()
+    win.getContentBounds.mockReturnValue({ x: 0, y: 0, width: 820, height: 10 })
+    win.webContents.emit('did-finish-load')
+    titlebar.resolve()
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: DETACHED_TITLEBAR_HEIGHT,
+      width: 820,
+      height: 0
+    })
+    win.getContentBounds.mockReturnValue({ x: 0, y: 0, width: 820, height: 472 })
+    await vi.advanceTimersByTimeAsync(120)
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: DETACHED_TITLEBAR_HEIGHT,
+      width: 820,
+      height: 420
+    })
+    win.webContents.emit('did-finish-load')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(win.contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
+    expect(
+      win.webContents.send.mock.calls.filter(([event]) => event === 'show-plugin-error')
+    ).toEqual([['show-plugin-error', '插件加载失败']])
+    expect(databaseAPI.dbPut).not.toHaveBeenCalled()
+
+    // 后续原生 resize 依然持久化落定后的尺寸。
+    win.emit('resize')
+    win.getContentBounds.mockReturnValue({ x: 0, y: 0, width: 860, height: 510 })
+    await vi.advanceTimersByTimeAsync(420)
+    expect(databaseAPI.dbPut).toHaveBeenCalledExactlyOnceWith('detached-window-sizes', {
+      [getDetachedWindowSizeKey('demo')]: { width: 860, height: 458 }
+    })
+  })
+
+  it('标题栏加载失败时仍挂载正文并同步落定后的尺寸', async () => {
+    const titlebar = Promise.withResolvers<void>()
+    loadTitlebar.mockReturnValue(titlebar.promise)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const view = new MockPluginView()
+    const win = detachedWindowManager.createDetachedWindow(
+      '/plugins/demo',
+      'demo',
+      view as unknown as Electron.WebContentsView,
+      { width: 820, height: 420, title: 'Demo' }
+    ) as unknown as MockDetachedWindow
+
+    titlebar.reject(new Error('标题栏不可用'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(win.contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
+    win.getContentBounds.mockReturnValue({ x: 0, y: 0, width: 820, height: 472 })
+    await vi.advanceTimersByTimeAsync(120)
+    expect(view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: DETACHED_TITLEBAR_HEIGHT,
+      width: 820,
+      height: 420
+    })
   })
 })

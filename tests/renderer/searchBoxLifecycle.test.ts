@@ -190,8 +190,15 @@ describe('搜索框插件升级', () => {
 })
 
 describe('搜索框顶部栏生命周期', () => {
-  it.each([true, false])('卸载时释放窗口拖动与菜单监听（已锁定尺寸 %s）', async (locked) => {
-    const documentTarget = new EventTarget()
+  it.each([
+    { reason: 'unmount', locked: true },
+    { reason: 'unmount', locked: false },
+    { reason: 'blur', locked: true },
+    { reason: 'blur', locked: false },
+    { reason: 'visibilitychange', locked: true },
+    { reason: 'pointercancel', locked: true }
+  ])('$reason 释放窗口拖动监听（已锁定尺寸 $locked）', async ({ reason, locked }) => {
+    const documentTarget = Object.assign(new EventTarget(), { hidden: false })
     const removeListener = vi.spyOn(documentTarget, 'removeEventListener')
     vi.stubGlobal('document', documentTarget)
     const position = Promise.withResolvers<{ x: number; y: number }>()
@@ -201,7 +208,7 @@ describe('搜索框顶部栏生命周期', () => {
     const unsubscribeAi = vi.fn()
     const onAiStatus = vi.fn<Window['electron']['ipcRenderer']['on']>(() => unsubscribeAi)
     const onContextMenuCommand = vi.fn(() => unsubscribeMenu)
-    vi.stubGlobal('window', {
+    const windowTarget = Object.assign(new EventTarget(), {
       electron: { ipcRenderer: { on: onAiStatus } },
       ztools: {
         getWindowPosition: () => position.promise,
@@ -210,6 +217,8 @@ describe('搜索框顶部栏生命周期', () => {
         setWindowSizeLock
       }
     })
+    const removeWindowListener = vi.spyOn(windowTarget, 'removeEventListener')
+    vi.stubGlobal('window', windowTarget)
     const store = {
       currentPlugin: null,
       setAiRequestStatus: vi.fn(),
@@ -240,14 +249,33 @@ describe('搜索框顶部栏生命周期', () => {
         documentTarget.dispatchEvent(move)
         expect(setWindowPosition).toHaveBeenCalledWith(30, 40)
       }
+
+      // 仍可见的 visibilitychange 保留拖动，隐藏和失焦则立即停止。
+      if (reason === 'visibilitychange') {
+        documentTarget.dispatchEvent(new Event(reason))
+        expect(setWindowSizeLock.mock.calls).toEqual([[true]])
+        documentTarget.hidden = true
+      }
+      if (reason !== 'unmount') {
+        const target = reason === 'blur' ? windowTarget : documentTarget
+        target.dispatchEvent(new Event(reason))
+        expect(setWindowSizeLock.mock.calls).toEqual(locked ? [[true], [false]] : [])
+        expect(removeWindowListener).toHaveBeenCalledExactlyOnceWith('blur', expect.any(Function))
+      }
     } finally {
       unmount()
     }
 
-    // 模拟松键前组件销毁，以及卸载后才收到坐标的情况。
+    // 已取消的坐标查询不得重新锁定窗口。
     position.resolve({ x: 10, y: 10 })
     await start
-    expect(removeListener.mock.calls.map(([event]) => event)).toEqual(['mousemove', 'mouseup'])
+    expect(removeListener.mock.calls.map(([event]) => event)).toEqual([
+      'mousemove',
+      'mouseup',
+      'pointercancel',
+      'visibilitychange'
+    ])
+    expect(removeWindowListener).toHaveBeenCalledExactlyOnceWith('blur', expect.any(Function))
     expect(setWindowSizeLock.mock.calls).toEqual(locked ? [[true], [false]] : [])
     documentTarget.dispatchEvent(move)
     expect(setWindowPosition).toHaveBeenCalledTimes(locked ? 1 : 0)

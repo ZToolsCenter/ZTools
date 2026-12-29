@@ -254,20 +254,28 @@ export function useGeneralSettings(): GeneralSettingsContext {
   }
 
   /**
-   * 加载通用设置并应用当前页面负责的运行时状态与默认值归一化。
+   * 并行读取通用设置和运行时状态，按平台与已保存的配置应用默认值。
    *
    * @returns 设置加载和应用完成后结束的 Promise。
    */
   async function loadSettings(): Promise<void> {
     try {
-      // 从设备数据库读取通用设置快照。
-      const data = await window.ztools.internal.dbGet('settings-general')
+      // 同时发起独立读取，仅窗口材质依赖平台；收齐结果后按原顺序处理失败。
+      const [settings, material, shortcut, login] = await Promise.allSettled([
+        Promise.resolve().then(() => window.ztools.internal.dbGet('settings-general')),
+        getPlatformInfo().then(() =>
+          platform.value === 'win32' ? window.ztools.internal.getWindowMaterial() : 'none'
+        ),
+        Promise.resolve().then(() => window.ztools.internal.getCurrentShortcut()),
+        Promise.resolve().then(() => window.ztools.internal.getLaunchAtLogin())
+      ])
+      if (settings.status === 'rejected') throw settings.reason
+      const data = settings.value
       console.log('加载到的设置:', data)
 
       // 未设置的颜色随当前窗口材质使用默认值，已有颜色继续读原来的设备字段。
-      const material =
-        platform.value === 'win32' ? await window.ztools.internal.getWindowMaterial() : 'none'
-      windowBackgroundDefaults.value = getDefaultWindowBackground(platform.value, material)
+      if (material.status === 'rejected') throw material.reason
+      windowBackgroundDefaults.value = getDefaultWindowBackground(platform.value, material.value)
       windowBackground.value = {
         ...windowBackgroundDefaults.value,
         ...normalizeWindowBackground(data?.macWindowBackground)
@@ -341,9 +349,10 @@ export function useGeneralSettings(): GeneralSettingsContext {
       }
 
       // Linux 注册与回滚都失败时没有实际绑定，保留保存的快捷键，避免修改其他设置时覆盖它。
-      const currentShortcut = await window.ztools.internal.getCurrentShortcut()
-      hotkey.value = currentShortcut || data?.hotkey || defaultHotkey.value
-      launchAtLogin.value = await window.ztools.internal.getLaunchAtLogin()
+      if (shortcut.status === 'rejected') throw shortcut.reason
+      hotkey.value = shortcut.value || data?.hotkey || defaultHotkey.value
+      if (login.status === 'rejected') throw login.reason
+      launchAtLogin.value = login.value
     } catch (err) {
       console.error('加载设置失败:', err)
     }
@@ -420,24 +429,34 @@ export function useGeneralSettings(): GeneralSettingsContext {
   }
 
   /**
-   * 按序加载平台信息与通用设置，并在结束后释放页面加载骨架。
+   * 初始化通用设置，并在读取成功或失败后释放页面加载骨架。
    *
    * @returns 初始化完成后结束的 Promise。
    */
   async function initializeSettings(): Promise<void> {
     try {
-      // 平台会影响快捷键默认值和平台专属选项，需在设置表单展示前确定。
-      await getPlatformInfo()
       await loadSettings()
     } finally {
+      // 即使设置读取失败，也允许用户进入表单查看默认配置。
       settingsLoaded.value = true
     }
   }
 
+  /**
+   * 尝试订阅悬浮球状态，再启动设置读取。
+   * @returns 无返回值。
+   */
   onMounted(() => {
     // 在初始读取前订阅，覆盖加载过程中从托盘发起的悬浮球切换。
-    stopFloatingBallEnabledListener =
-      window.ztools.internal.onFloatingBallEnabledChanged(syncFloatingBallEnabled)
+    try {
+      const internal = window.ztools.internal
+      if (typeof internal?.onFloatingBallEnabledChanged === 'function') {
+        stopFloatingBallEnabledListener =
+          internal.onFloatingBallEnabledChanged(syncFloatingBallEnabled)
+      }
+    } catch (error) {
+      console.warn('订阅悬浮球状态失败:', error)
+    }
     void initializeSettings()
   })
 

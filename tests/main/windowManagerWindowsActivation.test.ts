@@ -321,6 +321,33 @@ describe('WindowManager Windows hotkey activation (#488)', () => {
     expect(screen.listenerCount('display-removed')).toBe(0)
   })
 
+  it.each(['宿主隐藏', '管理器隐藏'] as const)(
+    '%s后不会在隐藏期间调整边界，并允许插件再次展开',
+    async (hide) => {
+      const manager = await loadWindowManager()
+      const { screen } = await import('electron')
+      vi.mocked(screen.getDisplayMatching).mockReturnValue({
+        id: 1,
+        workArea: { x: 0, y: 0, width: 1920, height: 1080 }
+      } as Electron.Display)
+      const win = manager.createWindow()
+      win.getBounds.mockReturnValue({ x: 100, y: 100, width: 800, height: 59 })
+      win.show()
+      manager.setWindowSizeLock(true)
+      manager.resizeMainWindow(600)
+      expect(win.setBounds).not.toHaveBeenCalled()
+
+      // 覆盖原生 hide() 和管理器入口，保留隐藏前尚未应用的请求高度。
+      if (hide === '宿主隐藏') win.hide()
+      else manager.hideWindow(false)
+      expect(win.setBounds).not.toHaveBeenCalled()
+
+      win.show()
+      manager.resizeMainWindow(600)
+      expect(win.setBounds).toHaveBeenCalledExactlyOnceWith({ width: 800, height: 600 })
+    }
+  )
+
   it('旧插件先等待休眠重建时，显式文件输入在同一就绪回执前作废旧预检', async () => {
     const manager = await loadWindowManager()
     mocks.dbGet.mockReturnValue({ mainWindowSleepEnabled: true, mainWindowSleepSeconds: 1 })
