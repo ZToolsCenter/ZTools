@@ -73,7 +73,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '切换到私有部署')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到切换确认按钮')
         button.click()
@@ -110,7 +110,8 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
           document.querySelector('[data-testid="sync-mode-private"]')
             ?.getAttribute('aria-selected') === 'true',
         syncEnabled:
-          document.querySelector('.header-toggle input[type="checkbox"]')?.checked === true
+          document.querySelector('.header-toggle [role="switch"]')?.getAttribute('aria-checked') ===
+          'true'
       })
     `
     )
@@ -155,7 +156,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
     await executeInSettings(
       electronApp,
       `
-      document.querySelector('.header-toggle input[type="checkbox"]')
+      document.querySelector('.header-toggle [role="switch"]')
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
@@ -182,7 +183,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '注销登录')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到注销确认按钮')
         button.click()
@@ -200,7 +201,8 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
           document.querySelector('[data-testid="sync-mode-private"]')
             ?.getAttribute('aria-selected') === 'true',
         syncEnabled:
-          document.querySelector('.header-toggle input[type="checkbox"]')?.checked === true,
+          document.querySelector('.header-toggle [role="switch"]')?.getAttribute('aria-checked') ===
+          'true',
         server: document.querySelector('[data-testid="private-sync-server"]')?.value,
         username: document.querySelector('[data-testid="private-sync-username"]')?.value,
         password: document.querySelector('[data-testid="private-sync-password"]')?.value
@@ -298,7 +300,7 @@ test('个人中心确认删除账号后退出登录', async ({ browserName: _bro
       electronApp,
       `
       (() => {
-        const button = Array.from(document.querySelectorAll('.dialog-overlay button'))
+        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
           .find((item) => item.textContent?.trim() === '永久删除')
         if (!(button instanceof HTMLButtonElement)) throw new Error('未找到永久删除确认按钮')
         button.click()

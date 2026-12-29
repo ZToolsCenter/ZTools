@@ -10,7 +10,7 @@ const isLinuxX11 =
   process.env.XDG_SESSION_TYPE !== 'wayland' &&
   process.env.ZTOOLS_NATIVE_WAYLAND !== '1'
 
-test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即时生效', async () => {
+test('Linux X11 主窗口唤出时按桌面位置铺放毛玻璃快照，调低不透明度即时生效', async () => {
   test.skip(!isLinuxX11, '仅在 Linux X11 桌面验证截屏式毛玻璃')
 
   const projectRoot = path.resolve(__dirname, '../..')
@@ -37,7 +37,7 @@ test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即�
     // 固定为暗色主题，让着色层使用 --window-background-dark（半透明深色）。
     await page.emulateMedia({ colorScheme: 'dark' })
 
-    // 先写入半透明深色背景，再隐藏并重新唤出，触发唤出前的截屏与快照下发。
+    // 先写入半透明深色背景，再隐藏并重新唤出，触发唤出流程里的截屏与快照下发。
     await page.evaluate(async () => {
       const settings = await window.ztools.dbGet('settings-general')
       await window.ztools.dbPut('settings-general', {
@@ -50,7 +50,7 @@ test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即�
       .poll(() => page.evaluate(() => document.documentElement.dataset.windowBlur))
       .toBe(undefined)
 
-    // 通过第二实例事件重新唤出主窗口，走 Linux 唤出前截屏分支。
+    // 通过第二实例事件重新唤出主窗口，走 Linux 唤出时截屏分支。
     await instance.evaluate(({ app }) => app.emit('second-instance', {}, []))
 
     // 快照下发后，根元素应带上 on 标记与背景图变量。
@@ -66,24 +66,38 @@ test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即�
       return {
         imageSet: style.getPropertyValue('--window-blur-image').trim().startsWith('url('),
         radius: style.getPropertyValue('--window-blur-radius').trim(),
-        size: style.getPropertyValue('--window-blur-size').trim(),
+        // CSS 偏移以窗口左上角为原点，允许背景延伸到窗口外。
+        left: Number.parseFloat(root.style.getPropertyValue('--window-blur-left')),
+        top: Number.parseFloat(root.style.getPropertyValue('--window-blur-top')),
+        width: root.style.getPropertyValue('--window-blur-width').trim(),
+        height: root.style.getPropertyValue('--window-blur-height').trim(),
         tintBackground: tintLayer ? getComputedStyle(tintLayer).backgroundColor : 'missing'
       }
     })
     expect(snapshot.imageSet).toBe(true)
-    expect(snapshot.radius).toBe('24px')
-    expect(snapshot.size).toMatch(/^\d+px \d+px$/)
+    expect(snapshot.radius).toBe('18px')
+    expect(snapshot.width).toMatch(/^\d+px$/)
+    expect(snapshot.height).toMatch(/^\d+px$/)
+    // 将窗口内偏移还原为桌面坐标，快照应从所在显示器左上角向外延伸 72px。
+    const host = await instance.browserWindow(page)
+    const bounds = await host.evaluate((win) => win.getBounds())
+    const display = await instance.evaluate(
+      ({ screen }, rect) => screen.getDisplayMatching(rect).bounds,
+      bounds
+    )
+    expect(bounds.x + snapshot.left).toBe(display.x - 72)
+    expect(bounds.y + snapshot.top).toBe(display.y - 72)
     // 着色层承载半透明叠色，模糊层在其下透出。
     expect(snapshot.tintBackground).toBe('rgba(48, 49, 51, 0.5)')
-    // 模糊层带 0.12s 淡入过渡，等其收敛到完全可见。
+    // 拿到快照后模糊层应可见。
     await expect
       .poll(() =>
         page.evaluate(() => {
           const blurLayer = document.querySelector<HTMLElement>('.window-blur-layer')
-          return blurLayer ? Number(getComputedStyle(blurLayer).opacity) : 0
+          return blurLayer ? getComputedStyle(blurLayer).display : 'none'
         })
       )
-      .toBe(1)
+      .toBe('block')
 
     // 截图留存证据（输出到 test-results/playwright 下的附件）。
     await test.info().attach('linux-main-window-blur', {
@@ -107,7 +121,7 @@ test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即�
         })
       )
       .toBe('rgba(48, 49, 51, 0.6)')
-    // 模糊层标记与背景图在调色后仍保留，说明无需重新截屏即可保持毛玻璃。
+    // 模糊层标记、背景图与铺放位置在调色后仍保留，说明无需重新截屏即可保持毛玻璃。
     expect(await page.evaluate(() => document.documentElement.dataset.windowBlur)).toBe('on')
     expect(
       await page.evaluate(() =>
@@ -117,6 +131,11 @@ test('Linux X11 主窗口唤出后预置毛玻璃快照，调低不透明度即�
           .startsWith('url(')
       )
     ).toBe(true)
+    expect(
+      await page.evaluate(() =>
+        document.documentElement.style.getPropertyValue('--window-blur-left')
+      )
+    ).not.toBe('')
   } finally {
     await instance?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

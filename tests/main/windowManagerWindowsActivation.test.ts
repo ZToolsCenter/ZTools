@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   getHostWindowMaterial: vi.fn((): 'none' | 'acrylic' => 'none'),
   setNativeWindowRevealMask: vi.fn<(hwnd: Buffer, masked: boolean) => boolean>(),
   bindRecreatedMainWindow: vi.fn(),
+  invalidateLaunchPrechecks: vi.fn(),
+  getCurrentPluginPath: vi.fn<() => string | null>(() => null),
+  hidePluginView: vi.fn(),
   showInNativeActivation: vi.fn<(hwnd: Buffer, show: () => void) => void>(),
   activateOwnWindow: vi.fn<(hwnd: Buffer) => boolean>(),
   restoreForegroundWindow: vi.fn<(hwnd: number, pid: number) => boolean>(),
@@ -15,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   registerDoubleTap: vi.fn<(modifier: string, callback: () => void) => void>(),
   registerAccelerator: vi.fn((_accelerator: string, _callback: () => void) => true),
   getCursorScreenPoint: vi.fn(() => ({ x: 0, y: 0 })),
+  updatePluginViewBounds: vi.fn(),
   globalInputOn:
     vi.fn<
       (consumer: string, event: string, callback: (event: { button: number }) => void) => void
@@ -34,6 +38,7 @@ class MockBrowserWindow extends EventEmitter {
 
   readonly webContents = Object.assign(new EventEmitter(), {
     ipc: new EventEmitter(),
+    getURL: vi.fn(() => ''),
     focus: vi.fn(),
     isFocused: vi.fn(() => false),
     send: vi.fn(),
@@ -143,17 +148,14 @@ vi.mock('electron', () => ({
   app: { getAppPath: vi.fn(() => '/tmp/ztools'), focus: vi.fn() },
   BrowserWindow: MockBrowserWindow,
   globalShortcut: { register: mocks.registerAccelerator, unregister: vi.fn() },
-  screen: {
+  screen: Object.assign(new EventEmitter(), {
     getCursorScreenPoint: mocks.getCursorScreenPoint,
+    getDisplayMatching: vi.fn(),
     getDisplayNearestPoint: vi.fn(() => ({
       id: 1,
       workArea: { x: 0, y: 0, width: 1920, height: 1080 }
     }))
-  }
-}))
-
-vi.mock('../../src/main/api', () => ({
-  default: { bindRecreatedMainWindow: mocks.bindRecreatedMainWindow }
+  })
 }))
 
 vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: mocks.dbGet } }))
@@ -164,6 +166,9 @@ vi.mock('../../src/main/core/doubleTapManager.js', () => ({
   default: { register: mocks.registerDoubleTap }
 }))
 vi.mock('../../src/main/core/detachedWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForHiddenHost: vi.fn() }
+}))
 vi.mock('../../src/main/core/globalInputManager.js', () => ({
   default: { on: mocks.globalInputOn, acquire: vi.fn() }
 }))
@@ -192,8 +197,11 @@ vi.mock('../../src/main/managers/clipboardManager', () => ({
 
 vi.mock('../../src/main/managers/pluginManager', () => ({
   default: {
+    hidePluginView: mocks.hidePluginView,
+    updatePluginViewBounds: mocks.updatePluginViewBounds,
+    invalidateLaunchPrechecks: mocks.invalidateLaunchPrechecks,
     onMainWindowVisibilityChanged: vi.fn(),
-    getCurrentPluginPath: vi.fn(() => null),
+    getCurrentPluginPath: mocks.getCurrentPluginPath,
     getCurrentPluginView: vi.fn(() => null),
     isPluginViewFocused: vi.fn(() => false),
     isCurrentPluginSubInputVisible: vi.fn(() => false),
@@ -221,11 +229,22 @@ type TestWindowManager = Omit<
 }
 
 /**
- * 重新加载单例并暴露两个快捷键入口，不绑定显示选项或内部计时器。
+ * 重新加载单例并绑定测试使用的窗口宿主接口。
  * @returns 当前用例独享的窗口管理器。
  */
 async function loadWindowManager(): Promise<TestWindowManager> {
   const { default: manager } = await import('../../src/main/managers/windowManager')
+  // 通过生产装配接口观察休眠后的重绑定。
+  manager.setHost({
+    bindRecreatedMainWindow: mocks.bindRecreatedMainWindow,
+    launchPlugin: vi.fn(),
+    handleGlobalShortcutTrigger: vi.fn(),
+    openSuperPanelAtCursor: vi.fn(),
+    isFloatingBallEnabled: vi.fn(() => false),
+    toggleFloatingBall: vi.fn(),
+    updateFloatingBallTheme: vi.fn(),
+    checkUpdate: vi.fn()
+  })
   return manager as unknown as TestWindowManager
 }
 
@@ -263,9 +282,154 @@ describe('WindowManager Windows hotkey activation (#488)', () => {
     mocks.getCurrentWindow.mockReturnValue(null)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    const { screen } = await import('electron')
+    screen.removeAllListeners()
     vi.useRealTimers()
     vi.unstubAllEnvs()
+  })
+
+  it('仅校正可见窗口，屏幕变化与窗口重建都不会重复绑定监听', async () => {
+    const manager = await loadWindowManager()
+    const { screen } = await import('electron')
+    vi.mocked(screen.getDisplayMatching).mockReturnValue({
+      id: 2,
+      workArea: { x: -1200, y: 0, width: 1200, height: 800 }
+    } as Electron.Display)
+    const win = manager.createWindow()
+    screen.emit('display-removed', {}, {})
+    expect(win.setBounds).not.toHaveBeenCalled()
+    win.show()
+    screen.emit('display-metrics-changed', {}, {}, ['colorSpace'])
+    expect(win.setBounds).not.toHaveBeenCalled()
+
+    // 工作区变化不应跟随另一块屏幕上的鼠标重新居中。
+    for (const key of ['workArea', 'rotation', 'scaleFactor', 'bounds']) {
+      screen.emit('display-metrics-changed', {}, {}, [key])
+    }
+    screen.emit('display-added', {}, {})
+    screen.emit('display-removed', {}, {})
+    expect(win.setBounds).toHaveBeenCalledTimes(6)
+    expect(win.setBounds).toHaveBeenLastCalledWith({ x: -800, y: 100, width: 800, height: 58 })
+    win.emit('resize')
+    expect(mocks.updatePluginViewBounds).toHaveBeenCalledOnce()
+    win.destroy()
+    expect(screen.listenerCount('display-metrics-changed')).toBe(0)
+    const recreated = manager.createWindow()
+    expect(screen.listenerCount('display-added')).toBe(1)
+    recreated.destroy()
+    expect(screen.listenerCount('display-removed')).toBe(0)
+  })
+
+  it('旧插件先等待休眠重建时，显式文件输入在同一就绪回执前作废旧预检', async () => {
+    const manager = await loadWindowManager()
+    mocks.dbGet.mockReturnValue({ mainWindowSleepEnabled: true, mainWindowSleepSeconds: 1 })
+    const initial = manager.createWindow()
+    initial.emit('ready-to-show')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(initial.isDestroyed()).toBe(true)
+
+    // 旧启动先注册回调；若等到 show 时才作废它，旧回调会先占用唤醒序号。
+    const oldLaunch = manager.ensureMainWindowReady().then(() => {
+      if (!mocks.invalidateLaunchPrechecks.mock.calls.length) manager.showWindow()
+    })
+    const files = [{ name: 'new.txt', path: '/new.txt', isDirectory: false }]
+    const search = manager.showSearch({ type: 'files', files })
+    expect(mocks.invalidateLaunchPrechecks).toHaveBeenCalledOnce()
+    expect(mocks.hidePluginView).not.toHaveBeenCalled()
+    const win = manager.getMainWindow()!
+    win.webContents.ipc.emit('main-search-ready')
+    await oldLaunch
+    await expect(search).resolves.toBe(true)
+    expect(mocks.hidePluginView).toHaveBeenCalledOnce()
+    expect(countSearchFocus(win)).toBe(1)
+    expect(win.webContents.send).toHaveBeenCalledWith('focus-search', null, undefined, {
+      type: 'files',
+      files
+    })
+  })
+
+  it('隐藏后的自动返回只清理插件占位，不重置普通搜索的文本和粘贴内容', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    await manager.updateAutoBackToSearch('30s')
+    manager.showWindow()
+    manager.hideWindow(false)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(mocks.hidePluginView).not.toHaveBeenCalled()
+    expect(win.webContents.send).not.toHaveBeenCalledWith('back-to-search')
+
+    // 尚未挂载原生视图时，当前路径来自 activeLaunch，也需要正常退出。
+    manager.showWindow()
+    mocks.getCurrentPluginPath.mockReturnValue('/loading')
+    manager.hideWindow(false)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(mocks.hidePluginView).toHaveBeenCalledOnce()
+    expect(win.webContents.send).toHaveBeenCalledWith('back-to-search')
+  })
+
+  it('首次显式唤出等待搜索页就绪，隐藏和可见时都只投递一次输入', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    const files = [{ name: 'example.txt', path: '/example.txt', isDirectory: false }]
+    const pending = manager.showSearch({ type: 'files', files })
+    win.emit('ready-to-show')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mocks.hidePluginView).not.toHaveBeenCalled()
+    expect(countSearchFocus(win)).toBe(0)
+
+    // 原生插件释放后才允许渲染页接管本轮输入。
+    win.webContents.ipc.emit('main-search-ready')
+    await expect(pending).resolves.toBe(true)
+    expect(mocks.hidePluginView).toHaveBeenCalledOnce()
+    expect(mocks.hidePluginView.mock.invocationCallOrder[0]).toBeLessThan(
+      win.webContents.focus.mock.invocationCallOrder[0]
+    )
+    expect(countSearchFocus(win)).toBe(1)
+    expect(win.webContents.send).toHaveBeenLastCalledWith('focus-search', null, undefined, {
+      type: 'files',
+      files
+    })
+
+    // 可见窗口不会重复发出 show，空字符串也必须作为显式输入接收。
+    await manager.showSearch({ type: 'text', text: '' })
+    expect(mocks.hidePluginView).toHaveBeenCalledTimes(2)
+    expect(win.webContents.focus).toHaveBeenCalledTimes(2)
+    expect(countSearchFocus(win)).toBe(2)
+    expect(win.webContents.send).toHaveBeenLastCalledWith('focus-search', null, undefined, {
+      type: 'text',
+      text: ''
+    })
+  })
+
+  it('休眠重建期间只接收最新显式输入，隐藏会取消未就绪的唤出', async () => {
+    const manager = await loadWindowManager()
+    mocks.dbGet.mockReturnValue({ mainWindowSleepEnabled: true, mainWindowSleepSeconds: 1 })
+    const initial = manager.createWindow()
+    initial.emit('ready-to-show')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(initial.isDestroyed()).toBe(true)
+
+    const obsolete = manager.showSearch({ type: 'text', text: '过期' })
+    const latest = manager.showSearch({ type: 'text', text: '最新' })
+    const recreated = manager.getMainWindow()!
+    recreated.webContents.ipc.emit('main-search-ready')
+    await expect(obsolete).resolves.toBe(false)
+    await expect(latest).resolves.toBe(true)
+    expect(countSearchFocus(recreated)).toBe(1)
+    expect(recreated.webContents.send).toHaveBeenLastCalledWith('focus-search', null, undefined, {
+      type: 'text',
+      text: '最新'
+    })
+
+    // 主页面刷新也需要新的就绪回执，期间隐藏不能让过期投递重新弹出。
+    recreated.webContents.emit('did-start-navigation', {}, '', false, true)
+    const cancelled = manager.showSearch({ type: 'text', text: '取消' })
+    manager.hideWindow(false)
+    recreated.webContents.ipc.emit('main-search-ready')
+    await expect(cancelled).resolves.toBe(false)
+    expect(recreated.isVisible()).toBe(false)
+    expect(countSearchFocus(recreated)).toBe(1)
   })
 
   it.each(['toggleWindow', 'toggleWindowFromDoubleTap'] as const)(

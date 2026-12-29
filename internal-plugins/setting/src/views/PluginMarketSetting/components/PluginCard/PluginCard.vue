@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { AdaptiveIcon } from '@/components'
+import { ZAppIcon, ZIcon, ZIconBox, ZSettingRow, ZTooltip } from '@ui'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
 import type { Plugin, PluginDownloadState } from '../types'
+
+defineOptions({ inheritAttrs: false })
 
 defineProps<{
   plugin: Plugin
@@ -19,24 +21,38 @@ defineEmits<{
 }>()
 </script>
 <template>
-  <div class="card plugin-card" :title="plugin.description" @click="$emit('click')">
-    <div class="plugin-icon">
-      <AdaptiveIcon
-        :src="plugin.logo ?? ''"
-        class="plugin-logo-img"
-        alt="icon"
-        loading="lazy"
-        decoding="async"
-        draggable="false"
-      />
-    </div>
-    <div class="plugin-info">
-      <div class="plugin-name">{{ plugin.title || plugin.name }}</div>
-      <div class="plugin-description" :title="plugin.description">
-        {{ plugin.description }}
-      </div>
-    </div>
-    <div class="plugin-action">
+  <ZTooltip :content="plugin.description">
+    <ZSettingRow
+      card
+      clickable
+      chevron
+      :label="plugin.title || plugin.name"
+      label-class="plugin-name text-[13.5px] leading-[1.35] font-semibold truncate"
+      class="plugin-card h-full w-full"
+      v-bind="$attrs"
+      @click="$emit('click')"
+    >
+      <template #leading>
+        <ZAppIcon
+          :src="plugin.logo"
+          :name="plugin.title || plugin.name"
+          :size="44"
+          alt="icon"
+          loading="lazy"
+          decoding="async"
+        >
+          <template #fallback>
+            <ZIconBox size="lg" class="size-11 rounded-[10px]">
+              <ZIcon name="plugin" :size="20" />
+            </ZIconBox>
+          </template>
+        </ZAppIcon>
+      </template>
+      <template #description>
+        <p class="m-0 truncate text-[12px] leading-[1.4]">
+          {{ plugin.description }}
+        </p>
+      </template>
       <PluginUpgradeButton
         v-if="plugin.installed && canUpgrade"
         class="upgrade-btn"
@@ -54,62 +70,6 @@ defineEmits<{
         @open="$emit('open')"
         @download="$emit('download')"
       />
-    </div>
-  </div>
+    </ZSettingRow>
+  </ZTooltip>
 </template>
-
-<style scoped>
-.plugin-card {
-  display: flex;
-  align-items: center;
-  padding: 12px 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-  min-width: 0;
-}
-
-.plugin-card:hover {
-  background: var(--hover-bg);
-  transform: translateX(2px);
-}
-
-.plugin-icon {
-  flex-shrink: 0;
-  margin-right: 12px;
-}
-
-.plugin-logo-img {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
-  object-fit: cover;
-}
-
-.plugin-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.plugin-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-color);
-  margin-bottom: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plugin-description {
-  font-size: 12px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plugin-action {
-  flex-shrink: 0;
-  margin-left: 10px;
-}
-</style>

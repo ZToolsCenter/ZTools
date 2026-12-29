@@ -117,6 +117,52 @@ export interface UwpPackageChangeEvent {
   packageFullName: string
 }
 
+/** 系统回收站 / 废纸篓只读查询结果。 */
+export interface TrashQueryResult {
+  success: boolean
+  /** 原生动态库缺少符号导致不支持时为 true（供调用方自动走回退链路）。 */
+  unsupported?: boolean
+  /** 项目数量；不可用时为 -1。 */
+  itemCount: number
+  /** 总字节数；不可用（如 macOS Finder 仅返回项目数）时为 -1。 */
+  totalSize: number
+  /** Windows HRESULT（其他平台缺省）。 */
+  hresult?: number
+  /** macOS AppleScript 错误码（其他平台缺省）。 */
+  errorNumber?: number
+  /** 失败原因描述。 */
+  error?: string
+}
+
+/** 系统回收站 / 废纸篓清空选项。 */
+export interface EmptyTrashOptions {
+  /** 跳过系统二次确认弹窗，默认 true。 */
+  noConfirmation?: boolean
+  /** 隐藏 Windows 原生进度弹窗，默认 true。 */
+  noProgressUi?: boolean
+  /** 禁用 Windows 清空完成音效，默认 false（保留原生音效）。 */
+  noSound?: boolean
+}
+
+/** 系统回收站 / 废纸篓清空结果。 */
+export interface EmptyTrashResult {
+  success: boolean
+  /** 原生动态库缺少符号导致不支持时为 true（供调用方自动走回退链路）。 */
+  unsupported?: boolean
+  /** 清空前是否已为空。 */
+  alreadyEmpty: boolean
+  /** 操作前的项目数量；不可用时为 -1。 */
+  itemCount: number
+  /** 操作前的总字节数；不可用时为 -1。 */
+  totalSize: number
+  /** Windows HRESULT（其他平台缺省）。 */
+  hresult?: number
+  /** macOS AppleScript 错误码（其他平台缺省）。 */
+  errorNumber?: number
+  /** 失败原因描述。 */
+  error?: string
+}
+
 interface NativeAddon {
   startMonitor: (callback: () => void) => void
   stopMonitor: () => void
@@ -168,8 +214,16 @@ interface NativeAddon {
   getUwpApps: () => UwpAppInfo[]
   launchUwpApp: (appId: string) => UwpLaunchResult
   launchViaExplorer: (options: ExplorerLaunchOptions) => Promise<ExplorerLaunchResult>
+  isTrashSupported?: () => boolean
+  queryTrash?: () => Promise<TrashQueryResult>
+  emptyTrash?: (options?: EmptyTrashOptions) => Promise<EmptyTrashResult>
   getFileIcon: (filePath: string) => Promise<Buffer>
   resolveMuiStrings: (refs: string[]) => { [ref: string]: string }
+  resolveWindowsSettingStrings?: (refs: string[]) => Promise<(string | null)[]>
+  getWindowsSettingsEnvironment?: (
+    conditions: string[]
+  ) => Promise<{ language: number; applies: boolean[] }>
+  getWindowsSettingIcon?: (source: string) => Promise<Buffer | null>
   scanWindowsShortcuts: (
     scanPaths: string[],
     rootScanPaths: string[],
@@ -1449,6 +1503,37 @@ export class IconExtractor {
   }
 }
 
+export const WindowsSettingsNative = {
+  /**
+   * 读取系统界面语言并批量判断设置条件。
+   * @param conditions Windows 索引条件。
+   * @returns 界面语言和与输入对齐的条件结果，旧版原生模块返回 undefined。
+   */
+  getEnvironment(
+    conditions: string[]
+  ): Promise<{ language: number; applies: boolean[] }> | undefined {
+    return (addon as NativeAddon | null)?.getWindowsSettingsEnvironment?.(conditions)
+  },
+
+  /**
+   * 在原生工作线程解析本地化资源。
+   * @param refs Windows 索引的间接字符串引用。
+   * @returns 与输入对齐的字符串，旧版原生模块返回 undefined。
+   */
+  resolveStrings(refs: string[]): Promise<(string | null)[]> | undefined {
+    return (addon as NativeAddon | null)?.resolveWindowsSettingStrings?.(refs)
+  },
+
+  /**
+   * 在原生工作线程读取 Windows 设置图标。
+   * @param source 受原生层校验的 Shell 项或系统模块资源。
+   * @returns PNG 内容，不可用时返回 null 或 undefined。
+   */
+  getIcon(source: string): Promise<Buffer | null> | undefined {
+    return (addon as NativeAddon | null)?.getWindowsSettingIcon?.(source)
+  }
+}
+
 /**
  * MUI 资源字符串解析类
  */
@@ -1709,6 +1794,79 @@ export class CuiProcess {
       console.error('[CuiProcess] Failed to launch Cmd:', err)
       return false
     }
+  }
+}
+
+/**
+ * 跨平台回收站 / 废纸篓原生管理封装。
+ * - Windows: 基于 shell32.dll 的 SHQueryRecycleBinW / SHEmptyRecycleBinW（零命令行弹窗）
+ * - macOS: 基于 Swift / Finder AppleScript（覆盖多卷且无需完全磁盘访问权限）
+ */
+export class TrashManager {
+  /**
+   * 检测当前已加载的原生模块（含 macOS Swift 动态库）是否真实导出回收站查询接口。
+   * @returns 原生模块支持 `queryTrash` 时返回 true。
+   */
+  static isQuerySupported(): boolean {
+    const native = addon as NativeAddon | null
+    if (platform === 'linux' || !native || typeof native.queryTrash !== 'function') {
+      return false
+    }
+    if (typeof native.isTrashSupported === 'function') {
+      return Boolean(native.isTrashSupported())
+    }
+    return true
+  }
+
+  /**
+   * 检测当前已加载的原生模块（含 macOS Swift 动态库）是否真实导出回收站清空接口。
+   * @returns 原生模块支持 `emptyTrash` 时返回 true。
+   */
+  static isEmptySupported(): boolean {
+    const native = addon as NativeAddon | null
+    if (platform === 'linux' || !native || typeof native.emptyTrash !== 'function') {
+      return false
+    }
+    if (typeof native.isTrashSupported === 'function') {
+      return Boolean(native.isTrashSupported())
+    }
+    return true
+  }
+
+  /**
+   * 异步查询系统回收站 / 废纸篓的项目数与大小。
+   * @returns 包含项目数和字节数的查询结果 Promise。
+   */
+  static async query(): Promise<TrashQueryResult> {
+    const native = addon as NativeAddon | null
+    if (platform === 'linux' || !native || typeof native.queryTrash !== 'function') {
+      return {
+        success: false,
+        itemCount: -1,
+        totalSize: -1,
+        error: 'queryTrash is not supported by the current native module'
+      }
+    }
+    return native.queryTrash()
+  }
+
+  /**
+   * 异步清空系统回收站 / 废纸篓。
+   * @param options 清空行为选项（确认框、进度条、音效）。
+   * @returns 包含执行状态和清空前统计信息的 Promise。
+   */
+  static async empty(options: EmptyTrashOptions = {}): Promise<EmptyTrashResult> {
+    const native = addon as NativeAddon | null
+    if (platform === 'linux' || !native || typeof native.emptyTrash !== 'function') {
+      return {
+        success: false,
+        alreadyEmpty: false,
+        itemCount: -1,
+        totalSize: -1,
+        error: 'emptyTrash is not supported by the current native module'
+      }
+    }
+    return native.emptyTrash(options)
   }
 }
 

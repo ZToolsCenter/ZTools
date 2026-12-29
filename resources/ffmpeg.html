@@ -1,44 +1,89 @@
 <!doctype html>
-<html>
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FFmpeg 集成</title>
     <style>
       :root {
-        --bg-color: #f4f4f4;
-        --text-color: #333333;
-        --text-secondary: #616161;
-        --border-color: #e5e7eb;
-        --control-bg: rgba(0, 0, 0, 0.035);
-        --hover-bg: #f0f0f0;
-        --primary-color: #0284c7;
-        --primary-hover: color-mix(in srgb, #0284c7, black 10%);
-        --primary-light-bg: color-mix(in srgb, #0284c7, white 80%);
-        --text-on-primary: #ffffff;
-        --danger-color: #dc2626;
-        --titlebar-bg: rgba(0, 0, 0, 0.03);
-        --titlebar-border: rgba(0, 0, 0, 0.06);
-        --progress-track: rgba(0, 0, 0, 0.06);
+        color-scheme: light;
+        --z-font-sans:
+          'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont,
+          'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI',
+          Roboto, sans-serif;
+        --z-font-mono:
+          'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo,
+          Consolas, monospace;
+        --z-canvas: #f4f4f4;
+        --z-surface: #ffffff;
+        --z-fg: #333333;
+        --z-fg-secondary: #616161;
+        --z-fg-muted: #6e6e73;
+        --z-border: rgba(0, 0, 0, 0.09);
+        --z-divider: rgba(0, 0, 0, 0.075);
+        --z-control-hover: rgba(0, 0, 0, 0.06);
+        --z-control-active: rgba(0, 0, 0, 0.1);
+        --z-accent: #059669;
+        --z-accent-hover: color-mix(in srgb, var(--z-accent), black 10%);
+        --z-accent-fg: #ffffff;
+        --z-accent-ring: color-mix(in srgb, var(--z-accent) 26%, transparent);
+        --z-danger: #ef4444;
+        --z-danger-solid: #cf2a2a;
+        --z-danger-solid-hover: #b62020;
+        --z-danger-solid-active: #991b1b;
+        --z-progress-track: rgba(0, 0, 0, 0.08);
+        --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+        --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
       }
 
       @media (prefers-color-scheme: dark) {
-        :root {
-          --bg-color: #303133;
-          --text-color: #f3f4f6;
-          --text-secondary: #bfc0c3;
-          --border-color: #374151;
-          --control-bg: rgba(255, 255, 255, 0.04);
-          --hover-bg: #374151;
-          --primary-color: #38bdf8;
-          --primary-hover: color-mix(in srgb, #38bdf8, white 10%);
-          --primary-light-bg: color-mix(in srgb, #38bdf8, transparent 92%);
-          --text-on-primary: #ffffff;
-          --danger-color: #f87171;
-          --titlebar-bg: rgba(255, 255, 255, 0.03);
-          --titlebar-border: rgba(255, 255, 255, 0.06);
-          --progress-track: rgba(255, 255, 255, 0.08);
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
+          --z-canvas: #303133;
+          --z-surface: rgba(255, 255, 255, 0.045);
+          --z-fg: #f3f4f6;
+          --z-fg-secondary: #bfc0c3;
+          --z-fg-muted: #9ca3af;
+          --z-border: rgba(255, 255, 255, 0.11);
+          --z-divider: rgba(255, 255, 255, 0.08);
+          --z-control-hover: rgba(255, 255, 255, 0.1);
+          --z-control-active: rgba(255, 255, 255, 0.14);
+          --z-accent: #34d399;
+          --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+          --z-accent-fg: #111827;
+          --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+          --z-danger: #f87171;
+          --z-danger-solid: #c93338;
+          --z-danger-solid-hover: #d94146;
+          --z-danger-solid-active: #b1292e;
+          --z-progress-track: rgba(255, 255, 255, 0.11);
+          --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+          --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
         }
+      }
+
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --z-canvas: #303133;
+        --z-surface: rgba(255, 255, 255, 0.045);
+        --z-fg: #f3f4f6;
+        --z-fg-secondary: #bfc0c3;
+        --z-fg-muted: #9ca3af;
+        --z-border: rgba(255, 255, 255, 0.11);
+        --z-divider: rgba(255, 255, 255, 0.08);
+        --z-control-hover: rgba(255, 255, 255, 0.1);
+        --z-control-active: rgba(255, 255, 255, 0.14);
+        --z-accent: #34d399;
+        --z-accent-hover: color-mix(in srgb, var(--z-accent), var(--z-accent-fg) 10%);
+        --z-accent-fg: #111827;
+        --z-accent-ring: color-mix(in srgb, var(--z-accent) 30%, transparent);
+        --z-danger: #f87171;
+        --z-danger-solid: #c93338;
+        --z-danger-solid-hover: #d94146;
+        --z-danger-solid-active: #b1292e;
+        --z-progress-track: rgba(255, 255, 255, 0.11);
+        --z-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        --z-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.055);
       }
 
       * {
@@ -56,152 +101,159 @@
       }
 
       body {
-        font-family:
-          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        font-family: var(--z-font-sans);
+        font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
-        background-color: var(--bg-color);
-        color: var(--text-color);
+        background-color: var(--z-canvas);
+        color: var(--z-fg);
         display: flex;
         flex-direction: column;
+        border: 1px solid var(--z-border);
+        box-shadow: var(--z-specular);
       }
 
-      /* 标题栏 */
+      /* 顶栏：透明无边框拖拽区 + 品牌 Logo 基座 */
       .titlebar {
-        height: 48px;
         display: flex;
         align-items: center;
-        padding: 0 12px;
-        gap: 10px;
-        border-bottom: 1px solid var(--titlebar-border);
-        background: var(--titlebar-bg);
+        gap: 12px;
+        padding: 14px 20px 12px;
         -webkit-app-region: drag;
         flex-shrink: 0;
       }
 
-      .titlebar-icon {
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
-        object-fit: contain;
+      .titlebar-plinth {
+        width: 36px;
+        height: 36px;
+        padding: 4px;
+        border-radius: 9px;
+        border: 1px solid var(--z-divider);
+        background: var(--z-surface);
+        box-shadow: var(--z-card-shadow);
+        display: flex;
+        align-items: center;
+        justify-content: center;
         flex-shrink: 0;
       }
 
-      .titlebar-title {
-        font-size: 13px;
-        font-weight: 500;
+      .titlebar-icon {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      .titlebar-titles {
         flex: 1;
+        min-width: 0;
+      }
+
+      .titlebar-title {
+        display: block;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        line-height: 1.3;
+        color: var(--z-fg);
+      }
+
+      .titlebar-subtitle {
+        display: block;
+        margin-top: 2px;
+        font-size: 11.5px;
+        line-height: 1.3;
+        color: var(--z-fg-secondary);
       }
 
       .titlebar-close {
         width: 28px;
         height: 28px;
-        display: flex;
+        display: inline-flex;
         align-items: center;
         justify-content: center;
         background: transparent;
         border: none;
         border-radius: 6px;
-        color: var(--text-secondary);
+        color: var(--z-fg-secondary);
         cursor: pointer;
-        transition: all 0.15s ease;
+        transition:
+          background-color 0.15s ease-out,
+          color 0.15s ease-out;
         -webkit-app-region: no-drag;
+        align-self: flex-start;
       }
 
       .titlebar-close:hover {
-        background: var(--danger-color);
-        color: #ffffff;
+        background: var(--z-control-hover);
+        color: var(--z-fg);
+      }
+
+      .titlebar-close:active {
+        background: var(--z-control-active);
+      }
+
+      .titlebar-close:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 2.5px var(--z-accent-ring);
       }
 
       .titlebar-close svg {
-        width: 10px;
-        height: 10px;
+        width: 14px;
+        height: 14px;
       }
 
-      /* 主体内容 */
+      /* 主体内容：L1 毛玻璃卡片 + 操作区 */
       .main {
         flex: 1;
+        min-height: 0;
         display: flex;
         flex-direction: column;
-        padding: 32px 36px 24px;
-        gap: 28px;
+        padding: 0 20px 14px;
+        gap: 14px;
       }
 
-      /* 说明区域 */
       .description {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 6px;
+        padding: 14px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--z-divider);
+        background: var(--z-surface);
+        box-shadow: var(--z-card-shadow);
       }
 
       .description h2 {
-        font-size: 16px;
+        font-size: 14px;
         font-weight: 600;
+        letter-spacing: -0.01em;
         line-height: 1.4;
+        color: var(--z-fg);
       }
 
       .description p {
-        font-size: 13px;
-        line-height: 1.7;
-        color: var(--text-secondary);
+        font-size: 12.5px;
+        line-height: 1.62;
+        color: var(--z-fg-secondary);
       }
 
       /* 操作区域 */
       .actions {
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: 10px;
         margin-top: auto;
-      }
-
-      /* 按钮 */
-      .btn-primary {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        width: 100%;
-        height: 42px;
-        padding: 0 20px;
-        border: none;
-        border-radius: 8px;
-        font-size: 14px;
-        font-weight: 500;
-        font-family: inherit;
-        cursor: pointer;
-        transition: all 0.2s ease;
-        background: var(--primary-color);
-        color: var(--text-on-primary);
-        position: relative;
-        overflow: hidden;
-      }
-
-      .btn-primary:not(:disabled):hover {
-        background: var(--primary-hover);
-      }
-
-      .btn-primary:not(:disabled):active {
-        transform: scale(0.98);
-      }
-
-      .btn-primary:disabled {
-        cursor: default;
-        opacity: 0.85;
-      }
-
-      .btn-primary.error {
-        background: var(--danger-color);
       }
 
       /* 进度条 */
       .progress-track {
         width: 100%;
-        height: 4px;
-        border-radius: 2px;
-        background: var(--progress-track);
+        height: 6px;
+        border-radius: 999px;
+        background: var(--z-progress-track);
         overflow: hidden;
         opacity: 0;
-        transition: opacity 0.3s ease;
+        transition: opacity 0.2s ease-out;
       }
 
       .progress-track.visible {
@@ -210,121 +262,256 @@
 
       .progress-bar {
         height: 100%;
-        border-radius: 2px;
-        background: var(--primary-color);
-        transition: width 0.3s ease;
+        border-radius: 999px;
+        background: var(--z-accent);
+        transition: width 0.25s ease-out;
         width: 0%;
       }
 
-      /* 底部链接 */
-      .footer {
+      .progress-track[hidden] {
+        display: none;
+      }
+
+      .error-message {
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--z-danger);
         text-align: center;
-        padding-bottom: 4px;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        word-break: break-word;
+      }
+
+      .error-message[hidden] {
+        display: none;
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      /* 主按钮 */
+      .btn-primary {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        width: 100%;
+        height: 36px;
+        padding: 0 18px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        transition:
+          background-color 0.15s ease-out,
+          transform 0.15s ease-out,
+          opacity 0.15s ease-out;
+        background: var(--z-accent);
+        color: var(--z-accent-fg);
+        box-shadow:
+          0 1px 2px color-mix(in srgb, var(--z-accent) 30%, transparent),
+          inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      }
+
+      .btn-primary .btn-icon {
+        flex-shrink: 0;
+      }
+
+      .btn-primary .btn-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .btn-primary:not(:disabled):hover {
+        background: var(--z-accent-hover);
+      }
+
+      .btn-primary:not(:disabled):active {
+        transform: scale(0.985);
+      }
+
+      .btn-primary:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 2.5px var(--z-accent-ring);
+      }
+
+      .btn-primary:disabled {
+        cursor: default;
+        opacity: 0.78;
+      }
+
+      .btn-primary.error {
+        background: var(--z-danger-solid);
+        color: #ffffff;
+        box-shadow:
+          0 1px 2px rgba(0, 0, 0, 0.22),
+          inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      }
+
+      .btn-primary.error:not(:disabled):hover {
+        background: var(--z-danger-solid-hover);
+      }
+
+      .btn-primary.error:not(:disabled):active {
+        background: var(--z-danger-solid-active);
+      }
+
+      /* 底栏来源提示 */
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 20px 10px;
+        border-top: 1px solid var(--z-divider);
         flex-shrink: 0;
       }
 
       .footer-link {
-        font-size: 12px;
-        color: var(--text-secondary);
-        opacity: 0.7;
-        transition: opacity 0.15s ease;
+        font-family: var(--z-font-mono);
+        font-size: 11px;
+        color: var(--z-fg-muted);
       }
 
-      .footer-link:hover {
-        opacity: 1;
+      @media (prefers-reduced-motion: reduce) {
+        .titlebar-close,
+        .progress-track,
+        .progress-bar,
+        .btn-primary {
+          transition: none;
+        }
       }
     </style>
   </head>
   <body>
     <!-- 标题栏 -->
-    <div class="titlebar">
-      <img src="icons/icon-ztools.png" class="titlebar-icon" alt="" draggable="false" />
-      <span class="titlebar-title">FFmpeg 集成</span>
-      <button class="titlebar-close" onclick="window.close()" title="关闭">
-        <svg viewBox="0 0 10 10">
-          <path
-            d="M1 1L9 9M9 1L1 9"
-            stroke="currentColor"
-            stroke-width="1.2"
-            stroke-linecap="round"
-          />
+    <header class="titlebar">
+      <div class="titlebar-plinth">
+        <img src="icons/icon-ztools.png" class="titlebar-icon" alt="ZTools" draggable="false" />
+      </div>
+      <div class="titlebar-titles">
+        <span class="titlebar-title">FFmpeg 集成</span>
+        <span class="titlebar-subtitle">音视频处理组件安装向导</span>
+      </div>
+      <button
+        type="button"
+        class="titlebar-close"
+        onclick="window.close()"
+        aria-label="关闭窗口"
+        title="关闭"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <path d="M18 6L6 18M6 6l12 12" />
         </svg>
       </button>
-    </div>
+    </header>
 
     <!-- 主体 -->
-    <div class="main">
-      <div class="description">
+    <main class="main">
+      <section class="description">
         <h2>将 FFmpeg 集成到 ZTools</h2>
         <p>
           FFmpeg
           是一款开源的音视频处理工具，集成后可在相关插件中使用音视频转码、格式转换等功能。文件将下载到应用数据目录，不影响系统环境。
         </p>
-      </div>
+      </section>
 
       <div class="actions">
         <div id="progressTrack" class="progress-track">
           <div id="progressBar" class="progress-bar"></div>
         </div>
-        <button id="downloadBtn" class="btn-primary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M21 15V19C21 19.5304 20.7893 20.0391 20.4142 20.4142C20.0391 20.7893 19.5304 21 19 21H5C4.46957 21 3.96086 20.7893 3.58579 20.4142C3.21071 20.0391 3 19.5304 3 19V15"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <path
-              d="M7 10L12 15L17 10"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-            <path
-              d="M12 15V3"
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
+        <p id="errorMessage" class="error-message" role="alert" hidden></p>
+        <button id="downloadBtn" type="button" class="btn-primary">
+          <svg
+            class="btn-icon"
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          下载并集成
+          <span id="downloadBtnLabel" class="btn-label">下载并集成</span>
+          <span id="downloadErrorDetail" class="sr-only"></span>
         </button>
       </div>
-    </div>
+    </main>
 
-    <div class="footer">
+    <footer class="footer">
       <span class="footer-link">ffmpeg.org</span>
-    </div>
+    </footer>
 
     <script>
       const downloadBtn = document.getElementById('downloadBtn')
+      const downloadBtnLabel = document.getElementById('downloadBtnLabel')
+      const downloadErrorDetail = document.getElementById('downloadErrorDetail')
+      const errorMessage = document.getElementById('errorMessage')
       const progressTrack = document.getElementById('progressTrack')
       const progressBar = document.getElementById('progressBar')
 
+      window.applyTheme = (theme) => {
+        if (!theme) return
+        document.documentElement.dataset.theme = theme.isDark ? 'dark' : 'light'
+        if (typeof theme.accent === 'string' && theme.accent) {
+          document.documentElement.style.setProperty('--z-accent', theme.accent)
+        }
+        if (typeof theme.foreground === 'string' && theme.foreground) {
+          document.documentElement.style.setProperty('--z-accent-fg', theme.foreground)
+        }
+      }
+
       downloadBtn.addEventListener('click', () => {
         downloadBtn.disabled = true
-        downloadBtn.textContent = '准备下载...'
+        downloadBtn.classList.remove('error')
+        errorMessage.hidden = true
+        errorMessage.textContent = ''
+        downloadErrorDetail.textContent = ''
+        downloadBtnLabel.textContent = '准备下载...'
+        progressBar.style.width = '0%'
+        progressTrack.hidden = false
         progressTrack.classList.add('visible')
         location.href = 'ztools://start-download'
       })
 
       window.downloadProgressing = (percent) => {
-        downloadBtn.textContent = '下载中 ' + percent + '%'
+        downloadBtnLabel.textContent = '下载中 ' + percent + '%'
         progressBar.style.width = percent + '%'
       }
 
       window.downloadProgressText = (text) => {
-        downloadBtn.textContent = text
+        downloadBtnLabel.textContent = text
       }
 
       window.downloadFailed = (message) => {
-        downloadBtn.textContent = message
-        downloadBtn.classList.add('error')
-        downloadBtn.disabled = true
+        const detail = typeof message === 'string' ? message : ''
         progressTrack.classList.remove('visible')
+        progressTrack.hidden = true
+        errorMessage.textContent = detail
+        errorMessage.hidden = !detail
+        downloadBtnLabel.textContent = '重试下载'
+        downloadErrorDetail.textContent = detail ? '（' + detail + '）' : ''
+        downloadBtn.disabled = false
+        downloadBtn.classList.add('error')
       }
     </script>
   </body>

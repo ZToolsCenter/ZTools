@@ -1,13 +1,23 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import {
+  expect,
+  test,
+  _electron as electron,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-test('FFmpeg 集成允许取消、重新打开并报告当前平台不可用', async () => {
-  test.skip(process.platform !== 'linux', 'Linux 当前没有配置自动下载包')
+test('FFmpeg 集成支持取消、重试和安装失败后的清理', async () => {
+  test.skip(!['linux', 'win32'].includes(process.platform), '覆盖 Linux 未支持和 Windows 解包流程')
+  const windows = process.platform === 'win32'
+  const archive = windows && process.env.ZTOOLS_E2E_FFMPEG_ARCHIVE
+  if (archive) test.setTimeout(180_000)
   const root = path.resolve(__dirname, '../..')
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-ffmpeg-e2e-'))
+  const extendsDir = path.join(dataRoot, 'extends')
   const pluginPath = path.join(dataRoot, 'plugin')
   const plugin = {
     path: pluginPath,
@@ -60,17 +70,42 @@ test('FFmpeg 集成允许取消、重新打开并报告当前平台不可用', a
       (await app.context().waitForEvent('page', { predicate: (page) => page.url() === pageURL }))
     await expect(pluginPage.getByText('FFmpeg ready')).toBeVisible()
 
+    if (windows) {
+      // 首次确认返回损坏内容；指定真实镜像包时，下一次通过本地文件流重试。
+      await app.evaluate(
+        ({ session }, archiveUrl) => {
+          const current = session.defaultSession
+          const fetch = current.fetch.bind(current)
+          let failedOnce = false
+          current.fetch = (url, options) => {
+            if (!String(url).startsWith('https://registry.npmmirror.com/-/binary/ffmpeg-builds/')) {
+              return fetch(url, options)
+            }
+            if (failedOnce && archiveUrl) return fetch(archiveUrl, options)
+            failedOnce = true
+            return Promise.resolve(new Response('invalid archive'))
+          }
+        },
+        archive ? pathToFileURL(archive).href : ''
+      )
+    }
+
     /**
      * 通过插件公开 API 启动一次 FFmpeg 安装请求。
-     * @returns 安装对话框已显示时完成。
+     * @returns 已显示的安装对话框。
      */
-    async function requestFFmpeg() {
+    async function requestFFmpeg(): Promise<Page> {
       const opened = app!.waitForEvent('window')
       await pluginPage.evaluate(() => {
         delete document.body.dataset.ffmpegError
-        void window.ztools.runFFmpeg(['-version']).catch((error: Error) => {
-          document.body.dataset.ffmpegError = error.message
-        })
+        void window.ztools.runFFmpeg(['-version']).then(
+          () => {
+            document.body.dataset.ffmpegReady = 'true'
+          },
+          (error: Error) => {
+            document.body.dataset.ffmpegError = error.message
+          }
+        )
       })
       const dialog = await opened
       await expect(dialog.getByRole('button', { name: '下载并集成' })).toBeVisible()
@@ -95,11 +130,24 @@ test('FFmpeg 集成允许取消、重新打开并报告当前平台不可用', a
           button.click()
         })
     )
-    expect(message).toContain('不支持自动下载 FFmpeg')
-    await expect(pluginPage.locator('body')).toHaveAttribute(
-      'data-ffmpeg-error',
-      /不支持自动下载 FFmpeg/
-    )
+    const failure = windows ? /SHA-256 校验失败/ : /不支持自动下载 FFmpeg/
+    expect(message).toMatch(failure)
+    await expect(pluginPage.locator('body')).toHaveAttribute('data-ffmpeg-error', failure)
+    if (windows) expect(await fs.readdir(extendsDir)).toEqual([])
+
+    // 真实大包按需提供，验证发布、清理及下次调用无需重新下载。
+    if (archive) {
+      const retry = await requestFFmpeg()
+      // 确认按钮的导航被主进程拦截，以插件 API 的执行结果作为完成信号。
+      await retry.locator('#downloadBtn').evaluate((button: HTMLButtonElement) => button.click())
+      const body = pluginPage.locator('body')
+      await expect(
+        pluginPage.locator('body[data-ffmpeg-ready], body[data-ffmpeg-error]')
+      ).toHaveCount(1, { timeout: 120_000 })
+      expect(await body.getAttribute('data-ffmpeg-error')).toBeNull()
+      expect(await fs.readdir(extendsDir)).toEqual(['ffmpeg.exe'])
+      await pluginPage.evaluate(() => window.ztools.runFFmpeg(['-version']))
+    }
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

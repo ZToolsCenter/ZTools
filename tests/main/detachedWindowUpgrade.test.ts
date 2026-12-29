@@ -35,8 +35,12 @@ vi.mock('../../src/main/utils/devToolsShortcut', () => ({
   getDevToolsMode: vi.fn(() => 'detach')
 }))
 
-vi.mock('../../src/main/managers/pluginManager', () => ({
+vi.mock('../../src/main/core/pluginExternalLinks', () => ({
   registerExternalLinkInterceptor: vi.fn()
+}))
+
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { showMenu: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/pluginWindowManager', () => ({

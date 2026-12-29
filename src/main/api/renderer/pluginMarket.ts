@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache'
 import { httpGet } from '../../utils/httpRequest.js'
 import databaseAPI from '../shared/database'
 import type { PluginReleaseHistoryResult } from '../../../shared/pluginReleaseHistory'
@@ -190,11 +191,6 @@ type PluginMarketLatestResponse = {
   plugin?: PluginMarketPlugin
 }
 
-type PluginMarketLatestCacheEntry = {
-  expiresAt: number
-  result: PluginMarketLatestResult
-}
-
 // ━━━ Constants ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 /** storefront 视图数据在 LMDB 中的缓存键 */
@@ -213,17 +209,21 @@ const PLUGIN_MARKET_LATEST_UNAVAILABLE_CACHE_MS = 60 * 1000
  * 负责从 ZTools 线上市场获取插件列表、缓存管理和首页 storefront 视图数据构建。
  */
 export class PluginMarketAPI {
-  private latestPluginCache = new Map<string, PluginMarketLatestCacheEntry>()
+  private latestPluginCache = new LRUCache<string, PluginMarketLatestResult>({ max: 512 })
   private latestPluginRequests = new Map<string, Promise<PluginMarketLatestResult>>()
 
   /**
    * 获取插件市场列表。
    * 缓存策略：
    * 1. 优先请求线上聚合 API
-   * 2. 网络失败时降级使用本地缓存
+   * 2. 网络失败时降级使用本地缓存，聚合请求遇到 HTTP/2 PING 失败且无缓存时重试一次
    * @returns 插件列表和可选的 storefront 视图数据
    */
   public async fetchPluginMarket(): Promise<PluginMarketResult> {
+    // 刷新目录时失效逐项版本，旧请求仍可完成，但不能回填刷新前的缓存。
+    this.latestPluginCache.clear()
+    this.latestPluginRequests.clear()
+
     const getCachedResult = (): PluginMarketResult | null => {
       const cachedData = databaseAPI.dbGet('plugin-market-data')
       if (!Array.isArray(cachedData)) {
@@ -249,18 +249,31 @@ export class PluginMarketAPI {
       }
     }
 
+    let pingFallback: PluginMarketResult | null = null
     try {
       const marketApiBase = getPluginMarketApiBase()
       const timestamp = Date.now()
       const platform = process.platform
+      const marketUrl = `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
 
       console.log('[Plugins] 从 ZTools 插件市场获取列表...', marketApiBase)
 
       const [marketResponse, recommendations, popularRanking, recentRanking, tags] =
         await Promise.all([
-          httpGet(
-            `${marketApiBase}/plugins?limit=${PLUGIN_MARKET_RECOMMEND_LIMIT}&platform=${encodeURIComponent(platform)}&t=${timestamp}`
-          ),
+          httpGet(marketUrl).catch((error: unknown) => {
+            if (!(error instanceof Error) || error.message !== 'net::ERR_HTTP2_PING_FAILED') {
+              throw error
+            }
+
+            // 有缓存时让 Promise.all 立即结束，无需等待推荐、排行和标签请求。
+            try {
+              pingFallback = getCachedResult()
+            } catch {
+              // 缓存读取失败也允许重试聚合请求。
+            }
+            if (pingFallback) throw error
+            return httpGet(marketUrl)
+          }),
           this.fetchPluginMarketRecommendations(PLUGIN_MARKET_RECOMMEND_LIMIT).catch((error) => {
             console.warn('[Plugins] 获取推荐插件失败，将仅使用市场聚合数据:', error)
             return []
@@ -301,6 +314,10 @@ export class PluginMarketAPI {
         storefront: this.addTagsToStorefront(storefront, tags)
       }
     } catch (error: unknown) {
+      if (pingFallback) {
+        console.warn('[Plugins] 获取插件市场列表失败，降级使用本地缓存:', error)
+        return pingFallback
+      }
       console.error('[Plugins] 获取插件市场列表失败:', error)
       try {
         const cachedResult = getCachedResult()
@@ -333,9 +350,7 @@ export class PluginMarketAPI {
 
     const cacheKey = `${platform}:${normalizedName}`
     const cached = this.latestPluginCache.get(cacheKey)
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.result
-    }
+    if (cached) return cached
 
     const pending = this.latestPluginRequests.get(cacheKey)
     if (pending) return pending
@@ -345,7 +360,9 @@ export class PluginMarketAPI {
       const ttl = result.available
         ? PLUGIN_MARKET_LATEST_CACHE_MS
         : PLUGIN_MARKET_LATEST_UNAVAILABLE_CACHE_MS
-      this.latestPluginCache.set(cacheKey, { expiresAt: Date.now() + ttl, result })
+      if (this.latestPluginRequests.get(cacheKey) === request) {
+        this.latestPluginCache.set(cacheKey, result, { ttl })
+      }
       return result
     })
     this.latestPluginRequests.set(cacheKey, request)

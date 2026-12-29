@@ -1,9 +1,7 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { promisify } from 'node:util'
 import { createGunzip } from 'node:zlib'
 
 export interface FFmpegPackage {
@@ -36,8 +34,6 @@ const PACKAGES: Record<string, FFmpegPackage> = {
     sha256: '8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa'
   }
 }
-
-const execFileAsync = promisify(execFile)
 
 /**
  * 为当前平台选择预先核对过 SHA-256 的镜像文件。
@@ -74,15 +70,9 @@ export async function unpackFFmpegPackage(
   }
 
   if (archive.entry) {
-    // Windows 10 自带的 tar 支持 xz，只提取固定包内的 FFmpeg 文件。
-    const tar =
-      process.platform === 'win32'
-        ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
-        : 'tar'
-    await execFileAsync(tar, ['-xf', archivePath, '-C', stagingDir, archive.entry], {
-      windowsHide: true
-    })
-    return path.join(stagingDir, archive.entry)
+    // 只有通过校验的 Windows 安装包才需要加载 XZ 解码器。
+    const { extractWindowsFFmpeg } = await import('./ffmpegWindows')
+    return extractWindowsFFmpeg(archivePath, stagingDir, archive.entry)
   }
 
   const executable = path.join(stagingDir, 'ffmpeg')

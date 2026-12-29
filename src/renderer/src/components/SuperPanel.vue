@@ -1,454 +1,532 @@
 <template>
-  <div
-    class="super-panel"
-    :class="{ 'is-dragging': isDragging }"
-    @keydown="handleKeydown"
-    @click.capture="guardDragClick"
-  >
-    <!-- Linux 毛玻璃：模糊层在最底、着色层其上，正文内容再其上层 -->
-    <div class="window-blur-layer" aria-hidden="true"></div>
-    <div class="window-tint-layer" aria-hidden="true"></div>
-    <!-- 宫格模式：无剪贴板数据，显示固定指令 -->
-    <template v-if="mode === 'pinned'">
-      <!-- 头部：头像 + 超级面板标题 -->
-      <div class="search-header pinned-header">
-        <img
-          :src="avatar"
-          class="header-avatar clickable"
-          draggable="false"
-          title="显示主搜索窗口"
-          @click="showMainWindow"
-        />
-        <span class="header-text">超级面板</span>
-        <div class="header-spacer" />
-        <div class="header-actions">
-          <div
-            class="header-menu-btn compact-btn"
-            :class="{ 'btn-disabled': !currentWindowInfo }"
-            :title="currentWindowInfo ? `屏蔽 ${currentWindowInfo.app} 弹出面板` : '屏蔽面板弹出'"
-            @click="addBlockedApp"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3" fill="none" />
-              <line
-                x1="3.4 "
-                y1="12.6"
-                x2="12.6"
-                y2="3.4"
-                stroke="currentColor"
-                stroke-width="1.3"
-                stroke-linecap="round"
-              />
-            </svg>
-          </div>
-          <div
-            class="header-menu-btn compact-btn"
-            :class="{ 'window-match-blink': windowMatchBlink }"
-            title="窗口匹配"
-            @click="openWindowMatch"
-            @animationend="windowMatchBlink = false"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <rect
-                x="1"
-                y="2"
-                width="14"
-                height="11"
-                rx="1.5"
-                stroke="currentColor"
-                stroke-width="1.3"
-                fill="none"
-              />
-              <rect x="1" y="2" width="14" height="3" rx="1.5" fill="currentColor" opacity="0.3" />
-              <circle cx="3" cy="3.5" r="0.7" fill="currentColor" />
-              <circle cx="5" cy="3.5" r="0.7" fill="currentColor" />
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      <!-- 固定槽位只预览让位，松手后一次性提交数据。 -->
-      <div
-        v-if="pinnedCommands.length > 0"
-        :ref="(element) => (rootGrid = element as HTMLElement | null)"
-        class="pinned-grid"
-      >
+  <ZTooltipProvider>
+    <div
+      class="super-panel relative isolate flex h-screen w-full flex-col overflow-hidden rounded-[8px] outline-none select-none"
+      :class="{ 'is-dragging': isDragging }"
+      @keydown="handleKeydown"
+      @click.capture="guardDragClick"
+    >
+      <!-- Linux 毛玻璃：模糊层在最底、着色层其上，正文内容再其上层 -->
+      <div class="window-blur-layer" aria-hidden="true"></div>
+      <div class="window-tint-layer" aria-hidden="true"></div>
+      <!-- 宫格模式：无剪贴板数据，显示固定指令 -->
+      <template v-if="mode === 'pinned'">
+        <!-- 头部：头像 + 超级面板标题 -->
         <div
-          v-for="(cmd, index) in pinnedCommands"
-          :key="getItemKey(cmd)"
-          class="grid-item"
-          :data-item-key="getItemKey(cmd)"
-          :class="{
-            selected: !isDragging && index === selectedIndex,
-            'merge-target': mergeTargetKey === getItemKey(cmd)
-          }"
-          :style="dragItemStyle(cmd, index, 'root')"
-          @pointerdown="beginDrag($event, cmd, 'root')"
-          @dragstart.prevent
-          @click="isFolder(cmd) ? openFolderPopup(cmd, index) : launch(cmd)"
-          @mouseenter="!isDragging && (selectedIndex = index)"
-          @contextmenu.prevent="handleContextMenu(cmd)"
+          class="search-header pinned-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3 py-2"
         >
-          <!-- 文件夹图标：2x2 宫格 -->
-          <template v-if="isFolder(cmd)">
-            <div class="folder-icon">
-              <template v-for="i in 4" :key="i">
-                <img
-                  v-if="cmd.items[i - 1]?.icon && !iconErrors.has(getItemKey(cmd.items[i - 1]))"
-                  :src="cmd.items[i - 1].icon"
-                  class="folder-thumb"
-                  draggable="false"
-                  @error="iconErrors.add(getItemKey(cmd.items[i - 1]))"
-                />
-                <div v-else-if="cmd.items[i - 1]" class="folder-thumb-placeholder">
-                  {{ cmd.items[i - 1].name.charAt(0).toUpperCase() }}
-                </div>
-                <div v-else class="folder-thumb-empty" />
-              </template>
-            </div>
-            <span class="grid-name">{{ cmd.name }}</span>
-          </template>
-          <!-- 普通指令图标 -->
-          <template v-else>
-            <div class="command-icon-wrap grid-icon-wrap">
-              <img
-                v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
-                :src="cmd.icon"
-                class="grid-icon"
-                draggable="false"
-                @error="iconErrors.add(getItemKey(cmd))"
-              />
-              <div v-else class="grid-icon-placeholder">
-                {{ cmd.name.charAt(0).toUpperCase() }}
-              </div>
-              <span
-                v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
-                class="app-dev-badge"
-                >DEV</span
-              >
-            </div>
-            <span class="grid-name">{{ cmd.name }}</span>
-          </template>
-        </div>
-      </div>
-      <!-- 空状态 -->
-      <div v-if="pinnedCommands.length === 0" class="empty-state">
-        <span class="empty-text">暂无固定项目</span>
-      </div>
-    </template>
-
-    <!-- 列表模式：有搜索结果 -->
-    <template v-else-if="mode === 'search'">
-      <!-- 头部：剪贴板内容描述 -->
-      <div class="search-header">
-        <div class="header-menu-btn" title="返回固定列表" @click="showPinned">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="3.5" cy="3.5" r="1.5" fill="currentColor" />
-            <circle cx="9" cy="3.5" r="1.5" fill="currentColor" />
-            <circle cx="14.5" cy="3.5" r="1.5" fill="currentColor" />
-            <circle cx="3.5" cy="9" r="1.5" fill="currentColor" />
-            <circle cx="9" cy="9" r="1.5" fill="currentColor" />
-            <circle cx="14.5" cy="9" r="1.5" fill="currentColor" />
-            <circle cx="3.5" cy="14.5" r="1.5" fill="currentColor" />
-            <circle cx="9" cy="14.5" r="1.5" fill="currentColor" />
-            <circle cx="14.5" cy="14.5" r="1.5" fill="currentColor" />
-          </svg>
-        </div>
-        <span class="header-text">{{ clipboardDescription }}</span>
-        <div class="header-spacer" />
-        <div class="header-actions">
-          <div
-            class="header-menu-btn compact-btn"
-            :class="{ 'btn-disabled': !currentWindowInfo }"
-            :title="currentWindowInfo ? `屏蔽 ${currentWindowInfo.app} 弹出面板` : '屏蔽面板弹出'"
-            @click="addBlockedApp"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3" fill="none" />
-              <line
-                x1="3.4"
-                y1="12.6"
-                x2="12.6"
-                y2="3.4"
-                stroke="currentColor"
-                stroke-width="1.3"
-                stroke-linecap="round"
-              />
-            </svg>
-          </div>
-          <div
-            class="header-menu-btn compact-btn"
-            :class="{ 'window-match-blink': windowMatchBlink }"
-            title="窗口匹配"
-            @click="openWindowMatch"
-            @animationend="windowMatchBlink = false"
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <rect
-                x="1"
-                y="2"
-                width="14"
-                height="11"
-                rx="1.5"
-                stroke="currentColor"
-                stroke-width="1.3"
-                fill="none"
-              />
-              <rect x="1" y="2" width="14" height="3" rx="1.5" fill="currentColor" opacity="0.3" />
-              <circle cx="3" cy="3.5" r="0.7" fill="currentColor" />
-              <circle cx="5" cy="3.5" r="0.7" fill="currentColor" />
-            </svg>
-          </div>
-        </div>
-      </div>
-
-      <!-- 翻译结果 -->
-      <div v-if="translationText" class="translation-bar">
-        <span class="translation-label">译</span>
-        <span class="translation-text">{{ translationText }}</span>
-      </div>
-
-      <!-- 搜索结果列表 -->
-      <div class="search-list">
-        <div
-          v-for="(result, index) in searchResults"
-          :key="`${result.name}|${result.path}-${result.featureCode || ''}`"
-          class="list-item"
-          :class="{ selected: index === selectedIndex }"
-          @click="launch(result)"
-          @mouseenter="selectedIndex = index"
-        >
-          <div class="command-icon-wrap list-icon-wrap">
+          <ZTooltip content="显示主搜索窗口" side="bottom">
             <img
-              v-if="result.icon && !iconErrors.has(getItemKey(result))"
-              :src="result.icon"
-              class="list-icon"
+              :src="avatar"
+              class="header-avatar clickable size-6 shrink-0 rounded-[50%] object-cover"
               draggable="false"
-              @error="iconErrors.add(getItemKey(result))"
+              alt="显示主搜索窗口"
+              @click="showMainWindow"
             />
-            <div v-else class="list-icon-placeholder">
-              {{ result.name.charAt(0).toUpperCase() }}
-            </div>
-            <span
-              v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
-              class="app-dev-badge"
-              >DEV</span
+          </ZTooltip>
+          <span class="header-text truncate text-[13px] font-medium text-(--z-fg-secondary)"
+            >超级面板</span
+          >
+          <div class="header-spacer flex-1" />
+          <div class="header-actions flex items-center gap-0.5">
+            <ZTooltip
+              :content="
+                currentWindowInfo ? `屏蔽 ${currentWindowInfo.app} 弹出面板` : '屏蔽面板弹出'
+              "
+              side="bottom"
+              :wrap-trigger="!currentWindowInfo"
             >
+              <ZButton
+                variant="icon"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
+                :disabled="!currentWindowInfo"
+                aria-label="屏蔽面板弹出"
+                @click="addBlockedApp"
+              >
+                <ZIcon name="ban" :size="14" :stroke-width="1.6" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip content="窗口匹配" side="bottom">
+              <ZButton
+                variant="icon"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
+                :class="{ 'window-match-blink': windowMatchBlink }"
+                aria-label="窗口匹配"
+                @click="openWindowMatch"
+                @animationend="windowMatchBlink = false"
+              >
+                <ZIcon name="window" :size="14" :stroke-width="1.6" />
+              </ZButton>
+            </ZTooltip>
           </div>
-          <div class="list-info">
-            <span class="list-name">{{ result.name }}</span>
-            <span v-if="result.pluginExplain" class="list-desc">{{ result.pluginExplain }}</span>
+        </div>
+
+        <!-- 固定槽位只预览让位，松手后一次性提交数据。 -->
+        <div
+          v-if="pinnedCommands.length > 0"
+          :ref="(element) => (rootGrid = element as HTMLElement | null)"
+          class="pinned-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] content-start gap-0.5 overflow-y-auto p-2"
+        >
+          <div
+            v-for="(cmd, index) in pinnedCommands"
+            :key="getItemKey(cmd)"
+            class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 pt-2.5 pb-2 [transition:background-color_0.15s]"
+            :data-item-key="getItemKey(cmd)"
+            :class="{
+              selected: !isDragging && index === selectedIndex,
+              'merge-target': mergeTargetKey === getItemKey(cmd)
+            }"
+            :style="dragItemStyle(cmd, index, 'root')"
+            @pointerdown="beginDrag($event, cmd, 'root')"
+            @dragstart.prevent
+            @click="isFolder(cmd) ? openFolderPopup(cmd, index) : launch(cmd)"
+            @mouseenter="!isDragging && (selectedIndex = index)"
+            @contextmenu.prevent="handleContextMenu(cmd)"
+          >
+            <!-- 文件夹图标：2x2 宫格 -->
+            <template v-if="isFolder(cmd)">
+              <div class="folder-icon">
+                <template v-for="i in 4" :key="i">
+                  <ZAppIcon
+                    v-if="cmd.items[i - 1]"
+                    :src="cmd.items[i - 1].icon"
+                    :name="cmd.items[i - 1].name"
+                    size="fill"
+                    :loading="index < 9 ? 'eager' : 'lazy'"
+                    decoding="async"
+                    class="folder-thumb"
+                  />
+                  <div v-else class="folder-thumb-empty" />
+                </template>
+              </div>
+              <span class="grid-name">{{ cmd.name }}</span>
+            </template>
+            <!-- 普通指令图标 -->
+            <template v-else>
+              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
+                <ZAppIcon
+                  :src="cmd.icon"
+                  :name="cmd.name"
+                  :size="36"
+                  :loading="index < 9 ? 'eager' : 'lazy'"
+                  decoding="async"
+                  class="grid-icon"
+                />
+                <ZBadge
+                  v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
+                  size="xs"
+                  shape="tag"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                >
+                  DEV
+                </ZBadge>
+              </div>
+              <span class="grid-name">{{ cmd.name }}</span>
+            </template>
           </div>
         </div>
         <!-- 空状态 -->
-        <div v-if="searchResults.length === 0" class="empty-state">
-          <span class="empty-text">无匹配结果</span>
+        <ZEmpty
+          v-if="pinnedCommands.length === 0"
+          title="暂无固定项目"
+          compact
+          class="empty-state flex-1"
+          title-class="empty-text"
+        />
+      </template>
+
+      <!-- 列表模式：有搜索结果 -->
+      <template v-else-if="mode === 'search'">
+        <!-- 头部：剪贴板内容描述 -->
+        <div
+          class="search-header flex shrink-0 items-center gap-2 border-b border-solid border-(--z-divider) px-3 py-2"
+        >
+          <ZBackButton
+            size="xs"
+            tooltip="返回固定列表"
+            side="bottom"
+            class="header-menu-btn"
+            @click="showPinned"
+          />
+          <span class="header-text truncate text-[13px] font-medium text-(--z-fg-secondary)">{{
+            clipboardDescription
+          }}</span>
+          <div class="header-spacer flex-1" />
+          <div class="header-actions flex items-center gap-0.5">
+            <ZTooltip
+              :content="
+                currentWindowInfo ? `屏蔽 ${currentWindowInfo.app} 弹出面板` : '屏蔽面板弹出'
+              "
+              side="bottom"
+              :wrap-trigger="!currentWindowInfo"
+            >
+              <ZButton
+                variant="icon"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
+                :disabled="!currentWindowInfo"
+                aria-label="屏蔽面板弹出"
+                @click="addBlockedApp"
+              >
+                <ZIcon name="ban" :size="14" :stroke-width="1.6" />
+              </ZButton>
+            </ZTooltip>
+            <ZTooltip content="窗口匹配" side="bottom">
+              <ZButton
+                variant="icon"
+                class="header-menu-btn compact-btn size-[22px] rounded-[6px]"
+                :class="{ 'window-match-blink': windowMatchBlink }"
+                aria-label="窗口匹配"
+                @click="openWindowMatch"
+                @animationend="windowMatchBlink = false"
+              >
+                <ZIcon name="window" :size="14" :stroke-width="1.6" />
+              </ZButton>
+            </ZTooltip>
+          </div>
         </div>
+
+        <!-- 翻译结果 -->
+        <div v-if="translationText" class="translation-bar">
+          <ZBadge tone="accent" size="xs" shape="tag" class="shrink-0">译</ZBadge>
+          <span class="translation-text">{{ translationText }}</span>
+        </div>
+
+        <!-- 搜索结果列表 -->
+        <div class="search-list flex flex-1 flex-col gap-px overflow-y-auto p-1.5">
+          <div
+            v-for="(result, index) in searchResults"
+            :key="`${result.name}|${result.path}-${result.featureCode || ''}`"
+            class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
+            :class="{ selected: index === selectedIndex }"
+            @click="launch(result)"
+            @mouseenter="selectedIndex = index"
+          >
+            <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
+              <ZAppIcon
+                :src="result.icon"
+                :name="result.name"
+                :size="28"
+                :loading="index < 10 ? 'eager' : 'lazy'"
+                decoding="async"
+                class="list-icon"
+              />
+              <ZBadge
+                v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
+                size="xs"
+                shape="tag"
+                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+              >
+                DEV
+              </ZBadge>
+            </div>
+            <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
+              <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
+                result.name
+              }}</span>
+              <span
+                v-if="result.pluginExplain"
+                class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
+                >{{ result.pluginExplain }}</span
+              >
+            </div>
+          </div>
+          <!-- 空状态 -->
+          <ZEmpty
+            v-if="searchResults.length === 0"
+            title="无匹配结果"
+            compact
+            class="empty-state flex-1"
+            title-class="empty-text"
+          />
+        </div>
+      </template>
+
+      <!-- 加载中 -->
+      <div v-else class="loading-state">
+        <ZSpinner size="sm" label="加载中..." class="flex-col gap-2" />
       </div>
-    </template>
 
-    <!-- 加载中 -->
-    <div v-else class="loading-state">
-      <span class="loading-text">加载中...</span>
-    </div>
-
-    <!-- 文件夹弹窗 - 覆盖式 -->
-    <Transition name="slide-up">
-      <div
-        v-if="showFolderPopup && currentFolder"
-        class="folder-popup-overlay"
-        :class="{ 'dragged-out': draggedOut }"
+      <!-- 文件夹弹窗：基于 ZDialog bottom 抽屉变体，保留拖拽出界隐藏与点击拦截契约 -->
+      <ZDialog
+        :open="showFolderPopup && !!currentFolder"
+        :title="currentFolder?.name || '文件夹'"
+        placement="bottom"
+        :show-header="false"
+        :show-close="false"
+        full-bleed
+        :close-on-overlay="!isDragging"
+        :close-on-escape="!isDragging && !isRenamingFolder"
+        :overlay-class="
+          cn(
+            'folder-popup-overlay z-[10] rounded-[8px] transition-opacity duration-150',
+            draggedOut &&
+              'dragged-out motion-safe:data-[state=open]:animate-none opacity-0 pointer-events-none'
+          )
+        "
+        :class="
+          cn(
+            'folder-popup-panel z-[20] max-h-[75%] rounded-b-[8px] transition-opacity duration-150',
+            draggedOut && 'motion-safe:data-[state=open]:animate-none opacity-0 pointer-events-none'
+          )
+        "
+        body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
+        @update:open="handleFolderDialogOpenChange"
       >
-        <div class="folder-popup-backdrop" @click="closeFolderPopup" />
-        <div class="folder-popup-panel">
-          <div class="folder-popup-header">
+        <div
+          v-if="currentFolder"
+          class="flex min-h-0 flex-1 flex-col"
+          @click.capture="guardDragClick"
+        >
+          <div
+            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--z-divider) px-3.5 py-2.5"
+          >
             <span
               v-if="!isRenamingFolder"
-              class="folder-popup-title clickable"
+              class="folder-popup-title clickable truncate"
               @click="startRenameFolder"
             >
               {{ currentFolder.name }}
             </span>
-            <input
+            <ZInput
               v-else
               ref="folderNameInputRef"
               v-model="folderNameInput"
-              class="folder-rename-input"
+              size="sm"
               maxlength="20"
+              class="folder-rename-input h-[26px] min-h-[26px] max-w-[160px] flex-1 px-2"
+              input-class="text-[13px] font-semibold"
               @blur="confirmRenameFolder"
-              @keydown.enter="confirmRenameFolder"
-              @keydown.escape.stop="cancelRenameFolder"
+              @keydown="handleRenameKeydown"
             />
-            <div class="header-menu-btn" title="关闭" @click="closeFolderPopup">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <path
-                  d="M3 3l8 8M11 3l-8 8"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </div>
+            <ZTooltip content="关闭" side="bottom">
+              <ZButton
+                variant="icon"
+                class="header-menu-btn size-6 rounded-[6px]"
+                aria-label="关闭文件夹"
+                @click="closeFolderPopup"
+              >
+                <ZIcon name="close" :size="14" :stroke-width="2.1" />
+              </ZButton>
+            </ZTooltip>
           </div>
           <div
-            v-if="currentFolder"
             :ref="(element) => (folderGrid = element as HTMLElement | null)"
-            class="folder-popup-grid"
+            class="folder-popup-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] gap-0.5 overflow-y-auto p-2"
           >
             <div
               v-for="(cmd, idx) in currentFolder.items"
               :key="getItemKey(cmd)"
-              class="grid-item"
+              class="grid-item flex h-fit min-h-20 cursor-pointer flex-col items-center overflow-hidden rounded-[8px] px-1 pt-2.5 pb-2 [transition:background-color_0.15s]"
               :data-item-key="getItemKey(cmd)"
               :style="dragItemStyle(cmd, idx, 'folder')"
               @pointerdown="beginDrag($event, cmd, 'folder')"
               @dragstart.prevent
               @click="launchFromFolder(cmd)"
-              @contextmenu.prevent="handleFolderItemContextMenu(cmd, idx)"
+              @contextmenu.prevent="handleFolderItemContextMenu(idx)"
             >
-              <div class="command-icon-wrap grid-icon-wrap">
-                <img
-                  v-if="cmd.icon && !iconErrors.has(getItemKey(cmd))"
+              <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
+                <ZAppIcon
                   :src="cmd.icon"
+                  :name="cmd.name"
+                  :size="36"
+                  :loading="idx < 9 ? 'eager' : 'lazy'"
+                  decoding="async"
                   class="grid-icon"
-                  draggable="false"
-                  @error="iconErrors.add(getItemKey(cmd))"
                 />
-                <div v-else class="grid-icon-placeholder">
-                  {{ cmd.name.charAt(0).toUpperCase() }}
-                </div>
-                <span
+                <ZBadge
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
-                  class="app-dev-badge"
-                  >DEV</span
+                  size="xs"
+                  shape="tag"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
                 >
+                  DEV
+                </ZBadge>
               </div>
               <span class="grid-name">{{ cmd.name }}</span>
             </div>
           </div>
         </div>
-      </div>
-    </Transition>
+      </ZDialog>
 
-    <!-- 窗口匹配底部滑出面板 -->
-    <Transition name="slide-up">
-      <div v-if="showWindowMatch" class="window-match-overlay">
-        <div class="window-match-backdrop" @click="closeWindowMatch" />
-        <div class="window-match-panel">
-          <div class="window-match-header">
+      <!-- 窗口匹配底部滑出面板：基于 ZDialog bottom 抽屉变体统一表面与键盘导航 -->
+      <ZDialog
+        :open="showWindowMatch"
+        title="窗口匹配"
+        placement="bottom"
+        :show-header="false"
+        :show-close="false"
+        full-bleed
+        :on-open-auto-focus="handleWindowMatchOpenAutoFocus"
+        overlay-class="window-match-overlay z-[10] rounded-[8px]"
+        class="window-match-panel z-[20] max-h-[75%] rounded-b-[8px]"
+        body-class="flex min-h-0 flex-1 flex-col overflow-hidden"
+        @update:open="handleWindowMatchDialogOpenChange"
+      >
+        <div class="flex min-h-0 flex-1 flex-col outline-none" @keydown="handleKeydown">
+          <div
+            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--z-divider) px-3.5 py-2.5"
+          >
             <span class="window-match-title">窗口匹配</span>
-            <div class="header-menu-btn" title="关闭" @click="closeWindowMatch">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                <path
-                  d="M3 3l8 8M11 3l-8 8"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </div>
+            <ZTooltip content="关闭" side="bottom">
+              <ZButton
+                variant="icon"
+                class="header-menu-btn size-6 rounded-[6px]"
+                aria-label="关闭窗口匹配"
+                @click="closeWindowMatch"
+              >
+                <ZIcon name="close" :size="14" :stroke-width="2.1" />
+              </ZButton>
+            </ZTooltip>
           </div>
-          <div class="window-match-list">
-            <div v-if="fileLocationJumpTargets.length > 0" class="window-match-section">
-              <div class="window-match-section-title">快捷跳转</div>
+          <div
+            ref="windowMatchListRef"
+            tabindex="0"
+            :role="windowMatchItemCount > 0 ? 'listbox' : undefined"
+            aria-label="窗口匹配结果"
+            :aria-activedescendant="windowMatchActiveDescendantId"
+            class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5 outline-none"
+          >
+            <div
+              v-if="fileLocationJumpTargets.length > 0"
+              role="group"
+              aria-labelledby="window-match-section-jump"
+              class="window-match-section flex flex-col gap-px"
+            >
+              <div
+                id="window-match-section-jump"
+                role="presentation"
+                class="window-match-section-title"
+              >
+                快捷跳转
+              </div>
               <div
                 v-for="(item, index) in fileLocationJumpTargets"
+                :id="getWindowMatchOptionId(index)"
                 :key="getFileLocationJumpKey(item, index)"
-                class="list-item file-location-jump-item"
-                :class="{ selected: index === windowMatchSelectedIndex }"
+                role="option"
+                :aria-selected="index === activeWindowMatchIndex ? 'true' : 'false'"
+                class="list-item file-location-jump-item flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
+                :class="{ selected: index === activeWindowMatchIndex }"
                 @click="jumpToFileLocationTarget(item)"
                 @mouseenter="windowMatchSelectedIndex = index"
               >
                 <div class="file-location-jump-icon" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                    <path
-                      d="M2.75 5.25A1.75 1.75 0 0 1 4.5 3.5h2.2c.4 0 .78.16 1.06.44l.8.8c.28.28.66.44 1.06.44h3.88a1.75 1.75 0 0 1 1.75 1.75v.82"
-                      stroke="currentColor"
-                      stroke-width="1.3"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                    <path
-                      d="M2.75 7.75h12.5l-.9 5.15a1.75 1.75 0 0 1-1.72 1.45H4.37a1.75 1.75 0 0 1-1.72-1.45l-.9-5.15Z"
-                      stroke="currentColor"
-                      stroke-width="1.3"
-                      stroke-linejoin="round"
-                    />
-                    <path
-                      d="M9.15 10.15h4.1m0 0-1.5-1.5m1.5 1.5-1.5 1.5"
-                      stroke="currentColor"
-                      stroke-width="1.3"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </svg>
+                  <ZIcon name="folder" :size="18" :stroke-width="1.75" />
                 </div>
-                <div class="list-info">
-                  <span class="list-name">{{ formatFileLocationJumpPath(item) }}</span>
-                  <span v-if="item.title" class="list-desc">{{ item.title }}</span>
-                </div>
-              </div>
-            </div>
-            <div v-if="windowMatchResults.length > 0" class="window-match-section">
-              <div v-if="fileLocationJumpTargets.length > 0" class="window-match-section-title">
-                窗口命令
-              </div>
-              <div
-                v-for="(item, index) in windowMatchResults"
-                :key="`wm-${item.path}-${item.featureCode || ''}`"
-                class="list-item"
-                :class="{
-                  selected: fileLocationJumpTargets.length + index === windowMatchSelectedIndex
-                }"
-                @click="launchWindowMatch(item)"
-                @mouseenter="windowMatchSelectedIndex = fileLocationJumpTargets.length + index"
-              >
-                <div class="command-icon-wrap list-icon-wrap">
-                  <img
-                    v-if="item.icon && !iconErrors.has(getItemKey(item))"
-                    :src="item.icon"
-                    class="list-icon"
-                    draggable="false"
-                    @error="iconErrors.add(getItemKey(item))"
-                  />
-                  <div v-else class="list-icon-placeholder">
-                    {{ item.name.charAt(0).toUpperCase() }}
-                  </div>
+                <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
+                    formatFileLocationJumpPath(item)
+                  }}</span>
                   <span
-                    v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
-                    class="app-dev-badge"
-                    >DEV</span
+                    v-if="item.title"
+                    class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
+                    >{{ item.title }}</span
                   >
-                </div>
-                <div class="list-info">
-                  <span class="list-name">{{ item.name }}</span>
-                  <span v-if="item.pluginExplain" class="list-desc">{{ item.pluginExplain }}</span>
                 </div>
               </div>
             </div>
             <div
+              v-if="windowMatchResults.length > 0"
+              role="group"
+              :aria-labelledby="
+                fileLocationJumpTargets.length > 0 ? 'window-match-section-commands' : undefined
+              "
+              :aria-label="fileLocationJumpTargets.length === 0 ? '窗口命令' : undefined"
+              class="window-match-section flex flex-col gap-px"
+            >
+              <div
+                v-if="fileLocationJumpTargets.length > 0"
+                id="window-match-section-commands"
+                role="presentation"
+                class="window-match-section-title"
+              >
+                窗口命令
+              </div>
+              <div
+                v-for="(item, index) in windowMatchResults"
+                :id="getWindowMatchOptionId(fileLocationJumpTargets.length + index)"
+                :key="`wm-${item.path}-${item.featureCode || ''}`"
+                role="option"
+                :aria-selected="
+                  fileLocationJumpTargets.length + index === activeWindowMatchIndex
+                    ? 'true'
+                    : 'false'
+                "
+                class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
+                :class="{
+                  selected: fileLocationJumpTargets.length + index === activeWindowMatchIndex
+                }"
+                @click="launchWindowMatch(item)"
+                @mouseenter="windowMatchSelectedIndex = fileLocationJumpTargets.length + index"
+              >
+                <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
+                  <ZAppIcon
+                    :src="item.icon"
+                    :name="item.name"
+                    :size="28"
+                    :loading="index < 10 ? 'eager' : 'lazy'"
+                    decoding="async"
+                    class="list-icon"
+                  />
+                  <ZBadge
+                    v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
+                    size="xs"
+                    shape="tag"
+                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                  >
+                    DEV
+                  </ZBadge>
+                </div>
+                <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
+                    item.name
+                  }}</span>
+                  <span
+                    v-if="item.pluginExplain"
+                    class="list-desc truncate text-[11px] text-(--z-fg-secondary)"
+                    >{{ item.pluginExplain }}</span
+                  >
+                </div>
+              </div>
+            </div>
+            <ZEmpty
               v-if="
                 windowMatchResults.length === 0 &&
                 fileLocationJumpTargets.length === 0 &&
                 !fileLocationJumpLoading
               "
+              title="无匹配结果"
+              compact
               class="empty-state window-match-empty"
-            >
-              <span class="empty-text">无匹配结果</span>
-            </div>
+              title-class="empty-text"
+            />
           </div>
         </div>
-      </div>
-    </Transition>
-  </div>
+      </ZDialog>
+    </div>
+  </ZTooltipProvider>
 </template>
 
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
+import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
+import ZTooltip from '@ui/components/ZTooltip.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
+import { cn } from '@ui/utils/cn'
+import ZAppIcon from '@ui/components/ZAppIcon.vue'
+import ZBackButton from '@ui/components/ZBackButton.vue'
+import ZBadge from '@ui/components/ZBadge.vue'
+import ZButton from '@ui/components/ZButton.vue'
+import ZDialog from '@ui/components/ZDialog.vue'
+import ZEmpty from '@ui/components/ZEmpty.vue'
+import ZIcon from '@ui/components/ZIcon.vue'
+import ZInput from '@ui/components/ZInput.vue'
+import ZSpinner from '@ui/components/ZSpinner.vue'
 import { useSuperPanelDrag } from '../composables/useSuperPanelDrag'
 import { isDevelopmentPluginName } from '../../../shared/pluginRuntimeNamespace'
 import type { PanelSearchSnapshot } from '@shared/commandService'
-import defaultAvatar from '../assets/image/default.png'
+import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 
 interface CommandItem {
   name: string
@@ -517,13 +595,21 @@ type FileLocationAddressBarTarget = Pick<
   | 'axSubrole'
 >
 
-const mode = ref<'pinned' | 'search' | 'loading'>('loading')
+interface SuperPanelDataPayload {
+  type: string
+  commands?: GridItem[]
+  results?: CommandItem[]
+  snapshot?: PanelSearchSnapshot
+  clipboardContent?: ClipboardContent | null
+  windowInfo?: CurrentWindowInfo | null
+}
+
+const mode = ref<'pinned' | 'search' | 'loading'>('pinned')
 const pinnedCommands = ref<GridItem[]>([])
 const searchResults = ref<CommandItem[]>([])
 const contentSnapshot = ref<PanelSearchSnapshot>()
 const windowSnapshot = ref<PanelSearchSnapshot>()
 const selectedIndex = ref(0)
-const iconErrors = ref<Set<string>>(new Set())
 // 保存当前的剪贴板内容（由搜索结果携带）
 const currentClipboardContent = ref<ClipboardContent | null>(null)
 // 翻译结果
@@ -531,14 +617,11 @@ const translationText = ref('')
 const pendingTranslation = ref<{ text: string; sourceText?: string } | null>(null)
 // 头像（默认使用内置头像）
 const avatar = ref(defaultAvatar)
-const acrylicLightOpacity = ref(78)
-const acrylicDarkOpacity = ref(50)
-const primaryColor = ref('green')
-const customColor = ref('#db2777')
 // 窗口匹配相关状态
 const showWindowMatch = ref(false)
 const windowMatchResults = ref<CommandItem[]>([])
 const windowMatchSelectedIndex = ref(0)
+const windowMatchListRef = ref<HTMLElement | null>(null)
 const currentWindowInfo = ref<CurrentWindowInfo | null>(null)
 const fileLocationJumpTargets = ref<FileLocationJumpTarget[]>([])
 const fileLocationJumpLoading = ref(false)
@@ -546,13 +629,39 @@ let fileLocationJumpRequestId = 0
 // 窗口匹配图标闪动
 const windowMatchBlink = ref(false)
 
+/**
+ * 为窗口匹配列表中的扁平索引生成稳定的无障碍选项 ID。
+ *
+ * @param index 选项在合并结果列表中的下标。
+ * @returns 对应的 DOM 元素 ID。
+ */
+function getWindowMatchOptionId(index: number): string {
+  return `window-match-option-${index}`
+}
+
+const windowMatchItemCount = computed(
+  () => fileLocationJumpTargets.value.length + windowMatchResults.value.length
+)
+
+const activeWindowMatchIndex = computed(() => {
+  // 无匹配项时返回 -1，确保 aria-activedescendant 不会指向失效节点。
+  if (windowMatchItemCount.value <= 0) return -1
+  return Math.min(Math.max(windowMatchSelectedIndex.value, 0), windowMatchItemCount.value - 1)
+})
+
+const windowMatchActiveDescendantId = computed(() =>
+  activeWindowMatchIndex.value >= 0
+    ? getWindowMatchOptionId(activeWindowMatchIndex.value)
+    : undefined
+)
+
 // 文件夹弹窗相关状态
 const showFolderPopup = ref(false)
 const currentFolder = ref<FolderItem | null>(null)
 const currentFolderIndex = ref(-1)
 const isRenamingFolder = ref(false)
 const folderNameInput = ref('')
-const folderNameInputRef = ref<HTMLInputElement | null>(null)
+const folderNameInputRef = ref<InstanceType<typeof ZInput> | null>(null)
 
 const {
   rootGrid,
@@ -585,80 +694,6 @@ function syncTranslationForClipboardContent(content: ClipboardContent | null): v
   }
 
   translationText.value = ''
-}
-
-/**
- * 获取指定主题色在当前明暗模式下对应的颜色值。
- * @param colorName 主题色名称
- * @param isDark 当前是否为暗色模式
- * @returns 可用于 CSS 的十六进制颜色值
- */
-function getThemeColor(colorName: string, isDark: boolean): string {
-  const colors: Record<string, { light: string; dark: string }> = {
-    blue: { light: '#0284c7', dark: '#38bdf8' },
-    purple: { light: '#7c3aed', dark: '#a78bfa' },
-    green: { light: '#059669', dark: '#34d399' },
-    orange: { light: '#ea580c', dark: '#fb923c' },
-    red: { light: '#dc2626', dark: '#f87171' },
-    pink: { light: '#db2777', dark: '#f472b6' }
-  }
-  const color = colors[colorName]
-  if (color) {
-    return isDark ? color.dark : color.light
-  }
-  // 非法或未知名称统一回退到产品默认的绿色。
-  return isDark ? '#34d399' : '#059669'
-}
-
-function applyPrimaryColor(): void {
-  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  let colorValue = ''
-
-  if (primaryColor.value === 'custom') {
-    colorValue = customColor.value
-  } else {
-    colorValue = getThemeColor(primaryColor.value, isDark)
-  }
-
-  document.documentElement.style.setProperty('--primary-color', colorValue)
-}
-
-function applyAcrylicOverlay(): void {
-  const existingStyle = document.getElementById('acrylic-overlay-style')
-  if (existingStyle) {
-    existingStyle.remove()
-  }
-
-  const material = document.documentElement.getAttribute('data-material')
-
-  if (material === 'acrylic') {
-    const style = document.createElement('style')
-    style.id = 'acrylic-overlay-style'
-    style.textContent = `
-      body::after {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: -1;
-      }
-
-      /* 明亮模式 */
-      @media (prefers-color-scheme: light) {
-        body::after {
-          background: rgb(255 255 255 / ${acrylicLightOpacity.value}%);
-        }
-      }
-
-      /* 暗黑模式 */
-      @media (prefers-color-scheme: dark) {
-        body::after {
-          background: rgb(0 0 0 / ${acrylicDarkOpacity.value}%);
-        }
-      }
-    `
-    document.head.appendChild(style)
-  }
 }
 
 // 剪贴板内容描述
@@ -794,14 +829,25 @@ function deleteFolder(folderIndex: number): void {
   if (folder) void submitPanelMutation({ action: 'remove', key: getItemKey(folder) })
 }
 
-// 右键菜单
+/**
+ * 打开固定命令或文件夹对应的操作菜单。
+ * @param cmd 触发菜单的固定条目。
+ * @returns 菜单选择或关闭后结束的 Promise。
+ */
 async function handleContextMenu(cmd: GridItem): Promise<void> {
+  // 文件夹操作与普通命令操作使用各自的条目顺序和命令 ID。
   if (isFolder(cmd)) {
     const folderIndex = pinnedCommands.value.indexOf(cmd)
     const menuItems = [
-      { id: `rename-folder:${folderIndex}`, label: '重命名文件夹' },
-      { id: `ungroup-folder:${folderIndex}`, label: '解散文件夹' },
-      { id: `delete-folder:${folderIndex}`, label: '删除文件夹' }
+      { id: `rename-folder:${folderIndex}`, label: '重命名文件夹', icon: 'settings' },
+      { id: `ungroup-folder:${folderIndex}`, label: '解散文件夹', icon: 'folder' },
+      {
+        id: `delete-folder:${folderIndex}`,
+        label: '删除文件夹',
+        icon: 'trash',
+        danger: true,
+        separatorBefore: true
+      }
     ]
     await window.ztools.showContextMenu(menuItems)
   } else {
@@ -815,24 +861,44 @@ async function handleContextMenu(cmd: GridItem): Promise<void> {
     // 构建子菜单添加至文件夹
     const addToFolderMenu = folderOptions.map((f) => ({
       id: `add-to-folder:${itemIndex}:${f.idx}`,
-      label: f.name
+      label: f.name,
+      icon: 'folder'
     }))
 
-    addToFolderMenu.push({ id: `new-folder-with:${itemIndex}`, label: '新建文件夹' })
+    addToFolderMenu.push({
+      id: `new-folder-with:${itemIndex}`,
+      label: '新建文件夹',
+      icon: 'folder'
+    })
 
     const menuItems = [
       {
         id: 'add-folder-group',
         label: '添加到文件夹',
+        icon: 'folder',
         submenu: addToFolderMenu
       },
       {
         id: `unpin:${JSON.stringify({ path: cmd.path, featureCode: cmd.featureCode })}`,
-        label: '取消固定'
+        label: '取消固定',
+        icon: 'pin-off'
       }
     ]
     await window.ztools.showContextMenu(menuItems)
   }
+}
+
+/**
+ * 将焦点恢复到超级面板根容器，保证弹窗关闭后继续接收方向键与 Esc 导航。
+ *
+ * @returns 无返回值。
+ */
+function restorePanelFocus(): void {
+  // 在浮层卸载完成后把键盘焦点交回超级面板根容器。
+  nextTick(() => {
+    const panel = document.querySelector<HTMLElement>('.super-panel')
+    panel?.focus()
+  })
 }
 
 // ========== 文件夹弹窗 ==========
@@ -843,11 +909,63 @@ function openFolderPopup(folder: FolderItem, index: number): void {
   isRenamingFolder.value = false
 }
 
+/**
+ * 关闭文件夹弹窗，提交尚未落盘的重命名并清理当前文件夹状态。
+ *
+ * @returns 无返回值。
+ */
 function closeFolderPopup(): void {
+  // 点击 ZDialog 蒙层关闭时原生 blur 可能被抑制，先提交重命名避免用户编辑丢失。
+  if (isRenamingFolder.value) {
+    confirmRenameFolder()
+  }
   showFolderPopup.value = false
   currentFolder.value = null
   currentFolderIndex.value = -1
   isRenamingFolder.value = false
+  restorePanelFocus()
+}
+
+/**
+ * 响应文件夹 ZDialog 的开关变更，并在关闭时同步清理文件夹状态。
+ *
+ * @param open 弹窗最新开启状态。
+ * @returns 无返回值。
+ */
+function handleFolderDialogOpenChange(open: boolean): void {
+  // 点击蒙层或按下 ESC 关闭弹窗时统一走 closeFolderPopup 收尾。
+  if (!open && showFolderPopup.value) {
+    closeFolderPopup()
+  }
+}
+
+/**
+ * 窗口匹配抽屉打开时将初始焦点落到结果列表容器，避免落到关闭按钮导致方向键后按 Enter 误关闭。
+ *
+ * @param event Reka UI 弹窗打开自动聚焦事件。
+ * @returns 无返回值。
+ */
+function handleWindowMatchOpenAutoFocus(event: Event): void {
+  // 优先聚焦结果列表容器，使用户可直接用方向键和 Enter 操作，同时保留 Tab 进入关闭按钮的顺序。
+  const content = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const listTarget =
+    windowMatchListRef.value ?? content?.querySelector<HTMLElement>('.window-match-list')
+  if (!listTarget) return
+  event.preventDefault()
+  listTarget.focus({ preventScroll: true })
+}
+
+/**
+ * 响应窗口匹配 ZDialog 的开关变更，并在关闭时终止未完成跳转查询。
+ *
+ * @param open 弹窗最新开启状态。
+ * @returns 无返回值。
+ */
+function handleWindowMatchDialogOpenChange(open: boolean): void {
+  // 统一由 closeWindowMatch 取消在途请求并恢复主面板焦点。
+  if (!open && showWindowMatch.value) {
+    closeWindowMatch()
+  }
 }
 
 function launchFromFolder(cmd: CommandItem): void {
@@ -864,6 +982,24 @@ function startRenameFolder(): void {
     folderNameInputRef.value?.focus()
     folderNameInputRef.value?.select()
   }, 200)
+}
+
+/**
+ * 处理文件夹重命名输入框中的回车确认与 Esc 取消快捷键。
+ *
+ * @param event 输入框键盘事件。
+ * @returns 无返回值。
+ */
+function handleRenameKeydown(event: KeyboardEvent): void {
+  // 拦截 Enter 提交与 Escape 取消，避免 Escape 冒泡关闭整个文件夹弹窗。
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    confirmRenameFolder()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelRenameFolder()
+  }
 }
 
 /**
@@ -884,19 +1020,23 @@ function cancelRenameFolder(): void {
   isRenamingFolder.value = false
 }
 
-// ========== 文件夹弹窗内右键菜单 ==========
-async function handleFolderItemContextMenu(
-  _cmd: CommandItem,
-  indexInFolder: number
-): Promise<void> {
+/**
+ * 打开文件夹内命令的操作菜单。
+ * @param indexInFolder 命令在当前文件夹中的显示位置。
+ * @returns 菜单选择或关闭后结束的 Promise。
+ */
+async function handleFolderItemContextMenu(indexInFolder: number): Promise<void> {
+  // 命令 ID 同时携带父文件夹和条目位置，以区分当前面板下的操作对象。
   const menuItems = [
     {
       id: `move-out:${currentFolderIndex.value}:${indexInFolder}`,
-      label: '移出文件夹'
+      label: '移出文件夹',
+      icon: 'external-link'
     },
     {
       id: `unpin-from-folder:${currentFolderIndex.value}:${indexInFolder}`,
-      label: '取消固定'
+      label: '取消固定',
+      icon: 'pin-off'
     }
   ]
   await window.ztools.showContextMenu(menuItems)
@@ -933,10 +1073,15 @@ function openWindowMatch(): void {
   }
 }
 
-// 关闭窗口匹配面板
+/**
+ * 关闭窗口匹配面板并使在途的文件位置查询失效。
+ *
+ * @returns 无返回值。
+ */
 function closeWindowMatch(): void {
   showWindowMatch.value = false
   fileLocationJumpRequestId++
+  restorePanelFocus()
 }
 
 // 判断当前触发窗口是否为可精确定位的文件位置窗口
@@ -1198,20 +1343,32 @@ async function launchWindowMatch(cmd: CommandItem): Promise<void> {
   await launch(cmd, windowSnapshot.value)
 }
 
-// 获取窗口匹配面板可操作项总数
+/**
+ * 获取窗口匹配面板当前可操作项总数。
+ *
+ * @returns 快捷跳转与窗口命令条目的合计数量。
+ */
 function getWindowMatchItemCount(): number {
-  return fileLocationJumpTargets.value.length + windowMatchResults.value.length
+  return windowMatchItemCount.value
 }
 
-// 启动当前选中的窗口匹配面板项
+/**
+ * 启动窗口匹配面板中当前高亮的有效条目，无结果时安全忽略。
+ *
+ * @returns 无返回值。
+ */
 function launchSelectedWindowMatchItem(): void {
-  const jumpTarget = fileLocationJumpTargets.value[windowMatchSelectedIndex.value]
+  // 使用经边界夹紧后的活动下标，避免空结果或列表收缩时越界访问。
+  const activeIndex = activeWindowMatchIndex.value
+  if (activeIndex < 0) return
+
+  const jumpTarget = fileLocationJumpTargets.value[activeIndex]
   if (jumpTarget) {
     jumpToFileLocationTarget(jumpTarget)
     return
   }
 
-  const commandIndex = windowMatchSelectedIndex.value - fileLocationJumpTargets.value.length
+  const commandIndex = activeIndex - fileLocationJumpTargets.value.length
   const command = windowMatchResults.value[commandIndex]
   if (command) {
     launchWindowMatch(command)
@@ -1253,33 +1410,75 @@ async function launch(
   }
 }
 
-// 键盘导航
+const INTERACTIVE_CONTROL_SELECTOR =
+  'button, a, input, textarea, select, [contenteditable="true"], [role="button"]'
+
+/**
+ * 处理超级面板各模式下的键盘导航与指令启动，焦点在原生交互控件内时保留控件原生交互。
+ *
+ * @param event 键盘事件对象。
+ * @returns 无返回值。
+ */
 function handleKeydown(event: KeyboardEvent): void {
+  // 已被子组件拦截或处于输入法组合态时不再触发面板快捷键。
+  if (event.defaultPrevented || event.isComposing) return
+
+  const isInteractiveTarget =
+    event.target instanceof HTMLElement &&
+    Boolean(event.target.closest(INTERACTIVE_CONTROL_SELECTOR))
+
   if (showWindowMatch.value) {
+    // Esc 在抽屉任意焦点位置都应立即关闭窗口匹配面板。
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeWindowMatch()
+      return
+    }
+
+    // 用户主动通过 Tab 进入关闭按钮等原生交互控件时，完整保留控件原生按键行为且不改写列表选中项。
+    if (isInteractiveTarget) return
+
     const itemCount = getWindowMatchItemCount()
+    const currentIndex = activeWindowMatchIndex.value
     switch (event.key) {
       case 'ArrowUp':
         event.preventDefault()
-        if (itemCount > 0 && windowMatchSelectedIndex.value > 0) {
-          windowMatchSelectedIndex.value--
+        if (itemCount > 0 && currentIndex > 0) {
+          windowMatchSelectedIndex.value = currentIndex - 1
         }
         break
       case 'ArrowDown':
         event.preventDefault()
-        if (itemCount > 0 && windowMatchSelectedIndex.value < itemCount - 1) {
-          windowMatchSelectedIndex.value++
+        if (itemCount > 0 && currentIndex < itemCount - 1) {
+          windowMatchSelectedIndex.value = currentIndex + 1
+        }
+        break
+      case 'Home':
+        event.preventDefault()
+        if (itemCount > 0) {
+          windowMatchSelectedIndex.value = 0
+        }
+        break
+      case 'End':
+        event.preventDefault()
+        if (itemCount > 0) {
+          windowMatchSelectedIndex.value = itemCount - 1
         }
         break
       case 'Enter':
         event.preventDefault()
         launchSelectedWindowMatchItem()
         break
-      case 'Escape':
-        event.preventDefault()
-        closeWindowMatch()
-        break
+      default:
+        return
     }
     scrollToSelected()
+    return
+  }
+
+  // 焦点位于按钮、链接或输入控件时，将 Enter 与 Space 交由控件自身处理，避免误启动列表指令。
+  if ((event.key === 'Enter' || event.key === ' ') && isInteractiveTarget) {
     return
   }
 
@@ -1370,14 +1569,35 @@ function handleKeydown(event: KeyboardEvent): void {
   scrollToSelected()
 }
 
-// 滚动到选中项
+/**
+ * 将当前选中条目滚动到可视区域内，并遵循系统减少动态效果偏好。
+ *
+ * @returns 无返回值。
+ */
 function scrollToSelected(): void {
-  const container = document.querySelector('.search-list') || document.querySelector('.pinned-grid')
+  // 窗口匹配抽屉打开时滚动其独立结果列表，避免误查主面板列表。
+  const container = showWindowMatch.value
+    ? (windowMatchListRef.value ?? document.querySelector('.window-match-list'))
+    : document.querySelector('.search-list') || document.querySelector('.pinned-grid')
   if (!container) return
 
-  const selectedEl = container.querySelector('.selected') as HTMLElement
+  const activeWindowMatchId = showWindowMatch.value
+    ? windowMatchActiveDescendantId.value
+    : undefined
+  const selectedEl = (
+    activeWindowMatchId
+      ? container.querySelector(`[id="${activeWindowMatchId}"]`)
+      : container.querySelector('.selected')
+  ) as HTMLElement | null
   if (selectedEl) {
-    selectedEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    // 系统开启减少动态效果时禁用平滑滚动过渡。
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    selectedEl.scrollIntoView?.({
+      block: 'nearest',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth'
+    })
   }
 }
 
@@ -1408,53 +1628,97 @@ function replaceSearchSnapshot(scope: 'content' | 'window', next?: PanelSearchSn
     window.ztools.superPanelReleaseSearch({ ...previous })
 }
 
+/**
+ * 读取超级面板初始化所需的通用外观配置，并同步用户自定义头像。
+ *
+ * @returns 初始主题色与自定义色配置；无配置或读取失败时返回 null。
+ */
+async function loadInitialAppearanceSettings(): Promise<{
+  primaryColor?: unknown
+  customColor?: string
+} | null> {
+  // 无数据库桥接时保持默认头像与默认主题色。
+  if (!window.ztools?.dbGet) return null
+
+  try {
+    const settings = await window.ztools.dbGet('settings-general')
+    if (settings?.avatar) {
+      avatar.value = settings.avatar
+    }
+    if (!settings) return null
+
+    return {
+      primaryColor: settings.primaryColor,
+      customColor: settings.customColor
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 处理主进程推送的超级面板数据。
+ *
+ * @param data 主进程发送的面板载荷，包含模式类型、列表数据、查询快照与窗口信息。
+ * @returns 无返回值。
+ */
+function handleSuperPanelData(data: SuperPanelDataPayload): void {
+  // 兼容当前运行的剪贴板结束通知：直接忽略，避免重置用户当前操作与视图状态。
+  if (data.type === 'clipboard-settled') {
+    return
+  }
+
+  // 新数据可能替换整个视图，先取消手势，避免旧身份写回新列表。
+  cancelDrag()
+  closeFolderPopup()
+  console.log(
+    '[SuperPanel] 收到数据, type:',
+    data.type,
+    'count:',
+    data.commands?.length || data.results?.length || 0
+  )
+  // 保存窗口信息
+  currentWindowInfo.value = data.windowInfo ?? null
+  // 收到新数据时关闭窗口匹配面板、重置闪动状态
+  showWindowMatch.value = false
+  fileLocationJumpRequestId++
+  windowMatchBlink.value = false
+  windowMatchResults.value = []
+  replaceSearchSnapshot('window')
+  fileLocationJumpTargets.value = []
+  fileLocationJumpLoading.value = false
+
+  // 自动发起窗口匹配搜索（用于判断是否需要闪动图标）
+  if (data.windowInfo) {
+    window.ztools.superPanelSearchWindowCommands(JSON.parse(JSON.stringify(data.windowInfo)))
+  }
+
+  if (data.type === 'pinned' || data.type === 'pinned-pending') {
+    mode.value = 'pinned'
+    pinnedCommands.value = data.commands || []
+    // 清空上一轮的搜索结果、剪贴板内容、待匹配翻译与快照，避免旧内容误用。
+    searchResults.value = []
+    selectedIndex.value = 0
+    currentClipboardContent.value = null
+    pendingTranslation.value = null
+    syncTranslationForClipboardContent(null)
+    replaceSearchSnapshot('content')
+    scrollToTop()
+  } else if (data.type === 'search') {
+    mode.value = 'search'
+    searchResults.value = data.results || []
+    replaceSearchSnapshot('content', data.snapshot)
+    selectedIndex.value = 0
+    // 保存搜索结果携带的剪贴板内容
+    currentClipboardContent.value = data.clipboardContent || null
+    syncTranslationForClipboardContent(currentClipboardContent.value)
+    scrollToTop()
+  }
+}
+
 onMounted(() => {
   // 监听超级面板数据（从主进程发送）
-  window.ztools.onSuperPanelData((data) => {
-    // 新数据可能替换整个视图，先取消手势，避免旧身份写回新列表。
-    cancelDrag()
-    closeFolderPopup()
-    console.log(
-      '[SuperPanel] 收到数据, type:',
-      data.type,
-      'count:',
-      data.commands?.length || data.results?.length || 0
-    )
-    // 保存窗口信息
-    currentWindowInfo.value = data.windowInfo ?? null
-    // 收到新数据时关闭窗口匹配面板、重置闪动状态
-    showWindowMatch.value = false
-    fileLocationJumpRequestId++
-    windowMatchBlink.value = false
-    windowMatchResults.value = []
-    replaceSearchSnapshot('window')
-    fileLocationJumpTargets.value = []
-    fileLocationJumpLoading.value = false
-
-    // 自动发起窗口匹配搜索（用于判断是否需要闪动图标）
-    if (data.windowInfo) {
-      window.ztools.superPanelSearchWindowCommands(JSON.parse(JSON.stringify(data.windowInfo)))
-    }
-
-    if (data.type === 'pinned') {
-      mode.value = 'pinned'
-      pinnedCommands.value = data.commands || []
-      selectedIndex.value = 0
-      currentClipboardContent.value = null
-      syncTranslationForClipboardContent(null)
-      replaceSearchSnapshot('content')
-      scrollToTop()
-    } else if (data.type === 'search') {
-      mode.value = 'search'
-      searchResults.value = data.results || []
-      replaceSearchSnapshot('content', data.snapshot)
-      selectedIndex.value = 0
-      // 保存搜索结果携带的剪贴板内容
-      currentClipboardContent.value = data.clipboardContent || null
-      syncTranslationForClipboardContent(currentClipboardContent.value)
-      scrollToTop()
-    }
-  })
+  window.ztools.onSuperPanelData(handleSuperPanelData)
 
   // 监听窗口匹配搜索结果
   window.ztools.onSuperPanelWindowCommandsData((data) => {
@@ -1465,68 +1729,6 @@ onMounted(() => {
     if (data.results?.length > 0 && !showWindowMatch.value) {
       windowMatchBlink.value = true
     }
-  })
-
-  // 加载设置（头像、亚克力透明度、主题色）
-  window.ztools
-    .dbGet('settings-general')
-    .then((settings) => {
-      if (settings?.avatar) {
-        avatar.value = settings.avatar
-      }
-      if (settings) {
-        acrylicLightOpacity.value = settings.acrylicLightOpacity ?? 78
-        acrylicDarkOpacity.value = settings.acrylicDarkOpacity ?? 50
-        if (settings.primaryColor) {
-          primaryColor.value = settings.primaryColor
-        }
-        if (settings.customColor) {
-          customColor.value = settings.customColor
-        }
-        applyPrimaryColor()
-      }
-    })
-    .catch(() => {
-      // ignore
-    })
-
-  // 初始化时获取当前窗口材质
-  if (window.ztools?.getWindowMaterial) {
-    window.ztools
-      .getWindowMaterial()
-      .then((material: string) => {
-        document.documentElement.setAttribute('data-material', material)
-        applyAcrylicOverlay()
-      })
-      .catch((err: Error) => {
-        console.error('获取窗口材质失败:', err)
-      })
-  }
-
-  // 监听亚克力透明度更新事件
-  if (window.ztools?.onUpdateAcrylicOpacity) {
-    window.ztools.onUpdateAcrylicOpacity((data: { lightOpacity: number; darkOpacity: number }) => {
-      acrylicLightOpacity.value = data.lightOpacity
-      acrylicDarkOpacity.value = data.darkOpacity
-      applyAcrylicOverlay()
-    })
-  }
-
-  // 监听主题色更新
-  if (window.ztools?.onUpdatePrimaryColor) {
-    window.ztools.onUpdatePrimaryColor((data: { primaryColor: string; customColor?: string }) => {
-      primaryColor.value = data.primaryColor
-      if (data.customColor) {
-        customColor.value = data.customColor
-      }
-      applyPrimaryColor()
-    })
-  }
-
-  // 监听系统主题变化
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-    applyPrimaryColor()
-    applyAcrylicOverlay()
   })
 
   // 监听头像更新事件
@@ -1632,24 +1834,33 @@ onMounted(() => {
   window.ztools.superPanelReady()
 })
 
-// 键盘焦点保持
+// 统一接入平台标识、窗口材质与用户主题色，并在卸载时自动释放监听。
+useWindowBootstrap({
+  getWindowMaterial: window.ztools?.getWindowMaterial,
+  getInitialPrimaryColor: loadInitialAppearanceSettings,
+  onPrimaryColorChange: window.ztools?.onUpdatePrimaryColor
+})
+
+/**
+ * 在无弹窗和重命名输入时保持主面板键盘焦点。
+ *
+ * @returns 无返回值。
+ */
 function handleFocusOut(): void {
-  // 重命名文件夹时不抢焦点，否则 input 无法输入
-  if (isRenamingFolder.value) return
+  // 重命名文件夹或打开 ZDialog 浮层时不抢夺焦点，避免打断输入或弹窗焦点管理。
+  if (isRenamingFolder.value || showFolderPopup.value || showWindowMatch.value) return
   const panel = document.querySelector('.super-panel') as HTMLElement
   if (panel) {
     panel.focus()
   }
 }
 
-onMounted(() => {
-  document.addEventListener('focusout', handleFocusOut)
-})
+// 统一托管文档失焦监听，卸载时自动释放。
+useEventListener(document, 'focusout', handleFocusOut)
 
 onUnmounted(() => {
   replaceSearchSnapshot('content')
   replaceSearchSnapshot('window')
-  document.removeEventListener('focusout', handleFocusOut)
   cleanupContextMenuListener?.()
   cleanupContextMenuListener = null
 })
@@ -1657,18 +1868,8 @@ onUnmounted(() => {
 
 <style scoped>
 .super-panel {
-  width: 100%;
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  /* Linux 毛玻璃：背景由着色层承担，面板自身透明以便透出模糊层。 */
-  background: var(--bg-color);
-  border-radius: 10px;
-  overflow: hidden;
-  outline: none;
-  user-select: none;
-  position: relative;
-  isolation: isolate;
+  /* 保持面板外壳透明，直接透出与主窗口共享的原生材质、--window-background-* 叠色与 Linux 模糊/着色层。 */
+  background: transparent;
 }
 
 /* Linux 下背景交给着色层，面板自身透明以便透出模糊层。 */
@@ -1676,44 +1877,37 @@ onUnmounted(() => {
   background: transparent;
 }
 
-/* Linux 毛玻璃层：与主窗口一致，模糊层在最底、着色层其上。 */
-.window-blur-layer,
-.window-tint-layer {
+/* Linux 毛玻璃层：与本窗口内的内容隔离，模糊层在最底、着色层其上。
+   坐标来自截屏时的屏幕位置，因此左侧/上方可以为负，由面板的 overflow 裁掉。 */
+.window-blur-layer {
   position: absolute;
-  left: 0;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  z-index: -2;
+  display: none;
+  left: var(--window-blur-left, 0px);
+  top: var(--window-blur-top, 0px);
+  width: var(--window-blur-width, 0px);
+  height: var(--window-blur-height, 0px);
   pointer-events: none;
   user-select: none;
-  z-index: -1;
-}
-
-.window-blur-layer {
-  left: calc(-1 * var(--window-blur-bleed, 0px));
-  top: calc(-1 * var(--window-blur-bleed, 0px));
-  right: calc(-1 * var(--window-blur-bleed, 0px));
-  bottom: calc(-1 * var(--window-blur-bleed, 0px));
   background-image: var(--window-blur-image, none);
-  background-size: var(--window-blur-size, 100% 100%);
-  background-position: var(--window-blur-position, 0 0);
+  background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: blur(var(--window-blur-radius, 0px));
-  -webkit-filter: blur(var(--window-blur-radius, 0px));
-  opacity: 0;
-  transition: opacity 0.12s ease;
-  will-change: opacity;
+  filter: blur(var(--window-blur-radius, 18px));
 }
 
-/* 只在拿到快照时显示模糊层。 */
 .os-linux[data-window-blur='on'] .window-blur-layer {
-  opacity: 1;
+  display: block;
 }
 
 /* 着色层承载用户设置的 RGBA 叠色，默认隐藏，仅 Linux 显示。 */
 .window-tint-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   display: none;
-  background-color: var(--bg-color);
+  pointer-events: none;
+  user-select: none;
+  background-color: var(--z-canvas);
 }
 
 .os-linux .window-tint-layer {
@@ -1721,53 +1915,6 @@ onUnmounted(() => {
 }
 
 /* ========== 头部 ========== */
-.search-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--divider-color);
-  flex-shrink: 0;
-}
-
-.header-menu-btn {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--text-secondary);
-  transition: all 0.15s;
-  flex-shrink: 0;
-}
-
-.header-menu-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.compact-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-}
-
-.header-avatar {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
 .clickable {
   cursor: pointer;
   transition: opacity 0.15s;
@@ -1777,61 +1924,13 @@ onUnmounted(() => {
   opacity: 0.7;
 }
 
-.header-avatar-placeholder {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--primary-gradient);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-on-primary);
-  font-size: 13px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
-.header-text {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ========== 宫格模式 ========== */
-.pinned-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  align-content: start;
-  gap: 2px;
-  padding: 8px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-}
-
-.grid-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 10px 4px 8px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background-color 0.15s;
-  overflow: hidden;
-  min-height: 80px;
-  height: fit-content;
-}
-
-.grid-item:hover,
-.grid-item.selected {
-  background: var(--hover-bg);
+.grid-item:hover {
+  background: var(--z-hover);
 }
 
 .grid-item.selected {
-  background: var(--active-bg);
+  background: var(--z-selection-bg);
 }
 
 .command-icon-wrap {
@@ -1850,53 +1949,12 @@ onUnmounted(() => {
   height: 28px;
 }
 
-/* 与主搜索宫格保持相同的 DEV 角标尺寸、颜色和位置。 */
-.app-dev-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: inline-flex;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--bg-color);
-  border-radius: 999px;
-  background: #389e0d;
-  color: var(--text-on-primary);
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 4px;
-}
-
-.grid-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.grid-icon-placeholder {
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  background: var(--primary-gradient);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-on-primary);
-  font-size: 16px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
 .grid-name {
   font-size: 11px;
   font-weight: 500;
   pointer-events: none; /* 防止拖动时文字阻碍拖动 */
   line-height: 14px;
-  color: var(--text-color);
+  color: var(--z-fg);
   text-align: center;
   width: 100%;
   padding: 0 2px;
@@ -1924,8 +1982,8 @@ onUnmounted(() => {
 }
 
 .grid-item.merge-target {
-  background: var(--active-bg);
-  box-shadow: inset 0 0 0 2px var(--primary-color);
+  background: var(--z-selection-bg);
+  box-shadow: inset 0 0 0 2px var(--z-accent);
 }
 
 .merge-target > :first-child {
@@ -1950,25 +2008,14 @@ onUnmounted(() => {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 14px;
-  border-bottom: 1px solid var(--divider-color);
+  border-bottom: 1px solid var(--z-divider);
   flex-shrink: 0;
   min-height: 0;
 }
 
-.translation-label {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--text-on-primary);
-  background: var(--primary-color);
-  border-radius: 3px;
-  padding: 1px 4px;
-  flex-shrink: 0;
-  line-height: 14px;
-}
-
 .translation-text {
   font-size: 12px;
-  color: var(--text-color);
+  color: var(--z-fg);
   line-height: 16px;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1979,80 +2026,12 @@ onUnmounted(() => {
 }
 
 /* ========== 列表模式 ========== */
-.search-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.list-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background-color 0.15s;
-  flex-shrink: 0;
-}
-
-.list-item:hover,
-.list-item.selected {
-  background: var(--hover-bg);
+.list-item:hover {
+  background: var(--z-hover);
 }
 
 .list-item.selected {
-  background: var(--active-bg);
-}
-
-.list-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.list-icon-placeholder {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: var(--primary-gradient);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-on-primary);
-  font-size: 13px;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
-.list-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.list-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.list-desc {
-  font-size: 11px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--z-selection-bg);
 }
 
 /* ========== 空状态和加载状态 ========== */
@@ -2066,87 +2045,11 @@ onUnmounted(() => {
   grid-column: 1 / -1;
 }
 
-.empty-text,
-.loading-text {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* ========== 标题栏间距 ========== */
-.header-spacer {
-  flex: 1;
-}
-
-.btn-disabled {
-  opacity: 0.3;
-  pointer-events: none;
-}
-
-/* ========== 窗口匹配底部滑出面板 ========== */
-.window-match-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  overflow: hidden;
-  border-radius: 10px;
-}
-
-.window-match-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.window-match-panel {
-  position: relative;
-  z-index: 1;
-  background: #f4f4f4;
-  border-top: 1px solid var(--divider-color);
-  border-radius: 12px 12px 0 0;
-  max-height: 75%;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
-}
-
-@media (prefers-color-scheme: dark) {
-  .window-match-panel {
-    background: #303133;
-  }
-}
-
-.window-match-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--divider-color);
-  flex-shrink: 0;
-}
-
+/* ========== 窗口匹配面板 ========== */
 .window-match-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-color);
-}
-
-.window-match-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-}
-
-.window-match-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  color: var(--z-fg);
 }
 
 .window-match-section + .window-match-section {
@@ -2156,20 +2059,16 @@ onUnmounted(() => {
 .window-match-section-title {
   padding: 6px 8px 4px;
   font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.file-location-jump-item {
-  align-items: flex-start;
+  color: var(--z-fg-secondary);
 }
 
 .file-location-jump-icon {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--primary-color) 42%, transparent);
-  background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-  color: var(--primary-color);
+  border: 1px solid var(--z-accent-border);
+  background: var(--z-accent-soft);
+  color: var(--z-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2181,7 +2080,7 @@ onUnmounted(() => {
 }
 
 .file-location-jump-item .list-name {
-  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font-family: var(--z-font-mono);
   font-size: 11px;
   font-weight: 400;
   line-height: 1.35;
@@ -2196,34 +2095,14 @@ onUnmounted(() => {
   min-height: 60px;
 }
 
-/* ========== 滑出动画 ========== */
-.slide-up-enter-active,
-.slide-up-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.slide-up-enter-active .window-match-panel,
-.slide-up-leave-active .window-match-panel {
-  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.slide-up-enter-from,
-.slide-up-leave-to {
-  opacity: 0;
-}
-
-.slide-up-enter-from .window-match-panel,
-.slide-up-leave-to .window-match-panel {
-  transform: translateY(100%);
-}
 /* ========== 文件夹图标 ========== */
 .folder-icon {
   width: 36px;
   height: 36px;
   margin-bottom: 6px;
   border-radius: 8px;
-  background: var(--control-bg, rgba(0, 0, 0, 0.05));
-  border: 1.5px solid var(--control-border, rgba(0, 0, 0, 0.08));
+  background: var(--z-control);
+  border: 1px solid var(--z-control-border);
   padding: 3px;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2233,81 +2112,16 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.folder-thumb {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  object-fit: contain;
-}
-
-.folder-thumb-placeholder {
-  width: 100%;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--primary-color, #059669);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 7px;
-  font-weight: bold;
-}
-
 .folder-thumb-empty {
   width: 100%;
   height: 100%;
 }
 
-/* ========== 拖拽合并预览 ========== */
-/* ========== 文件夹弹窗 ========== */
-.folder-popup-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  overflow: hidden;
-  border-radius: 10px;
-}
-
-.folder-popup-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.folder-popup-panel {
-  position: relative;
-  z-index: 1;
-  background: #f4f4f4;
-  border-top: 1px solid var(--divider-color);
-  border-radius: 12px 12px 0 0;
-  max-height: 75%;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
-}
-
-@media (prefers-color-scheme: dark) {
-  .folder-popup-panel {
-    background: #303133;
-  }
-}
-
-.folder-popup-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--divider-color);
-  flex-shrink: 0;
-}
-
+/* ========== 文件夹弹窗标题 ========== */
 .folder-popup-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-color);
+  color: var(--z-fg);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
@@ -2315,47 +2129,13 @@ onUnmounted(() => {
 }
 
 .folder-popup-title:hover {
-  background: var(--hover-bg);
-}
-
-.folder-rename-input {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-color);
-  background: var(--control-bg, rgba(0, 0, 0, 0.05));
-  border: 1px solid var(--primary-color, #059669);
-  border-radius: 4px;
-  padding: 2px 6px;
-  outline: none;
-  flex: 1;
-  max-width: 160px;
-}
-
-.folder-popup-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  padding: 8px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-}
-
-/* 文件夹弹窗共用 slide-up 过渡动画 */
-.slide-up-enter-active .folder-popup-panel,
-.slide-up-leave-active .folder-popup-panel {
-  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.slide-up-enter-from .folder-popup-panel,
-.slide-up-leave-to .folder-popup-panel {
-  transform: translateY(100%);
+  background: var(--z-hover);
 }
 
 /* ========== 窗口匹配图标闪动 ========== */
 .window-match-blink {
   animation: blink-highlight 0.5s ease-in-out 3;
-  color: var(--primary-color);
+  color: var(--z-accent);
 }
 
 @keyframes blink-highlight {
@@ -2365,6 +2145,20 @@ onUnmounted(() => {
   }
   50% {
     opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .window-match-blink {
+    animation: none;
+  }
+
+  .clickable,
+  .folder-popup-title,
+  .grid-item,
+  .list-item,
+  .merge-target > :first-child {
+    transition: none;
   }
 }
 </style>

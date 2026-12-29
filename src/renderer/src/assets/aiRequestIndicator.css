@@ -1,0 +1,134 @@
+/* ==========================================================================
+   Shared AI Request Indicator Styles
+   Shared by SearchBox.vue and DetachedTitlebar.vue for sending/receiving rings.
+   ========================================================================== */
+
+.ai-animation-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ai-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 1;
+}
+
+.ai-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--ai-indicator-font-size, 12px);
+  font-weight: 600;
+  color: var(--z-accent);
+  z-index: 3;
+  letter-spacing: 0.5px;
+}
+
+/* 发送状态：从小到大扩散 */
+.ai-ripple-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: inline-block;
+  z-index: 2;
+}
+
+.ai-ripple-container::after,
+.ai-ripple-container::before {
+  content: '';
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2px solid var(--z-accent);
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: ai-indicator-sending 2s linear infinite;
+  animation-fill-mode: backwards;
+}
+
+.ai-ripple-container::after {
+  animation-delay: 1s;
+}
+
+@keyframes ai-indicator-sending {
+  0% {
+    transform: scale(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* 接收状态：从大到小收缩 */
+.ai-pulse-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: inline-block;
+  z-index: 2;
+}
+
+.ai-pulse-container::after,
+.ai-pulse-container::before {
+  content: '';
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2px solid var(--z-accent);
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: ai-indicator-receiving 2s linear infinite;
+  animation-fill-mode: backwards;
+}
+
+.ai-pulse-container::after {
+  animation-delay: 1s;
+}
+
+@keyframes ai-indicator-receiving {
+  0% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-ripple-container::before,
+  .ai-pulse-container::before {
+    animation: none;
+    transform: scale(1);
+    opacity: 0.75;
+  }
+
+  .ai-ripple-container::after,
+  .ai-pulse-container::after {
+    animation: none;
+    display: none;
+  }
+}

@@ -52,7 +52,17 @@ describe('system plugin open-folder regex', () => {
     expect(regex.test('/Users/test/Documents')).toBe(true)
   })
 
+  it('matches copied paths with leading spaces or tabs', () => {
+    expect(regex.test(' /Users/test/Work Projects')).toBe(true)
+    expect(regex.test('  ~/Downloads')).toBe(true)
+    expect(regex.test(' C:\\Work Projects\\ZTools')).toBe(true)
+    expect(regex.test('\t\u3000~/Downloads')).toBe(true)
+  })
+
   it('does not match unsupported folder path forms', () => {
+    expect(regex.test('   ')).toBe(false)
+    expect(regex.test('\n/Users/test/Documents')).toBe(false)
+    expect(regex.test('path: /Users/test/Documents')).toBe(false)
     expect(regex.test('C:/Users/Test/Desktop')).toBe(false)
     expect(regex.test('\\\\server\\share\\folder')).toBe(false)
     expect(regex.test('%USERPROFILE%\\Desktop')).toBe(false)

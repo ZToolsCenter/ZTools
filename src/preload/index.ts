@@ -1,10 +1,64 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
+import type {
+  FloatingPopoverBridge,
+  FloatingPopoverAnchor,
+  FloatingPopoverCallerEvent,
+  FloatingPopoverClose,
+  FloatingPopoverOpenRequest,
+  FloatingPopoverPayload,
+  FloatingPopoverReady,
+  FloatingPopoverUpdate,
+  FloatingPopoverWindowOpen,
+  FloatingPopoverWindowSync
+} from '@shared/floatingPopover'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
+import type { MainSearchInput } from '@shared/mainSearch'
 import type { WindowBackground } from '@shared/windowBackground'
-import type { WindowBlurPayload } from '@shared/windowBlur'
+import { isWindowInsideBlurCoverage, type WindowBlurPayload } from '@shared/windowBlur'
+import { invokeIpcContract } from './ipcClient'
+import type {
+  ContextMenuClose,
+  ContextMenuCloseSubmenus,
+  ContextMenuOpen,
+  ContextMenuOpenSubmenu,
+  ContextMenuPositioned,
+  ContextMenuReady,
+  ContextMenuRequest,
+  ContextMenuSelect,
+  ContextMenuSubmenuState,
+  GlassContextMenuBridge,
+  GlassContextMenuItem,
+  GlassContextMenuShowOptions
+} from '@shared/contextMenu'
+
+/**
+ * 将浮层消息交给渲染进程，并提供对应的解绑函数。
+ * @param channel 主进程的浮层消息通道。
+ * @param callback 接收有效载荷的处理函数。
+ * @returns 移除此次监听的函数。
+ */
+function listenForFloatingOverlay<T>(channel: string, callback: (data: T) => void): () => void {
+  /**
+   * 转发浮层载荷，隔离 Electron 事件对象。
+   * @param _event IPC 原始事件。
+   * @param data 浮层消息载荷。
+   * @returns 无返回值。
+   */
+  const handler = (_event: Electron.IpcRendererEvent, data: T): void => callback(data)
+  // 保留本次订阅的处理函数，供调用方单独解绑。
+  ipcRenderer.on(channel, handler)
+  /**
+   * 移除本次浮层消息订阅。
+   * @returns 无返回值。
+   */
+  return (): void => {
+    ipcRenderer.removeListener(channel, handler)
+  }
+}
 
 /**
  * 为宿主文档应用两种主题各自设定的 RGBA 背景色。
@@ -19,110 +73,244 @@ function applyWindowBackground(background: Partial<WindowBackground>): void {
   }
 }
 
-// 拖动跟随：约 30fps 的定位更新间隔（毫秒）。
-const BLUR_FOLLOW_INTERVAL_MS = 1000 / 30
+// 快照覆盖区域左上角的屏幕坐标（CSS px）：背景图层必须摆在这里才能与桌面逐像素重合。
+let blurOrigin: { x: number; y: number } | null = null
+// 最近一次快照的桌面尺寸与出血量：窗口移动或尺寸变化时据此重新铺放。
+let blurMetrics: { width: number; height: number; bleed: number } | null = null
+// 主进程推送的权威窗口位置：X11 拖拽时 window.screenX 会落后于合成帧，铺放一律用它。
+let blurWindowPos: { x: number; y: number; width: number; height: number } | null = null
+// 解码期间可能收到清除、新快照或半径调整，旧图片不能覆盖最新状态。
+let latestBlurToken = 0
+let blurRadius = 0
+let layoutRaf = 0
+let lastLayoutKey = ''
+let blurListeners: AbortController | null = null
 
-// 拖动跟随基准：最近一次快照应用时的窗口屏幕坐标与背景定位。
-let blurFollowBase: {
-  screenX: number
-  screenY: number
-  positionX: number
-  positionY: number
-} | null = null
-// 拖动跟随的 requestAnimationFrame 句柄。
-let blurFollowRaf = 0
-// 上次实际更新背景定位的时间戳，用于 30fps 节流。
-let blurFollowLastApplied = 0
-
-// 打开 IPC 通道，收到主进程下发的模糊快照后写入：Linux 透明窗口由此透出血模糊后的桌面。
-ipcRenderer.on('update-window-blur', (_event, payload: WindowBlurPayload | null, token: number) => {
+/**
+ * 清除根元素上的模糊图层变量。
+ * @returns 无返回值
+ */
+function clearWindowBlurStyles(): void {
+  // 停止仅供快照使用的逐帧跟随，隐藏或关闭模糊后不再空转。
+  if (layoutRaf) cancelAnimationFrame(layoutRaf)
+  layoutRaf = 0
+  lastLayoutKey = ''
+  blurListeners?.abort()
+  blurListeners = null
   const root = document.documentElement
-  if (!payload) {
-    stopBlurFollow()
+  root.removeAttribute('data-window-blur')
+  root.style.removeProperty('--window-blur-image')
+  root.style.removeProperty('--window-blur-left')
+  root.style.removeProperty('--window-blur-top')
+  root.style.removeProperty('--window-blur-width')
+  root.style.removeProperty('--window-blur-height')
+  root.style.removeProperty('--window-blur-radius')
+  blurOrigin = null
+  blurMetrics = null
+  blurWindowPos = null
+}
+
+/**
+ * 按屏幕坐标摆放模糊层：层向左上各扩展出血量，覆盖「桌面 + 出血」的真实尺寸后摆回原位。
+ * X11 下 CSS px 即物理像素，尺寸直接取快照尺寸，位置直接取窗口屏幕坐标。
+ * 窗口被拖出快照覆盖的范围（例如拖到另一块显示器）时先隐藏旧背景，
+ * 等主进程按新屏幕重新截屏再显示，避免露出错位的画面。
+ * @returns 无返回值；没有快照时直接返回
+ */
+function layoutWindowBlur(): void {
+  if (!blurOrigin || !blurMetrics) return
+  const root = document.documentElement
+  const { bleed, width, height } = blurMetrics
+  const pos = currentWindowPos()
+  const inside = isWindowInsideBlurCoverage(
+    { x: pos.x, y: pos.y, width: pos.width, height: pos.height },
+    {
+      // blurOrigin 已包含出血：覆盖范围就是「显示器 + 四周出血」这一整块快照。
+      left: blurOrigin.x,
+      top: blurOrigin.y,
+      right: blurOrigin.x + width + bleed * 2,
+      bottom: blurOrigin.y + height + bleed * 2
+    }
+  )
+  if (!inside) {
     root.removeAttribute('data-window-blur')
-    root.style.removeProperty('--window-blur-image')
-    root.style.removeProperty('--window-blur-size')
-    root.style.removeProperty('--window-blur-position')
-    root.style.removeProperty('--window-blur-bleed')
-    root.style.removeProperty('--window-blur-radius')
+    return
+  }
+  // 窗口移动后按新的窗口位置对齐同一块桌面画面。
+  root.setAttribute('data-window-blur', 'on')
+  // 图层相对窗口定位：快照左上角 - 窗口左上角（窗口坐标即图层坐标系原点）。
+  root.style.setProperty('--window-blur-left', `${blurOrigin.x - pos.x}px`)
+  root.style.setProperty('--window-blur-top', `${blurOrigin.y - pos.y}px`)
+  root.style.setProperty('--window-blur-width', `${width + bleed * 2}px`)
+  root.style.setProperty('--window-blur-height', `${height + bleed * 2}px`)
+}
+
+/**
+ * 解码并应用当前窗口的快照，清除指令立即生效。
+ * @param _event 主进程下发快照的事件
+ * @param payload 桌面快照或清除指令
+ * @param token 区分异步解码任务的令牌
+ * @returns 无返回值
+ */
+function updateWindowBlur(
+  _event: Electron.IpcRendererEvent,
+  payload: WindowBlurPayload | null,
+  token: number
+): void {
+  latestBlurToken = token
+  if (!payload) {
+    clearWindowBlurStyles()
     ipcRenderer.send('window-blur-applied', token)
     return
   }
+  const root = document.documentElement
+  blurRadius = payload.radius
 
   // 先解码图片，确保窗口显示那一帧就带上模糊背景。
   const image = new Image()
   image.src = payload.image
+  /**
+   * 仅将尚未被替换的快照发布到文档，并启动窗口位置跟随。
+   * @returns 无返回值
+   */
   const apply = (): void => {
-    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
-    root.style.setProperty(
-      '--window-blur-size',
-      `${payload.backgroundWidth}px ${payload.backgroundHeight}px`
-    )
-    root.style.setProperty(
-      '--window-blur-position',
-      `${payload.positionX}px ${payload.positionY}px`
-    )
-    root.style.setProperty('--window-blur-bleed', `${payload.bleed}px`)
-    root.style.setProperty('--window-blur-radius', `${payload.radius}px`)
-    root.setAttribute('data-window-blur', 'on')
-    // 以当前快照定位为基准，拖动时据此增量更新背景位置。
-    blurFollowBase = {
-      screenX: Math.round(window.screenX),
-      screenY: Math.round(window.screenY),
-      positionX: payload.positionX,
-      positionY: payload.positionY
+    // 过期任务仍确认完成，避免主进程等待超时。
+    if (token !== latestBlurToken) {
+      ipcRenderer.send('window-blur-applied', token)
+      return
     }
-    startBlurFollow()
+    blurMetrics = {
+      width: payload.backgroundWidth,
+      height: payload.backgroundHeight,
+      bleed: payload.bleed
+    }
+    // 主进程给出的是快照覆盖区域的左上角，背景直接摆在该屏幕位置。
+    blurOrigin = { x: payload.originX, y: payload.originY }
+    root.style.setProperty('--window-blur-image', `url("${payload.image}")`)
+    root.style.setProperty('--window-blur-radius', `${blurRadius}px`)
+    // 是否显示由 layoutWindowBlur 按覆盖范围决定：跨屏瞬间旧快照可能已不再覆盖窗口。
+    layoutWindowBlur()
+    startWindowBlurTracking()
     ipcRenderer.send('window-blur-applied', token)
   }
-
   // 解码失败也照常应用（图片本身可能仍可显示），避免主进程一直等待超时。
   image.decode().then(apply, apply)
-})
-
-/**
- * 停止拖动跟随循环，并清空基准位置。
- * @returns 无返回值
- */
-function stopBlurFollow(): void {
-  blurFollowBase = null
-  if (blurFollowRaf) {
-    cancelAnimationFrame(blurFollowRaf)
-    blurFollowRaf = 0
-  }
 }
 
-/**
- * 拖动跟随帧循环：按约 30fps 读取窗口在屏幕上的位置，增量更新背景定位。
- * 不重新截屏，仅靠 CSS 变量移动背景图片，因此拖动时零闪烁。
- * @returns 无返回值
- */
-function blurFollowTick(): void {
-  blurFollowRaf = 0
-  if (!blurFollowBase) return
-  const now = performance.now()
-  if (now - blurFollowLastApplied >= BLUR_FOLLOW_INTERVAL_MS) {
-    const dx = Math.round(window.screenX) - blurFollowBase.screenX
-    const dy = Math.round(window.screenY) - blurFollowBase.screenY
-    if (dx !== 0 || dy !== 0) {
-      document.documentElement.style.setProperty(
-        '--window-blur-position',
-        `${blurFollowBase.positionX - dx}px ${blurFollowBase.positionY - dy}px`
-      )
-      blurFollowLastApplied = now
+ipcRenderer.on('update-window-blur', updateWindowBlur)
+ipcRenderer.on(
+  'update-window-blur-radius',
+  /**
+   * 同步当前快照和正在解码的下一张快照的模糊半径。
+   * @param _event 主进程下发设置的事件
+   * @param radius 最新模糊半径
+   * @returns 无返回值
+   */
+  (_event, radius: number) => {
+    // 已显示的快照直接复用现有图片。
+    blurRadius = radius
+    if (blurMetrics) {
+      document.documentElement.style.setProperty('--window-blur-radius', `${radius}px`)
     }
   }
-  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+)
+
+/**
+ * 取窗口当前的屏幕位置与尺寸：优先用主进程推送的权威值，缺失时退回渲染层自身读数。
+ * @returns 窗口的屏幕矩形（CSS px）
+ */
+function currentWindowPos(): { x: number; y: number; width: number; height: number } {
+  if (blurWindowPos) return blurWindowPos
+  return {
+    x: window.screenX,
+    y: window.screenY,
+    width: window.innerWidth,
+    height: window.innerHeight
+  }
 }
 
 /**
- * 启动拖动跟随循环（已在运行时不重复启动）。
+ * 判断背景是否仍覆盖当前窗口。
+ * @returns 窗口完整落在快照覆盖区域内时为 true
+ */
+function isBlurCovering(): boolean {
+  if (!blurOrigin || !blurMetrics) return false
+  const { bleed, width, height } = blurMetrics
+  const pos = currentWindowPos()
+  return isWindowInsideBlurCoverage(
+    { x: pos.x, y: pos.y, width: pos.width, height: pos.height },
+    {
+      // blurOrigin 已包含出血：覆盖范围就是「显示器 + 四周出血」这一整块快照。
+      left: blurOrigin.x,
+      top: blurOrigin.y,
+      right: blurOrigin.x + width + bleed * 2,
+      bottom: blurOrigin.y + height + bleed * 2
+    }
+  )
+}
+
+// 主进程在每次窗口移动时推送真实位置：收到即铺放，不等下一帧，避免背景落后于窗口。
+ipcRenderer.on(
+  'update-window-blur-position',
+  (_event, position: { x: number; y: number; width: number; height: number }) => {
+    blurWindowPos = position
+    if (!blurOrigin || !blurMetrics) return
+    lastLayoutKey = ''
+    layoutWindowBlur()
+  }
+)
+
+/**
+ * 逐帧检测窗口位置变化并重新铺放背景；X11 拖动不会派发 resize/move，只能主动轮询。
  * @returns 无返回值
  */
-function startBlurFollow(): void {
-  if (blurFollowRaf) return
-  blurFollowLastApplied = 0
-  blurFollowRaf = requestAnimationFrame(blurFollowTick)
+function followWindowBlur(): void {
+  // 只有快照发布时才启动循环，清除后不再申请下一帧。
+  if (!blurOrigin || !blurMetrics) return
+  const pos = currentWindowPos()
+  const key = `${pos.x},${pos.y},${pos.width},${pos.height},${isBlurCovering()}`
+  if (key !== lastLayoutKey) {
+    lastLayoutKey = key
+    layoutWindowBlur()
+  }
+  layoutRaf = requestAnimationFrame(followWindowBlur)
+}
+
+/**
+ * 立即按当前位置重新铺放背景（窗口尺寸变化后使用）。
+ * @returns 无返回值
+ */
+function scheduleLayoutWindowBlur(): void {
+  lastLayoutKey = ''
+  layoutWindowBlur()
+}
+
+/**
+ * 仅在主窗口或超级面板收到快照后跟随位置并上报尺寸与主题变化。
+ * @returns 无返回值
+ */
+function startWindowBlurTracking(): void {
+  if (process.platform !== 'linux' || !process.isMainFrame || blurListeners) return
+  // 跨屏替换快照时复用同一组监听，独立浮层不会启动监听或逐帧轮询。
+  blurListeners = new AbortController()
+  const { signal } = blurListeners
+  const theme = window.matchMedia('(prefers-color-scheme: dark)')
+  /**
+   * 通知主进程校正窗口位置并检查当前主题的叠色。
+   * @returns 无返回值
+   */
+  const report = (): void => {
+    ipcRenderer.send('window-blur:refresh', {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dark: theme.matches
+    })
+  }
+  window.addEventListener('resize', scheduleLayoutWindowBlur, { signal })
+  window.addEventListener('focus', scheduleLayoutWindowBlur, { signal })
+  window.addEventListener('resize', report, { signal })
+  theme.addEventListener('change', report, { signal })
+  layoutRaf = requestAnimationFrame(followWindowBlur)
 }
 
 // Linux 同样由宿主透明窗口承载明暗叠色，需要把叠色变量应用到页面根节点。
@@ -279,7 +467,11 @@ const api = {
   }) => ipcRenderer.invoke('launch', options),
   launchAsAdmin: (appPath: string, name?: string) =>
     ipcRenderer.invoke('launch-as-admin', appPath, name),
-  takeSleepingSearch: () => ipcRenderer.invoke('take-sleeping-search'),
+  /**
+   * 领取休眠前保存的主窗口搜索状态。
+   * @returns 待恢复的搜索状态或 null。
+   */
+  takeSleepingSearch: () => invokeIpcContract(windowContracts.takeSleepingSearch),
   mainSearchReady: () => ipcRenderer.send('main-search-ready'),
   hideWindow: () => ipcRenderer.send('hide-window'),
   resizeWindow: (height: number) => ipcRenderer.send('resize-window', height),
@@ -289,22 +481,233 @@ const api = {
     pastedFiles: Array<{ path: string; name: string; isDirectory: boolean }> | null
     pastedText: string | null
   }) => ipcRenderer.send('update-launch-context', context),
-  getWindowPosition: () => ipcRenderer.invoke('get-window-position'),
+  /**
+   * 查询主窗口的当前屏幕坐标。
+   * @returns 窗口左上角坐标。
+   */
+  getWindowPosition: () => invokeIpcContract(windowContracts.getWindowPosition),
   setWindowPosition: (x: number, y: number) => ipcRenderer.send('set-window-position', x, y),
   setWindowSizeLock: (lock: boolean) => ipcRenderer.send('set-window-size-lock', lock),
-  getWindowMaterial: () => ipcRenderer.invoke('get-window-material'),
+  /**
+   * 查询当前页面所在窗口的原生材质。
+   * @returns 当前窗口材质。
+   */
+  getWindowMaterial: () => invokeIpcContract(windowContracts.getWindowMaterial),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
-  copyToClipboard: (text: string) => ipcRenderer.invoke('copy-to-clipboard', text),
+  /**
+   * 写入纯文本到系统剪贴板。
+   * @param text 待复制的内容。
+   * @returns 写入完成后结束的 Promise。
+   * @throws 主进程写入失败时拒绝 Promise。
+   */
+  copyToClipboard: (text: string) =>
+    invokeIpcContract(rendererClipboardContracts.copyToClipboard, text),
   openTerminal: (path: string) => ipcRenderer.invoke('open-terminal', path),
   getFinderPath: () => ipcRenderer.invoke('get-finder-path'),
   analyzeImage: (imagePath: string) => ipcRenderer.invoke('analyze-image', imagePath),
+  /**
+   * 读取剪贴板监听器最近捕获的内容。
+   * @param timeLimit 可选的内容有效期，单位为毫秒。
+   * @returns 有效期内的内容或 null。
+   */
   getLastCopiedContent: (timeLimit?: number) =>
-    ipcRenderer.invoke('get-last-copied-content', timeLimit),
+    invokeIpcContract(rendererClipboardContracts.getLastCopiedContent, timeLimit),
   getFrontmostApp: () => ipcRenderer.invoke('get-frontmost-app'),
   activateApp: (identifier: string, type?: 'name' | 'bundleId' | 'path') =>
     ipcRenderer.invoke('activate-app', identifier, type),
   revealInFinder: (filePath: string) => ipcRenderer.invoke('reveal-in-finder', filePath),
   showContextMenu: (menuItems: any[]) => ipcRenderer.invoke('show-context-menu', menuItems),
+  /**
+   * 请求主进程显示独立的 Glass 右键菜单。
+   * @param menuItems 可序列化的菜单项。
+   * @param options 可选的菜单锚点或右键屏幕坐标。
+   * @returns 选择的菜单项 ID，取消时为 null。
+   */
+  showGlassContextMenu: (
+    menuItems: GlassContextMenuItem[],
+    options?: GlassContextMenuShowOptions
+  ): Promise<string | null> => ipcRenderer.invoke('show-glass-context-menu', menuItems, options),
+  /**
+   * 请求立即关闭当前页面打开的独立菜单。
+   * @param callerRequestId 可选的调用方请求序号，传入时仅取消该次打开。
+   * @returns 菜单已关闭时返回 true 的 Promise。
+   */
+  closeGlassContextMenu: (callerRequestId?: number): Promise<boolean> =>
+    ipcRenderer.invoke('close-glass-context-menu', callerRequestId),
+  /**
+   * 请求打开一个通用浮层会话。
+   * @param request 调用方生成的会话 ID、锚点和载荷。
+   * @returns 主进程是否接受请求。
+   */
+  openFloatingPopover: (request: FloatingPopoverOpenRequest): Promise<boolean> =>
+    ipcRenderer.invoke('floating-popover:open', request),
+  /**
+   * 将最新载荷同步给当前浮层会话。
+   * @param sessionId 调用方会话 ID。
+   * @param payload 更新后的组件载荷。
+   * @param anchor 可选的调用方视口锚点。
+   * @returns 主进程是否接收更新。
+   */
+  syncFloatingPopover: (
+    sessionId: string,
+    payload: FloatingPopoverPayload,
+    anchor?: FloatingPopoverAnchor
+  ): Promise<boolean> => ipcRenderer.invoke('floating-popover:sync', sessionId, payload, anchor),
+  /**
+   * 从调用方关闭当前浮层会话。
+   * @param sessionId 调用方会话 ID。
+   * @returns 主进程是否关闭了该会话。
+   */
+  closeFloatingPopover: (sessionId: string): Promise<boolean> =>
+    ipcRenderer.invoke('floating-popover:close', sessionId),
+  /**
+   * 订阅属于调用方的浮层更新和关闭事件。
+   * @param callback 接收会话事件的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverEvent: (callback: (event: FloatingPopoverCallerEvent) => void) =>
+    listenForFloatingOverlay('floating-popover:event', callback),
+  /**
+   * 在独立浮层页面接收待展示的内容。
+   * @param callback 接收会话打开请求的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverOpen: (callback: (data: FloatingPopoverWindowOpen) => void) =>
+    listenForFloatingOverlay('floating-popover:window-open', callback),
+  /**
+   * 在独立浮层页面接收调用方同步的载荷。
+   * @param callback 接收会话更新的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverSync: (callback: (data: FloatingPopoverWindowSync) => void) =>
+    listenForFloatingOverlay('floating-popover:window-sync', callback),
+  /**
+   * 订阅组件浮层的首次定位与展开方向。
+   * @param callback 接收定位消息的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 订阅组件浮层的退出动画通知。
+   * @param callback 接收退出方向和时长的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 在隐藏动画后清理独立浮层页面。
+   * @param callback 接收需清理会话 ID 的函数。
+   * @returns 解绑函数。
+   */
+  onFloatingPopoverReset: (callback: (sessionId: string) => void) =>
+    listenForFloatingOverlay('floating-popover:reset', callback),
+  /**
+   * 上报浮层页面的测量尺寸。
+   * @param data 浮层窗口会话 ID 和测量尺寸。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverReady: (data: FloatingPopoverReady): void =>
+    ipcRenderer.send('floating-popover:ready', data),
+  /**
+   * 将浮层用户输入转发给当前调用方。
+   * @param data 浮层窗口会话 ID 和当前值。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverUpdate: (data: FloatingPopoverUpdate): void =>
+    ipcRenderer.send('floating-popover:update', data),
+  /**
+   * 请求结束当前浮层窗口会话。
+   * @param data 浮层窗口会话 ID 和关闭原因。
+   * @returns 无返回值。
+   */
+  sendFloatingPopoverClose: (data: FloatingPopoverClose): void =>
+    ipcRenderer.send('floating-popover:window-close', data),
+  /**
+   * 请求主进程展示非阻塞全局 Toast 提示。
+   * @param message 提示文案。
+   * @param options 可选的语义类型、持续时长与位置。
+   * @returns 提交展示后返回是否成功。
+   */
+  showToast: (
+    message: string,
+    options?: {
+      type?: 'info' | 'success' | 'warning' | 'error'
+      duration?: number
+      position?: 'top' | 'bottom'
+    }
+  ): Promise<boolean> => ipcRenderer.invoke('show-toast', { ...options, message }),
+  /**
+   * 订阅弹窗菜单内容。
+   * @param callback 接收菜单打开请求的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuOpen: (callback: (data: ContextMenuOpen) => void) =>
+    listenForFloatingOverlay('context-menu:open', callback),
+  /**
+   * 订阅菜单窗口隐藏后的状态重置通知。
+   * @param callback 清理上一次菜单状态的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuReset: (callback: () => void): (() => void) =>
+    listenForFloatingOverlay<void>('context-menu:reset', callback),
+  /**
+   * 订阅当前层的定位完成及键盘进入消息。
+   * @param callback 接收菜单显示状态的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuPositioned: (callback: (data: ContextMenuPositioned) => void) =>
+    listenForFloatingOverlay('context-menu:positioned', callback),
+  /**
+   * 订阅菜单层的退出动画通知。
+   * @param callback 接收退出方向和时长的函数。
+   * @returns 解绑函数。
+   */
+  /**
+   * 订阅子菜单的展开状态，以同步父条目的高亮和无障碍属性。
+   * @param callback 接收当前展开条目索引的函数。
+   * @returns 解绑函数。
+   */
+  onContextMenuSubmenuState: (callback: (data: ContextMenuSubmenuState) => void) =>
+    listenForFloatingOverlay('context-menu:submenu-state', callback),
+  /**
+   * 提交当前层菜单的测量结果。
+   * @param data 菜单面板的实际尺寸。
+   * @returns 无返回值。
+   */
+  sendContextMenuReady: (data: ContextMenuReady): void =>
+    ipcRenderer.send('context-menu:ready', data),
+  /**
+   * 请求在父菜单旁打开独立的子菜单窗口。
+   * @param data 子菜单条目、父条目边界及键盘进入选项。
+   * @returns 无返回值。
+   */
+  sendContextMenuOpenSubmenu: (data: ContextMenuOpenSubmenu): void =>
+    ipcRenderer.send('context-menu:open-submenu', data),
+  /**
+   * 通知主进程收起当前层之后的子菜单。
+   * @param data 当前层标识及是否保留指针跨窗的宽限时间。
+   * @returns 无返回值。
+   */
+  sendContextMenuCloseSubmenus: (data: ContextMenuCloseSubmenus): void =>
+    ipcRenderer.send('context-menu:close-submenus', data),
+  /**
+   * 通知主进程指针已到达菜单窗口，以取消待处理的收起操作。
+   * @param data 指针所在层级的请求标识。
+   * @returns 无返回值。
+   */
+  sendContextMenuSubmenuEnter: (data: ContextMenuRequest): void =>
+    ipcRenderer.send('context-menu:submenu-enter', data),
+  /**
+   * 提交选中的叶子菜单项。
+   * @param data 请求序号和条目 ID。
+   * @returns 无返回值。
+   */
+  sendContextMenuSelect: (data: ContextMenuSelect): void =>
+    ipcRenderer.send('context-menu:select', data),
+  /**
+   * 通知主进程关闭当前菜单。
+   * @param data 层级标识及关闭范围和焦点恢复选项。
+   * @returns 无返回值。
+   */
+  sendContextMenuClose: (data: ContextMenuClose): void =>
+    ipcRenderer.send('context-menu:close', data),
   getAllPlugins: () => ipcRenderer.invoke('get-all-plugins'),
   getDisabledPlugins: () => ipcRenderer.invoke('get-disabled-plugins'),
   setPluginMainPushEnabled: (pluginName: string, enabled: boolean) =>
@@ -393,7 +796,8 @@ const api = {
         appPath?: string
         className?: string
         hwnd?: number
-      } | null
+      } | null,
+      input?: MainSearchInput
     ) => void | Promise<void>
   ) => {
     /**
@@ -401,20 +805,24 @@ const api = {
      * @param _event IPC 通知事件。
      * @param windowInfo 唤出前的活动窗口信息。
      * @param revealRequest 需要等待画面时携带的唤出编号。
+     * @param input 显式搜索输入，普通唤出不传。
      * @returns 处理完成后结束的 Promise。
      */
-    ipcRenderer.on('focus-search', async (_event, windowInfo, revealRequest?: number) => {
-      const preparation = callback(windowInfo)
-      if (revealRequest === undefined) return
-      await preparation
+    ipcRenderer.on(
+      'focus-search',
+      async (_event, windowInfo, revealRequest?: number, input?: MainSearchInput) => {
+        const preparation = callback(windowInfo, input)
+        if (revealRequest === undefined) return
+        await preparation
 
-      // 给搜索结果和窗口尺寸留出两次绘制机会，避免单帧回执露出旧内容。
-      requestAnimationFrame(() => {
+        // 给搜索结果和窗口尺寸留出两次绘制机会，避免单帧回执露出旧内容。
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => ipcRenderer.send('main-search-frame-ready', revealRequest))
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => ipcRenderer.send('main-search-frame-ready', revealRequest))
+          })
         })
-      })
-    })
+      }
+    )
   },
   onBackToSearch: (callback: () => void) => {
     ipcRenderer.on('back-to-search', callback)
@@ -565,10 +973,34 @@ const api = {
   onUpdateSearchMode: (callback: (mode: string) => void) => {
     ipcRenderer.on('update-search-mode', (_event, mode) => callback(mode))
   },
+  /**
+   * 监听宿主的主色变化。
+   * @param callback 接收主色和可选自定义色的回调函数。
+   * @returns 用于移除本次监听的清理函数。
+   */
   onUpdatePrimaryColor: (
     callback: (data: { primaryColor: string; customColor?: string }) => void
-  ) => {
-    ipcRenderer.on('update-primary-color', (_event, data) => callback(data))
+  ): (() => void) => {
+    /**
+     * 将主色数据传给渲染进程回调。
+     * @param _event IPC 事件，仅在预加载侧使用。
+     * @param data 更新后的主色和可选自定义色。
+     * @returns 无返回值。
+     */
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      data: Parameters<typeof callback>[0]
+    ): void => callback(data)
+
+    // 保留同一处理函数的引用，以便调用方清理自己的订阅。
+    ipcRenderer.on('update-primary-color', handler)
+    /**
+     * 移除本次注册的主色监听。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      ipcRenderer.removeListener('update-primary-color', handler)
+    }
   },
   onUpdateAcrylicOpacity: (
     callback: (data: { lightOpacity: number; darkOpacity: number }) => void
@@ -637,15 +1069,25 @@ const api = {
   ) => ipcRenderer.invoke('update-global-shortcut-config', shortcut, config),
   // 快捷键录制（临时注册，触发后自动注销）
   startHotkeyRecording: () => ipcRenderer.invoke('start-hotkey-recording'),
-  onHotkeyRecorded: (callback: (shortcut: string) => void) => {
-    ipcRenderer.on('hotkey-recorded', (_event, shortcut) => callback(shortcut))
+  /**
+   * 监听主进程捕获到的录制快捷键事件。
+   *
+   * @param callback 接收快捷键字符串的回调函数。
+   * @returns 移除当前快捷键录制监听器的取消订阅函数。
+   */
+  onHotkeyRecorded: (callback: (shortcut: string) => void): (() => void) => {
+    // 包装独立监听器引用，以便组件卸载时精确移除避免累计泄漏。
+    const listener = (_event: Electron.IpcRendererEvent, shortcut: string): void => {
+      callback(shortcut)
+    }
+    ipcRenderer.on('hotkey-recorded', listener)
+    return () => {
+      ipcRenderer.removeListener('hotkey-recorded', listener)
+    }
   },
   // 子输入框相关
   notifySubInputChange: (text: string) => ipcRenderer.send('notify-sub-input-change', text),
   setSubInputValue: (text: string) => ipcRenderer.invoke('set-sub-input-value', text),
-  onSetSearchText: (callback: (text: string) => void) => {
-    ipcRenderer.on('set-search-text', (_event, text) => callback(text))
-  },
   onSetSubInputValue: (callback: (text: string) => void) => {
     ipcRenderer.on('set-sub-input-value', (_event, text) => callback(text))
   },
@@ -761,11 +1203,6 @@ const api = {
     setEnabled: (enabled: boolean) => ipcRenderer.invoke('floating-ball:set-enabled', enabled),
     getEnabled: () => ipcRenderer.invoke('floating-ball:get-enabled')
   },
-  onFloatingBallFiles: (
-    callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
-  ) => {
-    ipcRenderer.on('floating-ball-files', (_event, files) => callback(files))
-  },
   onFloatingBallDoubleClickCommand: (callback: (command: string) => void) => {
     ipcRenderer.on('floating-ball-double-click-command', (_event, command) => callback(command))
   },
@@ -840,7 +1277,7 @@ declare global {
         on: (channel: string, callback: (...args: any[]) => void) => () => void
       }
     }
-    ztools: {
+    ztools: GlassContextMenuBridge & {
       commands: CommandServiceClient
       mutateSuperPanelPinned: (
         operation: import('@shared/commandService').PanelMutation
@@ -951,7 +1388,8 @@ declare global {
             timestamp?: number
             className?: string
             hwnd?: number
-          } | null
+          } | null,
+          input?: MainSearchInput
         ) => void
       ) => void
       onBackToSearch: (callback: () => void) => void
@@ -1014,8 +1452,6 @@ declare global {
         shortcut: string,
         config: { autoCopy: boolean; preScreenshotOptimization: boolean }
       ) => Promise<{ success: boolean; error?: string }>
-      // 窗口相关
-      windowPaste: () => Promise<{ success: boolean; error?: string }>
       // 子输入框相关
       notifySubInputChange: (text: string) => void
       onUpdateSubInputPlaceholder: (
@@ -1077,10 +1513,7 @@ declare global {
         setEnabled: (enabled: boolean) => Promise<{ success: boolean }>
         getEnabled: () => Promise<boolean>
       }
-      onFloatingBallFiles: (
-        callback: (files: Array<{ path: string; name: string; isDirectory: boolean }>) => void
-      ) => void
       onFloatingBallDoubleClickCommand: (callback: (command: string) => void) => void
-    }
+    } & FloatingPopoverBridge
   }
 }

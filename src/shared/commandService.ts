@@ -29,6 +29,8 @@ export interface Command {
   pinyinAbbr?: string
   acronym?: string
   aliases?: string[]
+  /** 仅用于搜索的系统关键词，不取代结果标题。 */
+  searchKeywords?: string[]
   highlightRanges?: Array<[number, number]>
   settingUri?: string
   category?: string
@@ -106,11 +108,22 @@ export interface CommandUserState {
 
 export type CommandRankState = Pick<CommandUserState, 'preference' | 'usage' | 'recommendationPins'>
 
+export interface SystemSettingSummary {
+  name: string
+  uri: string
+  /** 与其他指令共享的功能入口，不替换用于启动、禁用和历史的原始身份。 */
+  featureUri?: string
+  category: string
+  icon?: string
+  keywords?: string[]
+  confirmDialog?: Command['confirmDialog']
+}
+
 export interface CommandCatalogInput {
   localAppSearchEnabled?: boolean
   apps: any[]
   plugins: any[]
-  settings: any[]
+  settings: SystemSettingSummary[]
   localShortcuts: any[]
   aliases: CommandAliasStore
   disabledPlugins: string[]
@@ -231,6 +244,7 @@ export type PanelMutation =
       beforeKey?: string
       containerKey?: string
     }
+  | { action: 'add'; item: any; beforeKey?: string; containerKey?: string }
   | { action: 'remove' | 'ungroup' | 'new-folder'; key: string }
   | { action: 'rename'; key: string; name: string }
 
@@ -238,6 +252,17 @@ export interface PanelMutationResult {
   success: boolean
   items: any[]
   error?: string
+}
+
+/**
+ * 生成与超级面板显示一致的项目身份键。
+ * @param item 指令或文件夹项目
+ * @returns 顶层与文件夹内通用的稳定项目键
+ */
+export function getPanelItemKey(item: any): string {
+  return item?.isFolder
+    ? `folder-${item.id}`
+    : `${item?.path}-${item?.featureCode || ''}-${item?.name}`
 }
 
 export interface CommandServiceClient {

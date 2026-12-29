@@ -39,7 +39,9 @@ describe('macOS 应用名称扫描', () => {
       APP_NAME_SYNONYM_1: '小红薯'
     })
 
-    expect(await scanApplications()).toMatchObject([
+    const result = await scanApplications()
+    expect(result.complete).toBe(true)
+    expect(result.apps).toMatchObject([
       {
         name: 'rednote',
         path: outerApp,
@@ -60,8 +62,8 @@ describe('macOS 应用名称扫描', () => {
       '"CFBundleDisplayName" = "示例";'
     )
 
-    expect(await scanApplications()).toMatchObject([
-      { name: '示例', path: appPath, aliases: ['Example'] }
-    ])
+    const result = await scanApplications()
+    expect(result.complete).toBe(true)
+    expect(result.apps).toMatchObject([{ name: '示例', path: appPath, aliases: ['Example'] }])
   })
 })

@@ -77,6 +77,18 @@ describe('toGnomeAccelerator', () => {
 })
 
 describe('getToggleCommand', () => {
+  beforeEach(() => {
+    // GNOME 使用 Linux 可执行路径，避免 Windows 测试宿主的反斜杠影响命令断言。
+    vi.stubGlobal(
+      'process',
+      Object.create(process, { execPath: { value: '/opt/ZTools App/ztools' } })
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('开发模式下同时带上 electron 可执行文件与项目路径', () => {
     const command = getToggleCommand()
     expect(command).toContain('--toggle')

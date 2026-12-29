@@ -22,6 +22,7 @@ export function useSearchResults(props: {
 } {
   const store = useCommandDataStore()
   const windowStore = useWindowStore()
+  let hasActiveQuery = false
   watch(
     [
       () => props.searchQuery,
@@ -33,22 +34,40 @@ export function useSearchResults(props: {
       () => store.stateVersion
     ],
     () => {
+      const input = {
+        searchQuery: props.searchQuery,
+        pastedImage: props.pastedImage || null,
+        pastedFiles: props.pastedFiles || null,
+        pastedText: props.pastedText || null,
+        windowInfo: windowStore.currentWindow
+      }
+      // 空主页可直接显示持久化快照；活动窗口仍可能提供独立匹配结果。
+      if (
+        !input.searchQuery.trim() &&
+        !input.pastedImage &&
+        !input.pastedFiles?.length &&
+        !input.pastedText &&
+        !input.windowInfo
+      ) {
+        if (hasActiveQuery) {
+          store.cancelQuery(input)
+        } else {
+          // 首次挂载或退出插件重挂载时同步清空可能残留的旧搜索/粘贴上下文，且不发多余空查询 IPC。
+          store.resetQueryContext(input)
+        }
+        hasActiveQuery = false
+        return
+      }
+      hasActiveQuery = true
       void store
-        .query(
-          {
-            searchQuery: props.searchQuery,
-            pastedImage: props.pastedImage || null,
-            pastedFiles: props.pastedFiles || null,
-            pastedText: props.pastedText || null,
-            windowInfo: windowStore.currentWindow
-          },
-          windowStore.showMatchRecommendation
-        )
+        .query(input, windowStore.showMatchRecommendation)
         .catch((error) => console.error('[Commands] 搜索失败:', error))
     },
     { immediate: true, flush: 'sync' }
   )
-  onUnmounted(() => store.cancelQuery())
+  onUnmounted(() => {
+    if (hasActiveQuery) store.cancelQuery()
+  })
   return {
     bestSearchResults: computed(() => store.result.bestSearchResults),
     bestMatches: computed(() => store.result.bestMatches),

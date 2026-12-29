@@ -1,4 +1,5 @@
 import { existsSync } from 'fs'
+import { access } from 'node:fs/promises'
 
 const ZTOOLS_ICON_PREFIX = 'ztools-icon://'
 
@@ -42,6 +43,26 @@ export function hasStaleUwpIconCache(
     const iconPath = decodeZToolsIconPath(command.icon)
     return iconPath === null || !fileExists(iconPath)
   })
+}
+
+/**
+ * 异步检查 UWP 图标缓存，允许主进程在后台文件探测期间继续处理输入。
+ * @param commands 待检查的应用缓存列表。
+ * @returns 任一 UWP 应用的图标缺失、无法解码路径或不可访问时返回 true。
+ */
+export async function hasStaleUwpIconCacheAsync(commands: CachedAppCommand[]): Promise<boolean> {
+  for (const command of commands) {
+    if (typeof command.path !== 'string' || !command.path.toLowerCase().startsWith('uwp:')) continue
+    const iconPath = typeof command.icon === 'string' && decodeZToolsIconPath(command.icon)
+    if (!iconPath) return true
+    try {
+      // 已找到失效条目时停止剩余文件探测。
+      await access(iconPath)
+    } catch {
+      return true
+    }
+  }
+  return false
 }
 
 /**

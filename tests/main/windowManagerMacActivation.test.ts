@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     const nativeHide = vi.fn()
     const win = {
       webContents: {
+        ipc: { on: vi.fn() },
         setZoomFactor: vi.fn(),
         setVisualZoomLevelLimits: vi.fn(),
         on: vi.fn((event: string, handler: MockHandler) => {
@@ -52,9 +53,11 @@ const mocks = vi.hoisted(() => {
       setHasShadow: vi.fn(),
       setAlwaysOnTop: vi.fn(),
       setIgnoreMouseEvents: vi.fn(),
+      setBounds: vi.fn(),
       setPosition: vi.fn(),
       getPosition: vi.fn(() => [100, 100]),
-      getBounds: vi.fn(() => ({ x: 100, y: 100, width: 800, height: 600 })),
+      // 激活用例的宿主只展示默认顶部栏，落点测试固定使用此屏幕坐标。
+      getBounds: vi.fn(() => ({ x: 100, y: 100, width: 800, height: 58 })),
       isFocused: vi.fn(() => false),
       isVisible: vi.fn(() => false),
       isDestroyed: vi.fn(() => false),
@@ -135,6 +138,8 @@ vi.mock('electron', () => ({
     }))
   },
   screen: {
+    on: vi.fn(),
+    removeListener: vi.fn(),
     // 光标固定在“副屏”（x<0），用于验证窗口/锚点的跨显示器同步
     getCursorScreenPoint: vi.fn(() => ({ x: -600, y: 800 })),
     getDisplayNearestPoint: vi.fn((point: { x: number; y: number }) =>
@@ -149,13 +154,6 @@ vi.mock('electron', () => ({
     on: vi.fn(),
     popUpContextMenu: vi.fn()
   }))
-}))
-
-vi.mock('../../src/main/api', () => ({
-  default: {
-    dbGet: vi.fn(() => null),
-    launchPlugin: vi.fn()
-  }
 }))
 
 vi.mock('../../src/main/api/shared/database', () => ({
@@ -199,6 +197,10 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
   default: {
     hasDetachedWindows: vi.fn(() => false)
   }
+}))
+
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForHiddenHost: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/superPanelManager', () => ({
@@ -362,6 +364,56 @@ describe('windowManager macOS activation', () => {
     expect(mainWindow.nativeHide).toHaveBeenCalledTimes(hides ? 1 : 0)
     vi.advanceTimersByTime(200)
     expect(mainWindow.nativeHide).toHaveBeenCalledTimes(hides ? 1 : 0)
+    expect(mocks.clipboardActivateApp).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'drop inside', point: { x: 150, y: 150 }, hides: false },
+    { name: 'release outside', point: { x: 0, y: 0 }, hides: true }
+  ])('waits for mouseup after overlay dismissal before a $name', async ({ point, hides }) => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    windowManager.createWindow()
+    const mainWindow = mocks.latestWindow.current
+    const mouseDown = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mousedown')![2]
+    const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+    mainWindow.isVisible.mockReturnValue(true)
+
+    // Finder 中按下左键时浮层仍持有保护，复查时还不能确定拖拽落点。
+    const release = windowManager.acquireBlurHideSuppression()
+    mouseDown({ button: 1 })
+    vi.advanceTimersByTime(50)
+    release()
+    windowManager.recheckBlurHideAfterFloatingOverlay()
+    expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+
+    vi.mocked(screen.getCursorScreenPoint).mockReturnValueOnce(point)
+    mouseUp({ button: 1 })
+    expect(mainWindow.nativeHide).toHaveBeenCalledTimes(hides ? 1 : 0)
+    expect(mainWindow.focus).toHaveBeenCalledTimes(hides ? 0 : 1)
+  })
+
+  it('rechecks a quick outside click after the double-tap summon guard expires', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    windowManager.createWindow()
+    const mainWindow = mocks.latestWindow.current
+    const mouseDown = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mousedown')![2]
+    const mouseUp = mocks.globalInputOn.mock.calls.find(([, event]) => event === 'mouseup')![2]
+    windowManager.showWindow({ doubleTap: true })
+    mainWindow.isVisible.mockReturnValue(true)
+    mainWindow.nativeHide.mockClear()
+
+    // 短点击在浮层释放保护前已经结束，不会再收到鼠标松开事件。
+    const release = windowManager.acquireBlurHideSuppression()
+    mouseDown({ button: 1 })
+    mouseUp({ button: 1 })
+    vi.advanceTimersByTime(50)
+    release()
+    windowManager.recheckBlurHideAfterFloatingOverlay()
+    vi.advanceTimersByTime(299)
+    expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+    expect(mainWindow.nativeHide).toHaveBeenCalledOnce()
     expect(mocks.clipboardActivateApp).not.toHaveBeenCalled()
   })
 

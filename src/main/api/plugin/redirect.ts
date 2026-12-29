@@ -38,6 +38,13 @@ export class PluginRedirectAPI extends MainWindowClient {
     })
   }
 
+  /**
+   * 跳转内置设置页，并在提供指令时让目标页预选该指令。
+   * @param router 设置页路由名称。
+   * @param name 宿主显示的命令名称。
+   * @param payload 交给设置页的可选指令标识。
+   * @returns 宿主是否接受本次跳转。
+   */
   private redirectToSettingPage(router: string, name: string, payload?: string): boolean {
     try {
       this.toSearchPage()
@@ -47,7 +54,8 @@ export class PluginRedirectAPI extends MainWindowClient {
         featureCode: `ui.router?router=${router}`,
         name,
         cmdType: 'text',
-        param: payload ? { payload, type: 'text' } : undefined
+        // 设置页用无类型的负载预填快捷键目标，避免把它当成普通搜索文本。
+        param: payload ? { payload } : undefined
       })
       return true
     } catch (error) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ZButton, ZNavigationStack, ZPageShell, ZTabs, type ZTabItem } from '@ui'
+import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AiModelsSetting from '@/views/AiModelsSetting/AiModelsSetting.vue'
 import TranslationProviders from './components/TranslationProviders.vue'
@@ -9,100 +10,113 @@ type Tab = 'ai' | 'translation' | 'ocr'
 
 const route = useRoute()
 
+/**
+ * 将路由查询参数解析为合法的提供商分类页签。
+ *
+ * @param tab 路由 query.tab 参数值。
+ * @returns 规范化后的页签键值。
+ */
+function resolveTab(tab: unknown): Tab {
+  // 仅接受已知的三种提供商分类，其余值默认回到 AI 页签。
+  return tab === 'translation' || tab === 'ocr' || tab === 'ai' ? tab : 'ai'
+}
+
 // 支持通过 query.tab 深链直达某个 tab（如通用设置页的「前往翻译」）
-const initialTab = ((): Tab => {
-  const t = typeof route.query.tab === 'string' ? route.query.tab : ''
-  return t === 'translation' || t === 'ocr' || t === 'ai' ? (t as Tab) : 'ai'
-})()
+const activeTab = ref<Tab>(resolveTab(route.query.tab))
+const aiModelsRef = ref<InstanceType<typeof AiModelsSetting> | null>(null)
+const overlayHost = ref<HTMLElement | null>(null)
+const aiEditorVisible = ref(false)
 
-const activeTab = ref<Tab>(initialTab)
-
-const tabs: Array<{ key: Tab; label: string }> = [
-  { key: 'ai', label: 'AI' },
-  { key: 'translation', label: '翻译' },
-  { key: 'ocr', label: 'OCR' }
+const tabItems: ZTabItem[] = [
+  { value: 'ai', label: 'AI' },
+  { value: 'translation', label: '翻译' },
+  { value: 'ocr', label: 'OCR' }
 ]
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    // 路由深链更新时同步切换当前页签。
+    if (typeof tab === 'string') {
+      activeTab.value = resolveTab(tab)
+    }
+  }
+)
+
+/**
+ * 切换当前激活的能力提供商分类标签。
+ *
+ * @param value 目标标签键值。
+ * @returns 无返回值。
+ */
+function handleTabChange(value: string): void {
+  // 校验通过后再更新激活页签，避免非法值落入状态。
+  if (value === 'ai' || value === 'translation' || value === 'ocr') {
+    activeTab.value = value
+  }
+}
+
+/**
+ * 同步 AI 供应商编辑面板显隐，控制外层列表页的滑出过渡。
+ *
+ * @param visible 编辑面板是否处于打开状态。
+ * @returns 无返回值。
+ */
+function handleAiEditorVisibleChange(visible: boolean): void {
+  // 交由外层壳统一管理主视图隐藏，防止编辑面板下出现双层滚动。
+  aiEditorVisible.value = visible
+}
 </script>
 
 <template>
-  <div class="providers-container">
-    <!-- 顶部 Tab -->
-    <div class="providers-tabs">
-      <div class="tab-group">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          class="tab-btn"
-          :class="{ active: activeTab === tab.key }"
-          @click="activeTab = tab.key"
+  <ZNavigationStack :depth="aiEditorVisible ? 1 : 0">
+    <ZPageShell title="提供商" description="管理 AI、OCR 与翻译服务">
+      <template #actions>
+        <ZButton
+          v-if="activeTab === 'ai'"
+          variant="solid"
+          size="sm"
+          @click="aiModelsRef?.showAddEditor()"
         >
-          {{ tab.label }}
-        </button>
-      </div>
-    </div>
+          添加供应商
+        </ZButton>
+      </template>
 
-    <!-- 内容区：每个 tab 独立视图 -->
-    <div class="providers-content">
-      <AiModelsSetting v-show="activeTab === 'ai'" />
+      <template #toolbar>
+        <ZTabs :model-value="activeTab" :items="tabItems" @update:model-value="handleTabChange" />
+        <div
+          v-if="activeTab === 'ai' && aiModelsRef"
+          class="flex items-baseline gap-1.5 text-[12px] text-[var(--z-fg-secondary)]"
+        >
+          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            {{ aiModelsRef.providerCount }}
+          </strong>
+          <span>个供应商</span>
+          <span class="mx-1 h-3 w-px bg-[var(--z-divider)]" />
+          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+            {{ aiModelsRef.modelCount }}
+          </strong>
+          <span>个模型</span>
+        </div>
+      </template>
+
+      <!-- 内容区：直接渲染在单一 ZPageShell 内，无嵌套滚动容器 -->
+      <AiModelsSetting
+        v-show="activeTab === 'ai'"
+        ref="aiModelsRef"
+        :overlay-target="overlayHost"
+        @editor-visible-change="handleAiEditorVisibleChange"
+      />
       <TranslationProviders v-if="activeTab === 'translation'" />
       <OcrProviders v-if="activeTab === 'ocr'" />
-    </div>
-  </div>
+    </ZPageShell>
+
+    <template #extra>
+      <!-- 详情编辑面板挂载层：位于滚动容器之外，避免被 overflow 裁切 -->
+      <div
+        ref="overlayHost"
+        class="pointer-events-none absolute inset-0 z-10 [&>*]:pointer-events-auto"
+      />
+    </template>
+  </ZNavigationStack>
 </template>
-
-<style scoped>
-.providers-container {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-
-.providers-tabs {
-  padding: 12px 20px 0;
-  flex-shrink: 0;
-}
-
-.providers-content {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-}
-
-/* Tab 样式与 PluginsSetting 一致 */
-.tab-group {
-  display: flex;
-  gap: 6px;
-  background: var(--control-bg);
-  padding: 3px;
-  border-radius: 8px;
-  width: fit-content;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 16px;
-  font-size: 13px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-</style>

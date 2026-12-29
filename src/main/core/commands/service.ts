@@ -2,13 +2,13 @@ import {
   emptyCommandSearchResult,
   getRecommendationPinKey,
   type Command,
-  type CommandCatalog,
   type CommandCatalogInput,
   type CommandContext,
   type CommandExecutionRequest,
   type CommandExecutionResult,
   type CommandHomeState,
   type CommandMatchContext,
+  type CommandMatchResult,
   type CommandRankState,
   type CommandSearchRequest,
   type CommandSearchResult,
@@ -18,13 +18,25 @@ import {
   type RecommendationOperation
 } from '../../../shared/commandService'
 import type { SearchWorkerClient } from './workerClient'
+import {
+  readCommandCatalog,
+  type CatalogReadInput,
+  type CatalogReadOperations,
+  type CatalogReadResult,
+  type CommandCatalogListing
+} from './catalogRead'
+import { buildCommandCatalog } from './catalog'
+import { migrateWindowsCommandConfig, repairWindowsRecords } from './windowsCommandCompat'
+import { findLegacyWindowsSetting, type WindowsSetting } from '../systemSettings/windowsSettings'
 import { applyPanelMutation, normalizePanelState } from './panelState'
 import type { PanelMutation, PanelMutationResult } from '../../../shared/commandService'
 import { normalizeSearchText } from './searchNormalization'
 
 export interface CommandServiceDependencies {
-  worker: Pick<SearchWorkerClient, 'publish' | 'query' | 'validateCommand'>
+  worker: Pick<SearchWorkerClient, 'publish' | 'query' | 'validateCommand' | 'readCatalog'>
   sources: () => Promise<CommandCatalogInput>
+  homeSources?: () => Promise<CommandCatalogInput>
+  warmHomeIcons?: (home: CommandHomeState) => void
   read: (key: string) => any
   write: (key: string, value: any) => void
   launch: (options: any) => Promise<any>
@@ -45,10 +57,13 @@ interface SearchSession {
  * 主进程指令业务入口，按调用方隔离查询、动态回调及启动上下文。
  */
 export class CommandService {
-  private catalog: CommandCatalog = { commands: [], rules: [], canonical: [], plugins: [] }
   private catalogGeneration = 0
   private dirty = true
   private building: Promise<void> | undefined
+  private hasPublishedCatalog = false
+  private homeNeedsCalibration = false
+  private homeBuildScheduled = false
+  private stateChangeTimer?: ReturnType<typeof setTimeout>
   private userState: CommandUserState | undefined
   private sessions = new Map<string, SearchSession>()
   private snapshots = new Map<string, Map<number, SearchSession>>()
@@ -67,6 +82,7 @@ export class CommandService {
    * @returns 无返回值
    */
   invalidate(catalogChanged = true): void {
+    // 立即撤销旧状态，广播可以等待同一批 LMDB 事件合并。
     this.userState = undefined
     if (catalogChanged) {
       this.dirty = true
@@ -77,30 +93,94 @@ export class CommandService {
         session.update = undefined
       }
     }
-    this.dependencies.stateChanged()
+    this.notifyStateChanged()
+  }
+
+  /**
+   * 合并由同一业务操作触发的本地写入与存储事件。
+   * @returns 无返回值。
+   */
+  private notifyStateChanged(): void {
+    if (this.stateChangeTimer) return
+    this.stateChangeTimer = setTimeout(() => {
+      this.stateChangeTimer = undefined
+      this.dependencies.stateChanged()
+    }, 16)
   }
 
   /**
    * 原子构建目录，期间发生的新来源变化必须重新构建。
    * @returns 目录就绪的 Promise
+   * @throws 来源采集或 Worker 构建失败时拒绝 Promise。
    */
-  private async ensureCatalog(): Promise<void> {
-    if (this.building) await this.building
-    if (!this.dirty) return
+  private ensureCatalog(): Promise<void> {
+    if (this.building) return this.building
+    if (!this.dirty) return Promise.resolve()
     this.building = (async () => {
       while (this.dirty) {
         const generation = this.catalogGeneration
         const input = await this.dependencies.sources()
-        const catalog = await this.dependencies.worker.publish(input)
+        // 采集期间缓存写入可能已失效当前代次，无需发布过期输入。
         if (generation !== this.catalogGeneration) continue
-        this.catalog = catalog
+        await this.dependencies.worker.publish(input)
+        // 只有当前版本的索引就绪时才结束重建。
+        if (generation !== this.catalogGeneration) continue
+        // 本机索引会补齐动态旧身份。配置变更可能同步使目录失效，不能覆盖新一轮重建。
+        if (input.disabledCommands?.length || Object.keys(input.aliases || {}).length) {
+          migrateWindowsCommandConfig(
+            input.settings,
+            input.apps,
+            this.dependencies.read,
+            this.dependencies.write
+          )
+          if (generation !== this.catalogGeneration) continue
+        }
+        this.repairWindowsHome(input)
         this.dirty = false
+        this.hasPublishedCatalog = true
+        if (this.homeNeedsCalibration) {
+          this.homeNeedsCalibration = false
+          this.notifyStateChanged()
+        }
       }
-    })()
-    try {
-      await this.building
-    } finally {
+    })().finally(() => {
       this.building = undefined
+    })
+    return this.building
+  }
+
+  /**
+   * 延后启动完整目录构建，允许轻量主页快照率先返回。
+   * @returns 无返回值。
+   */
+  private scheduleHomeCalibration(): void {
+    this.homeNeedsCalibration = true
+    if (this.building || this.homeBuildScheduled) return
+    this.homeBuildScheduled = true
+    setImmediate(() => {
+      this.homeBuildScheduled = false
+      // 构建失败后保留轻量快照，下一次主页读取或查询会再次尝试。
+      void this.ensureCatalog().catch((error) =>
+        console.error('[Commands] 后台构建目录失败:', error)
+      )
+    })
+  }
+
+  /**
+   * 从当前目录读取所需数据，目录换代时丢弃旧响应。
+   * @param operation 目录视图或查找条件
+   * @returns 当前目录版本的读取结果
+   * @throws 线程读取或目录构建失败时抛错
+   */
+  private async readCatalog<T extends CatalogReadInput>(
+    operation: T
+  ): Promise<CatalogReadResult<T>> {
+    for (;;) {
+      await this.ensureCatalog()
+      if (this.dirty) continue
+      const generation = this.catalogGeneration
+      const result = await this.dependencies.worker.readCatalog(operation)
+      if (generation === this.catalogGeneration) return result
     }
   }
 
@@ -165,7 +245,7 @@ export class CommandService {
   }
 
   /**
-   * 查询静态结果并分别流式发布动态插件结果。
+   * 使用最新目录查询静态结果，仅为仍有效的输入流式发布动态插件结果。
    * @param owner 调用方身份，由主进程提供
    * @param request 查询和完整输入快照
    * @param update 动态结果通知适配器
@@ -183,27 +263,33 @@ export class CommandService {
     clearTimeout(previous?.timer)
     const session: SearchSession = {
       requestId: request.requestId,
-      request: structuredClone(request),
-      update
+      request: structuredClone(request)
     }
     this.sessions.set(key, session)
     try {
-      await this.ensureCatalog()
-      // 等待目录期间可能已有更新的输入，失效任务不再进入 Worker 队列。
-      if (!this.current(key, session)) return emptyCommandSearchResult(request)
-      const generation = this.catalogGeneration
-      const matches = await this.dependencies.worker.query(
-        {
-          target: session.request.target,
-          context: this.matchContext(session.request.context),
-          intent: session.request.intent,
-          showRecommendations: session.request.showRecommendations,
-          includeMainPush: !!update && (!request.intent || request.intent === 'search')
-        },
-        this.rankState()
-      )
-      if (!this.current(key, session) || generation !== this.catalogGeneration)
-        return emptyCommandSearchResult(request)
+      let matches: CommandMatchResult
+      for (;;) {
+        await this.ensureCatalog()
+        // 等待目录期间可能已有更新的输入，失效任务不再进入 Worker 队列。
+        if (this.sessions.get(key) !== session) return emptyCommandSearchResult(request)
+        if (this.dirty) continue
+        const generation = this.catalogGeneration
+        matches = await this.dependencies.worker.query(
+          {
+            target: session.request.target,
+            context: this.matchContext(session.request.context),
+            intent: session.request.intent,
+            showRecommendations: session.request.showRecommendations,
+            includeMainPush: !!update && (!request.intent || request.intent === 'search')
+          },
+          this.rankState()
+        )
+        // 后台扫描可能在查询期间更新目录。只重查仍在显示的输入，不发布旧快照。
+        if (this.sessions.get(key) !== session) return emptyCommandSearchResult(request)
+        if (generation === this.catalogGeneration) break
+      }
+      // 订阅只绑定最终快照，不复用目录换代时已撤销的动态回调。
+      session.update = update
       const result = { ...matches, sessionId: request.sessionId, requestId: request.requestId }
       session.result = result
       const snapshots = this.snapshots.get(key) || new Map<number, SearchSession>()
@@ -390,11 +476,6 @@ export class CommandService {
               ...session.result.mainPushCandidates
             ].find((item) => item.resultId === request.resultId)
           : request.command
-      const available = [
-        ...this.catalog.commands,
-        ...this.catalog.rules,
-        ...this.catalog.canonical
-      ].filter((item) => !item.disabled)
       const context = structuredClone(
         session?.request.context ||
           request.context || {
@@ -414,29 +495,14 @@ export class CommandService {
         if (targets.size > 1)
           return { success: false, error: '多个指令同名，请使用「插件名称/指令名称」精确指定' }
         command = exact.panelResults[0]
-      } else {
-        // 旧面板把缺省功能代码保存为空字符串，与目录中的缺省值视为同一身份。
-        command =
-          available.find(
-            (item) =>
-              selected &&
-              (selected.ruleId
-                ? item.ruleId === selected.ruleId && item.name === selected.name
-                : item.path === selected.path &&
-                  (item.featureCode || '') === (selected.featureCode || '') &&
-                  item.name === selected.name)
-          ) ||
-          (selected?.ruleId
-            ? available.find((item) => item.ruleId === selected.ruleId)
-            : undefined) ||
-          (!request.resultId && selected
-            ? available.find(
-                (item) =>
-                  item.path === selected.path &&
-                  (item.featureCode || '') === (selected.featureCode || '')
-              )
-            : undefined)
-        if (!command && selected?.type === 'file')
+      } else if (selected) {
+        // 只取当前目录中仍可用的目标，再按原搜索上下文校验匹配型指令。
+        command = await this.readCatalog({
+          type: 'resolve',
+          selected,
+          allowFeatureFallback: !request.resultId
+        })
+        if (!command && selected.type === 'file')
           command = this.state().history.find(
             (item) => item.type === 'file' && item.path === selected.path
           )
@@ -516,77 +582,132 @@ export class CommandService {
   }
 
   /**
-   * 将旧持久化名称恢复为当前目录项，路径升级和别名删除不丢失操作身份。
-   * @param records 持久化指令
-   * @returns 当前可用的显示指令
+   * 使用与首页相同的目录修复合并入口，避免规范名称和旧路径混用。
+   * @param input 本次发布的系统设置及工具别名配置。
+   * @returns 无返回值。
    */
-  private reconcile(records: Command[]): Command[] {
-    const available = [
-      ...this.catalog.commands,
-      ...this.catalog.rules,
-      ...this.catalog.canonical
-    ].filter((item) => !item.disabled)
-    return records.flatMap<Command>((record) => {
-      if (record.path === 'special:last-match') return [{ ...record, type: 'builtin' as const }]
-      if (record.type === 'file') return [record]
-      const same = (item: Command): boolean =>
-        record.type === 'plugin'
-          ? (record.pluginName
-              ? item.pluginName === record.pluginName
-              : item.path === record.path) && item.featureCode === record.featureCode
-          : item.path === record.path
-      const command =
-        available.find((item) => same(item) && item.name === record.name) || available.find(same)
-      return command ? [{ ...command, persistedName: record.name }] : []
-    })
+  private repairWindowsHome(input: CommandCatalogInput): void {
+    if (process.platform !== 'win32') return
+    for (const key of ['pinned-commands', 'command-history']) {
+      // 异步读取目录期间可能已发生拖动或删除，写入前重新读取最新记录。
+      const stored = this.dependencies.read(key)
+      const repaired = repairWindowsRecords(
+        stored,
+        input.settings,
+        key === 'command-history',
+        input.aliases
+      )
+      if (repaired === stored) continue
+      try {
+        this.dependencies.write(key, repaired)
+        this.userState = undefined
+      } catch (error) {
+        // 单个文档写失败不能阻塞首页或其他启动目标。
+        console.warn('[Commands] 修复旧版 Windows 指令失败', key, error)
+      }
+    }
   }
 
   /**
-   * 返回经过目录校验的历史、固定与推荐置顶快照。
+   * 从持久化来源恢复当前主页涉及的目标，保留旧路径指向的规范设置及禁用规则。
+   * @param input 持久化来源及当前配置。
+   * @param operation 需要恢复的历史、固定和面板记录。
+   * @returns 轻量主页指令快照。
+   */
+  private readStartupHome(
+    input: CommandCatalogInput,
+    operation: CatalogReadOperations['home']['input']
+  ): CatalogReadOperations['home']['output'] {
+    const { history, pinned, superPanelPinned } = operation.records
+    const paths = new Set<string>()
+    const pluginNames = new Set<string>()
+    for (const record of [
+      ...history,
+      ...pinned,
+      ...superPanelPinned.flatMap((item) => (item.isFolder ? item.items || [] : [item]))
+    ]) {
+      if (!record || record.type === 'file' || record.path === 'special:last-match') continue
+      paths.add(record.path)
+      // 初次启动可能尚未发布动态索引，也可能仍有未写回的旧版记录。
+      if (record.type === 'direct') {
+        const setting = findLegacyWindowsSetting(record.path, record.name)
+        if (setting) paths.add(setting.uri)
+      }
+      if (record.type === 'plugin' && record.pluginName) pluginNames.add(record.pluginName)
+    }
+
+    // 完整来源由 Worker 索引；主进程只为主页所引用的路径和稳定插件名构建条目。
+    const catalog = buildCommandCatalog({
+      ...input,
+      apps: input.apps.filter((app) => paths.has(app?.path)),
+      plugins: input.plugins.filter(
+        (plugin) => paths.has(plugin?.path) || pluginNames.has(plugin?.name)
+      ),
+      settings: input.settings.filter(
+        (setting: WindowsSetting) =>
+          paths.has(setting?.uri) || setting?.legacyIdentities?.some(({ uri }) => paths.has(uri))
+      ),
+      localShortcuts: input.localShortcuts.filter((shortcut) => paths.has(shortcut?.path))
+    })
+    return readCommandCatalog(catalog, operation)
+  }
+
+  /**
+   * 返回历史与固定指令，首次目录未就绪时以持久化来源恢复展示。
    * @returns 主页状态
+   * @throws 目录构建或主页指令读取失败时抛错
    */
   async getHome(): Promise<CommandHomeState> {
-    await this.ensureCatalog()
+    // 先迁移旧面板身份，两个目录读取路径沿用相同的记录解析与禁用规则。
     this.getPanelState()
-    const state = this.state()
-    const panel = state.superPanelPinned.flatMap((item) => {
-      if (!item.isFolder) return this.reconcile([item])
-      const items = this.reconcile(item.items || [])
-      return items.length > 1 ? [{ ...item, items }] : items
-    })
-    return structuredClone({
-      history: this.reconcile(state.history),
-      pinned: this.reconcile(state.pinned),
-      superPanelPinned: panel,
-      recommendationPins: state.recommendationPins
-    })
+    for (;;) {
+      const state = this.state()
+      const { history, pinned, superPanelPinned } = state
+      const operation = { type: 'home', records: { history, pinned, superPanelPinned } } as const
+      let records: CatalogReadResult<typeof operation>
+      const homeSources = this.dependencies.homeSources
+      if (!this.hasPublishedCatalog && homeSources) {
+        const generation = this.catalogGeneration
+        this.scheduleHomeCalibration()
+        if (history.length || pinned.length || superPanelPinned.length) {
+          const input = await homeSources()
+          if (this.hasPublishedCatalog || generation !== this.catalogGeneration) continue
+          this.repairWindowsHome(input)
+          if (state !== this.userState) continue
+          records = this.readStartupHome(input, operation)
+        } else {
+          // 新用户没有可恢复记录，无需在首帧读取应用与插件来源。
+          records = operation.records
+        }
+      } else {
+        records = await this.readCatalog(operation)
+      }
+      // 异步读取期间发生的状态变更应反映在本次主页快照中。
+      if (state === this.userState) {
+        const home = { ...records, recommendationPins: structuredClone(state.recommendationPins) }
+        this.dependencies.warmHomeIcons?.(home)
+        return home
+      }
+    }
   }
 
   /**
-   * 提供设置页需要的原始指令，搜索 UI 无需拿到完整索引。
-   * @returns 完整目录快照
+   * 按需读取设置页需要的原始指令及插件信息。
+   * @returns 原始指令和插件列表
+   * @throws 目录构建或读取失败时抛错
    */
-  async getCatalog(): Promise<CommandCatalog> {
-    await this.ensureCatalog()
-    return structuredClone(this.catalog)
+  getCatalog(): Promise<CommandCatalogListing> {
+    return this.readCatalog({ type: 'listing' })
   }
 
   /**
    * 精确预解析快捷键名称，不执行第三方规则或剪贴板操作。
    * @param target 配置的名称
    * @returns 可能命中的可用目录表示
+   * @throws 目录构建或读取失败时抛错
    */
-  async getTargetCandidates(target: string): Promise<Command[]> {
-    await this.ensureCatalog()
-    const parts = target.split('/').map((part) => part.trim())
-    return [...this.catalog.commands, ...this.catalog.rules].filter(
-      (item) =>
-        !item.disabled &&
-        (parts.length === 2
-          ? (item.pluginName === parts[0] || item.pluginTitle === parts[0]) &&
-            item.name === parts[1]
-          : item.name === parts[0])
-    )
+  getTargetCandidates(target: string): Promise<Command[]> {
+    return this.readCatalog({ type: 'candidates', target })
   }
 
   /**

@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
+import {
+  vImgFade,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZNavigationStack,
+  ZPageShell,
+  ZSkeleton
+} from '@ui'
+import { Search, Store } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
 import { useToast } from '@/components'
 import type { PluginUninstallOptions, TabId } from '@/components'
 import { compareVersions, weightedSearch } from '@/utils'
 import { PluginDetail, PluginCard, CategoryCard, CategoryDetail, RefreshButton } from './components'
 import type { Plugin, CategoryInfo, CategoryLayoutSection } from './components'
 import { useMarketPluginActions } from '@/composables/useMarketPluginActions'
-import { useJumpFunction, useZtoolsSubInput } from '@/composables'
+import { useEscapeHandler, useJumpFunction, useZtoolsSubInput } from '@/composables'
 import { PluginMarketSettingJumpFunction } from '@/views/PluginMarketSetting/PluginMarketSetting'
 import { getMarketCategoryIcon } from './marketAssets'
 
@@ -81,7 +93,6 @@ const {
   openPlugin: handleOpenPlugin
 } = useMarketPluginActions()
 const bannerActiveIndexes = ref<Record<string, number>>({})
-let bannerTimer: ReturnType<typeof window.setInterval> | undefined
 
 const { value: searchQuery, setSubInput } = useZtoolsSubInput('', '搜索插件市场...')
 
@@ -112,11 +123,6 @@ const activeCommentId = ref<number | null>(null)
 // 分类详情面板状态
 const isCategoryDetailVisible = ref(false)
 const selectedCategory = ref<CategoryInfo | null>(null)
-
-// 是否显示主滚动内容（任一覆盖面板打开时隐藏）
-const showScrollableContent = computed(
-  () => !isDetailVisible.value && !isCategoryDetailVisible.value
-)
 
 /**
  * 在插件列表就绪后打开通知或跳转请求指定的插件详情。
@@ -487,18 +493,30 @@ async function shuffleRandomSection(section: StorefrontSection): Promise<void> {
   }
 }
 
-// 处理 ESC 按键 - 逐级返回
-function handleKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    if (isDetailVisible.value) {
-      e.stopPropagation()
-      closePluginDetail()
-    } else if (isCategoryDetailVisible.value) {
-      e.stopPropagation()
-      closeCategoryDetail()
-    }
+/**
+ * 按插件详情优先于分类详情的顺序消费 ESC 并逐级返回。
+ *
+ * @param _event 当前键盘事件。
+ * @returns 已关闭当前子面板时返回 true。
+ */
+function handleEscape(_event: KeyboardEvent): boolean {
+  // 优先关闭最顶层的插件详情，再关闭分类详情。
+  if (isDetailVisible.value) {
+    closePluginDetail()
+    return true
   }
+  if (isCategoryDetailVisible.value) {
+    closeCategoryDetail()
+    return true
+  }
+  return false
 }
+
+// 低于弹窗优先级（300）且高于通用 DetailPanel（50），确保嵌套确认框优先关闭。
+useEscapeHandler(handleEscape, {
+  enabled: () => isDetailVisible.value || isCategoryDetailVisible.value,
+  priority: 100
+})
 
 /**
  * 选择分类布局，标签使用完整列表以保持服务端顺序。
@@ -521,69 +539,111 @@ useJumpFunction<PluginMarketSettingJumpFunction>((state) => {
   }
 })
 
+// 轮播横幅每 5 秒切换一次，组件卸载时由 VueUse 自动停止。
+const { resume: startBannerRotation } = useIntervalFn(rotateBanners, 5000, { immediate: false })
+
 onMounted(() => {
   fetchPlugins()
-  bannerTimer = window.setInterval(rotateBanners, 5000)
-  window.addEventListener('keydown', handleKeydown, true)
-})
-
-onUnmounted(() => {
-  if (bannerTimer) {
-    window.clearInterval(bannerTimer)
-  }
-  window.removeEventListener('keydown', handleKeydown, true)
+  startBannerRotation()
 })
 </script>
 <template>
-  <div class="plugin-market">
-    <!-- 可滚动内容区 -->
-    <Transition name="market-list">
-      <div v-show="showScrollableContent" class="scrollable-content" :aria-busy="isLoading">
-        <div v-if="isLoading" class="storefront market-skeleton" role="status">
+  <!-- 保持 .plugin-market 作为本组件根节点，以兼容 E2E 通过 __vueParentComponent 读取状态及 > .detail-panel 直系子选择器 -->
+  <div class="plugin-market relative h-full overflow-hidden bg-[var(--z-canvas)]">
+    <ZNavigationStack
+      bare
+      root-class="scrollable-content"
+      level1-class="category-panel-container"
+      :depth="isDetailVisible ? 2 : isCategoryDetailVisible ? 1 : 0"
+      :has-level1="isCategoryDetailVisible && Boolean(selectedCategory)"
+      @detail-before-enter="detailEntered = false"
+      @detail-after-enter="detailEntered = true"
+    >
+      <!-- 可滚动内容区 -->
+      <ZPageShell
+        max-width="xl"
+        title="插件市场"
+        :description="
+          isSearchMode ? `找到 ${filteredPlugins.length} 个插件` : '发现并安装社区与官方插件'
+        "
+        :aria-busy="isLoading"
+      >
+        <template #actions>
+          <ZButton size="sm" :loading="isLoading" @click="fetchPlugins">
+            <ZIcon v-if="!isLoading" name="refresh" :size="14" />
+            <span>刷新</span>
+          </ZButton>
+        </template>
+
+        <div
+          v-if="isLoading"
+          class="market-skeleton pointer-events-none flex flex-col gap-5"
+          role="status"
+        >
           <span class="sr-only">正在加载插件市场</span>
-          <div v-if="!isSearchMode" class="banner-stage skeleton-block" aria-hidden="true" />
-          <div
-            v-for="group in isSearchMode ? ['plugins'] : ['categories', 'plugins']"
-            :key="group"
-            class="storefront-section"
-            :class="{ 'skeleton-categories': group === 'categories' }"
+          <ZSkeleton v-if="!isSearchMode" rounded="lg" class="banner-stage" />
+          <section
+            v-if="!isSearchMode"
+            class="storefront-section skeleton-categories flex flex-col gap-2"
             aria-hidden="true"
           >
-            <div v-if="!isSearchMode" class="skeleton-block skeleton-heading" />
-            <div class="market-grid">
-              <div v-for="n in group === 'categories' ? 4 : 6" :key="n" class="card skeleton-card">
-                <span class="skeleton-block skeleton-icon" />
-                <div class="skeleton-copy">
-                  <span class="skeleton-block skeleton-title" />
-                  <span class="skeleton-block skeleton-description" />
-                </div>
-                <span v-if="group === 'plugins'" class="skeleton-block skeleton-action" />
-              </div>
+            <div class="px-1">
+              <ZSkeleton rounded="sm" class="h-3.5 w-[5em]" />
             </div>
-          </div>
+            <div class="grid auto-rows-fr grid-cols-2 gap-2.5">
+              <ZCard
+                v-for="n in 4"
+                :key="n"
+                padding="none"
+                :hoverable="false"
+                class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
+              >
+                <ZSkeleton rounded="md" class="skeleton-icon aspect-square w-9 shrink-0" />
+                <div class="grid min-w-0 flex-1 gap-[7px]">
+                  <ZSkeleton rounded="sm" class="h-3 w-[52%]" />
+                  <ZSkeleton rounded="sm" class="h-2.5 w-[82%]" />
+                </div>
+                <ZSkeleton rounded="full" class="h-[18px] w-6 shrink-0" />
+              </ZCard>
+            </div>
+          </section>
+          <section class="storefront-section flex flex-col gap-2" aria-hidden="true">
+            <div v-if="!isSearchMode" class="px-1">
+              <ZSkeleton rounded="sm" class="h-3.5 w-[5em]" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <ZCard
+                v-for="n in 6"
+                :key="n"
+                padding="none"
+                :hoverable="false"
+                class="card skeleton-card flex min-w-0 items-center gap-3 px-4 py-3"
+              >
+                <ZSkeleton
+                  rounded="lg"
+                  class="skeleton-icon aspect-square w-11 shrink-0 rounded-[10px]"
+                />
+                <div class="grid min-w-0 flex-1 gap-[7px]">
+                  <ZSkeleton rounded="sm" class="h-3 w-[60%]" />
+                  <ZSkeleton rounded="sm" class="h-2.5 w-[88%]" />
+                </div>
+                <ZSkeleton rounded="md" class="h-[22px] w-8 shrink-0 rounded-[6px]" />
+              </ZCard>
+            </div>
+          </section>
         </div>
 
-        <!-- 搜索模式：扁平网格 -->
+        <!-- 搜索模式：双列呼吸卡片网格 -->
         <template v-else-if="isSearchMode">
-          <div v-if="filteredPlugins.length === 0" class="empty-state">
-            <svg
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-              <path
-                d="M16 16L20 20"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-            <span>未找到匹配的插件</span>
-          </div>
-          <div v-else class="market-grid">
+          <ZEmpty
+            v-if="filteredPlugins.length === 0"
+            framed
+            :icon="Search"
+            title="未找到匹配的插件"
+            description="尝试使用其他关键词搜索"
+            class="min-h-[300px] flex-1"
+          />
+          <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard
               v-for="plugin in filteredPlugins"
               :key="plugin.name"
@@ -601,46 +661,61 @@ onUnmounted(() => {
 
         <!-- 首页模式：storefront 布局 -->
         <template v-else-if="hasStorefront">
-          <div class="storefront">
+          <div class="flex flex-col gap-5">
             <template v-for="section in storefrontSections" :key="section.key">
               <!-- Banner 区块 -->
-              <div v-if="section.type === 'banner'" class="storefront-banner">
-                <div v-if="(section.items?.length || 0) > 0" class="banner-stage">
+              <div v-if="section.type === 'banner'" class="storefront-banner relative">
+                <div
+                  v-if="(section.items?.length || 0) > 0"
+                  class="banner-stage bg-[var(--z-surface)]"
+                >
                   <button
                     v-for="(item, idx) in section.items"
                     :key="`${section.key}-${idx}-${item.image}`"
-                    class="banner-item"
+                    type="button"
+                    class="banner-item appearance-none rounded-none border-0 p-0 outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)]"
                     :class="{
                       active: idx === getBannerActiveIndex(section),
                       clickable: !!item.url
                     }"
-                    type="button"
                     :aria-hidden="idx !== getBannerActiveIndex(section)"
                     :tabindex="idx === getBannerActiveIndex(section) ? 0 : -1"
                     @click="handleBannerClick(item)"
                   >
-                    <img :src="item.image" alt="" class="banner-image" draggable="false" />
+                    <img
+                      v-img-fade
+                      :src="item.image"
+                      alt=""
+                      class="block size-full rounded-[11px] object-cover"
+                      draggable="false"
+                    />
                   </button>
                 </div>
                 <div v-if="(section.items?.length || 0) > 1" class="banner-dots">
                   <button
                     v-for="(_, idx) in section.items"
                     :key="idx"
-                    class="banner-dot"
-                    :class="{ active: idx === getBannerActiveIndex(section) }"
                     type="button"
+                    class="banner-dot appearance-none border-0 outline-none focus-ring:shadow-[0_0_0_2px_var(--z-accent)]"
+                    :class="{ active: idx === getBannerActiveIndex(section) }"
                     :aria-label="`切换到第 ${idx + 1} 张 Banner`"
                     @click.stop="setBannerActiveIndex(section, idx)"
                   />
                 </div>
               </div>
 
-              <!-- 分类导航区块 -->
-              <div v-else-if="section.type === 'navigation'" class="storefront-section">
-                <div v-if="section.title" class="section-header">
-                  <span class="storefront-title">{{ section.title }}</span>
-                </div>
-                <div class="navigation-grid">
+              <!-- 分类导航区块：独立呼吸感双列卡片网格 -->
+              <section
+                v-else-if="section.type === 'navigation'"
+                class="storefront-section flex flex-col gap-2"
+              >
+                <h3
+                  v-if="section.title"
+                  class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                >
+                  {{ section.title }}
+                </h3>
+                <div class="grid auto-rows-fr grid-cols-2 gap-2.5">
                   <CategoryCard
                     v-for="cat in section.categories"
                     :key="cat.key"
@@ -652,21 +727,29 @@ onUnmounted(() => {
                     @click="openCategoryDetail(cat)"
                   />
                 </div>
-              </div>
+              </section>
 
               <!-- Fixed / Random 区块 -->
-              <div
+              <section
                 v-else-if="section.type === 'fixed' || section.type === 'random'"
-                class="storefront-section"
+                class="storefront-section flex flex-col gap-2"
               >
-                <div v-if="section.title || section.type === 'random'" class="section-header">
-                  <span v-if="section.title" class="storefront-title">{{ section.title }}</span>
+                <div
+                  v-if="section.title || section.type === 'random'"
+                  class="flex items-center justify-between px-1"
+                >
+                  <h3
+                    v-if="section.title"
+                    class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                  >
+                    {{ section.title }}
+                  </h3>
                   <RefreshButton
                     v-if="section.type === 'random'"
                     @click="shuffleRandomSection(section)"
                   />
                 </div>
-                <div class="market-grid">
+                <div class="grid grid-cols-2 gap-2.5">
                   <PluginCard
                     v-for="plugin in section.plugins"
                     :key="plugin.name"
@@ -680,32 +763,22 @@ onUnmounted(() => {
                     @upgrade="handleUpgradePlugin(plugin)"
                   />
                 </div>
-              </div>
+              </section>
             </template>
           </div>
         </template>
 
         <!-- 降级模式：无 storefront 时平铺展示 -->
         <template v-else>
-          <div v-if="plugins.length === 0" class="empty-state">
-            <svg
-              width="48"
-              height="48"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-              <path
-                d="M16 16L20 20"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-              />
-            </svg>
-            <span>暂无插件</span>
-          </div>
-          <div v-else class="market-grid">
+          <ZEmpty
+            v-if="plugins.length === 0"
+            framed
+            :icon="Store"
+            title="暂无插件"
+            description="稍后刷新再试"
+            class="min-h-[300px] flex-1"
+          />
+          <div v-else class="grid grid-cols-2 gap-2.5">
             <PluginCard
               v-for="plugin in plugins"
               :key="plugin.name"
@@ -720,127 +793,58 @@ onUnmounted(() => {
             />
           </div>
         </template>
-      </div>
-    </Transition>
+      </ZPageShell>
 
-    <!-- 外层负责首页与分类的切换，内层与插件详情同帧滑动并保留分类滚动位置。 -->
-    <Transition name="market-page">
-      <div
-        v-if="isCategoryDetailVisible && selectedCategory"
-        class="category-panel-container"
-        :inert="isDetailVisible"
-      >
-        <Transition name="market-list">
-          <CategoryDetail
-            v-show="!isDetailVisible"
-            :category="selectedCategory"
-            :layout="getCategoryLayout(selectedCategory.key)"
-            :installing-plugin="installingPlugin"
-            :download-states="downloadStates"
-            :plugin-map="pluginMap"
-            :can-upgrade="canUpgrade"
-            @back="closeCategoryDetail"
-            @click-plugin="openPluginDetail"
-            @open-plugin="handleOpenPlugin"
-            @download-plugin="downloadPlugin"
-            @upgrade-plugin="handleUpgradePlugin"
-          />
-        </Transition>
-      </div>
-    </Transition>
+      <!-- 二级页面：分类详情 -->
+      <template #level1="{ visible }">
+        <CategoryDetail
+          v-if="selectedCategory"
+          v-show="visible"
+          :category="selectedCategory"
+          :layout="getCategoryLayout(selectedCategory.key)"
+          :installing-plugin="installingPlugin"
+          :download-states="downloadStates"
+          :plugin-map="pluginMap"
+          :can-upgrade="canUpgrade"
+          @back="closeCategoryDetail"
+          @click-plugin="openPluginDetail"
+          @open-plugin="handleOpenPlugin"
+          @download-plugin="downloadPlugin"
+          @upgrade-plugin="handleUpgradePlugin"
+        />
+      </template>
 
-    <!-- 插件详情覆盖面板组件 -->
-    <Transition
-      name="market-page"
-      @before-enter="detailEntered = false"
-      @after-enter="detailEntered = true"
-    >
-      <PluginDetail
-        v-if="isDetailVisible && selectedPlugin"
-        :plugin="selectedPlugin"
-        :defer-readme="!detailEntered"
-        :is-loading="installingPlugin === selectedPlugin.name"
-        :download-state="downloadStates[selectedPlugin.name]"
-        :initial-tab="activeDetailTab"
-        :target-comment-id="activeCommentId"
-        @back="closePluginDetail"
-        @open="handleOpenPlugin(selectedPlugin)"
-        @open-folder="handleOpenFolder(selectedPlugin)"
-        @download="downloadPlugin(selectedPlugin)"
-        @upgrade="handleUpgradePlugin(selectedPlugin)"
-        @uninstall="handleUninstallPlugin(selectedPlugin, $event)"
-      />
-    </Transition>
+      <!-- 三级页面：插件详情覆盖面板组件 -->
+      <template #detail>
+        <PluginDetail
+          v-if="isDetailVisible && selectedPlugin"
+          :plugin="selectedPlugin"
+          :defer-readme="!detailEntered"
+          :is-loading="installingPlugin === selectedPlugin.name"
+          :download-state="downloadStates[selectedPlugin.name]"
+          :initial-tab="activeDetailTab"
+          :target-comment-id="activeCommentId"
+          @back="closePluginDetail"
+          @open="handleOpenPlugin(selectedPlugin)"
+          @open-folder="handleOpenFolder(selectedPlugin)"
+          @download="downloadPlugin(selectedPlugin)"
+          @upgrade="handleUpgradePlugin(selectedPlugin)"
+          @uninstall="handleUninstallPlugin(selectedPlugin, $event)"
+        />
+      </template>
+    </ZNavigationStack>
   </div>
 </template>
 
 <style scoped>
-.plugin-market {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* 可滚动内容区 */
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-  background: var(--bg-color);
-}
-
-/* 相邻页面按同一进度移动一个视口宽度，使两页边缘在整个过渡中保持相接。 */
-.market-list-enter-active,
-.market-list-leave-active,
-.market-page-enter-active,
-.market-page-leave-active {
-  transition: transform 200ms ease;
-}
-
-.market-list-enter-from,
-.market-list-leave-to {
-  transform: translateX(-100%);
-}
-
-.market-page-enter-from,
-.market-page-leave-to {
-  transform: translateX(100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .market-list-enter-active,
-  .market-list-leave-active,
-  .market-page-enter-active,
-  .market-page-leave-active {
-    transition: none;
-  }
-}
-
-/* Storefront 布局 */
-.storefront {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-/* Banner */
-.storefront-banner {
-  position: relative;
-}
-
+/* Banner 舞台与轮播切换（页面推拉过渡 z-nav-prev / z-nav-next 统一由 tokens.css 提供） */
 .banner-stage {
   position: relative;
   aspect-ratio: 3.3 / 1;
   border-radius: 12px;
+  border: 1px solid var(--z-card-border);
+  box-shadow: var(--z-card-shadow);
   overflow: hidden;
-}
-
-.storefront-banner .banner-stage {
-  background: var(--bg-secondary);
 }
 
 .banner-item {
@@ -850,10 +854,8 @@ onUnmounted(() => {
   align-items: center;
   width: 100%;
   height: 100%;
-  border: 0;
   background: transparent;
   opacity: 0;
-  padding: 0;
   pointer-events: none;
   transform: scale(1.015);
   transition:
@@ -870,166 +872,49 @@ onUnmounted(() => {
 .banner-item.clickable {
   cursor: pointer;
 }
+
 .banner-item.clickable:hover {
-  filter: brightness(0.96);
-}
-.banner-image {
-  width: 100%;
-  height: 100%;
-  display: block;
-  border-radius: 12px;
-  object-fit: cover;
+  filter: brightness(0.97);
 }
 
 .banner-dots {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
   bottom: 10px;
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  pointer-events: none;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
 }
 
 .banner-dot {
-  width: 7px;
-  height: 7px;
-  border: 0;
+  width: 6px;
+  height: 6px;
+  min-width: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   padding: 0;
-  pointer-events: auto;
   transition:
-    background 0.2s,
-    transform 0.2s,
-    width 0.2s;
+    background-color 180ms ease,
+    width 180ms ease;
 }
 
 .banner-dot.active {
-  width: 18px;
-  background: rgba(255, 255, 255, 0.92);
+  width: 16px;
+  background: rgba(255, 255, 255, 0.95);
 }
 
-/* Section 通用 */
-.storefront-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px;
-}
-
-.storefront-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-/* 分类面板自身绘制背景，容器只提供定位，避免滑动时多叠一层材质。 */
-.category-panel-container {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-}
-
-/* 分类导航网格 */
-.navigation-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-/* 插件网格 */
-.market-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.market-skeleton {
-  pointer-events: none;
-}
-
-.skeleton-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 12px 14px;
-}
-
-.skeleton-categories .skeleton-card {
-  padding: 14px 16px;
-}
-
-.skeleton-icon {
-  flex: none;
-  width: 48px;
-  aspect-ratio: 1;
-  border-radius: 8px;
-}
-
-.skeleton-categories .skeleton-icon {
-  width: 36px;
-}
-
-.skeleton-copy {
-  flex: 1;
-  display: grid;
-  gap: 7px;
-}
-
-.skeleton-heading,
-.skeleton-title,
-.skeleton-description,
-.skeleton-action {
-  border-radius: 4px;
-}
-
-.skeleton-heading {
-  width: 5em;
-  height: 16px;
-}
-
-.skeleton-title {
-  width: 60%;
-  height: 12px;
-}
-
-.skeleton-description {
-  width: 90%;
-  height: 9px;
-}
-
-.skeleton-action {
-  width: 32px;
-  height: 20px;
-  border-radius: 10px;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  gap: 12px;
-  color: var(--text-secondary);
-}
-
-.empty-state svg {
-  opacity: 0.4;
-}
-
-.empty-state span {
-  font-size: 13px;
+@media (prefers-reduced-motion: reduce) {
+  .banner-item,
+  .banner-dot {
+    transition: none;
+  }
 }
 </style>

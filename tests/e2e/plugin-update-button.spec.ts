@@ -174,17 +174,19 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
         `(() => {
       const button = document.querySelector('.upgrade-btn button')
       const icon = button.querySelector('.center-icon svg')
-      return { title: button.title, width: getComputedStyle(button).width,
-        height: getComputedStyle(button).height, iconWidth: icon.getAttribute('width'),
+      const style = getComputedStyle(button)
+      return { label: button.getAttribute('aria-label'), width: style.width,
+        height: style.height, borderRadius: style.borderRadius, iconWidth: icon.getAttribute('width'),
         paths: Array.from(icon.querySelectorAll('path')).map((item) => item.getAttribute('d')) }
     })()`
       )
     ).toMatchObject({
-      title: '升级到 v2.0.0',
-      width: '36px',
-      height: '36px',
-      iconWidth: '18',
-      paths: ['M12 19V5', 'M5 12L12 5L19 12', 'M5 21H19']
+      label: '升级到 v2.0.0',
+      width: '28px',
+      height: '28px',
+      borderRadius: '6px',
+      iconWidth: '15',
+      paths: ['M12 16V8.5M12 8.5L8.75 11.75M12 8.5L15.25 11.75']
     })
     await captureSettingsScreenshot(electronApp, testInfo.outputPath('plugin-update-buttons.png'))
 
@@ -221,14 +223,42 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
         listVisible: true
       })
     await executeInSettings(electronApp, `document.querySelector('.btn-more').click()`)
-    expect(
-      await executeInSettings(
-        electronApp,
-        `Array.from(document.querySelectorAll('.more-menu-item'))
-      .find((item) => item.textContent.includes('全部更新')).disabled`
+    // 批量更新操作位于可复用的独立菜单窗口，等待尺寸定位和窗口显示完成。
+    await expect
+      .poll(() =>
+        electronApp!.evaluate(async ({ BrowserWindow, webContents }) => {
+          const menu = webContents
+            .getAllWebContents()
+            .find(
+              (item) =>
+                item.getURL().endsWith('/floating-overlay.html') &&
+                BrowserWindow.fromWebContents(item)?.isVisible()
+            )
+          if (!menu) return null
+          return menu.executeJavaScript(`Array.from(document.querySelectorAll('button[role="menuitem"]'))
+        .find((item) => item.textContent.includes('全部更新'))?.disabled`)
+        })
       )
-    ).toBe(true)
-    await executeInSettings(electronApp, `document.querySelector('.btn-more').click()`)
+      .toBe(true)
+    await electronApp.evaluate(({ BrowserWindow, webContents }) => {
+      const menu = webContents
+        .getAllWebContents()
+        .find(
+          (item) =>
+            item.getURL().endsWith('/floating-overlay.html') &&
+            BrowserWindow.fromWebContents(item)?.isVisible()
+        )!
+      menu.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+      menu.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+    })
+    await expect
+      .poll(() =>
+        executeInSettings(
+          electronApp!,
+          `document.querySelector('.btn-more').getAttribute('aria-expanded')`
+        )
+      )
+      .toBe('false')
 
     // 使用真实 IPC 进度通道验证圆环进度和居中的取消叉号。
     await electronApp.evaluate(({ webContents }) => {
@@ -244,7 +274,10 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
     })
     await expect
       .poll(() =>
-        executeInSettings(electronApp!, `document.querySelector('.upgrade-btn button').title`)
+        executeInSettings(
+          electronApp!,
+          `document.querySelector('.upgrade-btn button').getAttribute('aria-label')`
+        )
       )
       .toBe('取消下载')
     expect(
@@ -263,7 +296,8 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       const ring = button.querySelector('.progress-ring').getBoundingClientRect()
       const label = button.querySelector('.cancel-icon').getBoundingClientRect()
       return { width: button.getBoundingClientRect().width,
-        cancelStrokes: button.querySelectorAll('.cancel-icon span').length,
+        cancelStrokes: button.querySelectorAll('.cancel-icon svg path, .cancel-icon svg line')
+          .length,
         text: button.textContent.trim(),
         centered: Math.abs(label.left + label.width / 2 - ring.left - ring.width / 2) < 1
           && Math.abs(label.top + label.height / 2 - ring.top - ring.height / 2) < 1,
@@ -271,7 +305,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
           && label.top >= ring.top && label.bottom <= ring.bottom }
     })()`
       )
-    ).toEqual({ width: 36, cancelStrokes: 2, text: '', centered: true, inside: true })
+    ).toEqual({ width: 28, cancelStrokes: 2, text: '', centered: true, inside: true })
     await captureSettingsScreenshot(electronApp, testInfo.outputPath('plugin-update-progress.png'))
 
     // 点击叉号真正发出取消 IPC，保留旧版本且不显示升级失败提示。
@@ -314,7 +348,10 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
     })
     await expect
       .poll(() =>
-        executeInSettings(electronApp!, `document.querySelector('.upgrade-btn button').title`)
+        executeInSettings(
+          electronApp!,
+          `document.querySelector('.upgrade-btn button').getAttribute('aria-label')`
+        )
       )
       .toBe('安装中')
     expect(
@@ -426,15 +463,16 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
           electronApp!,
           `(() => {
       const button = document.querySelector('.plugin-card .upgrade-icon-btn')
-      return { title: button.title, disabled: button.disabled,
-        cancelStrokes: button.querySelectorAll('.cancel-icon span').length,
+      return { label: button.getAttribute('aria-label'), disabled: button.disabled,
+        cancelStrokes: button.querySelectorAll('.cancel-icon svg path, .cancel-icon svg line')
+          .length,
         offset: Number(button.querySelector('.progress-value').getAttribute('stroke-dashoffset')),
         detailOpen: !!document.querySelector('.detail-panel') }
     })()`
         )
       )
       .toEqual({
-        title: '取消下载',
+        label: '取消下载',
         disabled: false,
         cancelStrokes: 2,
         offset: 2 * Math.PI * 10 * 0.4,
@@ -454,7 +492,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       .poll(() =>
         executeInSettings(
           electronApp!,
-          `document.querySelector('.detail-actions .upgrade-icon-btn')?.title`
+          `document.querySelector('.detail-actions .upgrade-icon-btn')?.getAttribute('aria-label')`
         )
       )
       .toBe('取消下载')
@@ -491,7 +529,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       .poll(() =>
         executeInSettings(
           electronApp!,
-          `document.querySelector('.plugin-card .upgrade-icon-btn').title`
+          `document.querySelector('.plugin-card .upgrade-icon-btn').getAttribute('aria-label')`
         )
       )
       .toBe('升级到 v2.0.0')

@@ -1,9 +1,10 @@
 import { open } from 'lmdb'
 import { EventEmitter } from 'events'
 import fs from 'fs'
-import { DbDoc, DbResult, LmdbConfig, ChangeEntry, SyncMeta } from './types'
+import { DbDoc, DbResult, LmdbConfig, ChangeEntry, SyncMeta, AttachmentMetadata } from './types'
 import { SyncApi } from './syncApi'
 import { PromiseApi } from './promiseApi'
+import { safeJsonParse } from './utils'
 
 /**
  * LMDB 数据库主类
@@ -34,7 +35,7 @@ export default class LmdbDatabase extends EventEmitter {
     allDocs: (key?: string | string[]) => Promise<DbDoc[]>
     postAttachment: (id: string, attachment: Buffer | Uint8Array, type: string) => Promise<DbResult>
     getAttachment: (id: string) => Promise<Uint8Array | null>
-    getAttachmentType: (id: string) => Promise<string | null>
+    getAttachmentType: (id: string) => Promise<AttachmentMetadata | null>
     getSyncMeta: (id: string) => Promise<SyncMeta | null>
   }
 
@@ -170,6 +171,19 @@ export default class LmdbDatabase extends EventEmitter {
   }
 
   /**
+   * 只读遍历指定前缀的文档，构建索引时避免将全部正文同时载入内存。
+   * @param prefix 文档 ID 前缀。
+   * @returns 仅供同步遍历的文档迭代器。
+   */
+  *iterateDocs(prefix: string): IterableIterator<DbDoc> {
+    for (const { key, value } of this.mainDb.getRange({ start: prefix })) {
+      if (!key.startsWith(prefix)) break
+      const doc = safeJsonParse(value)
+      if (doc) yield doc
+    }
+  }
+
+  /**
    * 存储附件（同步）
    * @param id 文档 ID
    * @param attachment 附件数据（Buffer 或 Uint8Array）
@@ -210,7 +224,7 @@ export default class LmdbDatabase extends EventEmitter {
    * @param id 附件文档 ID
    * @returns 附件元数据对象，不存在返回 null
    */
-  getAttachmentType(id: string): any | null {
+  getAttachmentType(id: string): AttachmentMetadata | null {
     return this.syncApi.getAttachmentType(id)
   }
 

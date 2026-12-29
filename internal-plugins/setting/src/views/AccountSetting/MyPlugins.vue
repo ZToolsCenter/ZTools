@@ -1,6 +1,20 @@
 <script setup lang="ts">
+import {
+  ZAppIcon,
+  ZAlert,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZCheckbox,
+  ZEmpty,
+  ZIcon,
+  ZIconBox,
+  ZSpinner,
+  ZTooltip
+} from '@ui'
+import { Package } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { AdaptiveIcon, DetailPanel, useToast } from '@/components'
+import { DetailPanel, useToast } from '@/components'
 import type { MarketInstallRecord } from '@shared/marketInstallHistory'
 import type { Plugin } from '@/views/PluginMarketSetting/components/types'
 import MarketPluginActionButton from '@/components/common/MarketPluginActionButton.vue'
@@ -31,7 +45,8 @@ const busy = computed(
 let stopSyncListener: (() => void) | undefined
 let disposed = false
 let loadVersion = 0
-let catalogRequest: ReturnType<typeof api.fetchPluginMarket> | undefined
+let catalogRequest: Promise<Map<string, MarketItem>> | undefined
+const catalogReady = ref(false)
 const failures = ref<Record<string, string>>({})
 const removable = computed(() => rows.value.filter((row) => !row.path))
 const downloadable = computed(() => removable.value.filter((row) => row.market))
@@ -46,8 +61,9 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeS
  * @returns 无返回值。
  */
 function openMarketDetail(row: HistoryRow): void {
-  // 历史快照可能仍存在，但下架或当前平台无市场条目时没有可跳转的详情。
-  if (row.market) jumpFunctionPluginMarketSetting({ type: 'detail', payload: row.market.name })
+  // 页面已卸载时忽略滞后的点击事件；下架或当前平台无市场条目时没有可跳转的详情。
+  if (disposed || !row.market) return
+  jumpFunctionPluginMarketSetting({ type: 'detail', payload: row.market.name })
 }
 
 /**
@@ -55,7 +71,7 @@ function openMarketDetail(row: HistoryRow): void {
  * @returns 合并及列表刷新完成后结束的 Promise。
  */
 async function mergeLocalPlugins(): Promise<void> {
-  if (busy.value || !account.loggedIn) return
+  if (disposed || busy.value || !account.loggedIn) return
   const owner = account.uid
   merging.value = true
   mergeNotice.value = undefined
@@ -89,7 +105,7 @@ async function mergeLocalPlugins(): Promise<void> {
  * @returns 删除和刷新完成后结束的 Promise。
  */
 async function deleteRecords(names: string[]): Promise<void> {
-  if (busy.value || !account.loggedIn) return
+  if (disposed || busy.value || !account.loggedIn) return
   const targets = removable.value.filter((row) => names.includes(row.name))
   if (!targets.length) return
   const owner = account.uid
@@ -136,67 +152,118 @@ async function deleteRecords(names: string[]): Promise<void> {
 }
 
 /**
- * 将账号安装记录与当前设备的插件路径、当前平台的商店目录对应起来。
- * @returns 列表加载完成后结束的 Promise。
+ * 仅将成功返回的市场目录索引为当前页面可复用的查询表。
+ * @returns 按插件名索引的当前平台市场目录。
+ * @throws 市场请求失败或缺少有效目录时抛出错误，避免将缺失数据误判为下架。
+ */
+async function fetchCatalog(): Promise<Map<string, MarketItem>> {
+  const catalog = await api.fetchPluginMarket()
+  // 失败响应即使附带数据，也不能用于确认下载资格。
+  if (!catalog.success || !Array.isArray(catalog.data)) {
+    throw new Error(catalog.error || '暂时无法获取插件市场')
+  }
+  return new Map(catalog.data.map((item: MarketItem) => [item.name, item]))
+}
+
+/**
+ * 按当前平台的兼容性依据更新列表，并保留仍可删除的勾选项。
+ * @param history 当前账号的安装记录。
+ * @param local 本机非开发版插件索引。
+ * @param platform 本机平台标识。
+ * @param market 已核实的目录，缺省时只使用历史中的兼容性信息。
+ * @returns 无返回值。
+ */
+function publishRows(
+  history: MarketInstallRecord[],
+  local: Map<string, { path: string; logo?: string }>,
+  platform: string,
+  market?: Map<string, MarketItem>
+): void {
+  rows.value = history.flatMap((record) => {
+    const item = market?.get(record.name)
+    const restriction = item ? item.platform : record.platform
+    const platforms = typeof restriction === 'string' ? [restriction] : restriction
+    if (platforms?.length && !platforms.includes(platform)) return []
+    // 若目录没有该项，只展示曾在本平台安装或明确支持本平台的历史快照。
+    if (!item && record.installedOn !== platform && !platforms?.includes(platform)) return []
+    const plugin = local.get(record.name)
+    return [
+      {
+        ...record,
+        title: item?.title || record.title,
+        logo: item?.logo || record.logo || plugin?.logo,
+        path: plugin?.path,
+        market: item
+      }
+    ]
+  })
+  selected.value = selected.value.filter((name) => removable.value.some((row) => row.name === name))
+  // 暂无本地兼容记录时仍需等待目录确认，避免提前显示空态。
+  catalogReady.value = !!market
+  loading.value = !market && !rows.value.length && !loadError.value
+}
+
+/**
+ * 读取本机安装状态，先展示可确认的历史，再用页面共享的市场目录补全。
+ * @returns 本机数据读取并安排目录更新后结束的 Promise。
  */
 async function load(): Promise<void> {
   const version = ++loadVersion
+  const owner = account.uid
+  /**
+   * 校验异步结果是否仍属于当前页面及账号。
+   * @returns 当前加载仍有效时返回 true。
+   */
+  function isCurrent(): boolean {
+    return !disposed && version === loadVersion && account.loggedIn && account.uid === owner
+  }
+
   if (!rows.value.length) loading.value = true
   loadError.value = ''
   try {
+    // 两项本机读取并行执行，空历史不发起目录请求。
     const [history, installed] = await Promise.all([
       api.getMarketInstallHistory(),
       api.getPlugins()
     ])
-    if (version !== loadVersion) return
+    if (!isCurrent()) return
     if (!history.length) {
       rows.value = []
       selected.value = []
+      loading.value = false
       return
     }
-    // 商店目录已按宿主平台查询；离线时仍可打开有兼容性依据的历史插件。
-    // 远端历史变更只需重读账号库及本机状态，共用当前页面的市场目录。
-    catalogRequest ??= api.fetchPluginMarket()
-    const catalog = await catalogRequest
-    if (version !== loadVersion) return
-    if (!catalog.success) {
-      catalogRequest = undefined
-      loadError.value = catalog.error || '暂时无法获取插件市场'
-    }
-    const market = new Map<string, MarketItem>(
-      (catalog.data || []).map((item: MarketItem) => [item.name, item])
-    )
+    const platform = api.getPlatform()
     const local = new Map(
       installed.filter((item) => !item.isDevelopment).map((item) => [item.name, item])
     )
-    const platform = api.getPlatform()
-    rows.value = history.flatMap((record) => {
-      const item = market.get(record.name)
-      const restriction = item ? item.platform : record.platform
-      const platforms = typeof restriction === 'string' ? [restriction] : restriction
-      if (platforms?.length && !platforms.includes(platform)) return []
-      // 若目录没有该项，只展示曾在本平台安装或明确支持本平台的历史快照。
-      if (!item && record.installedOn !== platform && !platforms?.includes(platform)) return []
-      const plugin = local.get(record.name)
-      return [
-        {
-          ...record,
-          title: item?.title || record.title,
-          logo: item?.logo || record.logo || plugin?.logo,
-          path: plugin?.path,
-          market: item
-        }
-      ]
+
+    // 同步、删除和合并共用进行中或已成功的请求。首帧前返回时跳过中间列表。
+    const request = (catalogRequest ??= fetchCatalog())
+    let frame: number | undefined = requestAnimationFrame(() => {
+      frame = undefined
+      if (isCurrent()) publishRows(history, local, platform)
     })
-    selected.value = selected.value.filter((name) =>
-      removable.value.some((row) => row.name === name)
+    void request.then(
+      (market) => {
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        if (isCurrent()) publishRows(history, local, platform, market)
+      },
+      (err) => {
+        // 失效的加载也要释放失败请求，供后续刷新重试。
+        if (catalogRequest === request) catalogRequest = undefined
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        if (!isCurrent()) return
+        loadError.value = err instanceof Error ? err.message : '暂时无法获取插件市场'
+        if (frame !== undefined) publishRows(history, local, platform)
+        loading.value = false
+      }
     )
   } catch (err) {
-    if (version !== loadVersion) return
-    catalogRequest = undefined
+    // 本机读取失败不影响可复用的市场目录。
+    if (!isCurrent()) return
     loadError.value = err instanceof Error ? err.message : '加载安装记录失败'
-  } finally {
-    if (version === loadVersion) loading.value = false
+    loading.value = false
   }
 }
 
@@ -206,7 +273,7 @@ async function load(): Promise<void> {
  * @returns 队列内各项处理完成后结束的 Promise。
  */
 async function install(names: string[]): Promise<void> {
-  if (busy.value) return
+  if (disposed || busy.value) return
   queueRunning.value = true
   // 防止先前发出的云端刷新用旧的本机路径替换正在处理的行。
   loadVersion++
@@ -234,6 +301,33 @@ async function install(names: string[]): Promise<void> {
   }
 }
 
+/**
+ * 切换全选或清空当前所有未安装的插件记录。
+ *
+ * @param checked 是否全选未安装插件。
+ * @returns 无返回值。
+ */
+function toggleSelectAll(checked: boolean): void {
+  // 全选时收集所有可操作插件标识，取消时清空勾选列表。
+  selected.value = checked ? removable.value.map((row) => row.name) : []
+}
+
+/**
+ * 切换单条安装记录的勾选状态。
+ *
+ * @param name 插件唯一名称。
+ * @param checked 是否勾选该插件记录。
+ * @returns 无返回值。
+ */
+function toggleRowSelection(name: string, checked: boolean): void {
+  // 按目标状态去重写入或移除，避免重复项进入批量队列。
+  if (checked) {
+    if (!selected.value.includes(name)) selected.value = [...selected.value, name]
+  } else {
+    selected.value = selected.value.filter((item) => item !== name)
+  }
+}
+
 onMounted(() => {
   stopSyncListener = api.onSyncStatusChanged?.((payload) => {
     if (payload.marketInstallHistoryChanged && !queueRunning.value) void load()
@@ -250,31 +344,52 @@ onUnmounted(() => {
 
 <template>
   <DetailPanel title="我的插件" @back="$emit('back')">
-    <div class="history">
-      <p v-if="loading" class="state">正在读取安装记录…</p>
+    <div
+      class="history mx-auto flex min-h-full w-full max-w-[840px] flex-col gap-3 px-5 py-4 text-[13px] text-[var(--z-fg)]"
+    >
+      <div
+        v-if="loading"
+        class="flex min-h-[280px] flex-1 flex-col items-center justify-center gap-3 py-12 text-[var(--z-fg-secondary)]"
+      >
+        <ZSpinner size="md" />
+        <p class="m-0">正在读取安装记录…</p>
+      </div>
+
       <template v-else>
-        <p v-if="loadError" role="alert">{{ loadError }} <button @click="load">重试</button></p>
-        <p v-if="!rows.length && !loadError" class="state">暂无适用于当前平台的插件安装记录</p>
-        <div class="toolbar">
-          <label v-if="removable.length">
-            <input
-              type="checkbox"
-              :checked="selected.length === removable.length"
-              :indeterminate="selected.length > 0 && selected.length < removable.length"
+        <ZAlert v-if="loadError" tone="danger" compact class="items-center">
+          <div class="flex items-center justify-between gap-3">
+            <span>{{ loadError }}</span>
+            <ZButton size="xs" class="shrink-0" @click="load">重试</ZButton>
+          </div>
+        </ZAlert>
+
+        <ZCard
+          padding="none"
+          :hoverable="false"
+          class="toolbar flex flex-wrap items-center gap-3 px-4 py-3"
+        >
+          <ZCheckbox
+            v-if="removable.length"
+            :model-value="selected.length === removable.length"
+            :disabled="busy"
+            label="全选未安装插件"
+            class="text-[12.5px] font-medium"
+            @change="toggleSelectAll"
+          />
+          <div class="ml-auto flex flex-wrap items-center gap-2">
+            <ZButton
+              size="sm"
+              type="button"
+              class="merge-button"
               :disabled="busy"
-              @change="
-                selected =
-                  selected.length === removable.length ? [] : removable.map((row) => row.name)
-              "
-            />
-            全选未安装插件
-          </label>
-          <div class="toolbar-actions">
-            <button type="button" class="merge-button" :disabled="busy" @click="mergeLocalPlugins">
+              @click="mergeLocalPlugins"
+            >
               {{ merging ? '合并中…' : '合并本机插件' }}
-            </button>
-            <button
+            </ZButton>
+            <ZButton
               v-if="downloadable.length"
+              variant="solid"
+              size="sm"
               type="button"
               class="install-selected-button"
               :disabled="!selectedDownloadable.length || busy"
@@ -283,58 +398,108 @@ onUnmounted(() => {
               安装所选{{
                 selectedDownloadable.length ? '（' + selectedDownloadable.length + '）' : ''
               }}
-            </button>
-            <button
+            </ZButton>
+            <ZButton
               v-if="removable.length"
+              variant="danger"
+              size="sm"
               type="button"
               class="delete-selected-button"
               :disabled="!selected.length || busy"
               @click="deleteRecords(selected)"
             >
               删除所选{{ selected.length ? '（' + selected.length + '）' : '' }}
-            </button>
+            </ZButton>
           </div>
-        </div>
-        <p v-if="mergeNotice" :role="mergeNotice.error ? 'alert' : 'status'" class="merge-notice">
-          {{ mergeNotice.message }}
-        </p>
-        <ul>
-          <li v-for="row in rows" :key="row.name" @click.self="openMarketDetail(row)">
-            <input
+        </ZCard>
+
+        <ZAlert
+          v-if="mergeNotice"
+          :tone="mergeNotice.error ? 'danger' : 'info'"
+          compact
+          class="merge-notice"
+          :description="mergeNotice.message"
+        />
+
+        <ZEmpty
+          v-if="!rows.length && !loadError"
+          framed
+          :icon="Package"
+          title="暂无适用于当前平台的插件安装记录"
+          class="min-h-[280px] flex-1"
+        />
+
+        <ul
+          v-else-if="rows.length"
+          class="m-0 list-none divide-y divide-[var(--z-divider)] overflow-hidden rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] p-0 shadow-[var(--z-card-shadow)]"
+        >
+          <li
+            v-for="row in rows"
+            :key="row.name"
+            class="flex min-h-[64px] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+            @click.self="openMarketDetail(row)"
+          >
+            <ZCheckbox
               v-if="removable.length"
-              v-model="selected"
-              type="checkbox"
+              :model-value="selected.includes(row.name)"
               :value="row.name"
               :aria-label="'选择' + row.title"
               :disabled="busy || !!row.path"
+              class="shrink-0"
+              @change="toggleRowSelection(row.name, $event)"
             />
             <button
-              class="history-detail"
               type="button"
+              class="history-detail group inline-flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-3 self-stretch rounded-[6px] border-0 bg-transparent px-1 py-0.5 text-left font-[inherit] font-normal whitespace-normal text-inherit outline-none focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-default"
+              :class="{ 'opacity-45': catalogReady && !row.market }"
               :disabled="!row.market"
               :aria-label="'查看' + row.title + '的市场详情'"
               @click="openMarketDetail(row)"
             >
-              <span class="logo" aria-hidden="true">
-                <span class="i-z-plugin"></span>
-                <AdaptiveIcon
-                  v-if="row.logo"
-                  :src="row.logo"
-                  loading="lazy"
-                  @error="($event.target as HTMLImageElement).hidden = true"
-                />
-              </span>
-              <span class="info">
-                <strong>{{ row.title }}</strong>
-                <span v-if="row.source === 'local-merge'" class="record-origin">从本机合并</span>
-                <time v-if="!row.localInstallTimeUnknown" :datetime="row.installedAt">
+              <ZAppIcon
+                :src="row.logo"
+                :name="row.title"
+                :size="36"
+                loading="lazy"
+                class="logo"
+                aria-hidden="true"
+              >
+                <template #fallback>
+                  <ZIconBox size="md">
+                    <ZIcon name="plugin" :size="18" />
+                  </ZIconBox>
+                </template>
+              </ZAppIcon>
+              <span class="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <strong
+                    class="text-[13.5px] font-medium text-[var(--z-fg)] transition-colors group-enabled:group-hover:text-[var(--z-accent)]"
+                  >
+                    {{ row.title }}
+                  </strong>
+                  <ZBadge v-if="row.source === 'local-merge'" tone="neutral" class="record-origin">
+                    从本机合并
+                  </ZBadge>
+                </span>
+                <time
+                  v-if="!row.localInstallTimeUnknown"
+                  :datetime="row.installedAt"
+                  class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+                >
                   {{ row.source === 'local-merge' ? '本机安装于' : '首次安装于' }}
                   {{ dateFormat.format(new Date(row.installedAt)) }}
                 </time>
-                <span v-if="failures[row.name]" role="alert">{{ failures[row.name] }}</span>
+                <span
+                  v-if="failures[row.name]"
+                  role="alert"
+                  class="text-[12px] text-[var(--z-danger)]"
+                >
+                  {{ failures[row.name] }}
+                </span>
               </span>
             </button>
             <MarketPluginActionButton
+              v-if="row.path || catalogReady"
               :installed="!!row.path"
               :unavailable="!row.market"
               :disabled="busy && installingPlugin !== row.name"
@@ -346,17 +511,18 @@ onUnmounted(() => {
                   : install([row.name])
               "
             />
-            <button
-              v-if="!row.path"
-              type="button"
-              class="icon-btn delete-record-button"
-              title="删除安装记录"
-              :aria-label="'删除' + row.title + '的安装记录'"
-              :disabled="busy"
-              @click.stop="deleteRecords([row.name])"
-            >
-              <span class="i-z-trash" aria-hidden="true"></span>
-            </button>
+            <ZTooltip v-if="!row.path" content="删除安装记录" :wrap-trigger="busy">
+              <ZButton
+                variant="danger-icon"
+                type="button"
+                class="delete-record-button"
+                :aria-label="'删除' + row.title + '的安装记录'"
+                :disabled="busy"
+                @click.stop="deleteRecords([row.name])"
+              >
+                <ZIcon name="trash" :size="15" />
+              </ZButton>
+            </ZTooltip>
           </li>
         </ul>
       </template>
@@ -365,133 +531,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.history {
-  padding: 12px 20px;
-  color: var(--text-color);
-  font-size: 13px;
-}
-.toolbar,
-.toolbar-actions,
-li,
-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.toolbar {
-  flex-wrap: wrap;
-  padding: 4px 0 12px;
-  border-bottom: 1px solid var(--divider-color);
-}
-.toolbar-actions {
-  margin-inline-start: auto;
-  gap: 8px;
-}
-.merge-notice {
-  margin: 8px 0 0;
-}
-label {
-  gap: 6px;
-}
-input {
-  accent-color: var(--primary-color);
-  margin: 0;
-}
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-li {
-  min-height: 64px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--divider-color);
-}
-.history-detail {
-  display: flex;
-  flex: 1;
-  align-self: stretch;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-}
-.history-detail:enabled {
-  cursor: pointer;
-}
-.history-detail:enabled:hover strong,
-.history-detail:focus-visible strong {
-  color: var(--primary-color);
-}
-.logo {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--control-bg);
-  display: grid;
-  place-items: center;
-}
-.logo > * {
-  grid-area: 1 / 1;
-}
-.logo:has(img:not([hidden])) > span {
+.logo:has(img.is-loaded:not([hidden])) > svg {
   visibility: hidden;
-}
-.logo img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: var(--bg-color);
-}
-.info {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-.state,
-.record-origin,
-time {
-  color: var(--text-secondary);
-}
-.state {
-  text-align: center;
-  margin-top: 48px;
-}
-time {
-  font-size: 12px;
-}
-.toolbar button,
-[role='alert'] button {
-  color: var(--primary-color);
-  background: var(--control-bg);
-  border: 0;
-  border-radius: 6px;
-  padding: 6px 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.toolbar button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.toolbar .delete-selected-button,
-.delete-record-button:hover:not(:disabled),
-.delete-record-button:focus-visible {
-  color: var(--danger-color);
-}
-.delete-record-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger-color) 10%, transparent);
-}
-[role='alert'] {
-  color: var(--danger-color, #b04444);
 }
 </style>

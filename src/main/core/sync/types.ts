@@ -45,12 +45,6 @@ export interface FullChangeEntry extends ChangeEntry {
   docType?: 'doc'
 }
 
-export interface SyncFeatures {
-  pagedPull?: boolean
-  revisionRetention?: boolean
-  snapshotPull?: boolean
-}
-
 export interface PullCursor {
   through: number
   after: number
@@ -107,32 +101,7 @@ export type ClientMessage =
 /**
  * 服务端 → 客户端消息
  */
-export type ServerMessage =
-  | PullPage
-  | { type: 'pull_available'; seq: number }
-  | {
-      type: 'auth_ok'
-      serverSeq: number
-      serverInstanceId?: string
-      protocolVersion?: number
-      syncEpoch?: number
-      features?: SyncFeatures
-    }
-  | {
-      type: 'changes'
-      changes: FullChangeEntry[]
-      seq: number
-      snapshot?: boolean
-      reset?: boolean
-      syncEpoch?: number
-    }
-  | { type: 'change'; change: FullChangeEntry }
-  | { type: 'push_ok'; seq: number }
-  | { type: 'push_missing'; message?: string; missingDigests: string[] }
-  | { type: 'checkpoint'; checkpoint: RemoteCheckpointPayload }
-  | { type: 'checkpoint_ok'; checkpoint: RemoteCheckpointPayload }
-  | { type: 'error'; message: string }
-  | { type: 'pong' }
+export type { ServerMessage } from '../../../shared/schemas/syncProtocol'
 
 /**
  * 同步客户端状态

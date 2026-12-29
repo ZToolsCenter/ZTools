@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -6,6 +5,13 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getFFmpegPackage, unpackFFmpegPackage } from '../../src/main/core/ffmpegPackage'
+
+// 固定 CRC64 tar.xz：含目标程序、同名干扰文件和无关文本，不要求测试机安装 xz。
+const windowsFixture = Buffer.from(
+  '/Td6WFoAAATm1rRGBMCwAYAgIQEWAAAAAAAAAPFarqLgD/8AqF0AOpuKquf+iYZ5WS54cRl5A7yFUs9z87o2IAAaHHaTLmuRoScg7PKOJiARgQP+GCJzn25glJh1Jm+cncwGyKpoVzdB3gHTxvgPffF4oG/o1pia/Oj7hTXCCfsR/MDvbVOa99D7e0Qh68/L/NpUI2ezlWWsEOanyteXtmoZLGGgWnqEHxdvKVpPRAhHWBa3NWkF63pwJztxY1yfZhPmyN0MQToFWgCgtx8AAGpzmvFIl+MkAAHMAYAgAAB50wtNscRn+wIAAAAABFla',
+  'base64'
+)
+const fixtureHash = createHash('sha256').update(windowsFixture).digest('hex')
 
 describe('FFmpeg 二进制镜像', () => {
   let root: string
@@ -44,23 +50,29 @@ describe('FFmpeg 二进制镜像', () => {
   })
 
   it('从 Windows tar.xz 只提取 bin/ffmpeg.exe', async () => {
-    const source = path.join(root, 'source')
     const staging = path.join(root, 'staging')
     const archivePath = path.join(root, 'download')
     const config = getFFmpegPackage('win32', 'x64')
-    const entry = config.entry!
-    await fs.mkdir(path.dirname(path.join(source, entry)), { recursive: true })
     await fs.mkdir(staging)
-    await fs.writeFile(path.join(source, entry), 'ffmpeg fixture')
-    await fs.writeFile(path.join(source, 'unrelated.txt'), 'saved in archive')
-    execFileSync('tar', ['-cJf', archivePath, '-C', source, entry, 'unrelated.txt'])
-    const sha256 = createHash('sha256')
-      .update(await fs.readFile(archivePath))
-      .digest('hex')
-    const executable = await unpackFFmpegPackage({ ...config, sha256 }, archivePath, staging)
+    await fs.writeFile(archivePath, windowsFixture)
+    const executable = await unpackFFmpegPackage(
+      { ...config, sha256: fixtureHash },
+      archivePath,
+      staging
+    )
+    expect(executable).toBe(path.join(staging, config.entry!))
     expect(await fs.readFile(executable, 'utf8')).toBe('ffmpeg fixture')
-    await expect(fs.stat(path.join(staging, 'unrelated.txt'))).rejects.toMatchObject({
-      code: 'ENOENT'
-    })
+    expect(await fs.readdir(staging)).toEqual(['ffmpeg-8.1.4-win32-x64-gpl'])
+  })
+
+  it('拒绝错误摘要和缺少当前架构目标的 Windows 包', async () => {
+    const archivePath = path.join(root, 'download')
+    const config = getFFmpegPackage('win32', 'arm64')
+    await fs.writeFile(archivePath, windowsFixture)
+    await expect(unpackFFmpegPackage(config, archivePath, root)).rejects.toThrow('SHA-256')
+    await expect(
+      unpackFFmpegPackage({ ...config, sha256: fixtureHash }, archivePath, root)
+    ).rejects.toThrow('未找到目标可执行文件')
+    expect(await fs.readdir(root)).toEqual(['download'])
   })
 })

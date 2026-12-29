@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import { ZAlert, ZButton, ZCard, ZEmpty, ZSpinner, ZTextarea } from '@ui'
 import commentLikeIcon from '@/assets/icons/comment-like.svg'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { PluginDetail as SharedPluginDetail, useToast } from '@/components'
+import { useToast } from '@/components'
+import SharedPluginDetail from '@/components/common/PluginDetail/PluginDetail.vue'
 import { ACCOUNT_CHANGED_EVENT } from '@/composables/useZToolsAccount'
 import type { PluginUninstallOptions, TabId } from '@/components'
 import type { PluginDownloadState } from '../types'
@@ -62,7 +65,7 @@ const commentsPage = ref(1)
 const commentsPageSize = 20
 const commentsTotal = ref(0)
 const commentText = ref('')
-const commentInputRef = ref<HTMLTextAreaElement | null>(null)
+const commentInputRef = ref<InstanceType<typeof ZTextarea> | null>(null)
 const replyTo = ref<CommentItem | null>(null)
 const submittingComment = ref(false)
 const likingId = ref<number | null>(null)
@@ -239,11 +242,19 @@ async function deleteComment(item: CommentItem): Promise<void> {
   }
 }
 
+/**
+ * 切换评论编辑器的回复对象，并定位到编辑器。
+ *
+ * @param item 要回复的评论。
+ * @returns 无返回值。
+ */
 function selectReply(item: CommentItem): void {
+  // 回复草稿仅对应当前选中的评论。
   replyTo.value = item
   commentText.value = ''
+  // 滚动到共享组件内部的文本域，再通过组件接口聚焦。
   nextTick(() => {
-    commentInputRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    commentInputRef.value?.textareaEl?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     commentInputRef.value?.focus()
   })
 }
@@ -369,127 +380,197 @@ function highlightComment(commentId: number): void {
     @tab-switch="handleTabSwitch"
   >
     <template #extra-tabs>
-      <div v-if="showComments" class="tab-panel comments-panel">
-        <div class="comment-composer">
-          <div v-if="replyTo" class="reply-target">
-            <div class="reply-target-content">
-              <span>回复 @{{ replyTo.uid }}</span>
-              <p>{{ displayCommentText(replyTo.content) }}</p>
+      <div v-if="showComments" class="tab-panel relative pb-4">
+        <ZCard padding="none" :hoverable="false" class="mb-4 grid gap-2.5 p-3">
+          <div
+            v-if="replyTo"
+            class="flex items-center justify-between gap-2.5 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2 text-[var(--z-fg-secondary)]"
+          >
+            <div class="min-w-0">
+              <span class="text-[12px] font-semibold text-[var(--z-fg)]">
+                回复 @{{ replyTo.uid }}
+              </span>
+              <p
+                class="m-0 mt-0.5 line-clamp-1 text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]"
+              >
+                {{ displayCommentText(replyTo.content) }}
+              </p>
             </div>
-            <button type="button" @click="cancelReply">取消</button>
+            <ZButton variant="ghost" size="xs" type="button" @click="cancelReply">取消</ZButton>
           </div>
-          <textarea
+          <ZTextarea
             ref="commentInputRef"
             v-model="commentText"
-            class="comment-input"
+            class="min-h-[88px] w-full leading-[1.55]"
+            :rows="3"
             maxlength="1000"
             placeholder="写下你的评论"
-          ></textarea>
-          <div class="comment-actions">
-            <span>{{ commentText.trim().length }}/1000</span>
-            <button
-              class="comment-primary"
+          />
+          <div class="flex items-center justify-between gap-2.5">
+            <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+              {{ commentText.trim().length }}/1000
+            </span>
+            <ZButton
+              variant="solid"
+              size="sm"
               type="button"
+              :loading="submittingComment"
               :disabled="submittingComment"
               @click="submitComment"
             >
               {{ submittingComment ? '发布中' : replyTo ? '发布回复' : '发布评论' }}
-            </button>
+            </ZButton>
           </div>
-        </div>
+        </ZCard>
 
-        <div v-if="commentsLoading" class="comments-state">加载中...</div>
-        <div v-else-if="commentsError" class="comments-state error">{{ commentsError }}</div>
-        <div v-else-if="!comments.length" class="comments-state">暂无评论</div>
-        <div v-else class="comment-list">
+        <div
+          v-if="commentsLoading"
+          class="flex flex-col items-center justify-center rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] py-10 shadow-[var(--z-card-shadow)]"
+        >
+          <ZSpinner size="sm" label="正在加载评论..." class="flex-col gap-2.5" />
+        </div>
+        <ZAlert v-else-if="commentsError" tone="danger" :description="commentsError" />
+        <ZEmpty v-else-if="!comments.length" framed title="暂无评论" class="py-10" />
+        <ZCard
+          v-else
+          padding="none"
+          :hoverable="false"
+          class="flex flex-col divide-y divide-[var(--z-divider)] overflow-hidden"
+        >
           <div
             v-for="item in comments"
             :id="`plugin-comment-${item.id}`"
             :key="item.id"
-            class="comment-item"
-            :class="{ highlighted: highlightedCommentId === item.id }"
+            class="grid grid-cols-[34px_minmax(0,1fr)] gap-3 px-4 py-3.5 transition-colors duration-150"
+            :class="highlightedCommentId === item.id && 'bg-[var(--z-selection-bg)]'"
           >
-            <img v-if="item.avatarUrl" class="comment-avatar" :src="item.avatarUrl" alt="" />
-            <div v-else class="comment-avatar">{{ item.nickname.slice(0, 1).toUpperCase() }}</div>
-            <div class="comment-body">
-              <div class="comment-meta">
-                <strong>{{ item.nickname }}</strong>
-                <span v-if="item.parentId"
-                  >回复 @{{ parentOf(item)?.nickname || authorOf(item.parentId) || '用户' }}</span
-                >
-                <time>{{ formatTime(item.createdAt) }}</time>
+            <img
+              v-if="item.avatarUrl"
+              class="size-[34px] rounded-full border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] object-cover"
+              :src="item.avatarUrl"
+              alt=""
+            />
+            <div
+              v-else
+              class="flex size-[34px] items-center justify-center rounded-full border border-solid border-[var(--z-card-border)] bg-[var(--z-control)] text-[13px] font-semibold text-[var(--z-fg)]"
+            >
+              {{ item.nickname.slice(0, 1).toUpperCase() }}
+            </div>
+            <div class="min-w-0">
+              <div
+                class="mb-1.5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--z-fg-secondary)]"
+              >
+                <strong class="text-[13px] font-semibold text-[var(--z-fg)]">{{
+                  item.nickname
+                }}</strong>
+                <span v-if="item.parentId">
+                  回复 @{{ parentOf(item)?.nickname || authorOf(item.parentId) || '用户' }}
+                </span>
+                <time class="text-[11px] tabular-nums text-[var(--z-fg-muted)]">
+                  {{ formatTime(item.createdAt) }}
+                </time>
               </div>
               <button
                 v-if="item.parentId"
-                class="comment-reference"
                 type="button"
+                class="my-1.5 grid w-full cursor-pointer grid-cols-[22px_minmax(0,1fr)] items-start gap-2 rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-2.5 py-2 text-left font-[inherit] whitespace-normal text-inherit outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-[var(--z-control-border)] hover:bg-[var(--z-control-hover)] active:bg-[var(--z-control-active)] focus-ring:border-[var(--z-accent)] focus-ring:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
                 @click="focusParentComment(item.parentId)"
               >
                 <img
                   v-if="parentOf(item)?.avatarUrl"
-                  class="reference-avatar"
+                  class="size-[22px] rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] object-cover"
                   :src="parentOf(item)?.avatarUrl"
                   alt=""
                 />
-                <div v-else class="reference-avatar">
+                <div
+                  v-else
+                  class="flex size-[22px] items-center justify-center rounded-full border border-solid border-[var(--z-divider)] bg-[var(--z-surface)] text-[11px] font-semibold text-[var(--z-fg-secondary)]"
+                >
                   {{
                     (parentOf(item)?.nickname || authorOf(item.parentId) || '用户')
                       .slice(0, 1)
                       .toUpperCase()
                   }}
                 </div>
-                <div class="reference-body">
-                  <strong
-                    >@{{ parentOf(item)?.nickname || authorOf(item.parentId) || '用户' }}</strong
+                <div class="min-w-0">
+                  <strong class="mb-0.5 block text-[12px] text-[var(--z-fg)]">
+                    @{{ parentOf(item)?.nickname || authorOf(item.parentId) || '用户' }}
+                  </strong>
+                  <p
+                    class="m-0 line-clamp-2 break-words text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]"
                   >
-                  <p>{{ displayCommentText(parentOf(item)?.content) }}</p>
+                    {{ displayCommentText(parentOf(item)?.content) }}
+                  </p>
                 </div>
               </button>
-              <div class="comment-content">{{ item.content }}</div>
-              <div class="comment-toolbar">
-                <button
-                  type="button"
-                  class="comment-icon-button"
-                  :class="{ active: item.liked }"
-                  :disabled="likingId === item.id"
-                  :title="item.liked ? '取消点赞' : '点赞'"
-                  :aria-label="item.liked ? '取消点赞' : '点赞'"
-                  @click="toggleLike(item)"
+              <div
+                class="break-words whitespace-pre-wrap text-[13px] leading-[1.6] text-[var(--z-fg)]"
+              >
+                {{ item.content }}
+              </div>
+              <div class="mt-2 flex items-center gap-1.5">
+                <ZTooltip
+                  :content="item.liked ? '取消点赞' : '点赞'"
+                  :wrap-trigger="likingId === item.id"
                 >
-                  <span
-                    class="comment-like-icon"
-                    :style="{ '--comment-like-icon': `url(${commentLikeIcon})` }"
-                    aria-hidden="true"
-                  ></span>
-                  <span>{{ item.likeCount || 0 }}</span>
-                </button>
-                <button type="button" @click="selectReply(item)">回复</button>
-                <button
+                  <ZButton
+                    :variant="item.liked ? 'danger-ghost' : 'ghost'"
+                    size="xs"
+                    type="button"
+                    class="min-w-[34px] gap-1"
+                    :disabled="likingId === item.id"
+                    :aria-label="item.liked ? '取消点赞' : '点赞'"
+                    @click="toggleLike(item)"
+                  >
+                    <span
+                      class="comment-like-icon"
+                      :style="{ '--comment-like-icon': `url(${commentLikeIcon})` }"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="text-[11.5px] tabular-nums">{{ item.likeCount || 0 }}</span>
+                  </ZButton>
+                </ZTooltip>
+                <ZButton variant="ghost" size="xs" type="button" @click="selectReply(item)">
+                  回复
+                </ZButton>
+                <ZButton
                   v-if="isOwnComment(item)"
+                  variant="danger-ghost"
+                  size="xs"
                   type="button"
-                  class="comment-danger-button"
                   :disabled="deletingId === item.id"
                   @click="deleteComment(item)"
                 >
                   {{ deletingId === item.id ? '删除中' : '删除' }}
-                </button>
+                </ZButton>
               </div>
             </div>
           </div>
-        </div>
+        </ZCard>
 
-        <div v-if="commentsTotal > commentsPageSize" class="comment-pagination">
-          <button type="button" :disabled="commentsPage <= 1" @click="previousCommentsPage">
+        <div
+          v-if="commentsTotal > commentsPageSize"
+          class="mt-4 flex items-center justify-center gap-2.5"
+        >
+          <ZButton
+            size="xs"
+            type="button"
+            :disabled="commentsPage <= 1"
+            @click="previousCommentsPage"
+          >
             上一页
-          </button>
-          <span>{{ commentsPage }} / {{ Math.ceil(commentsTotal / commentsPageSize) }}</span>
-          <button
+          </ZButton>
+          <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+            {{ commentsPage }} / {{ Math.ceil(commentsTotal / commentsPageSize) }}
+          </span>
+          <ZButton
+            size="xs"
             type="button"
             :disabled="commentsPage * commentsPageSize >= commentsTotal"
             @click="nextCommentsPage"
           >
             下一页
-          </button>
+          </ZButton>
         </div>
       </div>
     </template>
@@ -497,291 +578,13 @@ function highlightComment(commentId: number): void {
 </template>
 
 <style scoped>
-.tab-panel {
-  animation: fadeIn 0.2s;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.comments-panel {
-  position: relative;
-  padding: 0 12px 16px;
-}
-
-.comment-composer {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
-.reply-target {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 8px 10px;
-  color: var(--text-secondary);
-  background: var(--bg-secondary);
-}
-
-.reply-target-content {
-  min-width: 0;
-}
-
-.reply-target-content span {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.reply-target-content p {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 4px 0 0;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.reply-target button,
-.comment-toolbar button,
-.comment-pagination button {
-  border: none;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-}
-
-.comment-input {
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  outline: none;
-}
-
-.comment-input {
-  min-height: 104px;
-  padding: 10px 12px;
-  resize: vertical;
-  line-height: 1.6;
-}
-
-.comment-actions,
-.comment-pagination {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.comment-actions span,
-.comment-pagination span {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.comment-primary {
-  border: none;
-  border-radius: 8px;
-  background: var(--primary-color);
-  color: #fff;
-  cursor: pointer;
-  padding: 8px 14px;
-}
-
-.comment-primary:disabled,
-.comment-pagination button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.comments-state {
-  display: grid;
-  place-items: center;
-  min-height: 160px;
-  color: var(--text-secondary);
-}
-
-.comments-state.error {
-  color: var(--danger-color, #d03050);
-}
-
-.comment-list {
-  display: grid;
-  gap: 14px;
-}
-
-.comment-item {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 10px;
-  border-bottom: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding-bottom: 14px;
-  transition:
-    background 0.2s,
-    box-shadow 0.2s;
-}
-
-.comment-item.highlighted {
-  background: color-mix(in srgb, var(--primary-color) 10%, transparent);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary-color) 10%, transparent);
-}
-
-.comment-avatar {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-weight: 600;
-  object-fit: cover;
-}
-
-.comment-body {
-  min-width: 0;
-}
-
-.comment-meta {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.comment-meta strong {
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.comment-reference {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-secondary);
-  color: inherit;
-  cursor: pointer;
-  margin: 8px 0 10px;
-  padding: 8px 10px;
-  text-align: left;
-}
-
-.comment-reference:hover {
-  border-color: color-mix(in srgb, var(--primary-color) 35%, var(--border-color));
-}
-
-.reference-avatar {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--bg-primary);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  object-fit: cover;
-}
-
-.reference-body {
-  min-width: 0;
-}
-
-.reference-body strong {
-  display: block;
-  color: var(--text-primary);
-  font-size: 12px;
-  margin-bottom: 2px;
-}
-
-.reference-body p {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 0;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-  word-break: break-word;
-}
-
-.comment-content {
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text-primary);
-  line-height: 1.6;
-}
-
-.comment-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.comment-toolbar button {
-  padding: 0;
-}
-
-.comment-toolbar button.active {
-  color: var(--danger-color, #d03050);
-}
-
-.comment-icon-button {
-  align-items: center;
-  display: inline-flex;
-  gap: 4px;
-  min-width: 34px;
-  line-height: 1;
-  color: var(--text-secondary);
-}
-
 .comment-like-icon {
   display: inline-block;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   background: currentColor;
   flex-shrink: 0;
   mask: var(--comment-like-icon) center / contain no-repeat;
   -webkit-mask: var(--comment-like-icon) center / contain no-repeat;
-}
-
-.comment-danger-button {
-  color: var(--danger-color, #d03050) !important;
-}
-
-.comment-danger-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.comment-pagination {
-  justify-content: center;
-  margin-top: 16px;
 }
 </style>

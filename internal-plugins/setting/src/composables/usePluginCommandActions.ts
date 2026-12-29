@@ -3,7 +3,7 @@ import {
   useMatchCommandDetail,
   type SelectedMatchCommand
 } from '@/components/common/MatchCommandDetailDialog/MatchCommandDetailDialog'
-import type { TagDropdownMenuItem } from '@/components'
+import type { ZDropdownItem } from '@ui'
 import {
   jumpFunctionShortcutsSetting,
   type ShortcutsSettingAliasDraftTarget
@@ -334,14 +334,24 @@ export function usePluginCommandActions(options: UsePluginCommandActionsOptions)
 
   // ============ 菜单项 ============
 
+  /**
+   * 构建插件指令的操作菜单。
+   * @param isDisabled 指令是否已禁用。
+   * @param cmdType 指令类型。
+   * @param pluginName 指令所属插件的名称。
+   * @param featureCode 指令所属功能的编码。
+   * @param cmdName 指令名称。
+   * @returns 包含操作状态与图标名称的菜单项。
+   */
   function getMenuItems(
     isDisabled: boolean,
     cmdType?: string,
     pluginName?: string,
     featureCode?: string,
     cmdName?: string
-  ): TagDropdownMenuItem[] {
-    const items: TagDropdownMenuItem[] = []
+  ): ZDropdownItem[] {
+    // 根据指令类型与插件信息判定可用操作。
+    const items: ZDropdownItem[] = []
 
     const canAddAlias = isAliasableCmdType(cmdType) && pluginName && featureCode && cmdName
 
@@ -349,7 +359,7 @@ export function usePluginCommandActions(options: UsePluginCommandActionsOptions)
       items.push({
         key: 'detail',
         label: '查看详情',
-        icon: 'i-z-info'
+        icon: 'info'
       })
     }
 
@@ -357,7 +367,7 @@ export function usePluginCommandActions(options: UsePluginCommandActionsOptions)
       items.push({
         key: 'open',
         label: '打开指令',
-        icon: 'i-z-play'
+        icon: 'play'
       })
 
       if (pluginName && featureCode && cmdName) {
@@ -365,20 +375,20 @@ export function usePluginCommandActions(options: UsePluginCommandActionsOptions)
         items.push({
           key: 'pin-super-panel',
           label: pinned ? '取消固定超级面板' : '固定到超级面板',
-          icon: 'i-z-pin'
+          icon: 'pin'
         })
 
         const searchPinnedState = isPinnedToSearch(getPluginPath(), featureCode)
         items.push({
           key: 'pin-search',
           label: searchPinnedState ? '取消固定搜索' : '固定到搜索',
-          icon: 'i-z-pin'
+          icon: 'pin'
         })
 
         items.push({
           key: 'set-global-shortcut',
           label: '设置全局快捷键',
-          icon: 'i-z-keyboard'
+          icon: 'keyboard'
         })
       }
     }
@@ -387,14 +397,14 @@ export function usePluginCommandActions(options: UsePluginCommandActionsOptions)
       items.push({
         key: 'custom-alias',
         label: '自定义别名',
-        icon: 'i-z-alias'
+        icon: 'alias'
       })
     }
 
     items.push({
       key: 'toggle',
       label: isDisabled ? '启用指令' : '禁用指令',
-      icon: isDisabled ? 'i-z-check' : 'i-z-ban',
+      icon: isDisabled ? 'check' : 'ban',
       danger: !isDisabled
     })
 

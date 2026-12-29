@@ -5,7 +5,7 @@ import path from 'path'
 import plist from 'simple-plist'
 import { extractAcronym } from '../../utils/common'
 import { getMacApplicationPaths } from '../../utils/systemPaths'
-import { Command } from './types'
+import type { ApplicationScanResult } from './types'
 import { pLimit } from './utils'
 
 interface LocalizedAppMetadata {
@@ -226,9 +226,9 @@ async function readStringsFile(filePath: string): Promise<Record<string, string>
 }
 
 /**
- * 从 .lproj 目录读取首选语言的应用名称。
+ * 按系统语言顺序读取应用包中的 InfoPlist.strings。
  * @param resourcesPath 包含本地化资源的目录。
- * @returns 本地化名称及其别名，找不到时返回 null。
+ * @returns 首个可用的本地化名称和别名。
  */
 async function getLocalizedMetadataFromLproj(
   resourcesPath: string
@@ -239,7 +239,8 @@ async function getLocalizedMetadataFromLproj(
   for (const lprojName of lprojNames) {
     const stringsPath = path.join(resourcesPath, `${lprojName}.lproj`, 'InfoPlist.strings')
     try {
-      if (!fsSync.existsSync(stringsPath)) continue
+      // 跳过缺失的语言文件，避免重复进入 plist 和文本解析的回退路径。
+      await fs.access(stringsPath)
 
       const data = await readStringsFile(stringsPath)
       const name = data?.CFBundleDisplayName || data?.CFBundleName
@@ -258,18 +259,16 @@ async function getLocalizedMetadataFromLproj(
 }
 
 /**
- * 从 macOS 应用的 InfoPlist.loctable 读取首选语言的名称。
+ * 从 InfoPlist.loctable 中读取本地化名称和别名。
  * @param resourcesPath 包含本地化资源的目录。
- * @returns 本地化名称及其别名，找不到时返回 null。
+ * @returns 首个匹配的系统语言条目，读取失败时返回 null。
  */
 async function getLocalizedMetadataFromLoctable(
   resourcesPath: string
 ): Promise<LocalizedAppMetadata | null> {
-  // 大多数第三方应用没有 loctable，先检查资源是否存在。
   const loctablePath = path.join(resourcesPath, 'InfoPlist.loctable')
-  if (!fsSync.existsSync(loctablePath)) return null
-
   try {
+    // 直接异步读取 plist；缺失文件沿用其他读取失败的回退逻辑。
     const data: any = await new Promise((resolve, reject) => {
       plist.readFile(loctablePath, (err: any, result: any) => {
         if (err) reject(err)
@@ -329,6 +328,28 @@ async function getBundleNames(plistPath: string): Promise<string[]> {
 }
 
 /**
+ * 收集 iOS 应用的内层名称作为搜索别名，保留外层应用的显示名和启动路径。
+ * @param appPath 用于启动的外层 .app 路径。
+ * @returns 内层包的本地化名称、同义词和默认名称，普通应用返回空数组。
+ */
+async function getWrappedBundleAliases(appPath: string): Promise<Array<string | undefined>> {
+  const wrappedBundlePath = path.join(appPath, 'WrappedBundle')
+  const plistPath = path.join(wrappedBundlePath, 'Info.plist')
+  try {
+    // 普通 macOS 应用没有内层包，跳过逐个语言目录的查找。
+    await fs.access(plistPath)
+  } catch {
+    return []
+  }
+
+  const [metadata, names] = await Promise.all([
+    getLocalizedMetadata(wrappedBundlePath),
+    getBundleNames(plistPath)
+  ])
+  return [metadata?.name, ...(metadata?.aliases ?? []), ...names]
+}
+
+/**
  * 读取外层应用显示名，并收集用于搜索的包名称。
  * @param appPath 用于启动的外层 .app 路径。
  * @returns 显示名称和可搜索别名。
@@ -339,40 +360,42 @@ async function getAppDisplayInfo(appPath: string): Promise<LocalizedAppMetadata>
   const bundleNames = await getBundleNames(path.join(contentsPath, 'Info.plist'))
   const localizedMetadata = await getLocalizedMetadata(path.join(contentsPath, 'Resources'))
   const name = localizedMetadata?.name || bundleNames[0] || fileName
-  const aliases: Array<string | undefined> = [
+  const aliases = [
     ...bundleNames,
     fileName,
-    ...(localizedMetadata?.aliases ?? [])
+    ...(localizedMetadata?.aliases ?? []),
+    ...(await getWrappedBundleAliases(appPath))
   ]
-
-  // 将 iOS 应用的内层名称用于搜索，保持外层应用名称与历史记录兼容。
-  const wrappedBundlePath = path.join(appPath, 'WrappedBundle')
-  const wrappedPlistPath = path.join(wrappedBundlePath, 'Info.plist')
-  if (fsSync.existsSync(wrappedPlistPath)) {
-    const wrappedMetadata = await getLocalizedMetadata(wrappedBundlePath)
-    aliases.push(
-      wrappedMetadata?.name,
-      ...(wrappedMetadata?.aliases ?? []),
-      ...(await getBundleNames(wrappedPlistPath))
-    )
-  }
 
   return { name, aliases: uniqueNonEmpty(aliases).filter((alias) => alias !== name) }
 }
 
-// 递归收集目录下的 .app bundle
-// - 遇到 .app 目录：收集，不再深入（避免把 *.app 内部的 helper 子 app 扫进来）
-// - 遇到普通目录且 depth > 0：下钻一层
-//   这样可覆盖浏览器 PWA（~/Applications/Chrome Apps.localized/*.app、
-//   Edge Apps.localized 等）以及 /Applications/Microsoft Office/*.app 这类嵌套应用
-// - 符号链接：readdir 不跟随，指向目录的链接 isDirectory() 为 false，需用 stat 解析真实类型，
-//   否则像 /Applications/Safari.app 这类被链接的应用会被漏扫
-async function collectAppBundles(dir: string, depth: number, out: string[]): Promise<void> {
+/**
+ * 收集目录内的应用包及链接，并在指定深度内检查普通子目录。
+ * @param dir 当前要扫描的目录。
+ * @param depth 应继续扫描的普通子目录层数。
+ * @param out 用于累积应用包路径的列表。
+ * @param errors 用于累积目录和链接读取失败的列表。
+ * @param failedDirs 无法确认应用枚举结果的路径列表。
+ * @returns 当前目录是否成功读取。
+ */
+async function collectAppBundles(
+  dir: string,
+  depth: number,
+  out: string[],
+  errors: string[],
+  failedDirs: string[]
+): Promise<boolean> {
   let entries: fsSync.Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
-  } catch {
-    return
+  } catch (error) {
+    // 用户应用目录可能尚未创建，缺失目录和读取失败分别处理。
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      errors.push(`${dir}: ${error}`)
+      failedDirs.push(dir)
+    }
+    return false
   }
 
   for (const entry of entries) {
@@ -383,40 +406,55 @@ async function collectAppBundles(dir: string, depth: number, out: string[]): Pro
     if (!isDirectory && entry.isSymbolicLink()) {
       try {
         isDirectory = (await fs.stat(fullPath)).isDirectory()
-      } catch {
-        continue // 断链 / 无权限，跳过
+      } catch (error) {
+        // 忽略断链，其余错误可能导致已安装应用漏扫。
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          errors.push(`${fullPath}: ${error}`)
+          failedDirs.push(fullPath)
+        }
+        continue
       }
     }
     if (!isDirectory) continue
 
+    // 应用包内部可能包含辅助应用，收集顶层 bundle 后停止下钻。
     if (entry.name.endsWith('.app')) {
       out.push(fullPath)
       continue
     }
 
     if (depth > 0) {
-      await collectAppBundles(fullPath, depth - 1, out)
+      await collectAppBundles(fullPath, depth - 1, out, errors, failedDirs)
     }
   }
+  return true
 }
 
-export async function scanApplications(): Promise<Command[]> {
+/**
+ * 扫描 macOS 本地应用，报告影响缓存安全性的枚举失败。
+ * @returns 扫描到的应用、扫描完整性、错误摘要和无法扫描的路径。
+ */
+export async function scanApplications(): Promise<ApplicationScanResult> {
+  const errors: string[] = []
+  const failedDirs: string[] = []
+  console.time('[Scanner] 扫描应用')
   try {
-    console.time('[Scanner] 扫描应用')
-
     // 扫描常用应用目录（与 AppWatcher 监听路径共用同一数据源）
     // Utilities 是 /System/Applications 的直接子目录，depth=1 已自动覆盖，无需显式列出
     const searchPaths = getMacApplicationPaths()
 
     const collected: string[] = []
+    let readableDirs = 0
 
     // 读取所有应用路径（下钻一层以覆盖浏览器 PWA 等嵌套在子目录中的 .app）
     for (const searchPath of searchPaths) {
-      await collectAppBundles(searchPath, 1, collected)
+      if (await collectAppBundles(searchPath, 1, collected, errors, failedDirs)) readableDirs++
     }
 
-    // 不同搜索路径可能扫到同一 .app（如 /System/Applications/Utilities 既被显式列出
-    // 又会从 /System/Applications 下钻命中），按路径去重
+    // 所有应用目录都不可读时，保留旧缓存并等待后续重试。
+    if (readableDirs === 0) errors.push('没有可读取的 macOS 应用目录')
+
+    // 避免重叠的搜索路径生成重复指令。
     const allAppPaths = [...new Set(collected)]
 
     console.log(`[Scanner] 找到 ${allAppPaths.length} 个应用`)
@@ -453,12 +491,13 @@ export async function scanApplications(): Promise<Command[]> {
     // 限制并发数为 50
     const apps = await pLimit(tasks, 50)
 
-    console.timeEnd('[Scanner] 扫描应用')
     console.log(`[Scanner] 成功加载 ${apps.length} 个应用`)
 
-    return apps
+    return { apps, complete: errors.length === 0, errors, failedDirs, readableDirs }
   } catch (error) {
     console.error('[Scanner] 扫描应用失败:', error)
-    return []
+    return { apps: [], complete: false, errors: [...errors, String(error)], readableDirs: 0 }
+  } finally {
+    console.timeEnd('[Scanner] 扫描应用')
   }
 }

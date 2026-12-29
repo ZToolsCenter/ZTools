@@ -287,13 +287,141 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
       testInfo.outputPath('scheduled-task-editor.png'),
       Buffer.from(screenshot, 'base64')
     )
-    await editor.getByRole('button', { name: 'Cron' }).click()
+    await editor.getByRole('tab', { name: 'Cron' }).click()
     await editor.getByLabel('Cron 表达式').fill('0 9 * * 1-5')
     await expect(editor.getByLabel('时区', { exact: true })).toHaveCount(0)
     await expect(editor.locator('.cron-preview li')).toHaveCount(3)
-    await editor.getByRole('button', { name: '每周' }).click()
+    await editor.getByRole('tab', { name: '每周' }).click()
     await expect(editor.locator('.weekday-group button')).toHaveCount(7)
     await expect(editor.locator('.weekday-group')).toBeInViewport({ ratio: 1 })
+
+    // 验证时间选择器在独立跨窗浮层中完整渲染，不被 541px 宿主视口底边裁切且支持实时更新。
+    await editor.getByRole('button', { name: '打开时间选择器' }).click()
+    await expect
+      .poll(
+        () =>
+          app.evaluate(({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows().find(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().endsWith('/floating-overlay.html')
+            )
+            return win ? win.getContentBounds().height : 0
+          }),
+        { timeout: 5_000 }
+      )
+      .toBeGreaterThanOrEqual(240)
+    const timePopoverState = await app.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(
+        (item) =>
+          !item.isDestroyed() &&
+          item.isVisible() &&
+          item.webContents.getURL().endsWith('/floating-overlay.html')
+      )!
+      const bounds = win.getContentBounds()
+      const metrics = await win.webContents.executeJavaScript(`(() => {
+        const surface = document.querySelector('.floating-popover-surface')
+        const confirmBtn = [...document.querySelectorAll('button')].find(
+          (btn) => btn.textContent?.trim() === '确定'
+        )
+        const hourBtn = document.querySelector('[aria-label="选择小时"] [data-time-value="14"]')
+        const minBtn = document.querySelector('[aria-label="选择分钟"] [data-time-value="35"]')
+        if (!surface || !confirmBtn || !hourBtn || !minBtn) return null
+        hourBtn.click()
+        minBtn.click()
+        const sRect = surface.getBoundingClientRect()
+        const cRect = confirmBtn.getBoundingClientRect()
+        return {
+          surfaceHeight: Math.ceil(sRect.height),
+          confirmBottom: Math.ceil(cRect.bottom)
+        }
+      })()`)
+      return { winHeight: bounds.height, metrics }
+    })
+    expect(timePopoverState.metrics).not.toBeNull()
+    expect(timePopoverState.winHeight).toBeGreaterThanOrEqual(
+      timePopoverState.metrics.confirmBottom
+    )
+    await expect(editor.getByLabel('运行时间', { exact: true })).toContainText('14')
+    await expect(editor.getByLabel('运行时间', { exact: true })).toContainText('35')
+    // 点击独立浮层中的「确定」按钮后浮层关闭。
+    await app.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(
+        (item) =>
+          !item.isDestroyed() &&
+          item.isVisible() &&
+          item.webContents.getURL().endsWith('/floating-overlay.html')
+      )
+      await win?.webContents.executeJavaScript(`(() => {
+        const confirmBtn = [...document.querySelectorAll('button')].find(
+          (btn) => btn.textContent?.trim() === '确定'
+        )
+        confirmBtn?.click()
+      })()`)
+    })
+    await expect
+      .poll(
+        () =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().endsWith('/floating-overlay.html')
+            )
+          ),
+        { timeout: 5_000 }
+      )
+      .toBe(false)
+
+    // 切到「仅一次」验证日期时间独立跨窗浮层同样完整渲染不被裁切。
+    await editor.getByRole('tab', { name: '仅一次' }).click()
+    await editor.getByRole('button', { name: '打开日期时间选择器' }).click()
+    await expect
+      .poll(
+        () =>
+          app.evaluate(({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows().find(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().endsWith('/floating-overlay.html')
+            )
+            return win ? win.getContentBounds().width : 0
+          }),
+        { timeout: 5_000 }
+      )
+      .toBeGreaterThanOrEqual(300)
+    await app.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(
+        (item) =>
+          !item.isDestroyed() &&
+          item.isVisible() &&
+          item.webContents.getURL().endsWith('/floating-overlay.html')
+      )
+      await win?.webContents.executeJavaScript(`(() => {
+        const confirmBtn = [...document.querySelectorAll('button')].find(
+          (btn) => btn.textContent?.trim() === '确定'
+        )
+        confirmBtn?.click()
+      })()`)
+    })
+    await expect
+      .poll(
+        () =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (item) =>
+                !item.isDestroyed() &&
+                item.isVisible() &&
+                item.webContents.getURL().endsWith('/floating-overlay.html')
+            )
+          ),
+        { timeout: 5_000 }
+      )
+      .toBe(false)
+    await editor.getByRole('tab', { name: '每周' }).click()
 
     // 在长指令列表滚动到底部，再测量扣除滚动条宽度后的实际留白。
     await editor
@@ -393,7 +521,7 @@ window.exports = { ping: { mode: 'none', args: { enter: save } } }
       .pages()
       .find((view) => view.url().startsWith(SETTINGS_ORIGIN))!
     await reopenedSettings.emulateMedia({ reducedMotion: 'reduce' })
-    await reopenedSettings.getByTitle('编辑', { exact: true }).click()
+    await reopenedSettings.getByRole('button', { name: '编辑', exact: true }).click()
     const form = reopenedSettings.locator('.detail-panel')
     await expect(form.locator('.topbar-title')).toHaveText('编辑定时任务')
     await expect(form.getByPlaceholder('可选，默认显示目标指令')).toHaveValue('定时 Ping')
@@ -554,7 +682,7 @@ test('插件通过 scheduledTasks.on 接收试运行和到期任务，支持后�
     await expect(task.getByText('Cron 0 9 * * 1-5', { exact: true })).toBeVisible()
     await executeInSettings(app, `window.ztools.internal.killPlugin(${JSON.stringify(pluginPath)})`)
     await expect.poll(() => plugin.isClosed()).toBe(true)
-    await task.getByTitle('立即运行').click()
+    await task.getByRole('button', { name: '立即运行', exact: true }).click()
     await expect
       .poll(
         () =>
@@ -602,7 +730,7 @@ test('插件通过 scheduledTasks.on 接收试运行和到期任务，支持后�
       .toEqual({ code: 'once-report', title: '一次性报表', scheduledAt: onceAt })
     const onceTask = settings.locator('.task-item').filter({ hasText: '一次性报表' })
     await expect(onceTask.getByText(/上次.*成功/)).toBeVisible()
-    await expect(onceTask.getByRole('checkbox')).not.toBeChecked()
+    await expect(onceTask.getByRole('switch')).not.toBeChecked()
     const removed = await app.evaluate(({ webContents }) => {
       const contents = webContents
         .getAllWebContents()
@@ -617,7 +745,7 @@ test('插件通过 scheduledTasks.on 接收试运行和到期任务，支持后�
       `window.ztools.internal.setPluginDisabled(${JSON.stringify(pluginPath)}, true)`
     )
     await expect(task).toContainText('插件已禁用')
-    await expect(task.getByRole('checkbox')).not.toBeChecked()
+    await expect(task.getByRole('switch')).not.toBeChecked()
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

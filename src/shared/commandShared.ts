@@ -43,10 +43,9 @@ function normalizeDirectAppPath(path?: string): string {
 }
 
 /**
- * 生成指令唯一标识
- * - 插件指令保持现有规则：pluginName:featureCode:name:cmdType
- * - direct/app 改为基于 path 的稳定 ID，避免同名应用冲突
- * - 其它类型继续沿用旧规则
+ * 生成指令的持久化配置身份。系统设置按原入口和任务名区分，插件仍按功能和类型区分。
+ * @param cmd 待配置的指令
+ * @returns 与搜索显示名和功能分组无关的原始指令键
  */
 export function getCommandId(cmd: CommandIdLike): string {
   const cmdType = cmd.cmdType || 'text'
@@ -58,10 +57,22 @@ export function getCommandId(cmd: CommandIdLike): string {
     }
   }
 
+  // 一个页面可有多个任务，同名任务也可能打开不同页面。
+  if (cmd.type === 'direct' && cmd.subType === 'system-setting' && cmd.path) {
+    return `direct:system-setting:${JSON.stringify([cmd.path, cmd.name])}`
+  }
+
   if (cmd.type === 'direct' && cmd.subType === 'local-shortcut') {
     const normalizedPath = normalizeDirectAppPath(cmd.path)
     if (normalizedPath) {
       return `direct:local-shortcut:${normalizedPath}`
+    }
+  }
+
+  if (cmd.type === 'direct' && cmd.subType === 'system-setting') {
+    const normalizedPath = normalizeDirectAppPath(cmd.path)
+    if (normalizedPath) {
+      return `direct:system-setting:${normalizedPath}`
     }
   }
 

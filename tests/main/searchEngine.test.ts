@@ -5,6 +5,7 @@ import { createDefaultNameMatcherRegistry } from '../../src/main/core/commands/m
 import { MainPushTriggerPolicy } from '../../src/main/core/commands/matching/mainPushTriggerPolicy'
 import { prepareQuery } from '../../src/main/core/commands/matching/preparedQuery'
 import { normalizeSearchText } from '../../src/main/core/commands/searchNormalization'
+import { getCommandId } from '../../src/shared/commandShared'
 import { commandServiceFixture } from '../helpers/commandService'
 import type {
   CommandCatalogInput,
@@ -229,6 +230,153 @@ describe('统一评分与功能身份', () => {
     const result = search.query({ context: context('微信') }, state())
     expect(result.bestSearchResults).toHaveLength(3)
     expect(result.bestSearchResults.find((item) => item.path === '/WeChat.app')?.name).toBe('微信')
+  })
+
+  it('同一设置目标按评分选择任务，保留各自关键词、高亮和偏好', () => {
+    const uri = 'ms-settings:signinoptions'
+    const settings = [
+      { name: '登录选项', uri, category: '账户', keywords: ['密码', '口令'], icon: 'login' },
+      { name: '更改密码', uri, category: '安全', keywords: ['修改口令'], icon: 'change' }
+    ]
+    const search = engine([], { settings })
+    const [first, second] = search.catalog.canonical
+    expect(first.feature).toBe(second.feature)
+    expect(first).toBe(search.catalog.commands[0])
+    expect(second).toBe(search.catalog.commands[1])
+    const request = { context: context('密码') }
+    const results = search.query(request, state()).bestSearchResults
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({
+      name: '更改密码',
+      icon: 'change',
+      category: '安全',
+      highlightRanges: [[2, 3]]
+    })
+    const preferred = state({ preference: { 密码: { path: uri, name: '登录选项' } } })
+    expect(search.query(request, preferred).bestSearchResults).toMatchObject([
+      { name: '登录选项', highlightRanges: [], icon: 'login', category: '账户' }
+    ])
+    expect(search.query({ context: context('修改口令') }, state()).bestSearchResults).toMatchObject(
+      [{ name: '更改密码', highlightRanges: [] }]
+    )
+    expect(
+      search.query({ context: context('genggaimima') }, state()).bestSearchResults
+    ).toMatchObject([{ name: '更改密码' }])
+  })
+
+  it('禁用单个任务时移除其别名，保留同目标的其他命中与原始目录', () => {
+    const uri = 'ms-settings:signinoptions'
+    const input = {
+      settings: [
+        { name: '登录选项', uri, category: '账户', keywords: ['密码'] },
+        { name: '更改密码', uri, category: '账户' }
+      ],
+      aliases: { '::更改密码:text': [{ alias: '改口令', icon: 'alias-icon' }] }
+    }
+    const search = engine([], input)
+    const alias = search.query({ context: context('改口令') }, state()).bestSearchResults[0]
+    expect(alias).toMatchObject({
+      name: '改口令',
+      icon: 'alias-icon',
+      ruleId: search.catalog.canonical[1].ruleId
+    })
+    expect(search.catalog.commands[2].feature).toBe(search.catalog.canonical[1].feature)
+    const disabled = engine([], { ...input, disabledCommands: ['::更改密码:text'] })
+    expect(disabled.catalog.canonical.map((item) => item.disabled)).toEqual([false, true])
+    expect(disabled.query({ context: context('改口令') }, state()).bestSearchResults).toEqual([])
+    expect(disabled.query({ context: context('密码') }, state()).bestSearchResults).toMatchObject([
+      { name: '登录选项' }
+    ])
+  })
+
+  it('同名不同目标的设置可独立配置别名和禁用状态', () => {
+    const settings = ['ms-settings:display', 'ms-settings:nightlight'].map((uri) => ({
+      name: '屏幕颜色',
+      uri,
+      category: '系统'
+    }))
+    const firstId = getCommandId({
+      name: settings[0].name,
+      path: settings[0].uri,
+      type: 'direct',
+      subType: 'system-setting'
+    })
+    const aliases = { [firstId]: [{ alias: '屏幕色彩' }] }
+    const search = engine([], { settings, aliases })
+    expect(search.query({ context: context('屏幕颜色') }, state()).bestSearchResults).toHaveLength(
+      2
+    )
+    expect(search.query({ context: context('屏幕色彩') }, state()).bestSearchResults).toMatchObject(
+      [{ path: settings[0].uri }]
+    )
+    const disabled = engine([], { settings, aliases, disabledCommands: [firstId] })
+    expect(
+      disabled.query({ context: context('屏幕颜色') }, state()).bestSearchResults
+    ).toMatchObject([{ path: settings[1].uri }])
+  })
+
+  it('插件同功能的文本、匹配规则和别名共享元数据，不跨插件聚合', () => {
+    const search = engine([], {
+      plugins: ['a', 'b'].map((name) => ({
+        name,
+        path: '/' + name,
+        features: [{ code: 'cmd', cmds: [name, '查询', { type: 'over', label: '查看' }] }]
+      })),
+      aliases: { 'a:cmd:查询:text': [{ alias: '查找' }] }
+    })
+    const { canonical, commands, rules } = search.catalog
+    expect(canonical).toHaveLength(6)
+    expect(canonical[0].feature).toBe(canonical[1].feature)
+    expect(commands[2].feature).toBe(rules[0].feature)
+    expect(rules[0].feature).not.toBe(rules[1].feature)
+    expect(search.query({ context: context('查') }, state()).bestSearchResults).toHaveLength(2)
+  })
+
+  it('仅实际显示的应用名遮挡设置，同组其他命中仍可获胜', () => {
+    const uri = 'ms-settings:display'
+    const search = engine([], {
+      apps: [{ name: '显示', path: '/app', aliases: ['显示设置'] }],
+      settings: [
+        { name: '显示', uri, category: '系统' },
+        { name: '显示设置', uri, category: '系统' }
+      ]
+    })
+    expect(search.query({ context: context('显示') }, state()).bestSearchResults).toMatchObject([
+      { name: '显示', subType: 'app' },
+      { name: '显示设置', subType: 'system-setting' }
+    ])
+  })
+
+  it.each([
+    ['磁盘清理', '磁盘清理'],
+    ['Disk Cleanup', 'disk cleanup']
+  ])('普通搜索中应用 %s 优先于同名设置 %s', (appName, settingName) => {
+    const apps = [{ name: appName, path: 'C:/Start Menu/Disk Cleanup.lnk' }]
+    const settings = [
+      { name: settingName, uri: 'cleanmgr.exe', category: '系统' },
+      { name: `${settingName}建议`, uri: 'ms-settings:storagerecommendations', category: '系统' }
+    ]
+    const request = { context: context(settingName) }
+    const user = state({
+      preference: { [settingName]: { path: settings[0].uri, name: settingName } }
+    })
+
+    // 即使偏好将设置排在应用之前，合并搜索结果仍保留应用入口。
+    const result = engine([], { apps, settings }).query(request, user)
+    expect(result.bestSearchResults.map((item) => item.path)).toEqual([
+      apps[0].path,
+      settings[1].uri
+    ])
+    expect(result.allListModeResults).toEqual(result.bestSearchResults)
+
+    // 只用当前命中的应用去重，关闭应用搜索时保留同名设置。
+    const settingsOnly = engine([], { apps, settings, localAppSearchEnabled: false }).query(
+      request,
+      user
+    )
+    expect(settingsOnly.bestSearchResults.map((item) => item.path)).toEqual(
+      settings.map((item) => item.uri)
+    )
   })
 
   it('内容与窗口筛选共用评分，内容使用次数可以提高较长名称的排名', () => {

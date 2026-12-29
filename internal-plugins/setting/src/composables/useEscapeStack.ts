@@ -1,4 +1,4 @@
-import { onBeforeUnmount, type Ref } from 'vue'
+import { onBeforeUnmount, watch, type Ref } from 'vue'
 
 export type EscapeHandler = (event: KeyboardEvent) => boolean
 
@@ -74,10 +74,23 @@ export function useEscapeHandler(
     listenerAttached = true
   }
 
+  // 处理器重新激活时刷新栈顶序号，确保常驻弹窗后打开时优先于底层视图响应 ESC。
+  const stopWatch = watch(
+    () => resolveEnabled(options.enabled),
+    (active) => {
+      if (active) {
+        entry.order = nextOrder++
+      }
+    },
+    { immediate: true, flush: 'sync' }
+  )
+
   let removed = false
   const cleanup = (): void => {
     if (removed) return
     removed = true
+    // 停止启用态监听，避免卸载后残留响应式副作用。
+    stopWatch()
     const index = entries.indexOf(entry)
     if (index >= 0) entries.splice(index, 1)
     if (entries.length === 0 && listenerAttached) {

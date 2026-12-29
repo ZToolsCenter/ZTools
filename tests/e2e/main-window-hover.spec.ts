@@ -122,6 +122,72 @@ test('鼠标移到窗口外后再次唤出，清除旧悬停并仍可悬停', as
   await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })
 
+for (const phase of ['等待显示', '已显示']) {
+  test(`最近使用的提示${phase}时隐藏主窗口，立即唤出后不残留且可再次悬停`, async ({
+    hoverHost: { app }
+  }) => {
+    const page = await app.firstWindow()
+    const host = await app.browserWindow(page)
+    await expect(page.locator('.search-input')).toBeVisible()
+
+    // 在隔离的历史记录里放入两个指令，避免键盘选中态干扰第二项的悬停。
+    await page.evaluate(async () => {
+      const catalog = await window.ztools.commands.getCatalog()
+      const history = ['通用设置', '快捷键'].map((name, index) => ({
+        ...catalog.find((command) => command.name === name),
+        lastUsed: Date.now() - index * 1000,
+        useCount: 1
+      }))
+      await window.ztools.dbPut('command-history', history)
+    })
+    const recent = page.locator('.collapsible-section').filter({ hasText: '最近使用' })
+    const card = recent.locator('.app-item').filter({ hasText: '快捷键' })
+    const tooltip = page.locator('[role="tooltip"]')
+    await expect(card).toBeVisible()
+    await expect.poll(() => host.evaluate((win) => win.isVisible())).toBe(true)
+    await expectBackgroundWindow(app, host)
+
+    // 只统计这张卡片的提示触发器，检查补发和正常移出都没有重复派发。
+    const leaves = await card.evaluateHandle((element) => {
+      const log = { count: 0 }
+      element.firstElementChild!.addEventListener('pointerleave', () => log.count++)
+      return log
+    })
+
+    // 从页面移入，避免用 Electron 合成的 mouseMove 掩盖 pointerleave 缺失。
+    await card.hover()
+    if (phase === '已显示') {
+      await expect(tooltip).toContainText('快捷键')
+    } else {
+      expect(await tooltip.count()).toBe(0)
+    }
+
+    // 按 macOS 快捷键的顺序收起，避免 Escape 被提示层先消费。
+    await host.evaluate((win) => {
+      win.blur()
+      win.hide()
+    })
+    await expect.poll(() => host.evaluate((win) => win.isVisible())).toBe(false)
+    await app.evaluate(({ app }) => app.emit('second-instance', {}, [], '', {}))
+    await expect.poll(() => host.evaluate((win) => win.isVisible())).toBe(true)
+
+    // 首次检查不等待退场动画，再跨过卡片的 450ms 延迟，排除后台定时器重开。
+    expect(await tooltip.count()).toBe(0)
+    await expectBackgroundWindow(app, host)
+    await page.waitForTimeout(550)
+    expect(await tooltip.count()).toBe(0)
+    expect(await leaves.jsonValue()).toEqual({ count: 1 })
+
+    // 同一触发器应能再次打开，正常移到搜索框时也应关闭。
+    await card.hover()
+    await expect(tooltip).toContainText('快捷键')
+    await page.locator('.search-input').hover()
+    await expect(tooltip).toHaveCount(0)
+    expect(await leaves.jsonValue()).toEqual({ count: 2 })
+    await leaves.dispose()
+  })
+}
+
 test('隐藏、复用和分离插件后，清除旧悬停并响应新的鼠标输入', async ({
   hoverHost: { app, data }
 }) => {

@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import {
+  ZAlert,
+  ZBadge,
+  ZButton,
+  ZCard,
+  ZEmpty,
+  ZIcon,
+  ZNavigationStack,
+  ZPageShell,
+  ZSettingGroup,
+  ZSettingRow,
+  ZSpinner,
+  ZTabs,
+  type ZTabItem
+} from '@ui'
+import { AlertCircle, Bell } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { DetailPanel, useToast } from '@/components'
 import { jumpFunctionPluginMarketSetting } from '@/views/PluginMarketSetting/PluginMarketSetting'
-import { useNotificationCenter, type NotificationItem } from '@/composables'
+import { useEscapeHandler, useNotificationCenter, type NotificationItem } from '@/composables'
 
 const router = useRouter()
 const { warning, error: showError } = useToast()
@@ -25,23 +42,26 @@ const {
 
 onMounted(() => {
   void loadNotifications(activeFilter.value)
-  window.addEventListener('keydown', handleKeydown, true)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown, true)
 })
 
 /**
- * 在公告详情打开时响应 Esc，并按二级页面返回规则关闭详情。
- * @param event 窗口键盘事件。
- * @returns 无返回值。
+ * 在公告详情打开时响应 Esc 并返回消息列表。
+ *
+ * @param _event 窗口键盘事件。
+ * @returns 已关闭公告详情并消费事件时返回 true。
  */
-function handleKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || !selectedAnnouncement.value) return
-  event.stopPropagation()
+function handleEscape(_event: KeyboardEvent): boolean {
+  // 仅在公告详情开启时消费 ESC，交回更低优先级处理器处理其余场景。
+  if (!selectedAnnouncement.value) return false
   closeAnnouncement()
+  return true
 }
+
+// 注册于统一 ESC 栈，低于弹窗（300）且高于通用 DetailPanel（50）。
+useEscapeHandler(handleEscape, {
+  enabled: () => Boolean(selectedAnnouncement.value),
+  priority: 100
+})
 
 /**
  * 切换全部或未读消息列表。
@@ -51,6 +71,25 @@ function handleKeydown(event: KeyboardEvent): void {
 function changeFilter(filter: 'all' | 'unread'): void {
   if (activeFilter.value === filter && items.value.length > 0) return
   void loadNotifications(filter)
+}
+
+const filterTabItems = computed<ZTabItem[]>(() => [
+  { value: 'all', label: '全部' },
+  {
+    value: 'unread',
+    label: '未读',
+    badge: unreadCount.value > 0 ? (unreadCount.value > 99 ? '99+' : unreadCount.value) : undefined
+  }
+])
+
+/**
+ * 响应分段标签切换并触发对应筛选加载。
+ * @param value 选中的筛选标签值。
+ * @returns 无返回值。
+ */
+function handleFilterTabChange(value: string): void {
+  // 统一收敛到合法的筛选枚举值。
+  changeFilter(value === 'unread' ? 'unread' : 'all')
 }
 
 /**
@@ -221,490 +260,195 @@ function formatDetailTime(value: number): string {
 </script>
 
 <template>
-  <div class="notification-page">
-    <Transition name="list-slide">
-      <div v-show="!selectedAnnouncement" class="notification-list-page">
-        <div class="notification-toolbar">
-          <div class="notification-tabs" role="tablist" aria-label="消息筛选">
-            <button
-              class="tab-btn"
-              :class="{ active: activeFilter === 'all' }"
-              type="button"
-              role="tab"
-              :aria-selected="activeFilter === 'all'"
-              @click="changeFilter('all')"
-            >
-              全部
-            </button>
-            <button
-              class="tab-btn"
-              :class="{ active: activeFilter === 'unread' }"
-              type="button"
-              role="tab"
-              :aria-selected="activeFilter === 'unread'"
-              @click="changeFilter('unread')"
-            >
-              未读<span v-if="unreadCount > 0" class="tab-count">
-                {{ unreadCount > 99 ? '99+' : unreadCount }}
-              </span>
-            </button>
-          </div>
-          <button v-if="unreadCount > 0" class="mark-all-button" type="button" @click="markAllRead">
-            <div class="i-z-check" />
-            <span>全部已读</span>
-          </button>
-        </div>
+  <ZNavigationStack :depth="selectedAnnouncement ? 1 : 0" class="text-[var(--z-fg)]">
+    <ZPageShell title="消息中心" description="查看系统公告与互动消息">
+      <template #actions>
+        <ZButton v-if="unreadCount > 0" size="sm" @click="markAllRead">
+          <ZIcon name="check" :size="14" />
+          <span>全部已读</span>
+        </ZButton>
+      </template>
 
-        <div class="notification-content">
-          <div v-if="loading" class="notification-state">正在加载消息...</div>
-          <div v-else-if="error && items.length === 0" class="notification-state error-state">
-            <span>{{ error }}</span>
-            <button type="button" @click="loadNotifications(activeFilter)">重试</button>
-          </div>
-          <div v-else-if="items.length === 0" class="notification-state">
-            <div class="i-z-bell empty-icon" />
-            <span>{{ activeFilter === 'unread' ? '没有未读消息' : '暂时没有消息' }}</span>
-          </div>
-          <div v-else class="notification-list">
-            <article
-              v-for="item in items"
-              :key="item.id"
-              class="notification-item"
-              :class="[{ unread: !item.read }, `level-${item.level}`]"
-              tabindex="0"
-              @click="openNotification(item)"
-              @keydown.enter="openNotification(item)"
-            >
-              <div class="notification-icon">
-                <div :class="item.type === 'comment_reply' ? 'i-z-message' : 'i-z-info'" />
-              </div>
-              <div class="notification-body">
-                <div class="notification-title-row">
-                  <strong>{{ item.title }}</strong>
-                  <time>{{ formatTime(item.createdAt) }}</time>
-                </div>
-                <p>{{ item.content }}</p>
-              </div>
-              <span v-if="!item.read" class="unread-dot" aria-label="未读" />
-              <button class="archive-button" type="button" title="归档" @click.stop="archive(item)">
-                <div class="i-z-trash" />
-              </button>
-            </article>
-            <button
-              v-if="hasMore"
-              class="load-more-button"
-              :disabled="loadingMore"
-              type="button"
-              @click="loadMoreNotifications"
-            >
-              {{ loadingMore ? '加载中...' : '加载更多' }}
-            </button>
-          </div>
-        </div>
+      <template #toolbar>
+        <ZTabs
+          :model-value="activeFilter"
+          :items="filterTabItems"
+          aria-label="消息筛选"
+          @update:model-value="handleFilterTabChange"
+        />
+      </template>
+
+      <div
+        v-if="loading"
+        class="flex min-h-[300px] flex-1 flex-col items-center justify-center py-12"
+      >
+        <ZSpinner size="md" label="正在加载消息..." class="flex-col gap-3" />
       </div>
-    </Transition>
 
-    <Transition name="slide">
+      <ZEmpty
+        v-else-if="error && items.length === 0"
+        framed
+        :icon="AlertCircle"
+        :title="error"
+        title-class="text-[var(--z-danger)]"
+        class="min-h-[300px] flex-1"
+      >
+        <ZButton size="sm" @click="loadNotifications(activeFilter)">重试</ZButton>
+      </ZEmpty>
+
+      <ZEmpty
+        v-else-if="items.length === 0"
+        framed
+        :icon="Bell"
+        :title="activeFilter === 'unread' ? '没有未读消息' : '暂时没有消息'"
+        :description="
+          activeFilter === 'unread'
+            ? '所有消息都已阅读完毕'
+            : '收到系统公告、审核结果或评论回复时会显示在此处'
+        "
+        class="min-h-[300px] flex-1"
+      />
+
+      <div v-else class="flex flex-col gap-3">
+        <ZAlert v-if="error" tone="danger" compact :description="error" />
+        <ZSettingGroup>
+          <ZSettingRow
+            v-for="item in items"
+            :key="item.id"
+            clickable
+            chevron
+            @click="openNotification(item)"
+          >
+            <template #leading>
+              <div
+                class="flex size-9 shrink-0 items-center justify-center rounded-[8px]"
+                :class="
+                  item.level === 'warning' || item.level === 'important'
+                    ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
+                    : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+                "
+              >
+                <ZIcon :name="item.type === 'comment_reply' ? 'message' : 'info'" :size="17" />
+              </div>
+            </template>
+
+            <template #title>
+              <div class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+                <strong
+                  class="text-[13px] leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
+                  :class="!item.read ? 'font-semibold' : 'font-medium'"
+                >
+                  {{ item.title }}
+                </strong>
+                <time class="shrink-0 text-[11px] tabular-nums text-[var(--z-fg-muted)]">
+                  {{ formatTime(item.createdAt) }}
+                </time>
+              </div>
+            </template>
+
+            <template #description>
+              <p class="m-0 line-clamp-2 text-[12px] leading-[1.5] text-[var(--z-fg-secondary)]">
+                {{ item.content }}
+              </p>
+            </template>
+
+            <span
+              v-if="!item.read"
+              class="size-2 shrink-0 rounded-full bg-[var(--z-accent)]"
+              aria-label="未读"
+            />
+            <ZTooltip content="归档">
+              <ZButton
+                variant="danger-icon"
+                type="button"
+                aria-label="归档"
+                class="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-ring:opacity-100"
+                @click.stop="archive(item)"
+              >
+                <ZIcon name="trash" :size="15" />
+              </ZButton>
+            </ZTooltip>
+          </ZSettingRow>
+        </ZSettingGroup>
+
+        <ZButton
+          v-if="hasMore"
+          size="sm"
+          class="self-center"
+          :loading="loadingMore"
+          :disabled="loadingMore"
+          @click="loadMoreNotifications"
+        >
+          {{ loadingMore ? '加载中...' : '加载更多' }}
+        </ZButton>
+      </div>
+    </ZPageShell>
+
+    <template #detail>
       <DetailPanel
         v-if="selectedAnnouncement"
         :title="selectedAnnouncement.type === 'plugin_review_result' ? '插件审核消息' : '系统公告'"
         @back="closeAnnouncement"
       >
-        <article class="announcement-detail">
-          <header class="announcement-detail-header">
-            <div class="announcement-detail-icon" :class="`level-${selectedAnnouncement.level}`">
-              <div class="i-z-info" />
-            </div>
-            <div class="announcement-detail-heading">
-              <span class="announcement-detail-kind">
-                {{
-                  selectedAnnouncement.type === 'plugin_review_result'
-                    ? '插件审核结果'
-                    : selectedAnnouncement.level === 'important'
-                      ? '重要公告'
-                      : '系统公告'
-                }}
-              </span>
-              <h2>{{ selectedAnnouncement.title }}</h2>
-              <time>{{ formatDetailTime(selectedAnnouncement.createdAt) }}</time>
-            </div>
-          </header>
+        <article class="mx-auto w-full max-w-[760px] px-5 py-4">
+          <ZCard :hoverable="false" padding="lg" class="flex flex-col gap-4">
+            <header
+              class="flex items-start gap-4 border-b border-solid border-[var(--z-divider)] pb-5"
+            >
+              <div
+                class="flex size-11 shrink-0 items-center justify-center rounded-[10px]"
+                :class="
+                  selectedAnnouncement.level === 'warning' ||
+                  selectedAnnouncement.level === 'important'
+                    ? 'bg-[var(--z-warning-soft)] text-[var(--z-warning)]'
+                    : 'bg-[var(--z-accent-soft)] text-[var(--z-accent)]'
+                "
+              >
+                <ZIcon name="info" :size="20" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <ZBadge
+                  :tone="
+                    selectedAnnouncement.level === 'warning' ||
+                    selectedAnnouncement.level === 'important'
+                      ? 'warning'
+                      : 'accent'
+                  "
+                >
+                  {{
+                    selectedAnnouncement.type === 'plugin_review_result'
+                      ? '插件审核结果'
+                      : selectedAnnouncement.level === 'important'
+                        ? '重要公告'
+                        : '系统公告'
+                  }}
+                </ZBadge>
+                <h2
+                  class="mt-2 mb-1.5 text-[18px] leading-snug font-semibold text-[var(--z-fg)] [overflow-wrap:anywhere]"
+                >
+                  {{ selectedAnnouncement.title }}
+                </h2>
+                <time class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
+                  {{ formatDetailTime(selectedAnnouncement.createdAt) }}
+                </time>
+              </div>
+            </header>
 
-          <div class="announcement-detail-content">{{ selectedAnnouncement.content }}</div>
+            <div
+              class="text-[13.5px] leading-[1.85] whitespace-pre-wrap text-[var(--z-fg)] select-text [overflow-wrap:anywhere]"
+            >
+              {{ selectedAnnouncement.content }}
+            </div>
 
-          <footer
-            v-if="announcementActionLabel(selectedAnnouncement)"
-            class="announcement-detail-actions"
-          >
-            <button class="btn btn-primary" type="button" @click="openAnnouncementAction">
-              <div class="i-z-play" />
-              <span>{{ announcementActionLabel(selectedAnnouncement) }}</span>
-            </button>
-          </footer>
+            <footer v-if="announcementActionLabel(selectedAnnouncement)" class="pt-1">
+              <ZButton variant="solid" @click="openAnnouncementAction">
+                <ZIcon name="play" :size="14" />
+                <span>{{ announcementActionLabel(selectedAnnouncement) }}</span>
+              </ZButton>
+            </footer>
+          </ZCard>
         </article>
       </DetailPanel>
-    </Transition>
-  </div>
+    </template>
+  </ZNavigationStack>
 </template>
-
-<style scoped>
-.notification-page {
-  position: relative;
-  box-sizing: border-box;
-  height: 100%;
-  overflow: hidden;
-  background: var(--bg-color);
-  color: var(--text-color);
-}
-
-.notification-list-page {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  padding: 20px;
-  background: var(--bg-color);
-  overflow: hidden;
-}
-
-.list-slide-enter-active {
-  transition:
-    transform 0.2s ease-out,
-    opacity 0.15s ease;
-}
-
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.list-slide-enter-to {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-from {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-.notification-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.mark-all-button,
-.load-more-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid var(--divider-color);
-  border-radius: 6px;
-  background: var(--card-bg, var(--bg-color));
-  color: var(--text-color);
-  cursor: pointer;
-  padding: 8px 12px;
-  font-size: 13px;
-}
-
-.notification-tabs {
-  display: flex;
-  gap: 6px;
-  width: fit-content;
-  border-radius: 8px;
-  background: var(--control-bg);
-  padding: 3px;
-}
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 6px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  transition: all 0.2s;
-}
-
-.tab-btn:hover {
-  background: var(--hover-bg);
-  color: var(--text-color);
-}
-
-.tab-btn.active {
-  background: var(--active-bg);
-  color: var(--primary-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.tab-count {
-  min-width: 18px;
-  border-radius: 10px;
-  background: var(--control-bg);
-  padding: 2px 6px;
-  font-size: 11px;
-  text-align: center;
-}
-
-.tab-btn.active .tab-count {
-  background: var(--primary-light-bg);
-  color: var(--primary-color);
-}
-
-.notification-content {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-top: 14px;
-}
-
-.notification-list {
-  display: grid;
-}
-
-.notification-item {
-  position: relative;
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 8px 30px;
-  align-items: start;
-  gap: 12px;
-  border-bottom: 1px solid var(--divider-color);
-  cursor: pointer;
-  padding: 15px 6px;
-  outline: none;
-}
-
-.notification-item:hover,
-.notification-item:focus-visible {
-  background: var(--hover-bg);
-}
-
-.notification-item.unread strong {
-  font-weight: 650;
-}
-
-.notification-icon {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: var(--active-bg);
-  color: var(--primary-color);
-  font-size: 18px;
-}
-
-.notification-item.level-warning .notification-icon,
-.notification-item.level-important .notification-icon {
-  color: var(--warning-color);
-  background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-}
-
-.notification-body {
-  min-width: 0;
-}
-
-.notification-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.notification-title-row strong {
-  overflow-wrap: anywhere;
-  font-size: 14px;
-}
-
-.notification-title-row time {
-  flex: none;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.notification-body p {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 6px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.55;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.unread-dot {
-  width: 7px;
-  height: 7px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--primary-color);
-}
-
-.archive-button {
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  opacity: 0;
-}
-
-.notification-item:hover .archive-button,
-.archive-button:focus-visible {
-  opacity: 1;
-}
-
-.archive-button:hover {
-  background: color-mix(in srgb, var(--danger-color) 10%, transparent);
-  color: var(--danger-color);
-}
-
-.notification-state {
-  height: 100%;
-  min-height: 220px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.notification-state .empty-icon {
-  font-size: 38px;
-  opacity: 0.5;
-}
-
-.notification-state button {
-  border: 0;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-}
-
-.error-state {
-  color: var(--danger-color);
-}
-
-.load-more-button {
-  width: 120px;
-  margin: 16px auto;
-}
-
-.announcement-detail {
-  box-sizing: border-box;
-  width: min(100%, 780px);
-  margin: 0 auto;
-  padding: 36px 34px 48px;
-  color: var(--text-color);
-}
-
-.announcement-detail-header {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: start;
-  gap: 16px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--divider-color);
-}
-
-.announcement-detail-icon {
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: var(--active-bg);
-  color: var(--primary-color);
-  font-size: 21px;
-}
-
-.announcement-detail-icon.level-warning,
-.announcement-detail-icon.level-important {
-  color: var(--warning-color);
-  background: color-mix(in srgb, var(--warning-color) 12%, transparent);
-}
-
-.announcement-detail-heading {
-  min-width: 0;
-}
-
-.announcement-detail-kind {
-  color: var(--primary-color);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.announcement-detail-heading h2 {
-  margin: 7px 0 9px;
-  overflow-wrap: anywhere;
-  font-size: 22px;
-  line-height: 1.4;
-  letter-spacing: 0;
-}
-
-.announcement-detail-heading time {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.announcement-detail-content {
-  padding: 28px 0;
-  overflow-wrap: anywhere;
-  color: var(--text-color);
-  font-size: 14px;
-  line-height: 1.9;
-  white-space: pre-wrap;
-}
-
-.announcement-detail-actions {
-  display: flex;
-  justify-content: flex-start;
-  padding-top: 4px;
-}
-
-.announcement-detail-actions .btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-@media (max-width: 720px) {
-  .announcement-detail {
-    padding: 28px 22px 40px;
-  }
-
-  .announcement-detail-heading h2 {
-    font-size: 19px;
-  }
-}
-</style>

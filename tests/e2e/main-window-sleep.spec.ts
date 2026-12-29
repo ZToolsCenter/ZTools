@@ -1,4 +1,4 @@
-import { expect, test, _electron as electron } from '@playwright/test'
+import { expect, test, _electron as electron, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -28,26 +28,34 @@ test('节省模式支持修改秒数、取消倒计时并重建可搜索的主�
     await input.fill('通用设置')
     await page.locator('.app-item,.list-item').filter({ hasText: '通用设置' }).first().click()
     /**
-     * 在实际设置视图上操作表单，避免误用宿主页面。
-     * @param source 设置页面中执行的脚本。
-     * @returns 插件页面返回的值。
+     * 获取当前隔离上下文中已挂载的设置插件页面，用于通过真实角色定位器驱动表单控件。
+     * @param hostPage 当前主窗口页面。
+     * @returns 设置插件 WebContentsView 对应的 Playwright Page。
      */
-    const settingsScript = (source: string) =>
-      instance.evaluate(async ({ webContents }, script) => {
-        const view = webContents
-          .getAllWebContents()
-          .find((w) => w.getURL().startsWith('http://127.0.0.1:15177'))
-        return view?.executeJavaScript(script)
-      }, source)
-    const toggle = 'document.querySelector(\'input[aria-label="隐藏主窗口后节省模式"]\')'
-    const seconds = 'document.querySelector(\'input[aria-label="隐藏后等待时间"]\')'
-    await expect.poll(() => settingsScript(toggle + '?.checked')).toBe(false)
-    expect(await settingsScript('!!' + seconds)).toBe(false)
-    await settingsScript(toggle + '.click()')
-    await expect.poll(() => settingsScript(seconds + '?.value')).toBe('60')
-    await settingsScript(
-      `const field = ${seconds}; field.value = '1'; field.dispatchEvent(new Event('change', { bubbles: true }))`
-    )
+    const getSettingsPage = async (hostPage: Page): Promise<Page> => {
+      await expect
+        .poll(() =>
+          hostPage
+            .context()
+            .pages()
+            .some((item) => item.url().startsWith('http://127.0.0.1:15177'))
+        )
+        .toBe(true)
+      return hostPage
+        .context()
+        .pages()
+        .find((item) => item.url().startsWith('http://127.0.0.1:15177'))!
+    }
+
+    const settingsPage = await getSettingsPage(page)
+    const sleepSwitch = settingsPage.getByRole('switch', { name: '隐藏主窗口后节省模式' })
+    const sleepSecondsInput = settingsPage.getByRole('spinbutton', { name: '隐藏后等待时间' })
+    await expect(sleepSwitch).toHaveAttribute('aria-checked', 'false')
+    await expect(sleepSecondsInput).toHaveCount(0)
+    await sleepSwitch.click()
+    await expect(sleepSecondsInput).toHaveValue('60')
+    await sleepSecondsInput.fill('1')
+    await sleepSecondsInput.press('Enter')
     await expect
       .poll(() =>
         page.evaluate(
@@ -98,9 +106,14 @@ test('节省模式支持修改秒数、取消倒计时并重建可搜索的主�
         BrowserWindow.getAllWindows().some((win) => win.contentView.children.length > 0)
       )
     ).toBe(true)
-    await expect.poll(() => settingsScript(toggle + '?.checked')).toBe(true)
-    expect(await settingsScript(seconds + '.value')).toBe('1')
-    await settingsScript(toggle + '.click()')
+    const nextSettingsPage = await getSettingsPage(next)
+    const nextSleepSwitch = nextSettingsPage.getByRole('switch', { name: '隐藏主窗口后节省模式' })
+    const nextSleepSecondsInput = nextSettingsPage.getByRole('spinbutton', {
+      name: '隐藏后等待时间'
+    })
+    await expect(nextSleepSwitch).toHaveAttribute('aria-checked', 'true')
+    await expect(nextSleepSecondsInput).toHaveValue('1')
+    await nextSleepSwitch.click()
     await expect
       .poll(() =>
         next.evaluate(
@@ -119,7 +132,7 @@ test('节省模式支持修改秒数、取消倒计时并重建可搜索的主�
     await next.locator('.search-input').fill('通用设置')
     await next.locator('.app-item,.list-item').filter({ hasText: '通用设置' }).first().click()
     await expect(next.locator('.plugin-tag')).toBeVisible()
-    await settingsScript(toggle + '.click()')
+    await nextSleepSwitch.click()
     await next.evaluate(() => window.ztools.hideWindow())
     await new Promise((resolve) => setTimeout(resolve, 1300))
     expect(next.isClosed()).toBe(false)

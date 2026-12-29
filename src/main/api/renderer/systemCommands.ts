@@ -9,11 +9,20 @@ import windowManager from '../../managers/windowManager'
 import databaseAPI from '../shared/database'
 import * as terminalLauncher from '../../utils/terminalLauncher'
 import { ColorPicker } from '../../core/native/index.js'
+import { invalidateSystemTrashIconCache } from '../../core/iconProtocol'
+import { confirmAndEmptyTrash } from '../../core/trashService'
 import { getExplorerFolderPathFromWindow } from '../../utils/common'
+import pluginToastAPI from '../plugin/toast'
 
 interface SystemCommandContext {
   mainWindow: Electron.BrowserWindow | null
   pluginManager: PluginManager | null
+  /** 指令确认执行后统一释放主窗口插件并重置搜索，默认同时隐藏宿主。 */
+  finishLaunch: (hideWindow?: boolean) => void
+  /** 是否由超级面板触发本次系统指令。 */
+  isSuperPanelLaunch?: boolean
+  /** 触发本次系统指令的宿主窗口，例如正在展示的超级面板。 */
+  hostWindow?: Electron.BrowserWindow | null
 }
 
 function getSingleFilePathParam(param: any): string | undefined {
@@ -41,7 +50,11 @@ export function getWindowsExplorerPath(windowInfo: WindowsWindowInfo): string | 
 }
 
 /**
- * 执行系统内置指令
+ * 执行系统内置插件指令（含电源控制、回收站清理、截图、取色及文件管理器集成）。
+ * @param command 系统插件功能码（对应 `internal-plugins/system/public/plugin.json` 的 `code`）。
+ * @param ctx 主窗口、插件管理器与超级面板宿主上下文。
+ * @param param 可选的匹配参数或文件列表载荷。
+ * @returns 指令执行结果对象的 Promise。
  */
 export async function executeSystemCommand(
   command: string,
@@ -60,6 +73,10 @@ export async function executeSystemCommand(
 
     case 'clear-history':
       return handleClearHistory(ctx)
+
+    case 'empty-recycle-bin':
+    case 'empty-trash':
+      return handleEmptyTrash(ctx)
 
     case 'reboot':
       if (platform === 'darwin') {
@@ -162,8 +179,7 @@ export async function executeSystemCommand(
     if (stderr) console.error('[SystemCmd] 系统命令错误输出:', stderr)
     if (stdout) console.log('[SystemCmd] 系统命令输出:', stdout)
 
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    ctx.finishLaunch()
 
     return { success: true }
   } catch (error) {
@@ -172,15 +188,25 @@ export async function executeSystemCommand(
   }
 }
 
+/**
+ * 停止插件并在原窗口显示清空后的搜索页。
+ * @param ctx 系统指令上下文。
+ * @returns 清理结果。
+ */
 function handleClear(ctx: SystemCommandContext): any {
   console.log('[SystemCmd] 执行 Clear 指令：停止所有插件')
   if (ctx.pluginManager) {
     ctx.pluginManager.killAllPlugins()
   }
-  ctx.mainWindow?.webContents.send('app-launched')
+  ctx.finishLaunch(false)
   return { success: true }
 }
 
+/**
+ * 清除使用记录并在成功后收起宿主。
+ * @param ctx 系统指令上下文。
+ * @returns 清理结果。
+ */
 function handleClearHistory(ctx: SystemCommandContext): any {
   console.log('[SystemCmd] 执行清除使用记录')
   try {
@@ -190,9 +216,8 @@ function handleClearHistory(ctx: SystemCommandContext): any {
     // 通知渲染进程刷新历史记录
     ctx.mainWindow?.webContents.send('history-changed')
 
-    // 触发 app-launched 事件（隐藏窗口）
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    // 使用与普通启动一致的插件退出顺序。
+    ctx.finishLaunch()
 
     console.log('[SystemCmd] 使用记录已清除')
     return { success: true }
@@ -202,6 +227,47 @@ function handleClearHistory(ctx: SystemCommandContext): any {
   }
 }
 
+/**
+ * 执行跨平台原生清空回收站 / 清倒废纸篓指令。
+ * @param ctx 系统指令执行上下文。
+ * @returns 指令执行结果 Promise。
+ */
+async function handleEmptyTrash(ctx: SystemCommandContext): Promise<{
+  success: boolean
+  cancelled?: boolean
+  alreadyEmpty?: boolean
+  error?: string
+}> {
+  console.log('[SystemCmd] 执行清空回收站 / 废纸篓')
+  const outcome = await confirmAndEmptyTrash({
+    parentWindow: ctx.hostWindow ?? ctx.mainWindow,
+    acquireBlurHideSuppression: () => windowManager.acquireBlurHideSuppression(),
+    onConfirmed: () => {
+      ctx.finishLaunch()
+    },
+    onEmptied: () => {
+      invalidateSystemTrashIconCache()
+    },
+    onNotify: (payload) => {
+      pluginToastAPI.showToast(payload)
+    }
+  })
+
+  if (outcome.cancelled) {
+    return { success: false, cancelled: true }
+  }
+  return outcome
+}
+
+/**
+ * 通过浏览器打开模板搜索并在成功后收起宿主。
+ * @param ctx 系统指令上下文。
+ * @param param 搜索参数。
+ * @param urlTemplate 含关键词占位符的网址。
+ * @param label 日志中的搜索服务名称。
+ * @returns 搜索启动结果。
+ * @throws 浏览器启动失败时抛出原始错误。
+ */
 async function handleTemplateSearch(
   ctx: SystemCommandContext,
   param: any,
@@ -213,8 +279,7 @@ async function handleTemplateSearch(
     const query = encodeURIComponent(param.payload)
     const url = urlTemplate.replace('{q}', query)
     await shell.openExternal(url)
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    ctx.finishLaunch()
     return { success: true }
   }
   return { success: false, error: '缺少搜索关键词' }
@@ -231,7 +296,13 @@ async function handleScreenshot(ctx: SystemCommandContext): Promise<any> {
 
   try {
     // autoConfirm=false：选区确定后进入编辑态，由用户标注/确认后再出图
-    const result = await screenCapture(ctx.mainWindow || undefined, { autoConfirm: false })
+    // 从超级面板启动截图时不做预截图优化，显式禁用预抓帧并传入面板宿主窗口，
+    // 确保面板隐藏稳定后再抓全新帧，避免拍到面板界面。
+    const result = await screenCapture(ctx.mainWindow || undefined, {
+      autoConfirm: false,
+      ...(ctx.isSuperPanelLaunch ? { usePrimedFrame: false } : {}),
+      hostWindows: [ctx.hostWindow ?? null]
+    })
     if (!result.image) {
       return { success: false, error: '未获取到截图内容' }
     }
@@ -252,6 +323,13 @@ async function handleScreenshot(ctx: SystemCommandContext): Promise<any> {
   }
 }
 
+/**
+ * 打开网址并在成功后收起宿主。
+ * @param ctx 系统指令上下文。
+ * @param param 目标网址参数。
+ * @returns 打开结果。
+ * @throws 浏览器启动失败时抛出原始错误。
+ */
 async function handleOpenUrl(ctx: SystemCommandContext, param: any): Promise<any> {
   console.log('[SystemCmd] 打开网址:', param)
   if (param?.payload) {
@@ -260,8 +338,7 @@ async function handleOpenUrl(ctx: SystemCommandContext, param: any): Promise<any
       url = `https://${url}`
     }
     await shell.openExternal(url)
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    ctx.finishLaunch()
     return { success: true }
   }
   return { success: false, error: '缺少网址' }
@@ -305,7 +382,8 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
   body {
     background: rgba(0, 0, 0, 0.75);
     color: #fff;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -343,7 +421,7 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
   .value {
     color: rgba(255, 255, 255, 0.95);
     font-size: 13px;
-    font-family: "SF Mono", "Menlo", monospace;
+    font-family: 'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
     text-align: right;
     word-break: break-all;
   }
@@ -472,6 +550,13 @@ async function getMacFinderPath(
   return stdout.trim()
 }
 
+/**
+ * 在指定目录启动终端并在成功后收起宿主。
+ * @param ctx 系统指令上下文。
+ * @param execAsync 查询系统文件管理器所用的执行器。
+ * @param param 文件或窗口参数。
+ * @returns 终端启动结果。
+ */
 async function handleOpenTerminal(
   ctx: SystemCommandContext,
   execAsync: (cmd: string) => Promise<{ stdout: string; stderr: string }>,
@@ -518,8 +603,7 @@ async function handleOpenTerminal(
     }
 
     console.log('[SystemCmd] 已在终端打开:', targetPath)
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    ctx.finishLaunch()
     return { success: true }
   } catch (error) {
     console.error('[SystemCmd] 在终端打开失败:', error)
@@ -527,6 +611,13 @@ async function handleOpenTerminal(
   }
 }
 
+/**
+ * 通过系统文件管理器定位目标，成功后收起宿主。
+ * @param ctx 系统指令上下文。
+ * @param param 文件或目录路径参数。
+ * @returns 定位结果。
+ * @throws 系统文件管理器调用异常时抛出原始错误。
+ */
 async function handleOpenFolder(ctx: SystemCommandContext, param: any): Promise<any> {
   console.log('[SystemCmd] 前往文件夹:', param)
   if (!param?.payload) {
@@ -552,8 +643,7 @@ async function handleOpenFolder(ctx: SystemCommandContext, param: any): Promise<
   if (stat && stat.isFile()) {
     // 是文件：在 Finder/Explorer 中高亮显示文件
     shell.showItemInFolder(targetPath)
-    ctx.mainWindow?.webContents.send('app-launched')
-    ctx.mainWindow?.hide()
+    ctx.finishLaunch()
     return { success: true }
   }
 
@@ -563,8 +653,7 @@ async function handleOpenFolder(ctx: SystemCommandContext, param: any): Promise<
     return { success: false, error: errorMessage }
   }
 
-  ctx.mainWindow?.webContents.send('app-launched')
-  ctx.mainWindow?.hide()
+  ctx.finishLaunch()
   return { success: true }
 }
 

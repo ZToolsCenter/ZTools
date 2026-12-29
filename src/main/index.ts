@@ -83,10 +83,10 @@ async function showBlockingRuntimePrompt(): Promise<void> {
     await app.whenReady()
     const result = await dialog.showMessageBox({
       type: 'warning',
-      title: '需要更新 ZTools',
+      title: '需要更新',
       message: '当前版本需要升级后才能继续使用',
       detail:
-        'ZTools 的基础组件已经升级，当前版本无法直接完成更新。请安装最新完整版本，您的数据、设置和插件都会保留。',
+        '基础组件已升级，当前版本无法直接完成更新。请安装最新完整版本，您的数据、设置和插件都会保留。',
       buttons: ['下载最新版本', '退出应用'],
       defaultId: 0,
       cancelId: 1,
@@ -109,8 +109,15 @@ if (!gotTheLock) {
   )
   void showBlockingRuntimePrompt()
 } else {
-  void import('./appMain').catch((error) => {
-    console.error('[Bootstrap] 加载主程序失败:', error)
-    app.exit(1)
-  })
+  void import('./appMain')
+    .then(async () => {
+      const { default: floatingOverlayWindowManager } =
+        await import('./core/floatingOverlayWindowManager')
+      // Electron 确认退出时统一销毁浮层窗口池。
+      app.once('will-quit', () => floatingOverlayWindowManager.cleanup())
+    })
+    .catch((error) => {
+      console.error('[Bootstrap] 加载主程序失败:', error)
+      app.exit(1)
+    })
 }

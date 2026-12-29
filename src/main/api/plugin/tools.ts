@@ -1,6 +1,6 @@
 import { ipcMain, type WebContents } from 'electron'
-import fsSync from 'fs'
-import path from 'path'
+import { readPluginManifest } from '../../core/pluginManifestCache'
+import { WebContentsCapabilityRegistry } from '../../core/webContentsCapabilityRegistry'
 import type { PluginManager } from '../../managers/pluginManager'
 import databaseAPI from '../shared/database'
 
@@ -28,12 +28,6 @@ export interface DeclaredPluginToolEntry {
   enabled: boolean
 }
 
-interface PluginConfigWithTools {
-  name?: string
-  tools?: Record<string, DeclaredPluginTool>
-}
-
-const TOOL_REGISTER_TIMEOUT_MS = 5000
 const MCP_DISABLED_PLUGINS_DB_KEY = 'settings-mcp-disabled-plugins'
 
 /**
@@ -41,10 +35,7 @@ const MCP_DISABLED_PLUGINS_DB_KEY = 'settings-mcp-disabled-plugins'
  */
 class PluginToolsAPI {
   private pluginManager: PluginManager | null = null
-  // webContents.id => 已通过 ztools.registerTool 注册的工具集合
-  private registeredTools = new Map<number, Set<string>>()
-  // webContents.id:toolName => 等待工具注册完成的回调列表
-  private waiters = new Map<string, Array<() => void>>()
+  private readonly registrations = new WebContentsCapabilityRegistry()
 
   /**
    * 初始化工具 API，并注册插件工具相关 IPC。
@@ -72,37 +63,25 @@ class PluginToolsAPI {
   }
 
   /**
-   * 从插件目录读取并筛选合法的 tools 声明。
+   * 读取清单并筛选合法的工具声明。
+   * @param pluginPath 插件目录或 ASAR 路径。
+   * @returns 合法的工具声明。
    */
   public getDeclaredToolsByPath(pluginPath: string): Record<string, DeclaredPluginTool> {
-    try {
-      const pluginJsonPath = path.join(pluginPath, 'plugin.json')
-      const pluginConfig = JSON.parse(
-        fsSync.readFileSync(pluginJsonPath, 'utf-8')
-      ) as PluginConfigWithTools
-      if (!pluginConfig.tools || typeof pluginConfig.tools !== 'object') {
-        return {}
-      }
-      return Object.entries(pluginConfig.tools).reduce<Record<string, DeclaredPluginTool>>(
-        (acc, [toolName, tool]) => {
-          if (
-            !tool ||
-            typeof tool !== 'object' ||
-            typeof tool.description !== 'string' ||
-            !tool.inputSchema ||
-            typeof tool.inputSchema !== 'object' ||
-            Array.isArray(tool.inputSchema)
-          ) {
-            return acc
-          }
-          acc[toolName] = tool
-          return acc
-        },
-        {}
+    const tools = readPluginManifest(pluginPath)?.tools
+    if (!tools || typeof tools !== 'object') return {}
+
+    return Object.fromEntries(
+      Object.entries(tools).filter(
+        ([, tool]) =>
+          tool &&
+          typeof tool === 'object' &&
+          typeof tool.description === 'string' &&
+          tool.inputSchema &&
+          typeof tool.inputSchema === 'object' &&
+          !Array.isArray(tool.inputSchema)
       )
-    } catch {
-      return {}
-    }
+    )
   }
 
   /**
@@ -163,6 +142,9 @@ class PluginToolsAPI {
   /**
    * 确保目标插件和目标工具已就绪。
    * 插件未运行时会先后台预加载，然后等待 preload 完成 registerTool。
+   * @param pluginPath 插件路径。
+   * @param toolName 清单中的工具名称。
+   * @returns 已就绪的 WebContents，无法就绪时为 null。
    */
   public async ensurePluginToolReady(
     pluginPath: string,
@@ -175,24 +157,27 @@ class PluginToolsAPI {
     }
     if (!webContents) return null
 
-    if (this.isToolRegistered(webContents, toolName)) {
-      return webContents
-    }
-
-    // 预加载后的 preload 注册是异步的，这里等待插件完成 registerTool。
-    await this.waitForToolRegistration(webContents, toolName)
-    return this.isToolRegistered(webContents, toolName) ? webContents : null
+    // 后台页面创建后，preload 可能仍在执行。
+    return (await this.registrations.wait(webContents, toolName)) ? webContents : null
   }
 
   /**
    * 检查某个工具是否已在指定 WebContents 中注册。
+   * @param webContents 插件页面。
+   * @param toolName 工具名称。
+   * @returns 工具已注册时为 true。
    */
   public isToolRegistered(webContents: WebContents, toolName: string): boolean {
-    return this.registeredTools.get(webContents.id)?.has(toolName) ?? false
+    return this.registrations.has(webContents, toolName)
   }
 
   /**
    * 在插件上下文中执行已注册的工具处理器。
+   * @param webContents 插件页面。
+   * @param toolName 工具名称。
+   * @param input 工具参数。
+   * @returns 工具处理器的执行结果。
+   * @throws 工具未声明、未注册或执行失败时拒绝。
    */
   public async executeRegisteredTool(
     webContents: WebContents,
@@ -200,7 +185,7 @@ class PluginToolsAPI {
     input: unknown
   ): Promise<unknown> {
     const declaredTools = this.getDeclaredToolsByWebContents(webContents)
-    if (!declaredTools?.[toolName]) {
+    if (!declaredTools || !Object.hasOwn(declaredTools, toolName)) {
       throw new Error(`工具 "${toolName}" 未在 plugin.json 中声明`)
     }
     if (!this.isToolRegistered(webContents, toolName)) {
@@ -221,7 +206,11 @@ class PluginToolsAPI {
   }
 
   /**
-   * 记录插件工具注册结果，并唤醒等待该工具可用的调用方。
+   * 校验插件声明后发布工具注册结果。
+   * @param webContents 发起注册的插件页面。
+   * @param rawToolName preload 提交的工具名称。
+   * @returns 无返回值。
+   * @throws 名称无效、页面身份未知或清单未声明此工具时抛错。
    */
   private registerTool(webContents: WebContents, rawToolName: string): void {
     const toolName = typeof rawToolName === 'string' ? rawToolName.trim() : ''
@@ -234,84 +223,13 @@ class PluginToolsAPI {
       throw new Error('无法获取插件信息')
     }
 
+    // 仅允许登记清单中实际声明的工具。
     const declaredTools = this.getDeclaredToolsByPath(pluginInfo.path)
-    if (!declaredTools[toolName]) {
+    if (!Object.hasOwn(declaredTools, toolName)) {
       throw new Error(`工具 "${toolName}" 未在 plugin.json 中声明`)
     }
 
-    let tools = this.registeredTools.get(webContents.id)
-    if (!tools) {
-      tools = new Set<string>()
-      this.registeredTools.set(webContents.id, tools)
-      webContents.once('destroyed', () => {
-        this.registeredTools.delete(webContents.id)
-      })
-    }
-    tools.add(toolName)
-    this.resolveWaiters(webContents.id, toolName)
-  }
-
-  /**
-   * 等待 preload 中的 registerTool 完成，避免刚预加载时立即调用失败。
-   */
-  private async waitForToolRegistration(webContents: WebContents, toolName: string): Promise<void> {
-    if (this.isToolRegistered(webContents, toolName)) return
-
-    const waiterKey = this.getWaiterKey(webContents.id, toolName)
-    await new Promise<void>((resolve, reject) => {
-      let wrappedResolve: (() => void) | null = null
-      const timeout = setTimeout(() => {
-        if (wrappedResolve) {
-          this.removeWaiter(waiterKey, wrappedResolve)
-        }
-        reject(new Error(`等待工具 "${toolName}" 注册超时`))
-      }, TOOL_REGISTER_TIMEOUT_MS)
-
-      wrappedResolve = (): void => {
-        clearTimeout(timeout)
-        resolve()
-      }
-
-      const waiters = this.waiters.get(waiterKey) || []
-      waiters.push(wrappedResolve)
-      this.waiters.set(waiterKey, waiters)
-    }).catch(() => undefined)
-  }
-
-  /**
-   * 解析并执行等待某个工具注册完成的所有回调。
-   */
-  private resolveWaiters(webContentsId: number, toolName: string): void {
-    const waiterKey = this.getWaiterKey(webContentsId, toolName)
-    const waiters = this.waiters.get(waiterKey)
-    if (!waiters?.length) return
-
-    this.waiters.delete(waiterKey)
-    for (const resolve of waiters) {
-      resolve()
-    }
-  }
-
-  /**
-   * 在超时或结束后移除单个 waiter，避免残留无效回调。
-   */
-  private removeWaiter(waiterKey: string, target: () => void): void {
-    const waiters = this.waiters.get(waiterKey)
-    if (!waiters?.length) return
-
-    const nextWaiters = waiters.filter((waiter) => waiter !== target)
-    if (nextWaiters.length > 0) {
-      this.waiters.set(waiterKey, nextWaiters)
-    } else {
-      this.waiters.delete(waiterKey)
-    }
-  }
-
-  /**
-   * 为单个 WebContents + toolName 生成稳定的 waiter 键。
-   */
-  private getWaiterKey(webContentsId: number, toolName: string): string {
-    return `${webContentsId}:${toolName}`
+    this.registrations.register(webContents, toolName)
   }
 
   /**

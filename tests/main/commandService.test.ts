@@ -3,7 +3,14 @@ import { Worker } from 'node:worker_threads'
 import { commandServiceFixture } from '../helpers/commandService'
 import { getCommandId } from '../../src/shared/commandShared'
 import { SearchWorkerClient } from '../../src/main/core/commands/workerClient'
-import { type CommandContext, type CommandSearchRequest } from '../../src/shared/commandService'
+import { CommandService } from '../../src/main/core/commands/service'
+import { buildCommandCatalog } from '../../src/main/core/commands/catalog'
+import { readCommandCatalog } from '../../src/main/core/commands/catalogRead'
+import {
+  type Command,
+  type CommandContext,
+  type CommandSearchRequest
+} from '../../src/shared/commandService'
 
 const context = (searchQuery = '', pastedText: string | null = null): CommandContext => ({
   searchQuery,
@@ -27,6 +34,77 @@ const plugin = (cmds: any[], mainPush = false): any => ({
 describe('主进程统一指令业务', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
+
+  it('同目标的不同入口保留原始规则、固定记录、确认框和精确执行路径', async () => {
+    const featureUri = 'ztools-windows-setting:first'
+    const uri = 'ztools-windows-setting:second'
+    const confirmDialog = { title: '确认操作' }
+    const record = { name: '设置乙', path: uri, type: 'direct', subType: 'system-setting' }
+    const { service, launch } = commandServiceFixture(
+      {
+        settings: [
+          { name: '设置甲', uri: featureUri, category: '系统' },
+          { name: record.name, uri, featureUri, category: '控制面板', confirmDialog }
+        ]
+      },
+      { 'command-history': [record], 'pinned-commands': [record] }
+    )
+    const { canonical } = await service.getCatalog()
+    expect(canonical).toHaveLength(2)
+    expect(canonical[0].targetId).toBe(canonical[1].targetId)
+    expect(canonical[0].confirmDialog).toBeUndefined()
+    const originalTarget = JSON.stringify(['direct', 'system-setting', uri])
+    const ruleId = JSON.stringify([originalTarget, 'text', record.name, null])
+    const resultId = JSON.stringify([ruleId, record.name])
+    expect(canonical[1]).toMatchObject({
+      ...record,
+      ruleId,
+      resultId,
+      settingUri: uri,
+      confirmDialog
+    })
+    const home = await service.getHome()
+    expect(home.history).toMatchObject([record])
+    expect(home.pinned).toMatchObject([record])
+
+    // 搜索结果和精确名称两条执行链均不得替换成组内首项。
+    const result = await service.query('main', request(1, context(record.name)))
+    expect(result.bestSearchResults).toMatchObject([{ ...record, resultId }])
+    expect(
+      (await service.execute('main', { sessionId: 'same', requestId: 1, resultId })).success
+    ).toBe(true)
+    expect((await service.execute('shortcut', { target: record.name })).success).toBe(true)
+    expect(launch).toHaveBeenCalledTimes(2)
+    for (const [call] of launch.mock.calls) {
+      expect(call).toMatchObject({ path: uri, name: record.name, confirmDialog })
+    }
+  })
+
+  it('禁用同页任务后旧固定与历史不会被其他任务替代，恢复时保留原名', async () => {
+    const path = 'ms-settings:signinoptions'
+    const task = { name: '更改密码', type: 'direct' as const, path }
+    const { service, input, launch } = commandServiceFixture(
+      {
+        settings: [
+          { name: '登录选项', uri: path, category: '账户' },
+          { name: task.name, uri: path, category: '账户' }
+        ],
+        disabledCommands: [getCommandId(task)]
+      },
+      { 'command-history': [task], 'pinned-commands': [task], 'super-panel-pinned': [task] }
+    )
+    const hidden = await service.getHome()
+    expect(hidden).toMatchObject({ history: [], pinned: [], superPanelPinned: [] })
+    expect((await service.execute('main', { command: task })).success).toBe(false)
+    expect(launch).not.toHaveBeenCalled()
+    input.disabledCommands = []
+    service.invalidate()
+    expect(await service.getHome()).toMatchObject({
+      history: [task],
+      pinned: [task],
+      superPanelPinned: [task]
+    })
+  })
 
   it('输入与粘贴共用 regex flags 和 over 排除规则', async () => {
     const { service } = commandServiceFixture({
@@ -296,6 +374,68 @@ describe('主进程统一指令业务', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('在查询返回前发布新目录时，仍有效的输入改用新目录，不发布旧结果或空列表', async () => {
+    const { service, input, worker } = commandServiceFixture({ plugins: [plugin(['Quick Old'])] })
+    const query = vi.mocked(worker.query)
+    const current = query.getMockImplementation()!
+    query.mockImplementationOnce(async (search, state) => {
+      const stale = await current(search, state)
+      // 模拟搜索线程恢复期间，后台完成了系统设置扫描。
+      input.plugins = [plugin(['Quick New'])]
+      service.invalidate()
+      return stale
+    })
+    const result = await service.query('main', request(1, context('Quick')))
+    expect(result.bestSearchResults.map((item) => item.name)).toEqual(['Quick New'])
+    expect(query).toHaveBeenCalledTimes(2)
+  })
+
+  it('目录换代时已取消的输入不会重试', async () => {
+    const { service, worker } = commandServiceFixture({ plugins: [plugin(['Quick'])] })
+    const query = vi.mocked(worker.query)
+    const current = query.getMockImplementation()!
+    query.mockImplementationOnce(async (search, state) => {
+      const stale = await current(search, state)
+      service.invalidate()
+      service.cancel('main', 'same', 2)
+      return stale
+    })
+    const result = await service.query('main', request(1, context('Quick')))
+    expect(result.bestSearchResults).toEqual([])
+    expect(query).toHaveBeenCalledTimes(1)
+  })
+
+  it('按需读取目录时丢弃换代前的列表，只返回当前原始指令和插件', async () => {
+    const { service, input, worker } = commandServiceFixture({
+      plugins: [plugin(['Before'])]
+    })
+    const read = worker.readCatalog
+    let finish!: () => void
+    let entered!: () => void
+    const reading = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    vi.spyOn(worker, 'readCatalog').mockImplementationOnce(async (operation) => {
+      const snapshot = await read(operation)
+      // 模拟旧目录返回前发生来源刷新。
+      await new Promise<void>((resolve) => {
+        finish = resolve
+        entered()
+      })
+      return snapshot
+    })
+    const listing = service.getCatalog()
+    await reading
+    input.plugins = [plugin(['After'])]
+    service.invalidate()
+    finish()
+
+    const result = await listing
+    expect(Object.keys(result).sort()).toEqual(['canonical', 'plugins'])
+    expect(result.canonical.map((item) => item.name)).toContain('After')
+    expect(result.canonical.map((item) => item.name)).not.toContain('Before')
+  })
+
   it('目录加载期间只向 Worker 派发同一通道的最新查询', async () => {
     const { service, sources, input, worker } = commandServiceFixture({
       plugins: [plugin(['Launch'])]
@@ -411,6 +551,146 @@ describe('主进程统一指令业务', () => {
     expect(home.pinned).toHaveLength(1)
     expect((await service.execute('main', { command: home.pinned[0] })).success).toBe(true)
     expect(launch).toHaveBeenCalledOnce()
+  })
+
+  it('冷启动先返回尊重禁用配置的持久化主页，Worker 完成后合并通知并校准名称', async () => {
+    const app: Command = {
+      name: 'Cached name',
+      path: '/Editor.app',
+      type: 'direct',
+      subType: 'app'
+    }
+    const disabled: Command = {
+      name: 'Disabled',
+      path: '/Disabled.app',
+      type: 'direct',
+      subType: 'app'
+    }
+    const { input, storage, worker, sources, write, launch, queryMainPush, selectMainPush } =
+      commandServiceFixture(
+        {
+          apps: [{ ...app, name: 'Current name' }, disabled],
+          disabledCommands: [getCommandId(disabled)]
+        },
+        {
+          'command-history': [app, disabled],
+          'pinned-commands': [disabled],
+          'super-panel-pinned': [app]
+        }
+      )
+    const published = Promise.withResolvers<void>()
+    const publish = vi.mocked(worker.publish).getMockImplementation()!
+    vi.mocked(worker.publish).mockImplementation(async (data) => {
+      await published.promise
+      await publish(data)
+    })
+    const stateChanged = vi.fn()
+    const warmHomeIcons = vi.fn()
+    const service = new CommandService({
+      worker,
+      sources,
+      write,
+      launch,
+      queryMainPush,
+      selectMainPush,
+      stateChanged,
+      warmHomeIcons,
+      read: (key) => storage.get(key),
+      homeSources: async () => ({ ...input, apps: [app, disabled] })
+    })
+
+    const first = await service.getHome()
+    expect(first.history.map((item) => item.name)).toEqual(['Cached name'])
+    expect(first.pinned).toEqual([])
+    expect(first.superPanelPinned).toHaveLength(1)
+    expect(warmHomeIcons).toHaveBeenCalledWith(first)
+    expect(worker.publish).not.toHaveBeenCalled()
+
+    const execution = service.execute('main', { command: disabled })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(worker.publish).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+    service.invalidate(false)
+    service.invalidate(false)
+    published.resolve()
+    await expect(execution).resolves.toMatchObject({ success: false })
+    expect(launch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(16)
+    expect(stateChanged).toHaveBeenCalledOnce()
+    const current = await service.getHome()
+    expect(current.history[0]).toMatchObject({ name: 'Current name', persistedName: 'Cached name' })
+  })
+
+  it('主页与执行索引保留旧线性查找的精确匹配和回退顺序', () => {
+    const { input } = commandServiceFixture({
+      apps: [
+        { name: 'First', path: '/same', aliases: ['First alias'] },
+        { name: 'Second', path: '/same' }
+      ],
+      plugins: [plugin(['Text', { type: 'regex', label: 'Rule', match: 'keyword' }])]
+    })
+    const catalog = buildCommandCatalog(input)
+    const app = { name: 'Second', path: '/same', type: 'direct' } as const
+    const moved = {
+      type: 'plugin',
+      path: '/old',
+      name: 'Rule',
+      pluginName: 'fixture',
+      featureCode: 'feature'
+    } as const
+    const pluginByPath = { ...moved, pluginName: undefined, path: '/fixture', name: 'Renamed' }
+    const unspecifiedCode = { ...moved, featureCode: '' }
+    const history = [
+      app,
+      { ...app, name: 'Unknown' },
+      { ...app, name: 'First alias' },
+      moved,
+      pluginByPath,
+      unspecifiedCode
+    ]
+    const available = [...catalog.commands, ...catalog.rules, ...catalog.canonical].filter(
+      (item) => !item.disabled
+    )
+    const expected = history.flatMap((record) => {
+      const matches = available.filter((item) =>
+        record.type === 'plugin'
+          ? (record.pluginName
+              ? item.pluginName === record.pluginName
+              : item.path === record.path) && item.featureCode === record.featureCode
+          : item.path === record.path
+      )
+      const item = matches.find((item) => item.name === record.name) || matches[0]
+      return item ? [{ ...item.expand(), persistedName: record.name }] : []
+    })
+    const operation = {
+      type: 'home',
+      records: { history, pinned: [], superPanelPinned: [] }
+    } as const
+    expect(readCommandCatalog(catalog, operation).history).toEqual(expected)
+    expect(readCommandCatalog(catalog, operation).history).toEqual(expected)
+
+    const rule = catalog.rules.find((item) => item.name === 'Rule')!.expand()
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: false,
+        selected: { ...rule, path: '/old' }
+      })
+    ).toEqual(rule)
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: false,
+        selected: { ...rule, name: 'Renamed' }
+      })
+    ).toEqual(rule)
+    expect(
+      readCommandCatalog(catalog, {
+        type: 'resolve',
+        allowFeatureFallback: true,
+        selected: { ...app, name: 'Unknown', featureCode: '' }
+      })?.name
+    ).toBe('First')
   })
 
   it.each([

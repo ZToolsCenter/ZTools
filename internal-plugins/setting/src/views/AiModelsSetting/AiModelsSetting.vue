@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ZTooltip from '@ui/components/ZTooltip.vue'
+import { ZBadge, ZButton, ZCard, ZCollapsible, ZEmpty, ZIcon, ZSpinner, ZSwitch } from '@ui'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useToast } from '@/components'
 import { ACCOUNT_CHANGED_EVENT } from '@/composables/useZToolsAccount'
 import { weightedSearch } from '@/utils'
@@ -15,6 +17,15 @@ import type {
 import { AI_API_FORMAT_OPTIONS } from '@shared/aiProviderShared'
 import type { OfficialAiModel } from '@shared/aiProviderShared'
 
+defineProps<{
+  /** 外层提供商页面提供的详情覆盖层容器 */
+  overlayTarget?: HTMLElement | null
+}>()
+
+const emit = defineEmits<{
+  'editor-visible-change': [visible: boolean]
+}>()
+
 const { success, error, confirm } = useToast()
 const store = ref<AiProviderStore>({ version: 2, providers: [] })
 const loading = ref(true)
@@ -25,8 +36,24 @@ const isCopyingProvider = ref(false)
 const officialProvider = ref<OfficialAiProviderStatus | null>(null)
 const officialError = ref('')
 const officialModelsExpanded = ref(false)
+const officialPrimaryModels = computed<OfficialAiModel[]>(
+  () => officialProvider.value?.catalog.models.slice(0, 3) ?? []
+)
+const officialOverflowModels = computed<OfficialAiModel[]>(
+  () => officialProvider.value?.catalog.models.slice(3) ?? []
+)
 let officialProviderRequestId = 0
 const { value: searchQuery } = useZtoolsSubInput('', '搜索 AI 供应商或模型...')
+
+const providerCount = computed(() => store.value.providers.length)
+const modelCount = computed(() =>
+  store.value.providers.reduce((sum, item) => sum + item.selectedModels.length, 0)
+)
+
+watch(showEditor, (visible) => {
+  // 通知父级提供商壳层同步主列表显隐状态。
+  emit('editor-visible-change', visible)
+})
 
 const filteredProviders = computed(() =>
   weightedSearch(store.value.providers, searchQuery.value || '', [
@@ -151,6 +178,32 @@ function closeEditor(): void {
   showEditor.value = false
   editingProvider.value = null
   isCopyingProvider.value = false
+}
+
+/**
+ * 供应商编辑面板开始离场时立即隔离键盘焦点，防止滑出期间 Enter/Space 误触旧按钮。
+ *
+ * @param el 正在执行离场过渡的编辑面板根元素。
+ * @returns 无返回值。
+ */
+function handleEditorBeforeLeave(el: Element): void {
+  // 立即标记为 inert 并清理内部残留焦点。
+  const target = el as HTMLElement
+  target.inert = true
+  if (document.activeElement instanceof HTMLElement && target.contains(document.activeElement)) {
+    document.activeElement.blur()
+  }
+}
+
+/**
+ * 编辑面板离场过渡被取消时恢复交互能力。
+ *
+ * @param el 取消离场过渡的编辑面板根元素。
+ * @returns 无返回值。
+ */
+function handleEditorLeaveCancelled(el: Element): void {
+  // 面板重新进入可见状态时解除 inert。
+  ;(el as HTMLElement).inert = false
 }
 
 /**
@@ -308,447 +361,431 @@ onBeforeUnmount(() => {
   window.removeEventListener(ACCOUNT_CHANGED_EVENT, handleAccountChanged)
   // 使卸载前仍在执行的请求失效，禁止回写已销毁页面。
   officialProviderRequestId += 1
+  emit('editor-visible-change', false)
+})
+
+defineExpose({
+  showAddEditor,
+  providerCount,
+  modelCount
 })
 </script>
 
 <template>
-  <div class="content-panel">
-    <Transition name="list-slide">
-      <div v-show="!showEditor" class="scrollable-content">
-        <div class="panel-header">
-          <div class="summary">
-            <strong>{{ store.providers.length }}</strong>
-            <span>个供应商</span>
-            <span class="summary-divider" />
-            <strong>{{
-              store.providers.reduce((sum, item) => sum + item.selectedModels.length, 0)
-            }}</strong>
-            <span>个模型</span>
-          </div>
-          <button class="btn btn-solid" @click="showAddEditor">添加供应商</button>
+  <div class="flex flex-1 flex-col gap-2">
+    <div
+      v-if="loading && !officialProvider && store.providers.length === 0"
+      class="flex min-h-[280px] flex-1 flex-col items-center justify-center py-12"
+    >
+      <ZSpinner size="md" label="正在加载供应商..." class="flex-col gap-3" />
+    </div>
+
+    <!-- 官方模型卡片 -->
+    <ZCard
+      v-if="officialProvider"
+      role="article"
+      padding="none"
+      :hoverable="false"
+      class="provider-item px-4 py-3.5"
+    >
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <h3 class="m-0 text-[14.5px] font-semibold text-[var(--z-fg)]">
+            {{ officialProvider.catalog.provider.name }}
+          </h3>
+          <ZBadge tone="accent">官方</ZBadge>
         </div>
-
-        <div class="provider-list">
-          <article v-if="officialProvider" class="card provider-item official-provider">
-            <header class="provider-header official-provider-header">
-              <div class="provider-identity">
-                <div class="official-title-row">
-                  <h3>{{ officialProvider.catalog.provider.name }}</h3>
-                  <span class="official-badge">官方</span>
-                </div>
-              </div>
-              <div class="official-status-chips">
-                <OfficialAiCredits v-if="officialProvider.loggedIn" />
-                <span v-else class="official-login-status"> 登录 ZTools 账号后可调用 </span>
-              </div>
-            </header>
-            <div class="official-model-table-wrap">
-              <div
-                class="official-model-table-viewport"
-                :class="{
-                  collapsible: officialProvider.catalog.models.length > 3,
-                  expanded: officialModelsExpanded
-                }"
-                :style="{
-                  '--official-model-table-height': `${28 + officialProvider.catalog.models.length * 32}px`
-                }"
-              >
-                <table class="official-model-table">
-                  <colgroup>
-                    <col class="official-model-column-name" />
-                    <col class="official-model-column-context" />
-                    <col class="official-model-column-price" />
-                    <col class="official-model-column-price" />
-                    <col class="official-model-column-cache" />
-                    <col class="official-model-column-modalities" />
-                    <col class="official-model-column-reasoning" />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th scope="col">模型</th>
-                      <th scope="col">上下文</th>
-                      <th scope="col">输入</th>
-                      <th scope="col">输出</th>
-                      <th scope="col">缓存读取</th>
-                      <th scope="col">模态</th>
-                      <th scope="col">思考</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="model in officialProvider.catalog.models" :key="model.id">
-                      <td class="official-model-name-cell">
-                        <span class="official-model-identity">
-                          <img
-                            v-if="officialModelIcon(model)"
-                            class="official-model-icon"
-                            :src="officialModelIcon(model)"
-                            :alt="model.name || model.id"
-                          />
-                          <span v-else class="official-model-icon-placeholder">?</span>
-                          <span class="official-model-name">
-                            <strong>{{ model.name || model.id }}</strong>
-                          </span>
-                        </span>
-                      </td>
-                      <td>
-                        <span class="official-context">{{
-                          formatContextWindow(model.capabilities.contextWindow)
-                        }}</span>
-                      </td>
-                      <td>{{ model.pricing?.input || '—' }}</td>
-                      <td>{{ model.pricing?.output || '—' }}</td>
-                      <td>{{ model.pricing?.cacheRead || '—' }}</td>
-                      <td>
-                        <span
-                          class="official-model-modalities"
-                          role="img"
-                          :aria-label="
-                            officialModelSupportsModality(model, 'image')
-                              ? '支持文本和图片输入'
-                              : '支持文本输入'
-                          "
-                        >
-                          <span
-                            v-if="officialModelSupportsModality(model, 'text')"
-                            class="i-z-text official-model-modality-icon"
-                            title="文本输入"
-                            aria-hidden="true"
-                          />
-                          <span
-                            v-if="officialModelSupportsModality(model, 'image')"
-                            class="i-z-image official-model-modality-icon"
-                            title="图片输入"
-                            aria-hidden="true"
-                          />
-                        </span>
-                      </td>
-                      <td>
-                        <span v-if="model.capabilities.reasoning.supported">
-                          {{
-                            model.capabilities.reasoning.efforts
-                              .map((item) => item.label)
-                              .join('、') || '—'
-                          }}
-                        </span>
-                        <span v-else>—</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div
-                v-if="officialProvider.catalog.models.length > 3"
-                class="official-model-toggle"
-                :class="{ expanded: officialModelsExpanded }"
-              >
-                <button
-                  type="button"
-                  :aria-expanded="officialModelsExpanded"
-                  :title="officialModelsExpanded ? '收起模型列表' : '展开全部模型'"
-                  @click="officialModelsExpanded = !officialModelsExpanded"
-                >
-                  <span class="official-model-toggle-chevron" aria-hidden="true" />
-                  <span>{{ officialModelsExpanded ? '收起' : '展开全部' }}</span>
-                </button>
-              </div>
-            </div>
-          </article>
-
-          <div v-else-if="officialError" class="official-error">
-            ZTools 官方模型：{{ officialError }}
-          </div>
-
-          <article
-            v-for="provider in filteredProviders"
-            :key="provider.id"
-            class="card provider-item"
-            :class="{ 'provider-disabled': !provider.enabled }"
-          >
-            <header class="provider-header">
-              <div class="provider-identity">
-                <h3>{{ provider.name }}</h3>
-                <div class="provider-url">{{ provider.apiUrl }}</div>
-              </div>
-              <div class="provider-actions">
-                <label
-                  class="provider-toggle"
-                  :title="provider.enabled ? '关闭供应商' : '开启供应商'"
-                >
-                  <span class="provider-status">{{ provider.enabled ? '已开启' : '未开启' }}</span>
-                  <span class="toggle toggle-sm">
-                    <input
-                      type="checkbox"
-                      :checked="provider.enabled"
-                      :disabled="isWorking"
-                      @change="
-                        handleToggleProvider(provider, ($event.target as HTMLInputElement).checked)
-                      "
-                    />
-                    <span class="toggle-slider" />
-                  </span>
-                </label>
-                <button
-                  class="icon-btn"
-                  title="编辑供应商"
-                  :disabled="isWorking"
-                  @click="handleEdit(provider)"
-                >
-                  <div class="i-z-settings font-size-16px" />
-                </button>
-                <button
-                  class="icon-btn"
-                  title="复制供应商"
-                  :disabled="isWorking"
-                  @click="handleCopy(provider)"
-                >
-                  <div class="i-z-copy font-size-16px" />
-                </button>
-                <button
-                  class="icon-btn delete-button"
-                  title="删除供应商"
-                  :disabled="isWorking"
-                  @click="handleDelete(provider)"
-                >
-                  <div class="i-z-trash font-size-16px" />
-                </button>
-              </div>
-            </header>
-
-            <div class="provider-meta">
-              <span>{{ provider.selectedModels.length }} 个模型</span>
-              <span>{{ formatLabel(provider.apiFormat) }}</span>
-              <span>{{ maskApiKey(provider.apiKey) }}</span>
-            </div>
-
-            <div class="model-tags">
-              <code v-for="model in provider.selectedModels" :key="model.ref" class="model-tag">
-                {{ model.modelId }}
-              </code>
-            </div>
-          </article>
-
-          <div
-            v-if="!loading && !officialProvider && store.providers.length === 0"
-            class="empty-state provider-empty"
-          >
-            <div class="i-z-brain empty-icon font-size-64px" />
-            <div class="empty-text">暂无 AI 供应商</div>
-            <div class="empty-hint">添加供应商后选择需要使用的模型</div>
-          </div>
-
-          <div
-            v-else-if="
-              !loading && filteredProviders.length === 0 && (searchQuery || !officialProvider)
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <OfficialAiCredits v-if="officialProvider.loggedIn" />
+          <span v-else class="text-[12px] text-[var(--z-fg-secondary)]">
+            登录 ZTools 账号后可调用
+          </span>
+        </div>
+      </header>
+      <div
+        class="official-model-table-wrap relative mt-2.5 overflow-x-hidden rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)]"
+      >
+        <div class="official-model-table-scroller">
+          <table
+            class="official-model-table w-full min-w-0 table-fixed border-separate border-spacing-0 text-[12px] text-[var(--z-fg)]"
+            :class="
+              officialOverflowModels.length > 0 && officialModelsExpanded && 'has-overflow-rows'
             "
-            class="empty-state compact-empty"
           >
-            <div class="empty-text">没有匹配的供应商或模型</div>
-          </div>
+            <colgroup>
+              <col class="w-[29%]" />
+              <col class="w-[11%]" />
+              <col class="w-[9%]" />
+              <col class="w-[9%]" />
+              <col class="w-[13%]" />
+              <col class="w-[11%]" />
+              <col class="w-[18%]" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">模型</th>
+                <th scope="col">上下文</th>
+                <th scope="col">输入</th>
+                <th scope="col">输出</th>
+                <th scope="col">缓存读取</th>
+                <th scope="col">模态</th>
+                <th scope="col">思考</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="model in officialPrimaryModels"
+                :key="model.id"
+                class="transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+              >
+                <td class="min-w-0">
+                  <span class="flex min-w-0 items-center gap-[7px]">
+                    <img
+                      v-if="officialModelIcon(model)"
+                      class="size-[20px] shrink-0 object-contain"
+                      :src="officialModelIcon(model)"
+                      :alt="model.name || model.id"
+                    />
+                    <span
+                      v-else
+                      class="grid size-[20px] shrink-0 place-items-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+                      aria-hidden="true"
+                    >
+                      <ZIcon name="brain" :size="12" />
+                    </span>
+                    <span class="flex min-w-0 flex-col">
+                      <strong class="truncate text-[12px] font-semibold text-[var(--z-fg)]">
+                        {{ model.name || model.id }}
+                      </strong>
+                    </span>
+                  </span>
+                </td>
+                <td>
+                  <ZBadge tone="neutral" class="tabular-nums">
+                    {{ formatContextWindow(model.capabilities.contextWindow) }}
+                  </ZBadge>
+                </td>
+                <td class="tabular-nums">{{ model.pricing?.input || '—' }}</td>
+                <td class="tabular-nums">{{ model.pricing?.output || '—' }}</td>
+                <td class="tabular-nums">
+                  {{ model.pricing?.cacheRead || '—' }}
+                </td>
+                <td>
+                  <span
+                    class="inline-flex min-w-[34px] items-center justify-end gap-1.5 text-[var(--z-fg-secondary)]"
+                    role="img"
+                    :aria-label="
+                      officialModelSupportsModality(model, 'image')
+                        ? '支持文本和图片输入'
+                        : '支持文本输入'
+                    "
+                  >
+                    <ZTooltip
+                      v-if="officialModelSupportsModality(model, 'text')"
+                      content="文本输入"
+                    >
+                      <span
+                        class="inline-flex size-3.5 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <ZIcon name="text" :size="14" />
+                      </span>
+                    </ZTooltip>
+                    <ZTooltip
+                      v-if="officialModelSupportsModality(model, 'image')"
+                      content="图片输入"
+                    >
+                      <span
+                        class="inline-flex size-3.5 shrink-0 items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <ZIcon name="image" :size="14" />
+                      </span>
+                    </ZTooltip>
+                  </span>
+                </td>
+                <td>
+                  <span v-if="model.capabilities.reasoning.supported">
+                    {{
+                      model.capabilities.reasoning.efforts.map((item) => item.label).join('、') ||
+                      '—'
+                    }}
+                  </span>
+                  <span v-else>—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <ZCollapsible
+            v-if="officialOverflowModels.length > 0"
+            v-model:open="officialModelsExpanded"
+            trigger-position="bottom"
+          >
+            <table
+              class="official-model-table w-full min-w-0 table-fixed border-separate border-spacing-0 text-[12px] text-[var(--z-fg)]"
+            >
+              <colgroup>
+                <col class="w-[29%]" />
+                <col class="w-[11%]" />
+                <col class="w-[9%]" />
+                <col class="w-[9%]" />
+                <col class="w-[13%]" />
+                <col class="w-[11%]" />
+                <col class="w-[18%]" />
+              </colgroup>
+              <tbody>
+                <tr
+                  v-for="model in officialOverflowModels"
+                  :key="model.id"
+                  class="transition-colors duration-150 hover:bg-[var(--z-surface-hover)]"
+                >
+                  <td class="min-w-0">
+                    <span class="flex min-w-0 items-center gap-[7px]">
+                      <img
+                        v-if="officialModelIcon(model)"
+                        class="size-[20px] shrink-0 object-contain"
+                        :src="officialModelIcon(model)"
+                        :alt="model.name || model.id"
+                      />
+                      <span
+                        v-else
+                        class="grid size-[20px] shrink-0 place-items-center rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg-secondary)]"
+                        aria-hidden="true"
+                      >
+                        <ZIcon name="brain" :size="12" />
+                      </span>
+                      <span class="flex min-w-0 flex-col">
+                        <strong class="truncate text-[12px] font-semibold text-[var(--z-fg)]">
+                          {{ model.name || model.id }}
+                        </strong>
+                      </span>
+                    </span>
+                  </td>
+                  <td>
+                    <ZBadge tone="neutral" class="tabular-nums">
+                      {{ formatContextWindow(model.capabilities.contextWindow) }}
+                    </ZBadge>
+                  </td>
+                  <td class="tabular-nums">{{ model.pricing?.input || '—' }}</td>
+                  <td class="tabular-nums">{{ model.pricing?.output || '—' }}</td>
+                  <td class="tabular-nums">
+                    {{ model.pricing?.cacheRead || '—' }}
+                  </td>
+                  <td>
+                    <span
+                      class="inline-flex min-w-[34px] items-center justify-end gap-1.5 text-[var(--z-fg-secondary)]"
+                      role="img"
+                      :aria-label="
+                        officialModelSupportsModality(model, 'image')
+                          ? '支持文本和图片输入'
+                          : '支持文本输入'
+                      "
+                    >
+                      <ZTooltip
+                        v-if="officialModelSupportsModality(model, 'text')"
+                        content="文本输入"
+                      >
+                        <span
+                          class="inline-flex size-3.5 shrink-0 items-center justify-center"
+                          aria-hidden="true"
+                        >
+                          <ZIcon name="text" :size="14" />
+                        </span>
+                      </ZTooltip>
+                      <ZTooltip
+                        v-if="officialModelSupportsModality(model, 'image')"
+                        content="图片输入"
+                      >
+                        <span
+                          class="inline-flex size-3.5 shrink-0 items-center justify-center"
+                          aria-hidden="true"
+                        >
+                          <ZIcon name="image" :size="14" />
+                        </span>
+                      </ZTooltip>
+                    </span>
+                  </td>
+                  <td>
+                    <span v-if="model.capabilities.reasoning.supported">
+                      {{
+                        model.capabilities.reasoning.efforts.map((item) => item.label).join('、') ||
+                        '—'
+                      }}
+                    </span>
+                    <span v-else>—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <template #trigger="{ open }">
+              <button
+                type="button"
+                class="appearance-none font-[inherit] flex h-7 w-full cursor-pointer items-center justify-center gap-1 border-0 border-t border-solid border-[var(--z-divider)] bg-transparent text-[11.5px] font-medium text-[var(--z-fg-secondary)] select-none outline-none transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[var(--z-surface-hover)] hover:text-[var(--z-accent)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] motion-reduce:transition-none"
+              >
+                <ZIcon
+                  name="chevron-down"
+                  :size="12"
+                  class="transition-transform duration-200"
+                  :class="open && 'rotate-180'"
+                />
+                <span>{{
+                  open ? '收起' : `展开全部（其余 ${officialOverflowModels.length} 个）`
+                }}</span>
+              </button>
+            </template>
+          </ZCollapsible>
         </div>
       </div>
-    </Transition>
+    </ZCard>
 
-    <Transition name="slide">
-      <AiProviderEditor
-        v-if="showEditor"
-        :editing-provider="editingProvider"
-        :is-copying="isCopyingProvider"
-        @back="closeEditor"
-        @save="handleSave"
-      />
-    </Transition>
+    <ZCard
+      v-else-if="officialError"
+      padding="md"
+      :hoverable="false"
+      class="text-[12px] text-[var(--z-fg-secondary)]"
+    >
+      ZTools 官方模型：{{ officialError }}
+    </ZCard>
+
+    <!-- 自定义供应商列表 -->
+    <ZCard
+      v-for="provider in filteredProviders"
+      :key="provider.id"
+      role="article"
+      padding="none"
+      class="provider-item flex flex-col gap-3 px-4 py-3"
+      :class="{ 'provider-disabled': !provider.enabled }"
+    >
+      <header class="flex items-start justify-between gap-4">
+        <div class="provider-identity min-w-0 flex-1">
+          <h3 class="m-0 mb-1 text-[14.5px] font-semibold text-[var(--z-fg)]">
+            {{ provider.name }}
+          </h3>
+          <div class="truncate font-mono text-[12px] text-[var(--z-fg-secondary)]">
+            {{ provider.apiUrl }}
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <ZTooltip :content="provider.enabled ? '关闭供应商' : '开启供应商'">
+            <div class="mr-1.5 flex cursor-pointer items-center gap-2">
+              <span
+                class="hidden min-w-[36px] text-right text-[11.5px] text-[var(--z-fg-secondary)] sm:inline"
+              >
+                {{ provider.enabled ? '已开启' : '未开启' }}
+              </span>
+              <ZSwitch
+                size="sm"
+                :model-value="provider.enabled"
+                :disabled="isWorking"
+                :aria-label="provider.enabled ? '关闭供应商' : '开启供应商'"
+                @change="handleToggleProvider(provider, $event)"
+              />
+            </div>
+          </ZTooltip>
+          <ZTooltip content="编辑供应商" :wrap-trigger="isWorking">
+            <ZButton
+              variant="icon"
+              class="icon-btn"
+              aria-label="编辑供应商"
+              :disabled="isWorking"
+              @click="handleEdit(provider)"
+            >
+              <ZIcon name="settings" :size="15" />
+            </ZButton>
+          </ZTooltip>
+          <ZTooltip content="复制供应商" :wrap-trigger="isWorking">
+            <ZButton
+              variant="icon"
+              class="icon-btn"
+              aria-label="复制供应商"
+              :disabled="isWorking"
+              @click="handleCopy(provider)"
+            >
+              <ZIcon name="copy" :size="15" />
+            </ZButton>
+          </ZTooltip>
+          <ZTooltip content="删除供应商" :wrap-trigger="isWorking">
+            <ZButton
+              variant="danger-icon"
+              class="icon-btn"
+              aria-label="删除供应商"
+              :disabled="isWorking"
+              @click="handleDelete(provider)"
+            >
+              <ZIcon name="trash" :size="15" />
+            </ZButton>
+          </ZTooltip>
+        </div>
+      </header>
+
+      <div
+        class="provider-meta flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px] text-[var(--z-fg-secondary)]"
+      >
+        <span class="tabular-nums">{{ provider.selectedModels.length }} 个模型</span>
+        <span>{{ formatLabel(provider.apiFormat) }}</span>
+        <span class="font-mono tabular-nums">{{ maskApiKey(provider.apiKey) }}</span>
+      </div>
+
+      <div class="model-tags flex flex-wrap gap-1.5">
+        <code
+          v-for="model in provider.selectedModels"
+          :key="model.ref"
+          class="max-w-full break-all rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-0.5 font-mono text-[11.5px] leading-snug text-[var(--z-fg)]"
+        >
+          {{ model.modelId }}
+        </code>
+      </div>
+    </ZCard>
+
+    <ZEmpty
+      v-if="!loading && !officialProvider && store.providers.length === 0"
+      framed
+      title="暂无 AI 供应商"
+      description="添加供应商后选择需要使用的模型"
+      class="min-h-[280px] flex-1"
+    />
+
+    <ZEmpty
+      v-else-if="!loading && filteredProviders.length === 0 && (searchQuery || !officialProvider)"
+      framed
+      title="没有匹配的供应商或模型"
+      class="min-h-[260px] flex-1"
+    />
+
+    <Teleport :to="overlayTarget || 'body'" :disabled="!overlayTarget">
+      <Transition
+        name="z-nav-next"
+        @before-leave="handleEditorBeforeLeave"
+        @leave-cancelled="handleEditorLeaveCancelled"
+      >
+        <AiProviderEditor
+          v-if="showEditor"
+          :editing-provider="editingProvider"
+          :is-copying="isCopyingProvider"
+          @back="closeEditor"
+          @save="handleSave"
+        />
+      </Transition>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.content-panel {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  background: var(--bg-color);
-}
-
-.scrollable-content {
-  position: absolute;
-  inset: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px;
-}
-
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.summary {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.summary strong {
-  color: var(--text-color);
-  font-size: 14px;
-}
-
-.summary-divider {
-  width: 1px;
-  height: 12px;
-  margin: 0 5px;
-  background: var(--divider-color);
-}
-
-.provider-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.provider-item {
-  padding: 16px;
-}
-
-.provider-item:hover {
-  border-color: color-mix(in srgb, var(--primary-color), transparent 35%);
-}
-
-.official-provider {
-  padding: 8px;
-  border-color: color-mix(in srgb, var(--primary-color), transparent 45%);
-  background: transparent;
-}
-
-.official-provider-header {
-  gap: 12px;
-}
-
-.official-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.official-badge {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--primary-color) 15%, transparent);
-  color: var(--primary-color);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.official-login-status {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.official-status-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.official-model-table-wrap {
-  position: relative;
-  margin-top: 8px;
-  overflow-x: hidden;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--card-bg) 72%, transparent);
-}
-
-.official-model-table-viewport {
-  position: relative;
-  max-height: var(--official-model-table-height);
-  overflow: hidden;
-  transition: max-height 0.28s ease;
-}
-
-.official-model-table-viewport.collapsible:not(.expanded) {
-  max-height: 148px;
-}
-
-.official-model-table-viewport.collapsible::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 52px;
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    color-mix(in srgb, var(--dialog-bg) 68%, transparent) 42%,
-    var(--dialog-bg) 82%
-  );
-  content: '';
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}
-
-.official-model-table-viewport.expanded {
-  max-height: var(--official-model-table-height);
-}
-
-.official-model-table-viewport.expanded::after {
-  opacity: 0;
-}
-
-.official-model-table {
-  width: 100%;
-  min-width: 0;
-  border-collapse: separate;
-  border-spacing: 0;
-  color: var(--text-color);
-  font-size: 12px;
-  table-layout: fixed;
-}
-
-.official-model-column-name {
-  width: 29%;
-}
-
-.official-model-column-context {
-  width: 11%;
-}
-
-.official-model-column-price {
-  width: 9%;
-}
-
-.official-model-column-cache {
-  width: 13%;
-}
-
-.official-model-column-modalities {
-  width: 11%;
-}
-
-.official-model-column-reasoning {
-  width: 18%;
-}
-
 .official-model-table th,
 .official-model-table td {
   box-sizing: border-box;
   overflow: hidden;
   padding: 5px 8px;
-  border-bottom: 1px solid var(--divider-color);
+  border-bottom: 1px solid var(--z-divider);
   text-align: right;
   white-space: nowrap;
 }
 
 .official-model-table thead th {
   height: 28px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  color: var(--text-secondary);
+  color: var(--z-fg-secondary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -757,151 +794,13 @@ onBeforeUnmount(() => {
   height: 32px;
 }
 
-.official-model-table tbody tr:last-child th,
-.official-model-table tbody tr:last-child td {
+.official-model-table:not(.has-overflow-rows) tbody tr:last-child td {
   border-bottom: 0;
 }
 
 .official-model-table th:first-child,
 .official-model-table td:first-child {
   text-align: left;
-}
-
-.official-model-table tbody tr {
-  transition: background-color 0.15s ease;
-}
-
-.official-model-table tbody tr:hover {
-  background: color-mix(in srgb, var(--primary-color) 5%, transparent);
-}
-
-.official-model-name-cell {
-  min-width: 0;
-}
-
-.official-model-identity {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 7px;
-}
-
-.official-model-icon {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  object-fit: contain;
-}
-
-.official-model-icon-placeholder {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  place-items: center;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.official-model-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
-}
-
-.official-model-name strong {
-  overflow: hidden;
-  color: var(--text-color);
-  font-size: 12px;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.official-context {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  padding: 2px 5px;
-  border: 1px solid color-mix(in srgb, var(--primary-color) 18%, var(--divider-color));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--primary-color) 5%, transparent);
-  flex-shrink: 0;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.official-model-modalities {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 34px;
-  gap: 5px;
-  color: var(--text-secondary);
-}
-
-.official-model-modality-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-
-.official-model-toggle {
-  position: absolute;
-  right: 0;
-  bottom: 3px;
-  left: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: center;
-}
-
-.official-model-toggle.expanded {
-  position: static;
-  padding: 2px 0 3px;
-  border-top: 1px solid var(--divider-color);
-}
-
-.official-model-toggle button {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 22px;
-  padding: 2px 6px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.official-model-toggle button:hover {
-  color: var(--primary-color);
-}
-
-.official-model-toggle-chevron {
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg) translateY(-1px);
-  transition: transform 0.2s ease;
-}
-
-.official-model-toggle.expanded .official-model-toggle-chevron {
-  transform: rotate(225deg) translate(-1px, -1px);
-}
-
-.official-error {
-  padding: 12px 14px;
-  border: 1px solid var(--divider-color);
-  border-radius: 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
 }
 
 .provider-disabled .provider-identity,
@@ -911,192 +810,12 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 700px) {
-  .official-status-chips {
-    justify-content: flex-start;
-  }
-
   .official-model-table-wrap {
     overflow-x: auto;
   }
 
-  .official-model-table {
-    min-width: 0;
-  }
-
-  .official-model-table-viewport {
+  .official-model-table-scroller {
     min-width: 560px;
-  }
-
-  .official-model-table th,
-  .official-model-table td {
-    padding: 5px 7px;
-  }
-}
-
-.provider-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.provider-identity {
-  flex: 1;
-  min-width: 0;
-}
-
-.provider-identity h3 {
-  margin: 0 0 4px;
-  color: var(--text-color);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.provider-url {
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.provider-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.provider-toggle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-right: 5px;
-  cursor: pointer;
-}
-
-.provider-status {
-  min-width: 36px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  text-align: right;
-}
-
-.toggle-sm {
-  width: 36px;
-  height: 20px;
-  margin: 0;
-}
-
-.toggle-sm .toggle-slider {
-  border-radius: 20px;
-}
-
-.toggle-sm .toggle-slider::before {
-  width: 12px;
-  height: 12px;
-}
-
-.toggle-sm input:checked + .toggle-slider::before {
-  transform: translateX(16px);
-}
-
-.provider-actions .icon-btn:hover:not(:disabled) {
-  background: var(--hover-bg);
-  color: var(--primary-color);
-}
-
-.provider-actions .delete-button:hover:not(:disabled) {
-  background: var(--danger-light-bg);
-  color: var(--danger-color);
-}
-
-.provider-meta {
-  display: flex;
-  gap: 14px;
-  margin: 13px 0 8px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.model-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  padding-top: 3px;
-}
-
-.model-tag {
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--control-border);
-  border-radius: 4px;
-  background: var(--control-bg);
-  overflow-wrap: anywhere;
-  color: var(--text-color);
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-}
-
-.provider-empty {
-  position: absolute;
-  inset: 0;
-  padding: 20px;
-  pointer-events: none;
-}
-
-.empty-icon {
-  margin-bottom: 16px;
-  color: var(--text-secondary);
-  opacity: 0.3;
-}
-
-.empty-text {
-  margin-bottom: 8px;
-  color: var(--text-color);
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.empty-hint {
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-
-.compact-empty {
-  min-height: 180px;
-}
-
-.list-slide-enter-active,
-.list-slide-leave-active {
-  transition:
-    transform 0.2s ease,
-    opacity 0.15s ease;
-}
-
-.list-slide-enter-from,
-.list-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
-}
-
-@media (max-width: 650px) {
-  .scrollable-content {
-    padding: 14px;
-  }
-
-  .provider-status {
-    display: none;
   }
 }
 </style>

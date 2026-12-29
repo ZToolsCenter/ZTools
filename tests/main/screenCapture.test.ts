@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   primeScreenCaptureFrame,
   recordMacWindowHide,
+  recordWindowHide,
+  recordWindowShow,
   screenCapture
 } from '../../src/main/core/screenCapture'
 
@@ -176,5 +178,262 @@ describe('截图前的主窗口隐藏', () => {
     expect(mocks.wait).not.toHaveBeenCalled()
     expect(mocks.start).toHaveBeenCalledWith({}, expect.any(Function))
     expect(mocks.showWindow).not.toHaveBeenCalled()
+  })
+
+  it('额外宿主窗口（超级面板）可见时与主窗口一并隐藏并强制取新帧', async () => {
+    const main = createWindow(true)
+    const panel = createWindow(true)
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      hide()
+      return true
+    })
+
+    await screenCapture(main as BrowserWindow, {
+      autoConfirm: false,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(main.hide).toHaveBeenCalledOnce()
+    expect(panel.hide).toHaveBeenCalledOnce()
+    expect(panel.isVisible()).toBe(false)
+    expect(mocks.start).toHaveBeenCalledWith(
+      { autoConfirm: false, usePrimedFrame: false },
+      expect.any(Function)
+    )
+    expect(mocks.wait).not.toHaveBeenCalled()
+  })
+
+  it('仅额外宿主窗口可见时也强制取新帧，并跳过不可见或重复的窗口', async () => {
+    const hidden = createWindow(false)
+    const panel = createWindow(true)
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      hide()
+      return true
+    })
+
+    await screenCapture(hidden as BrowserWindow, {
+      hostWindows: [panel as BrowserWindow, hidden as BrowserWindow, null, undefined]
+    })
+
+    expect(hidden.hide).not.toHaveBeenCalled()
+    expect(panel.hide).toHaveBeenCalledOnce()
+    expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+  })
+
+  it('额外宿主窗口近期隐藏过时等待关闭动画稳定并完成 DWM 同步后再抓帧', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false)
+    const panel = createWindow(false)
+    const hiddenAt = performance.now()
+    recordWindowHide(panel as BrowserWindow)
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      expect(mocks.wait).toHaveBeenCalledTimes(1)
+      expect(performance.now() - hiddenAt).toBeGreaterThanOrEqual(250)
+      hide()
+      return true
+    })
+    mocks.wait.mockImplementation(async (ms) => {
+      vi.advanceTimersByTime(ms)
+      expect(mocks.start).not.toHaveBeenCalled()
+    })
+
+    await screenCapture(main as BrowserWindow, {
+      usePrimedFrame: true,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(panel.hide).not.toHaveBeenCalled()
+    expect(mocks.hideForCapture).toHaveBeenCalledOnce()
+    expect(mocks.hideForCapture).toHaveBeenCalledWith(
+      panel.getNativeWindowHandle(),
+      expect.any(Function)
+    )
+    expect(mocks.wait).toHaveBeenCalledTimes(1)
+    expect(mocks.wait).toHaveBeenCalledWith(250)
+    expect(mocks.wait).toHaveBeenCalledBefore(mocks.hideForCapture)
+    expect(mocks.hideForCapture).toHaveBeenCalledBefore(mocks.start)
+    expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+  })
+
+  it('未开启预截图优化时，超级面板前置隐藏后等满剩余隐藏稳定期再抓新帧', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false)
+    const panel = createWindow(false)
+    const hiddenAt = performance.now()
+    recordWindowHide(panel as BrowserWindow)
+    // 模拟启动链路（目录解析、读取 plugin.json 等）已耗时 40ms。
+    vi.advanceTimersByTime(40)
+    mocks.wait.mockImplementation(async (ms) => {
+      vi.advanceTimersByTime(ms)
+      expect(mocks.start).not.toHaveBeenCalled()
+    })
+    // 面板已由 launch 流程 hide()，注册的隐藏回调不应再次触发 hide，但必须晚于隐藏稳定等待执行。
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      expect(mocks.wait).toHaveBeenCalledTimes(1)
+      expect(performance.now() - hiddenAt).toBeGreaterThanOrEqual(250)
+      hide()
+      expect(mocks.start).not.toHaveBeenCalled()
+      return true
+    })
+
+    await screenCapture(main as BrowserWindow, {
+      autoConfirm: false,
+      usePrimedFrame: false,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(panel.hide).not.toHaveBeenCalled()
+    expect(mocks.wait).toHaveBeenCalledTimes(1)
+    expect(mocks.wait).toHaveBeenCalledWith(210)
+    expect(mocks.hideForCapture).toHaveBeenCalledOnce()
+    expect(mocks.wait).toHaveBeenCalledBefore(mocks.hideForCapture)
+    expect(mocks.hideForCapture).toHaveBeenCalledBefore(mocks.start)
+    expect(mocks.start).toHaveBeenCalledWith(
+      { autoConfirm: false, usePrimedFrame: false },
+      expect.any(Function)
+    )
+  })
+
+  it('前置隐藏的宿主 DWM 同步失败时额外等待关闭动画结束再抓帧', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false)
+    const panel = createWindow(false)
+    recordWindowHide(panel as BrowserWindow)
+    mocks.hideForCapture.mockReturnValue(false)
+    mocks.wait.mockImplementation(async (ms) => {
+      vi.advanceTimersByTime(ms)
+      expect(mocks.start).not.toHaveBeenCalled()
+    })
+
+    await screenCapture(main as BrowserWindow, {
+      usePrimedFrame: false,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(mocks.wait).toHaveBeenCalledTimes(2)
+    expect(mocks.wait).toHaveBeenNthCalledWith(1, 250)
+    expect(mocks.wait).toHaveBeenNthCalledWith(2, 225)
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    expect(mocks.wait).toHaveBeenCalledBefore(mocks.start)
+    expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+  })
+
+  it('未开启预截图优化时即使存在干净预抓帧也禁用预抓帧，已超稳定期则不再重复等待', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false)
+    const panel = createWindow(false)
+    mocks.prime.mockReturnValue(true)
+    expect(primeScreenCaptureFrame(main as BrowserWindow)).toBe(true)
+    recordWindowShow(panel as BrowserWindow)
+    recordWindowHide(panel as BrowserWindow)
+    // 面板隐藏已过去 300ms（超过 250ms 稳定窗口期），无需再补延时但仍需强制取新帧。
+    vi.advanceTimersByTime(300)
+    mocks.hideForCapture.mockReturnValue(true)
+
+    await screenCapture(main as BrowserWindow, {
+      autoConfirm: false,
+      usePrimedFrame: false,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(mocks.wait).not.toHaveBeenCalled()
+    expect(mocks.hideForCapture).toHaveBeenCalledOnce()
+    expect(mocks.hideForCapture).toHaveBeenCalledBefore(mocks.start)
+    expect(mocks.start).toHaveBeenCalledWith(
+      { autoConfirm: false, usePrimedFrame: false },
+      expect.any(Function)
+    )
+  })
+
+  it('开启预截图优化后，面板出现前抓取的干净预帧可在隐藏后直接复用', async () => {
+    const main = createWindow(false)
+    const panel = createWindow(false)
+    mocks.prime.mockReturnValue(true)
+    // 触发时面板尚未创建，预抓帧在面板显示之前完成。
+    expect(primeScreenCaptureFrame(main as BrowserWindow)).toBe(true)
+    recordWindowShow(panel as BrowserWindow)
+    recordWindowHide(panel as BrowserWindow)
+
+    await screenCapture(main as BrowserWindow, {
+      autoConfirm: false,
+      hostWindows: [panel as BrowserWindow]
+    })
+
+    expect(mocks.hideForCapture).not.toHaveBeenCalled()
+    expect(mocks.wait).not.toHaveBeenCalled()
+    expect(mocks.start).toHaveBeenCalledWith({ autoConfirm: false }, expect.any(Function))
+  })
+
+  it('任一宿主窗口可见时拒绝预抓帧', () => {
+    const hidden = createWindow(false)
+    const panel = createWindow(true)
+    mocks.prime.mockReturnValue(true)
+
+    expect(primeScreenCaptureFrame(hidden as BrowserWindow, [panel as BrowserWindow])).toBe(false)
+    expect(mocks.prime).not.toHaveBeenCalled()
+
+    const visibleMain = createWindow(true)
+    expect(primeScreenCaptureFrame(visibleMain as BrowserWindow, [hidden as BrowserWindow])).toBe(
+      false
+    )
+    expect(mocks.prime).not.toHaveBeenCalled()
+  })
+
+  describe('macOS 超级面板未开启预截图优化', () => {
+    beforeEach(() => {
+      Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+      vi.useFakeTimers()
+    })
+
+    it('前置隐藏的面板等满剩余合成缓冲并禁用预抓帧', async () => {
+      const main = createWindow(false) as BrowserWindow
+      const panel = createWindow(false)
+      const hiddenAt = performance.now()
+      recordWindowHide(panel as BrowserWindow)
+      vi.advanceTimersByTime(50)
+      mocks.wait.mockImplementation(async (ms) => {
+        vi.advanceTimersByTime(ms)
+        expect(mocks.start).not.toHaveBeenCalled()
+      })
+
+      await screenCapture(main, {
+        autoConfirm: false,
+        usePrimedFrame: false,
+        hostWindows: [panel as BrowserWindow]
+      })
+
+      expect(mocks.wait).toHaveBeenCalledTimes(1)
+      expect(mocks.wait).toHaveBeenCalledWith(200)
+      expect(performance.now() - hiddenAt).toBeGreaterThanOrEqual(250)
+      expect(mocks.start).toHaveBeenCalledWith(
+        { autoConfirm: false, usePrimedFrame: false },
+        expect.any(Function)
+      )
+    })
+
+    it('等待期间面板被重新显示时抓帧前重新隐藏面板', async () => {
+      const main = createWindow(false) as BrowserWindow
+      const panel = createWindow(false)
+      recordWindowHide(panel as BrowserWindow)
+      mocks.wait.mockImplementation(async (ms) => {
+        vi.advanceTimersByTime(ms)
+        // 模拟等待合成期间用户再次唤起面板。
+        vi.mocked(panel.isVisible).mockReturnValue(true)
+        vi.mocked(panel.hide).mockImplementation(() => {
+          vi.mocked(panel.isVisible).mockReturnValue(false)
+        })
+      })
+
+      await screenCapture(main, {
+        usePrimedFrame: false,
+        hostWindows: [panel as BrowserWindow]
+      })
+
+      expect(panel.setOpacity).toHaveBeenCalledWith(0)
+      expect(panel.hide).toHaveBeenCalled()
+      expect(panel.isVisible()).toBe(false)
+      expect(panel.hide).toHaveBeenCalledBefore(mocks.start)
+      expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+    })
   })
 })

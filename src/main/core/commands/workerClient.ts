@@ -1,12 +1,12 @@
 import type { Worker } from 'node:worker_threads'
 import type {
-  CommandCatalog,
   CommandCatalogInput,
   CommandMatchContext,
   CommandMatchRequest,
   CommandMatchResult,
   CommandRankState
 } from '../../../shared/commandService'
+import type { CatalogReadInput, CatalogReadResult } from './catalogRead'
 
 interface WorkerTask {
   message: object
@@ -22,7 +22,7 @@ interface WorkerTask {
 export class SearchWorkerClient {
   private worker: Worker | undefined
   private sequence = 0
-  private ready: Promise<CommandCatalog> | undefined
+  private ready: Promise<void> | undefined
   private input: CommandCatalogInput | undefined
   private active: number | undefined
   private pending = new Map<number, WorkerTask>()
@@ -39,11 +39,12 @@ export class SearchWorkerClient {
   ) {}
 
   /**
-   * 发布完整目录，调用方只在成功后替换可见快照。
+   * 发布新目录并等待索引就绪，匹配目录保留在 Worker 内。
    * @param input 原始目录来源
-   * @returns 已完成索引的目录
+   * @returns 索引就绪后结束的 Promise
    */
-  publish(input: CommandCatalogInput): Promise<CommandCatalog> {
+  publish(input: CommandCatalogInput): Promise<void> {
+    // 保留原始来源，以便 Worker 超时退出后恢复索引。
     this.input = input
     this.ready = this.call({ type: 'catalog', input }, 15000)
     return this.ready
@@ -60,6 +61,17 @@ export class SearchWorkerClient {
     }
     if (!this.ready) throw new Error('搜索目录尚未初始化')
     await this.ready
+  }
+
+  /**
+   * 读取主进程当前操作所需的部分目录数据。
+   * @param operation 目录读取范围或查找条件
+   * @returns 线程返回的目录视图或命中项
+   * @throws 线程超时、崩溃或未初始化时抛错
+   */
+  async readCatalog<T extends CatalogReadInput>(operation: T): Promise<CatalogReadResult<T>> {
+    await this.ensureReady()
+    return this.call({ type: 'readCatalog', operation }, this.queryTimeout)
   }
 
   /**

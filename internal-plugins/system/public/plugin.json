@@ -2,10 +2,10 @@
   "$schema": "node_modules/@ztools-center/ztools-api-types/resource/ztools.schema.json",
   "name": "system",
   "title": "系统",
-  "description": "ZTools 系统内置插件",
+  "description": "系统内置插件",
   "author": "Zing",
   "version": "1.0.0",
-  "logo": "clear.png",
+  "logo": "system.png",
   "features": [
     {
       "code": "clear",
@@ -16,8 +16,22 @@
     {
       "code": "clear-history",
       "explain": "清除使用记录",
-      "icon": "clear.png",
+      "icon": "clear-history.png",
       "cmds": ["清除使用记录", "Clear History"]
+    },
+    {
+      "code": "empty-recycle-bin",
+      "explain": "清空回收站",
+      "icon": "ztools-icon://system-trash",
+      "platform": ["win32", "linux"],
+      "cmds": ["清空回收站", "Empty Recycle Bin", "Clear Recycle Bin", "Empty Trash"]
+    },
+    {
+      "code": "empty-trash",
+      "explain": "清倒废纸篓",
+      "icon": "ztools-icon://system-trash",
+      "platform": "darwin",
+      "cmds": ["清倒废纸篓", "清空废纸篓", "清空回收站", "Empty Trash"]
     },
     {
       "code": "reboot",
@@ -69,7 +83,7 @@
       "cmds": [
         {
           "type": "regex",
-          "match": "/^(?:(?:~?\\/[^/\\n\\r\\f\\v]+)+\\/?|[A-Za-z]:\\\\(?:[^\\\\/:*?\"<>|\\n\\r\\f\\v]+\\\\?)*)$/",
+          "match": "/^[ \\t\\u3000]*(?:(?:~?\\/[^/\\n\\r\\f\\v]+)+\\/?|[A-Za-z]:\\\\(?:[^\\\\/:*?\"<>|\\n\\r\\f\\v]+\\\\?)*)$/",
           "label": "前往文件夹",
           "minLength": 2
         }
@@ -84,7 +98,7 @@
     {
       "code": "copy-path",
       "explain": "复制路径",
-      "icon": "folder.png",
+      "icon": "copy-path.png",
       "cmds": [
         {
           "type": "window",

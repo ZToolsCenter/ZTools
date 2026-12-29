@@ -1,5 +1,14 @@
 import { BrowserWindow, ipcMain, nativeTheme, screen } from 'electron'
+import {
+  SHARED_FONT_SANS,
+  SHARED_SURFACE_TOKENS,
+  normalizePrimaryColor,
+  resolvePrimaryColorHex,
+  type PrimaryColorName
+} from '../../../shared/theme'
+import databaseAPI from '../shared/database'
 import type { PluginManager } from '../../managers/pluginManager'
+import { getPreloadPath } from '../../utils/appBundlePath'
 
 interface ToastOptions {
   message: string
@@ -15,6 +24,16 @@ interface ToastItem {
   position: 'top' | 'bottom'
 }
 
+interface ToastThemeState {
+  isDark: boolean
+  accent: string
+}
+
+interface GeneralThemeSettings {
+  primaryColor?: unknown
+  customColor?: unknown
+}
+
 /**
  * Toast 容器窗口管理器
  */
@@ -25,11 +44,70 @@ class ToastManager {
   private readonly DEFAULT_DURATION = 3000
   private destroyTimer: NodeJS.Timeout | null = null
   private readonly DESTROY_DELAY = 1000 // 延迟销毁时间(毫秒)
+  private themeListenerBound = false
+  private pendingInitialSync = false
 
   /**
-   * 创建或获取容器窗口
+   * 读取当前系统明暗状态与用户主题色，供 Toast 容器实时同步外观。
+   *
+   * @returns 当前明暗标识与解析后的主题色十六进制值。
+   */
+  private resolveThemeState(): ToastThemeState {
+    const isDark = nativeTheme.shouldUseDarkColors
+    let primaryColor: PrimaryColorName = 'green'
+    let customColor: string | undefined
+
+    // 安全读取通用设置，避免数据库未就绪时阻断 Toast 展示。
+    try {
+      const settings = databaseAPI.dbGet('settings-general') as GeneralThemeSettings | null
+      primaryColor = normalizePrimaryColor(settings?.primaryColor)
+      if (typeof settings?.customColor === 'string') {
+        customColor = settings.customColor
+      }
+    } catch {
+      // 读取失败时回退默认主题色。
+    }
+
+    return {
+      isDark,
+      accent: resolvePrimaryColorHex(primaryColor, customColor, isDark)
+    }
+  }
+
+  /**
+   * 确保仅注册一次原生主题变更监听，在系统切换明暗模式时实时同步容器外观。
+   *
+   * @returns 无返回值。
+   */
+  private ensureThemeListener(): void {
+    if (this.themeListenerBound || typeof nativeTheme.on !== 'function') return
+    this.themeListenerBound = true
+    // 系统明暗变化时立即同步到存活的容器窗口。
+    nativeTheme.on('updated', () => {
+      this.syncTheme()
+    })
+  }
+
+  /**
+   * 将当前明暗主题与用户主题色推送到 Toast 容器窗口。
+   *
+   * @returns 无返回值。
+   */
+  private syncTheme(): void {
+    const window = this.containerWindow
+    if (!window || window.isDestroyed() || window.webContents.isLoading()) return
+    window.webContents.send('sync-toast-theme', this.resolveThemeState())
+  }
+
+  /**
+   * 创建或获取容器窗口。
+   *
+   * @returns 可用的透明全屏 Toast 容器窗口。
+   * @throws Electron 无法创建窗口时抛出异常。
    */
   private getContainerWindow(): BrowserWindow {
+    this.ensureThemeListener()
+
     if (this.containerWindow && !this.containerWindow.isDestroyed()) {
       return this.containerWindow
     }
@@ -54,10 +132,17 @@ class ToastManager {
       focusable: false,
       show: false,
       webPreferences: {
-        nodeIntegration: true,
-        contextIsolation: false
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        preload: getPreloadPath('toast.js')
       }
     })
+
+    // 容器只加载主进程生成的页面，始终阻止页面发起导航或打开新窗口。
+    const contents = this.containerWindow.webContents
+    contents.on('will-navigate', (event) => event.preventDefault())
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
     // 设置窗口忽略鼠标事件
     this.containerWindow.setIgnoreMouseEvents(true)
@@ -73,8 +158,9 @@ class ToastManager {
       this.containerWindow.setHasShadow(false)
     }
 
-    // 加载容器 HTML
-    const html = this.generateContainerHTML()
+    // 使用当前最新主题状态初始化容器 HTML
+    const html = this.generateContainerHTML(this.resolveThemeState())
+    this.pendingInitialSync = false
     this.containerWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
 
     // 窗口加载完成后立即显示（但内容为空）
@@ -88,24 +174,31 @@ class ToastManager {
   }
 
   /**
-   * 更新容器窗口中的 toast 列表
+   * 同步最新主题并更新容器窗口中的 toast 列表。
+   *
+   * @returns 无返回值。
    */
   private updateToasts(): void {
     const window = this.getContainerWindow()
     if (window.isDestroyed()) return
 
-    // 发送更新消息的函数
+    // 发送最新主题状态与 toast 列表的函数，防止容器复用期间主题色过期。
     const sendUpdate = (): void => {
       if (!window.isDestroyed()) {
+        window.webContents.send('sync-toast-theme', this.resolveThemeState())
         window.webContents.send('update-toasts', this.toasts)
       }
     }
 
-    // 等待 webContents 准备好后再发送消息
+    // 等待 webContents 准备好后再发送消息，避免并发期间重复挂载一次性监听。
     if (window.webContents.isLoading()) {
-      window.webContents.once('did-finish-load', () => {
-        sendUpdate()
-      })
+      if (!this.pendingInitialSync) {
+        this.pendingInitialSync = true
+        window.webContents.once('did-finish-load', () => {
+          this.pendingInitialSync = false
+          sendUpdate()
+        })
+      }
     } else {
       sendUpdate()
     }
@@ -168,62 +261,119 @@ class ToastManager {
   }
 
   /**
-   * 生成容器窗口 HTML
+   * 生成与 ZToaster 视觉令牌对齐的全局 Toast 容器窗口 HTML，信息态独立消费 SHARED_SURFACE_TOKENS.info 语义色，同时保留主题色同步变量。
+   *
+   * @param initialTheme 初始明暗状态与用户主题色。
+   * @returns 完整的容器页面 HTML 字符串。
    */
-  private generateContainerHTML(): string {
-    // 检测是否为深色模式
-    const isDark = nativeTheme.shouldUseDarkColors
+  private generateContainerHTML(initialTheme: ToastThemeState): string {
+    const initialThemeMode = initialTheme.isDark ? 'dark' : 'light'
+    const light = SHARED_SURFACE_TOKENS.light
+    const dark = SHARED_SURFACE_TOKENS.dark
+    // macOS 全屏覆盖窗起点位于菜单栏上方，预留状态栏安全距离后保持与 ZToaster 一致的 16px 呼吸间距。
+    const topOffset = process.platform === 'darwin' ? '44px' : '16px'
+    const darkTokensCss = `
+            color-scheme: dark;
+            --toast-bg: ${dark.popover};
+            --toast-fg: ${dark.fg};
+            --toast-border: ${dark.cardBorder};
+            --toast-shadow: ${dark.popoverShadow};
+            --toast-success: ${dark.success};
+            --toast-success-soft: ${dark.successSoft};
+            --toast-warning: ${dark.warning};
+            --toast-warning-soft: ${dark.warningSoft};
+            --toast-error: ${dark.danger};
+            --toast-error-soft: ${dark.dangerSoft};
+            --toast-info: ${dark.info};
+            --toast-info-soft: ${dark.infoSoft};
+            --toast-scroll-thumb: ${dark.scrollbarThumb};
+            --toast-scroll-thumb-hover: ${dark.scrollbarThumbHover};
+            --toast-scroll-thumb-active: ${dark.scrollbarThumbActive};
+    `
 
     return `
       <!DOCTYPE html>
-      <html>
+      <html lang="zh-CN" data-theme="${initialThemeMode}">
       <head>
         <meta charset="UTF-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
         <style>
+          :root {
+            color-scheme: light;
+            --toast-accent: ${initialTheme.accent};
+            --toast-bg: ${light.popover};
+            --toast-fg: ${light.fg};
+            --toast-border: ${light.cardBorder};
+            --toast-shadow: ${light.popoverShadow};
+            --toast-success: ${light.success};
+            --toast-success-soft: ${light.successSoft};
+            --toast-warning: ${light.warning};
+            --toast-warning-soft: ${light.warningSoft};
+            --toast-error: ${light.danger};
+            --toast-error-soft: ${light.dangerSoft};
+            --toast-info: ${light.info};
+            --toast-info-soft: ${light.infoSoft};
+            --toast-scroll-thumb: ${light.scrollbarThumb};
+            --toast-scroll-thumb-hover: ${light.scrollbarThumbHover};
+            --toast-scroll-thumb-active: ${light.scrollbarThumbActive};
+          }
+          @media (prefers-color-scheme: dark) {
+            :root:where(:not([data-theme='light'])) {${darkTokensCss}}
+          }
+          :root[data-theme='dark'] {${darkTokensCss}}
           * {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
           }
+          html,
           body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            -webkit-app-region: no-drag;
-            overflow: hidden;
             width: 100vw;
             height: 100vh;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+          }
+          body {
+            font-family: ${SHARED_FONT_SANS};
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            -webkit-app-region: no-drag;
           }
           .toast-container {
             position: fixed;
             left: 50%;
             transform: translateX(-50%);
-            width: 360px;
+            max-width: calc(100vw - 32px);
             display: flex;
             flex-direction: column;
+            align-items: center;
             pointer-events: none;
           }
           .toast-container.top {
-            top: 60px;
+            top: ${topOffset};
           }
           .toast-container.bottom {
-            bottom: 20px;
+            bottom: 16px;
           }
           .toast-item {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 12px;
-            padding: 16px 20px;
-            margin-bottom: 10px;
-            background: ${isDark ? '#2d2d2d' : '#ffffff'};
-            border-radius: 12px;
-            color: ${isDark ? '#ffffff' : '#1f1f1f'};
-            font-size: 14px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, ${isDark ? '0.7' : '0.12'}),
-                        0 1px 6px rgba(0, 0, 0, ${isDark ? '0.5' : '0.08'}),
-                        ${isDark ? 'inset 0 1px 0 rgba(255, 255, 255, 0.1)' : 'inset 0 1px 0 rgba(255, 255, 255, 0.8)'};
-            backdrop-filter: blur(10px);
-            border: 1px solid ${isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.05)'};
-            animation: toast-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            gap: 8px;
+            width: fit-content;
+            max-width: min(420px, calc(100vw - 32px));
+            padding: 9px 14px;
+            margin-bottom: 8px;
+            background: var(--toast-bg);
+            border-radius: 10px;
+            color: var(--toast-fg);
+            font-size: 13px;
+            font-weight: 500;
+            line-height: 1.4;
+            box-shadow: var(--toast-shadow);
+            border: 1px solid var(--toast-border);
+            animation: toast-in 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+            transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out, margin-bottom 200ms ease, background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
             will-change: transform, opacity, margin-bottom;
           }
           .toast-item:last-child {
@@ -232,7 +382,7 @@ class ToastManager {
           @keyframes toast-in {
             from {
               opacity: 0;
-              transform: translateY(-20px) scale(0.95);
+              transform: translateY(-8px) scale(0.97);
             }
             to {
               opacity: 1;
@@ -242,178 +392,94 @@ class ToastManager {
           @keyframes toast-out {
             0% {
               opacity: 1;
-              transform: scale(1);
+              transform: translateY(0) scale(1);
               max-height: 300px;
             }
-            40% {
+            58% {
               opacity: 0;
-              transform: scale(0.9);
+              transform: translateY(-8px) scale(0.97);
               max-height: 300px;
             }
             100% {
               opacity: 0;
-              transform: scale(0.9);
+              transform: translateY(-8px) scale(0.97);
               max-height: 0;
               margin-bottom: 0;
               padding-top: 0;
               padding-bottom: 0;
+              border-width: 0;
             }
           }
           .toast-item.removing {
-            animation: toast-out 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            animation: toast-out 240ms ease-in forwards;
             overflow: hidden;
           }
-          .toast-item.info {
-            gap: 0;
-          }
           .toast-icon {
+            width: 20px;
+            height: 20px;
+            border-radius: 9999px;
             flex-shrink: 0;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
           }
+          .toast-icon.success {
+            color: var(--toast-success);
+            background: var(--toast-success-soft);
+          }
+          .toast-icon.warning {
+            color: var(--toast-warning);
+            background: var(--toast-warning-soft);
+          }
+          .toast-icon.error {
+            color: var(--toast-error);
+            background: var(--toast-error-soft);
+          }
+          .toast-icon.info {
+            color: var(--toast-info);
+            background: var(--toast-info-soft);
+          }
           .toast-message {
             flex: 1;
+            min-width: 0;
             word-break: break-word;
-            line-height: 1.5;
+            line-height: 1.4;
             max-height: 268px;
             overflow-y: auto;
           }
           .toast-message::-webkit-scrollbar {
-            width: 6px;
+            width: 10px;
           }
           .toast-message::-webkit-scrollbar-track {
             background: transparent;
+            margin: 4px 0;
           }
           .toast-message::-webkit-scrollbar-thumb {
-            background: ${isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'};
-            border-radius: 3px;
-            transition: background 0.2s ease;
+            border: 3px solid transparent;
+            background-clip: content-box;
+            background-color: var(--toast-scroll-thumb);
+            border-radius: 9999px;
+            transition: background-color 0.2s ease, border-width 0.15s ease;
           }
           .toast-message::-webkit-scrollbar-thumb:hover {
-            background: ${isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.15)'};
+            border-width: 2px;
+            background-color: var(--toast-scroll-thumb-hover);
+          }
+          .toast-message::-webkit-scrollbar-thumb:active {
+            background-color: var(--toast-scroll-thumb-active);
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .toast-item,
+            .toast-item.removing {
+              animation: none;
+              transition: none;
+            }
           }
         </style>
       </head>
       <body>
         <div id="top-container" class="toast-container top"></div>
         <div id="bottom-container" class="toast-container bottom"></div>
-        
-        <script>
-          const { ipcRenderer } = require('electron');
-          
-          // 生成图标 HTML
-          function getIconHTML(type) {
-            if (type === 'success') {
-              return \`
-                <div class="toast-icon">
-                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="10" fill="#10b981"/>
-                    <path d="M6 10L9 13L14 7" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </div>
-              \`;
-            } else if (type === 'warning') {
-              return \`
-                <div class="toast-icon">
-                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="10" fill="#f59e0b"/>
-                    <path d="M10 6V11" stroke="white" stroke-width="2" stroke-linecap="round"/>
-                    <circle cx="10" cy="14" r="1" fill="white"/>
-                  </svg>
-                </div>
-              \`;
-            } else if (type === 'error') {
-              return \`
-                <div class="toast-icon">
-                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="10" fill="#ef4444"/>
-                    <path d="M7 7L13 13M13 7L7 13" stroke="white" stroke-width="2" stroke-linecap="round"/>
-                  </svg>
-                </div>
-              \`;
-            }
-            return '';
-          }
-          
-          // 转义 HTML
-          function escapeHTML(text) {
-            return text
-              .replace(/&/g, '&amp;')
-              .replace(/</g, '&lt;')
-              .replace(/>/g, '&gt;')
-              .replace(/"/g, '&quot;')
-              .replace(/'/g, '&#039;');
-          }
-          
-          // 更新 toast 列表（增量更新）
-          ipcRenderer.on('update-toasts', (event, toasts) => {
-            const topContainer = document.getElementById('top-container');
-            const bottomContainer = document.getElementById('bottom-container');
-            
-            // 获取当前所有 toast ID
-            const currentIds = new Set(
-              Array.from(document.querySelectorAll('.toast-item')).map(el => el.id)
-            );
-            const newIds = new Set(toasts.map(t => t.id));
-            
-            // 1. 移除不存在的 toast（添加移除动画）
-            currentIds.forEach(id => {
-              if (!newIds.has(id)) {
-                const el = document.getElementById(id);
-                if (el) {
-                  el.classList.add('removing');
-                  setTimeout(() => el.remove(), 400); // 等待动画完成
-                }
-              }
-            });
-            
-            // 2. 添加新的 toast
-            toasts.forEach(toast => {
-              if (!currentIds.has(toast.id)) {
-                const toastEl = document.createElement('div');
-                toastEl.className = \`toast-item \${toast.type}\`;
-                toastEl.id = toast.id;
-                
-                const iconHTML = toast.type !== 'info' ? getIconHTML(toast.type) : '';
-                toastEl.innerHTML = \`
-                  \${iconHTML}
-                  <div class="toast-message">\${escapeHTML(toast.message)}</div>
-                \`;
-                
-                if (toast.position === 'top') {
-                  topContainer.appendChild(toastEl);
-                } else {
-                  bottomContainer.appendChild(toastEl);
-                }
-              }
-            });
-            
-            // 3. 确保顺序正确（不改变已存在的元素）
-            const topToasts = toasts.filter(t => t.position === 'top');
-            const bottomToasts = toasts.filter(t => t.position === 'bottom');
-            
-            topToasts.forEach((toast, index) => {
-              const el = document.getElementById(toast.id);
-              if (el && el.parentElement === topContainer) {
-                const currentIndex = Array.from(topContainer.children).indexOf(el);
-                if (currentIndex !== index) {
-                  topContainer.insertBefore(el, topContainer.children[index] || null);
-                }
-              }
-            });
-            
-            bottomToasts.forEach((toast, index) => {
-              const el = document.getElementById(toast.id);
-              if (el && el.parentElement === bottomContainer) {
-                const currentIndex = Array.from(bottomContainer.children).indexOf(el);
-                if (currentIndex !== index) {
-                  bottomContainer.insertBefore(el, bottomContainer.children[index] || null);
-                }
-              }
-            });
-          });
-        </script>
       </body>
       </html>
     `
@@ -483,7 +549,20 @@ class PluginToastAPI {
   }
 
   /**
+   * 显示全局 Toast 提示（供宿主窗口或主进程调用）。
+   *
+   * @param options Toast 消息文本、类型、时长与位置选项。
+   * @returns 无返回值。
+   */
+  public showToast(options: ToastOptions): void {
+    // 复用全局容器窗口管理器展示提示。
+    toastManager.showToast(options)
+  }
+
+  /**
    * 关闭所有 toast(供主进程使用)
+   *
+   * @returns 无返回值。
    */
   public closeAll(): void {
     toastManager.closeAll()

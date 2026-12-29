@@ -2,7 +2,9 @@ import { spawn } from 'child_process'
 import path from 'path'
 import { dialog, shell } from 'electron'
 import { UwpManager, WindowsShellLauncher } from '../native'
+import { isLegacyEmptyRecycleBinUri } from '../trashConstants'
 import type { ConfirmDialogOptions } from './types'
+import type { WindowsSettingTarget } from '../systemSettings/windowsSettingsTargets'
 
 type ElectronShellFallback = 'openPath' | 'openExternal'
 
@@ -95,25 +97,27 @@ async function openApplicationViaExplorer(
 
 /**
  * 执行系统命令（不等待进程结束，适用于 GUI 应用）
- * @param command 完整命令字符串（如 "rundll32 shell32.dll,Control_RunDLL"）或命令名
+ * @param command 完整命令字符串（如 "rundll32.exe shell32.dll,Control_RunDLL"）或命令名
  * @param args 命令参数数组（如果提供了 command 作为命令名）
+ * @returns 无返回值。
  */
 function execCommand(command: string, args: string[] = []): void {
   let subprocess
 
   if (args.length > 0) {
-    // 如果提供了 args，command 是命令名，直接使用 spawn
+    // 如果提供了 args，command 是命令名，直接使用 spawn 并隐藏辅助控制台窗口。
     subprocess = spawn(command, args, {
       detached: true,
-      stdio: 'ignore'
+      stdio: 'ignore',
+      windowsHide: true
     })
   } else {
-    // 否则，command 是完整命令字符串，使用 shell 执行
-    // 在 Windows 上使用 cmd.exe /c 来执行完整命令
+    // 否则通过 cmd.exe /c 启动完整命令字符串，并隐藏中转控制台窗口。
     subprocess = spawn('cmd.exe', ['/c', command], {
       detached: true,
       stdio: 'ignore',
-      shell: false
+      shell: false,
+      windowsHide: true
     })
   }
 
@@ -124,6 +128,34 @@ function execCommand(command: string, args: string[] = []): void {
 
   // 不等待子进程，让 Node.js 可以继续执行
   subprocess.unref()
+}
+
+/**
+ * 启动来自本机设置索引的已校验入口。
+ * @param target 主进程目录中已经校验的系统设置目标。
+ * @returns 系统接受启动请求后结束的 Promise。
+ * @throws Shell 打开失败或进程无法启动时拒绝。
+ */
+export async function launchWindowsSettingTarget(target: WindowsSettingTarget): Promise<void> {
+  if (target.kind === 'uri') {
+    await openApplicationViaExplorer(target.uri, 'openExternal')
+    return
+  }
+
+  // 使用绝对路径与独立参数启动，系统索引的内容不经过命令解释器。
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(target.file, target.args, {
+      cwd: path.win32.dirname(target.file),
+      detached: true,
+      stdio: 'ignore',
+      shell: false
+    })
+    child.once('error', reject)
+    child.once('spawn', () => {
+      child.unref()
+      resolve()
+    })
+  })
 }
 
 /**
@@ -138,13 +170,36 @@ export async function launchApp(
   appPath: string,
   confirmDialog?: ConfirmDialogOptions
 ): Promise<void> {
+  // 旧版历史记录、固定项或语义化内部动作必须在通用协议分支和外部确认框之前拦截，
+  // 统一交由原生清空服务执行安全确认与静默清理，避免被误路由到 Explorer 或跳过取消校验。
+  if (isLegacyEmptyRecycleBinUri(appPath)) {
+    const [
+      { confirmAndEmptyTrash },
+      { invalidateSystemTrashIconCache },
+      { default: pluginToastAPI }
+    ] = await Promise.all([
+      import('../trashService'),
+      import('../iconProtocol'),
+      import('../../api/plugin/toast')
+    ])
+    const outcome = await confirmAndEmptyTrash({
+      onEmptied: () => invalidateSystemTrashIconCache(),
+      onNotify: (payload) => pluginToastAPI.showToast(payload)
+    })
+    if (!outcome.success && !outcome.cancelled) {
+      throw new Error(outcome.error || '清空回收站失败')
+    }
+    return
+  }
+
   // 如果需要确认，先显示确认对话框
   if (confirmDialog) {
+    const cancelId = confirmDialog.cancelId ?? 0
     const result = await dialog.showMessageBox({
       type: confirmDialog.type,
       buttons: confirmDialog.buttons,
       defaultId: confirmDialog.defaultId ?? 0,
-      cancelId: confirmDialog.cancelId ?? 0,
+      cancelId,
       title: confirmDialog.title,
       message: confirmDialog.message,
       detail: confirmDialog.detail,
@@ -152,7 +207,7 @@ export async function launchApp(
     })
 
     // 如果用户点击取消按钮，则不执行
-    if (result.response === confirmDialog.cancelId) {
+    if (result.response === cancelId) {
       console.log('[Launcher] 用户取消了操作')
       return
     }
@@ -209,14 +264,15 @@ export async function launchApp(
     }
   }
 
-  // 检查是否是 PowerShell 命令（需要特殊处理，直接执行而不是通过 cmd.exe）
+  // 检查是否是 PowerShell 命令（隐藏辅助控制台窗口）
   if (appPath.startsWith('PowerShell.exe ') || appPath.startsWith('powershell.exe ')) {
     try {
       // 使用 shell: true 让系统自动解析命令行参数（包括引号）
       const subprocess = spawn(appPath, [], {
         detached: true,
         stdio: 'ignore',
-        shell: true
+        shell: true,
+        windowsHide: true
       })
       subprocess.unref()
 
@@ -228,9 +284,10 @@ export async function launchApp(
     }
   }
 
-  // 检查是否是其他带参数的系统命令（rundll32、control.exe、msdt.exe 等）
+  // 检查是否是其他带参数的系统命令（rundll32、rundll32.exe、control.exe、msdt.exe 等）
   if (
     appPath.startsWith('rundll32 ') ||
+    appPath.startsWith('rundll32.exe ') ||
     appPath.startsWith('control.exe ') ||
     appPath.startsWith('msdt.exe ')
   ) {

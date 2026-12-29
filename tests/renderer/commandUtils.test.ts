@@ -95,6 +95,28 @@ describe('getCommandId', () => {
 
     expect(first).not.toBe(second)
   })
+
+  it('direct/system-setting 用 URI 和名称区分同一路径的不同入口', () => {
+    const cmd = {
+      name: '蓝牙设置',
+      path: 'ms-settings:bluetooth',
+      type: 'direct' as const,
+      subType: 'system-setting' as const,
+      cmdType: 'text' as const
+    }
+    expect(getCommandId(cmd)).toBe('direct:system-setting:["ms-settings:bluetooth","蓝牙设置"]')
+    expect(getCommandId({ ...cmd, name: '设备设置' })).not.toBe(getCommandId(cmd))
+  })
+
+  it('direct/local-shortcut 应使用基于 path 的稳定 ID', () => {
+    const cmd = {
+      name: '启动脚本',
+      path: '/usr/local/bin/start.sh',
+      type: 'direct' as const,
+      subType: 'local-shortcut' as const
+    }
+    expect(getCommandId(cmd)).toBe('direct:local-shortcut:/usr/local/bin/start.sh')
+  })
 })
 
 // ========== applySpecialConfig ==========

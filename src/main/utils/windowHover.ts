@@ -6,7 +6,7 @@ import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
  * @returns 无返回值。
  */
 export function clearWebContentsHover(contents: WebContents): void {
-  // Chromium 的离开事件只需一个页面外的坐标。
+  // ZTooltip 通过 (-1, -1) 区分宿主清理和普通移出，调整坐标时需同步更新。
   if (!contents.isDestroyed()) {
     contents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 })
   }

@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nativeTheme } from 'electron'
 import {
   applyHostWindowOpacity,
+  getHostAppearanceWindowOptions,
   getHostWindowMaterial,
   getWindowsHostWindowOptions,
-  initializeWindowsHostWindowMaterial
+  initializeWindowsHostWindowMaterial,
+  MACOS_HOST_WINDOW_OPTIONS
 } from '../../src/main/utils/windowMaterial'
 
 const { applyAccent, refreshFrame } = vi.hoisted(() => ({
@@ -32,11 +34,30 @@ function createWindow() {
   const win = Object.assign(new EventEmitter(), {
     getNativeWindowHandle: vi.fn(() => hwnd),
     isDestroyed: vi.fn(() => false),
+    isVisible: vi.fn(() => true),
     setBackgroundColor: vi.fn(),
     setOpacity: vi.fn()
   })
   return { win, hwnd, host: win as unknown as Electron.BrowserWindow }
 }
+
+it('macOS 宿主和跨窗菜单交接焦点时都保持毛玻璃激活', () => {
+  Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'darwin' })
+  try {
+    // 宿主共享材质，浮层额外指定 panel，避免改变分离窗口的类型。
+    expect(MACOS_HOST_WINDOW_OPTIONS).toEqual({
+      transparent: true,
+      vibrancy: 'fullscreen-ui',
+      visualEffectState: 'active'
+    })
+    expect(getHostAppearanceWindowOptions(createWindow().host)).toEqual({
+      ...MACOS_HOST_WINDOW_OPTIONS,
+      type: 'panel'
+    })
+  } finally {
+    Object.defineProperty(process, 'platform', originalPlatform)
+  }
+})
 
 describe('Windows 窗口亚克力', () => {
   beforeEach(() => {
