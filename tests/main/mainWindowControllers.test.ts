@@ -100,7 +100,8 @@ describe('主窗口控制器', () => {
     const window = {
       getBounds,
       setBounds,
-      setPosition
+      setPosition,
+      isDestroyed: () => false
     } as unknown as BrowserWindow
     const placement = new WindowPlacement(() => window)
 
@@ -141,7 +142,7 @@ describe('主窗口控制器', () => {
     screen.getDisplayMatching.mockReturnValue(lower)
     const getBounds = vi.fn(() => ({ x: 100, y: -10, width: 800, height: 58 }))
     const setBounds = vi.fn()
-    const window = { getBounds, setBounds } as unknown as BrowserWindow
+    const window = { getBounds, setBounds, isDestroyed: () => false } as unknown as BrowserWindow
     const placement = new WindowPlacement(() => window)
 
     // 左上角与鼠标均在上屏，多数面积在下屏。
@@ -173,6 +174,29 @@ describe('主窗口控制器', () => {
     expect(setBounds).toHaveBeenLastCalledWith({ x: 100, y: 0, width: 800, height: 800 })
   })
 
+  it('显式定位会清除丢失松键的尺寸锁，允许从插件占位高度完整展开', () => {
+    const display = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }
+    screen.getDisplayNearestPoint.mockReturnValue(display)
+    screen.getDisplayMatching.mockReturnValue(display)
+    const headerHeight = 58
+    const bounds = { x: 100, y: 100, width: WINDOW_WIDTH, height: headerHeight + 1 }
+    const setBounds = vi.fn()
+    const window = {
+      getBounds: () => bounds,
+      setBounds,
+      setPosition: vi.fn(),
+      isDestroyed: () => false
+    } as unknown as BrowserWindow
+    const placement = new WindowPlacement(() => window)
+
+    placement.getInitialBounds(bounds.height)
+    placement.setSizeLock(true)
+    placement.moveWindowToCursor()
+    placement.resizeMainWindow(headerHeight + 541)
+
+    expect(setBounds).toHaveBeenCalledExactlyOnceWith({ width: WINDOW_WIDTH, height: 599 })
+  })
+
   it('约束重排后失效的记忆坐标与窄屏尺寸，并按主屏策略恢复布局', () => {
     const workArea = { x: -740, y: -510, width: 720, height: 480 }
     screen.getDisplayNearestPoint.mockReturnValue({ id: 2, workArea })
@@ -181,7 +205,12 @@ describe('主窗口控制器', () => {
       workArea: { x: 10, y: 20, width: 1600, height: 1000 }
     })
     const setBounds = vi.fn()
-    const window = { getBounds: () => workArea, setBounds, setPosition: vi.fn() }
+    const window = {
+      getBounds: () => workArea,
+      setBounds,
+      setPosition: vi.fn(),
+      isDestroyed: () => false
+    }
     const placement = new WindowPlacement(() => window as unknown as BrowserWindow)
     expect(placement.getInitialBounds(760)).toEqual(workArea)
     placement.saveWindowPosition(2, -1800, 700)

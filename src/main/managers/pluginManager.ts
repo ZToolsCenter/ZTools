@@ -51,6 +51,7 @@ const PLUGIN_LAUNCH_READY_TIMEOUT_MS = 15000
 // 搜索结果不能被慢插件长时间阻塞，mainPush 查询使用更短的等待。
 const PLUGIN_MAIN_PUSH_READY_TIMEOUT_MS = 5000
 const IDLE_CLOSE_RETRY_MS = 1000
+const DETACHED_PLUGIN_LOAD_RETRY_MS = 200
 
 export interface PluginUpgradeRelaunchContext {
   surface: 'main' | 'detached'
@@ -1898,15 +1899,6 @@ export class PluginManager extends MainWindowClient {
       const sess = await setupPluginSession(effectiveName, pluginPath)
       const pluginView = createPluginWebContentsView(sess, preloadPath)
 
-      // 监听插件进程崩溃或退出
-      pluginView.webContents.on('render-process-gone', (_event, details) => {
-        console.log('[Plugin] 独立窗口插件进程已退出:', {
-          pluginPath,
-          reason: details.reason,
-          exitCode: details.exitCode
-        })
-      })
-
       const storedSize = getStoredDetachedSize(effectiveName)
       const windowWidth = storedSize?.width ?? 800
       const viewHeight = storedSize?.height ?? this.pluginDefaultHeight
@@ -1935,15 +1927,18 @@ export class PluginManager extends MainWindowClient {
         return { success: false, error: '创建独立窗口失败' }
       }
 
-      pluginView.webContents.loadURL(pluginUrl)
-
-      pluginView.webContents.on('did-finish-load', () => {
+      /**
+       * 为成功加载的插件文档应用主题，并派发本次启动快照。
+       * @returns 无返回值。
+       */
+      const onLoaded = (): void => {
         // 独立插件窗口加载完成后注入与主视图一致的主题色变量。
         applyPluginViewStyles(pluginView)
         // 升级重开时优先使用快照，避免其他启动动作覆盖插件原进入参数。
         sendPluginLifecycle(pluginView, 'PluginEnter', launchSnapshot)
         this.recordEnterState(pluginPath, featureCode, launchSnapshot.type)
-      })
+      }
+      this.loadDetachedPlugin(pluginView.webContents, pluginPath, pluginUrl, onLoaded)
 
       console.log('[Plugin] 插件已在独立窗口中创建:', {
         pluginName: effectiveName,
@@ -1957,6 +1952,128 @@ export class PluginManager extends MainWindowClient {
         error: error instanceof Error ? error.message : '未知错误'
       }
     }
+  }
+
+  /**
+   * 加载分离窗口的插件页面，首次失败后重试一次，并在后续文档加载时恢复插件状态。
+   * @param contents 插件正文的 WebContents。
+   * @param pluginPath 插件实体路径。
+   * @param pluginUrl 插件页面入口地址。
+   * @param onLoaded 成功加载插件文档时的回调。
+   * @returns 无返回值。
+   */
+  private loadDetachedPlugin(
+    contents: WebContents,
+    pluginPath: string,
+    pluginUrl: string,
+    onLoaded: () => void
+  ): void {
+    let attempt = 0
+    let launching = true
+    let loadFailed = false
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+    /**
+     * 合并导航失败和 Promise 拒绝的通知，按需重试或报告终止错误。
+     * @param errorCode Electron 或 Chromium 返回的错误码。
+     * @param errorDescription 失败原因。
+     * @returns 无返回值。
+     */
+    function handleFailure(errorCode: number | string | undefined, errorDescription: string): void {
+      if (loadFailed || contents.isDestroyed()) return
+      loadFailed = true
+      const details = { pluginPath, pluginUrl, errorCode, errorDescription }
+      if (launching && attempt === 1) {
+        console.warn('[Plugin] 独立窗口插件加载失败，将重试:', details)
+        retryTimer = setTimeout(() => void load(), DETACHED_PLUGIN_LOAD_RETRY_MS)
+        return
+      }
+
+      // 终止启动等待，错误页仍不可触发进入事件，但用户随后可以重载正文。
+      launching = false
+      console.error('[Plugin] 独立窗口插件加载失败:', details)
+      detachedWindowManager.notifyPluginLoadError(contents.id, `插件加载失败：${errorDescription}`)
+    }
+
+    /**
+     * 尝试打开插件入口，等待 Electron 确认本次导航成功。
+     * @returns 本次导航处理完成后结束的 Promise。
+     */
+    async function load(): Promise<void> {
+      retryTimer = undefined
+      if (contents.isDestroyed()) return
+
+      const currentAttempt = ++attempt
+      loadFailed = false
+      try {
+        await contents.loadURL(pluginUrl)
+      } catch (error) {
+        if (currentAttempt !== attempt || !launching || loadFailed || contents.isDestroyed()) return
+        const { code, errno } = (error ?? {}) as { code?: string; errno?: number }
+        // 取消导航通常来自跳转或关闭；让后续有效导航自行完成。
+        if (errno === -3 || code === 'ERR_ABORTED') {
+          launching = false
+          return
+        }
+        handleFailure(errno ?? code, error instanceof Error ? error.message : String(error))
+        return
+      }
+
+      // 首次加载只信任 loadURL 完成，错误页的 did-finish-load 不代表导航成功。
+      if (currentAttempt === attempt && !loadFailed && !contents.isDestroyed()) {
+        launching = false
+        onLoaded()
+      }
+    }
+
+    /**
+     * 在启动后的主框架导航开始时重置上一份文档的失败状态。
+     * @param details 主框架与同文档导航标记。
+     * @returns 无返回值。
+     */
+    contents.on('did-start-navigation', (details) => {
+      if (!launching && details.isMainFrame && !details.isSameDocument) loadFailed = false
+    })
+    /**
+     * 仅处理实际影响插件正文的导航失败。
+     * @param _event Electron 事件。
+     * @param errorCode Chromium 错误码。
+     * @param errorDescription Chromium 错误描述。
+     * @param _validatedURL 失败的导航地址。
+     * @param isMainFrame 是否为主框架加载。
+     * @returns 无返回值。
+     */
+    contents.on(
+      'did-fail-load',
+      (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+        if (isMainFrame && errorCode !== -3) handleFailure(errorCode, errorDescription)
+      }
+    )
+    /**
+     * 为启动后的成功导航重新派发页面状态。
+     * @returns 无返回值。
+     */
+    contents.on('did-finish-load', () => {
+      if (!launching && !loadFailed && !contents.isDestroyed()) onLoaded()
+    })
+    /**
+     * 将渲染进程异常退出转换为可重试或可显示的载入错误。
+     * @param _event Electron 事件。
+     * @param details 渲染进程退出原因和状态码。
+     * @returns 无返回值。
+     */
+    contents.on('render-process-gone', (_event, details) => {
+      if (details.reason === 'clean-exit') return
+      handleFailure(details.exitCode, details.reason)
+    })
+    /**
+     * 视图销毁后取消延迟重试。
+     * @returns 无返回值。
+     */
+    contents.once('destroyed', () => clearTimeout(retryTimer))
+
+    // 先安装监听，覆盖同步或极快的主框架加载失败。
+    void load()
   }
 
   /**

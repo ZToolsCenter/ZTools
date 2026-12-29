@@ -13,6 +13,8 @@ import proxyManager from '../proxyManager'
 
 console.log('[Plugin] mainPreload', mainPreload)
 
+const PLUGIN_PROXY_TIMEOUT_MS = 3000
+
 interface MainWindowViewEvents {
   canOpenDevTools(): boolean
   toggleDevTools(): void
@@ -27,7 +29,7 @@ interface MainWindowViewEvents {
  * @param pluginName 插件名称。
  * @param pluginPath 插件实体路径。
  * @returns 完成配置的插件 Session。
- * @throws Session 注册、代理或图标协议配置失败时抛出原始错误。
+ * @throws Session 创建、preload 注册或图标协议配置失败时抛出原始错误。
  */
 export async function setupPluginSession(
   pluginName: string,
@@ -38,7 +40,23 @@ export async function setupPluginSession(
   const sess = session.fromPartition(partition)
   // 主视图重建和独立窗口共享会话，宿主 preload 只注册一次。
   ensurePluginSessionPreload(sess, mainPreload)
-  await proxyManager.applyProxyToSession(sess, `插件 ${pluginName}`)
+  // 代理配置先于页面就绪计时，单独限制等待时间以便插件继续启动。
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const proxySetup = Promise.resolve().then(() =>
+      proxyManager.applyProxyToSession(sess, `插件 ${pluginName}`)
+    )
+    // 超时后若底层代理配置延迟拒绝，吞掉二次拒绝避免触发未处理异常。
+    proxySetup.catch(() => {})
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('代理配置超时')), PLUGIN_PROXY_TIMEOUT_MS)
+    })
+    await Promise.race([proxySetup, timeout])
+  } catch (error) {
+    console.warn('[Plugin] 插件 Session 代理配置失败:', { pluginName, pluginPath, error })
+  } finally {
+    clearTimeout(timer)
+  }
   if (isBundledInternalPlugin(pluginName)) {
     registerIconProtocolForSession(sess)
   }

@@ -89,7 +89,15 @@ export function useSearchBoxMenusAndWindow(
   }
 
   /**
-   * 取消拖动准备或活动拖动，释放文档监听和已持有的窗口尺寸锁。
+   * 在文档隐藏时结束拖动，避免窗口收起后漏收鼠标松键事件。
+   * @returns 无返回值。
+   */
+  function onDragVisibilityChange(): void {
+    if (document.hidden) cancelDrag()
+  }
+
+  /**
+   * 取消拖动准备或活动拖动，释放拖动监听和已持有的窗口尺寸锁。
    * @returns 无返回值。
    */
   function cancelDrag(): void {
@@ -100,6 +108,9 @@ export function useSearchBoxMenusAndWindow(
     dragSequence++
     document.removeEventListener('mousemove', onDragMove)
     document.removeEventListener('mouseup', onDragEnd)
+    document.removeEventListener('pointercancel', cancelDrag)
+    document.removeEventListener('visibilitychange', onDragVisibilityChange)
+    window.removeEventListener('blur', cancelDrag)
     if (wasDragging) window.ztools.setWindowSizeLock(false)
   }
 
@@ -113,11 +124,14 @@ export function useSearchBoxMenusAndWindow(
     const target = event.target as HTMLElement
     if (target === inputRef.value || target.closest('.search-actions')) return
 
-    // 同步注册监听器，防止鼠标在坐标查询期间松开。
+    // 同步注册监听器，覆盖坐标查询期间的松键、失焦和隐藏。
     const sequence = ++dragSequence
     dragReady = true
     document.addEventListener('mousemove', onDragMove)
     document.addEventListener('mouseup', onDragEnd)
+    document.addEventListener('pointercancel', cancelDrag)
+    document.addEventListener('visibilitychange', onDragVisibilityChange)
+    window.addEventListener('blur', cancelDrag)
 
     try {
       const { x, y } = await window.ztools.getWindowPosition()
@@ -393,7 +407,7 @@ export function useSearchBoxMenusAndWindow(
     cleanupContextMenuListener = window.ztools.onContextMenuCommand(handleContextMenuCommand)
   })
   onScopeDispose(() => {
-    // 即使在鼠标松开前卸载，也必须释放文档监听及窗口尺寸锁。
+    // 即使在鼠标松开前卸载，也必须释放拖动监听及窗口尺寸锁。
     if (dragReady || isDragging) cancelDrag()
     cleanupContextMenuListener?.()
     cleanupAiStatusListener?.()

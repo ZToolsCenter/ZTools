@@ -643,10 +643,12 @@ class WindowManager {
       host.on('move', onHostMoved)
     }
     /**
-     * 主窗口隐藏时关闭浮层、清理焦点并安排回收后台资源。
+     * 主窗口隐藏时释放拖动尺寸锁、关闭浮层、清理焦点并安排后台资源回收。
      * @returns 无返回值。
      */
     const onHostHidden = (): void => {
+      // 直接调用原生 hide() 的路径也要解锁，保留隐藏窗口的边界。
+      if (this.mainWindow === host) this.placement.clearSizeLock()
       // 宿主已隐藏，立即取消该宿主的浮层会话。
       floatingOverlayWindowManager.closeForHiddenHost(host)
       // 插件可能先自行隐藏宿主，再发起截图。保留这次隐藏的时刻供取帧判断。
@@ -785,10 +787,15 @@ class WindowManager {
       }
     })
 
-    // Linux 毛玻璃的定位跟随在渲染层用 rAF 完成，这里不再依赖 move 事件。
+    /**
+     * 在宿主失焦时结束拖动，并按平台和焦点保护策略处理隐藏。
+     * @returns 无返回值。
+     */
     host.on('blur', () => {
-      if (this.mainWindow !== host || this.isPreparingMacSpace || this.isBlurHideSuppressed())
-        return
+      if (this.mainWindow !== host) return
+      // 尺寸锁随拖动结束，即使本次失焦受到隐藏保护。
+      this.setWindowSizeLock(false)
+      if (this.isPreparingMacSpace || this.isBlurHideSuppressed()) return
       // 主动收起后补发的 Windows blur 不应触发防止托盘回弹的冷却。
       if (platform.isWindows && !host.isVisible()) return
       const activation = this.windowsHotkeyFocus
@@ -1278,6 +1285,11 @@ class WindowManager {
    * @throws Electron 无法调整窗口边界时抛出原错误。
    */
   public setWindowSizeLock(lock: boolean): void {
+    // 忽略隐藏后才到达的拖动消息，保留隐藏窗口的边界。
+    if (!this.mainWindow || this.mainWindow.isDestroyed() || !this.mainWindow.isVisible()) {
+      this.placement.clearSizeLock()
+      return
+    }
     this.placement.setSizeLock(lock)
   }
 
@@ -1445,6 +1457,8 @@ class WindowManager {
   public hideWindow(_restoreFocus: boolean = true): void {
     console.log('[Window] 隐藏窗口', _restoreFocus)
 
+    // 收起前结束拖动，避免隐藏后仍被遗留的尺寸锁拦住布局更新。
+    this.placement.clearSizeLock()
     this.wakeRequest++
     this.pendingSearchInput = undefined
     this.cancelWindowsHotkeyFocus()
@@ -1780,6 +1794,8 @@ class WindowManager {
     if (this.isMainWindowSleeping()) await this.ensureMainWindowReady()
     if (!this.mainWindow) return
 
+    // 设置插件启动时可能立即展开，在发起启动前解除搜索栏的拖动锁。
+    this.placement.clearSizeLock()
     // 如果当前有插件在显示，先隐藏插件
     if (pluginManager.getCurrentPluginPath() !== null) {
       console.log('[Window] 检测到插件正在显示，先隐藏插件')

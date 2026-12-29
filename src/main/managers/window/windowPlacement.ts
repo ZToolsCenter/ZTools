@@ -120,8 +120,10 @@ export class WindowPlacement {
    * @throws Electron 拒绝设置窗口位置时抛出原错误。
    */
   public moveWindowToCursor(previousActiveWindow?: Partial<WindowBounds>): void {
+    // 显式定位结束上一轮拖动，后续插件展开可以立即调整窗口尺寸。
+    this.clearSizeLock()
     const window = this.getWindow()
-    if (!window) return
+    if (!window || window.isDestroyed()) return
 
     let target: Rectangle
     let savedPosition: Point | undefined
@@ -198,7 +200,7 @@ export class WindowPlacement {
    */
   public fitCurrentDisplay(): void {
     const window = this.getWindow()
-    if (!window || this.dragging) return
+    if (!window || window.isDestroyed() || this.dragging) return
 
     // 尺寸变化时只修正超出工作区的位置，避免原生坐标重复换算。
     const current = window.getBounds()
@@ -218,8 +220,18 @@ export class WindowPlacement {
    * @throws Electron 无法调整窗口边界时抛出原错误。
    */
   public setSizeLock(lock: boolean): void {
+    // 原生失焦和渲染进程可能先后解锁，只在状态实际切换时调整尺寸。
+    if (this.dragging === lock) return
     this.dragging = lock
     if (!lock) this.fitCurrentDisplay()
+  }
+
+  /**
+   * 结束拖动并保留当前窗口边界，留待下一次定位或尺寸请求。
+   * @returns 无返回值。
+   */
+  public clearSizeLock(): void {
+    this.dragging = false
   }
 
   /**
