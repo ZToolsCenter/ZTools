@@ -1003,10 +1003,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* Linux 毛玻璃：模糊层按屏幕坐标铺在窗口背后，着色层盖在其上，正文再在其上。 */
+/* Linux 毛玻璃：模糊层与着色层使用 absolute 留在 #app 内，确保被 .os-linux #app 的 8px 圆角与 overflow: hidden 裁切。 */
 .window-blur-layer,
 .window-tint-layer {
-  position: fixed;
+  position: absolute;
   pointer-events: none;
   user-select: none;
 }
@@ -1047,5 +1047,12 @@ onUnmounted(() => {
     opacity 0.2s ease,
     filter 0.2s ease;
   will-change: opacity, filter;
+}
+</style>
+
+<style>
+/* Windows 实色模式去除主容器圆角，使搜索壁纸与背景贴合四角，避免 Win10 直角窗露出四角底色。 */
+html.os-windows[data-material='none'] .app-container {
+  border-radius: 0;
 }
 </style>

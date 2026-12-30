@@ -483,7 +483,7 @@ onBeforeUnmount(() => {
                 class="block truncate"
                 :class="[
                   item.type === 'checkbox' && item.checked && 'font-medium',
-                  item.mono && 'font-mono text-[12.5px] font-medium tracking-[0.01em]'
+                  item.mono && 'font-mono text-[13px] font-medium tracking-[0.01em]'
                 ]"
               >
                 {{ item.label }}
@@ -525,6 +525,11 @@ html.dark .glass-context-menu {
   --z-danger-soft: rgba(248, 113, 113, 0.18);
   --z-checked-bg: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Windows 实色模式去除独立菜单外框圆角，避免 Win10 直角窗露出四角底色。 */
+html.os-windows[data-material='none'] .glass-context-menu {
+  border-radius: 0;
 }
 </style>
 

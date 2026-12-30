@@ -116,7 +116,7 @@
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
                   shape="tag"
-                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[9px] font-bold text-white"
                 >
                   DEV
                 </ZBadge>
@@ -214,7 +214,7 @@
                 v-if="result.pluginName && isDevelopmentPluginName(result.pluginName)"
                 size="xs"
                 shape="tag"
-                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[9px] font-bold text-white"
               >
                 DEV
               </ZBadge>
@@ -337,7 +337,7 @@
                   v-if="cmd.pluginName && isDevelopmentPluginName(cmd.pluginName)"
                   size="xs"
                   shape="tag"
-                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                  class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[9px] font-bold text-white"
                 >
                   DEV
                 </ZBadge>
@@ -472,7 +472,7 @@
                     v-if="item.pluginName && isDevelopmentPluginName(item.pluginName)"
                     size="xs"
                     shape="tag"
-                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[8.5px] font-bold text-white"
+                    class="app-dev-badge pointer-events-none absolute -right-1 -bottom-1 h-auto min-w-[18px] border-[var(--z-canvas)] bg-[var(--z-warning-solid)] px-1 py-0.5 text-[9px] font-bold text-white"
                   >
                     DEV
                   </ZBadge>
@@ -2160,5 +2160,20 @@ onUnmounted(() => {
   .merge-target > :first-child {
     transition: none;
   }
+}
+</style>
+
+<style>
+/* Windows 实色模式去除超级面板外框及贴底抽屉底角圆角，避免 Win10 直角窗露出四角底色。 */
+html.os-windows[data-material='none'] .super-panel,
+html.os-windows[data-material='none'] .folder-popup-overlay,
+html.os-windows[data-material='none'] .window-match-overlay {
+  border-radius: 0;
+}
+
+html.os-windows[data-material='none'] .folder-popup-panel,
+html.os-windows[data-material='none'] .window-match-panel {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 </style>
