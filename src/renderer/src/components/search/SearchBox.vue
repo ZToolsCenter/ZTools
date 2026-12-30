@@ -172,8 +172,7 @@
             @click="handleUpdateClick"
           >
             <UpdateIcon />
-            <span
-              class="update-text text-[12.5px] leading-none font-medium tracking-[-0.01em] whitespace-nowrap"
+            <span class="update-text text-[13px] leading-none font-medium whitespace-nowrap"
               >发现新版本</span
             >
           </ZButton>
@@ -579,7 +578,7 @@ defineExpose({
 }
 
 .search-box.is-compact .plugin-tag-title {
-  font-size: 14.5px;
+  font-size: 15px;
 }
 
 .search-box.is-compact .plugin-tag-cmd {
@@ -609,7 +608,7 @@ defineExpose({
 }
 
 .search-box.is-compact .update-text {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .search-box.is-compact .update-action :deep(.update-icon) {

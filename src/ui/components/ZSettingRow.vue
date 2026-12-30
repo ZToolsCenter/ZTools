@@ -120,13 +120,13 @@ function handleKeydown(event: KeyboardEvent): void {
         </div>
         <div
           v-if="$slots.description"
-          class="mt-0.5 min-w-0 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
+          class="mt-0.5 min-w-0 text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]"
         >
           <slot name="description" />
         </div>
         <p
           v-else-if="description"
-          class="m-0 text-[11.5px] text-[var(--z-fg-secondary)] mt-0.5 leading-[1.4]"
+          class="m-0 text-[12px] text-[var(--z-fg-secondary)] mt-0.5 leading-[1.4]"
         >
           {{ description }}
         </p>

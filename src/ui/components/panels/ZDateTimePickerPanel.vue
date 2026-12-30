@@ -290,7 +290,7 @@ watch(
       >
         <CalendarHeader class="flex h-[34px] items-center justify-between gap-2 pb-2.5">
           <CalendarHeading
-            class="pl-1 text-[13px] font-semibold tracking-[-0.01em] tabular-nums text-[var(--z-fg)] select-none"
+            class="pl-1 text-[13px] font-semibold tabular-nums text-[var(--z-fg)] select-none"
           />
           <div class="flex items-center gap-0.5">
             <CalendarPrev

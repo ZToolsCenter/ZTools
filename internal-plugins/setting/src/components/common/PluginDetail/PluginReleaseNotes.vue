@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
     >
       <article v-for="item in renderedNotes" :key="item.version" class="px-4 py-3.5">
         <div class="mb-2 flex flex-wrap items-center gap-2">
-          <strong class="text-[13.5px] font-semibold tabular-nums text-[var(--z-fg)]">
+          <strong class="text-[14px] font-semibold tabular-nums text-[var(--z-fg)]">
             v{{ item.version.replace(/^v/, '') }}
           </strong>
           <ZBadge
@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
           </ZBadge>
           <time
             v-if="item.publishedAt"
-            class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+            class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
           >
             {{ new Date(item.publishedAt).toLocaleDateString('zh-CN') }}
           </time>
@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
             v-html="item.html"
           ></div>
           <!-- eslint-enable vue/no-v-html -->
-          <p v-else class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]">该版本暂无更新日志</p>
+          <p v-else class="m-0 text-[13px] text-[var(--z-fg-secondary)]">该版本暂无更新日志</p>
         </div>
       </article>
     </ZCard>

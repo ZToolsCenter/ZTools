@@ -9,12 +9,12 @@ export const zControlSurfaceVariants = cva(
   {
     variants: {
       size: {
-        sm: 'h-[28px] min-h-[28px] px-2.5 text-[12.5px]',
+        sm: 'h-[28px] min-h-[28px] px-2.5 text-[12px]',
         md: 'h-[32px] min-h-[32px] px-3 text-[13px]',
-        lg: 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]',
-        'multi-sm': 'min-h-[28px] px-2 py-[3px] text-[12.5px]',
+        lg: 'h-[36px] min-h-[36px] px-3.5 text-[14px]',
+        'multi-sm': 'min-h-[28px] px-2 py-[3px] text-[12px]',
         'multi-md': 'min-h-[32px] px-2.5 py-[4px] text-[13px]',
-        'multi-lg': 'min-h-[36px] px-3 py-[5px] text-[13.5px]',
+        'multi-lg': 'min-h-[36px] px-3 py-[5px] text-[14px]',
         none: ''
       },
       surface: {
@@ -165,10 +165,10 @@ export const zButtonVariants = cva(
         'warning-solid': `border border-solid border-transparent bg-[var(--z-warning-solid)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[var(--z-solid-shadow)] hover:enabled:bg-[var(--z-warning-solid-hover)] hover:enabled:border-transparent hover:enabled:text-white active:enabled:bg-[var(--z-warning-solid-active)] active:enabled:scale-[0.985] ${BUTTON_SOLID_FOCUS_CLASSES}`
       },
       size: {
-        xs: 'h-[24px] px-2 text-[11.5px] gap-1',
+        xs: 'h-[24px] px-2 text-[12px] gap-1',
         sm: 'h-[28px] px-2.5 text-[12px] gap-1.5',
         md: 'h-[32px] px-3.5 text-[13px] gap-1.5',
-        lg: 'h-[36px] px-4 text-[13.5px] gap-2',
+        lg: 'h-[36px] px-4 text-[14px] gap-2',
         icon: 'size-8 p-0',
         'icon-sm': 'size-7 p-0',
         'icon-xs': 'size-5 p-0'
@@ -187,7 +187,7 @@ export const zButtonVariants = cva(
       {
         variant: 'link',
         size: undefined,
-        class: 'h-auto px-0 py-0 text-[12.5px] gap-1'
+        class: 'h-auto px-0 py-0 text-[13px] gap-1'
       },
       {
         variant: 'link',
@@ -321,7 +321,7 @@ export const zAlertVariants = cva(
       },
       compact: {
         true: 'gap-2 rounded-[8px] px-3 py-2.5 text-[12px] leading-[1.5]',
-        false: 'gap-3 rounded-[10px] px-4 py-3 text-[12.5px] leading-[1.55]'
+        false: 'gap-3 rounded-[10px] px-4 py-3 text-[13px] leading-[1.55]'
       }
     },
     defaultVariants: {
@@ -362,8 +362,8 @@ export const zAlertTitleVariants = cva('font-semibold leading-snug', {
       success: 'text-[var(--z-success)]'
     },
     compact: {
-      true: 'text-[12.5px]',
-      false: 'text-[13.5px]'
+      true: 'text-[13px]',
+      false: 'text-[14px]'
     }
   },
   defaultVariants: {
@@ -499,7 +499,7 @@ export const zToggleGroupItemVariants = cva(
   {
     variants: {
       size: {
-        sm: 'h-[28px] min-w-[36px] px-2 text-[12.5px]',
+        sm: 'h-[28px] min-w-[36px] px-2 text-[12px]',
         md: 'h-[32px] min-w-[40px] px-3 text-[13px]'
       }
     },
@@ -582,7 +582,7 @@ export type ZSpinnerSize = NonNullable<VariantProps<typeof zSpinnerVariants>['si
  * ZToaster 单条通知根容器变体定义（按语义类型附加对应类名以兼容既有样式与选择器）。
  */
 export const zToasterVariants = cva(
-  'toast pointer-events-auto relative inline-flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center gap-2 rounded-[10px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-popover)] py-[9px] pr-2.5 pl-3.5 font-sans text-[13px] font-medium leading-[1.4] text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none outline-none will-change-[opacity,transform] data-[state=open]:animate-[z-toast-in_160ms_cubic-bezier(0.22,1,0.36,1)_forwards] data-[state=closed]:animate-[z-toast-out_140ms_ease-in_forwards] data-[swipe=move]:translate-y-[var(--reka-toast-swipe-move-y)] data-[swipe=cancel]:translate-y-0 data-[swipe=cancel]:transition-transform data-[swipe=cancel]:duration-200 data-[swipe=end]:animate-[z-toast-swipe-out_120ms_ease-out_forwards] motion-reduce:animate-none motion-reduce:transition-none',
+  'toast pointer-events-auto relative inline-flex w-fit max-w-[min(420px,calc(100vw-32px))] items-center gap-2 rounded-[10px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-popover)] py-[9px] pr-2.5 pl-3.5 font-sans text-[13px] font-medium leading-[1.4] text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none outline-none data-[state=open]:animate-[z-toast-in_160ms_cubic-bezier(0.22,1,0.36,1)] data-[state=closed]:animate-[z-toast-out_140ms_ease-in_forwards] data-[swipe=move]:translate-y-[var(--reka-toast-swipe-move-y)] data-[swipe=cancel]:translate-y-0 data-[swipe=cancel]:transition-transform data-[swipe=cancel]:duration-200 data-[swipe=end]:animate-[z-toast-swipe-out_120ms_ease-out_forwards] motion-reduce:animate-none motion-reduce:transition-none',
   {
     variants: {
       type: {

@@ -125,9 +125,7 @@ function openRepository(): void {
           </ZAppIcon>
           <div class="flex min-w-0 flex-1 flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-2">
-              <span
-                class="detail-title text-[18px] leading-tight font-bold tracking-[-0.015em] text-[var(--z-fg)]"
-              >
+              <span class="detail-title text-[18px] leading-tight font-bold text-[var(--z-fg)]">
                 {{ plugin.title || plugin.name }}
               </span>
               <slot name="title-badge" />

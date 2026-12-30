@@ -121,7 +121,7 @@ function handleValueChange(nextValue: string | string[] | undefined): void {
         <AccordionTrigger
           :class="
             cn(
-              'appearance-none font-[inherit] flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-4 py-3 text-left text-[13.5px] font-normal text-[var(--z-fg)] select-none outline-none transition-[background-color,box-shadow,color] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] active:enabled:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none',
+              'appearance-none font-[inherit] flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-4 py-3 text-left text-[14px] font-normal text-[var(--z-fg)] select-none outline-none transition-[background-color,box-shadow,color] duration-150 ease-out hover:enabled:bg-[var(--z-surface-hover)] active:enabled:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none',
               $slots['trigger-aside'] && 'pr-[68px]',
               triggerClass,
               item.triggerClass

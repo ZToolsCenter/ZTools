@@ -390,7 +390,7 @@ defineExpose({
     >
       <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-2">
-          <h3 class="m-0 text-[14.5px] font-semibold text-[var(--z-fg)]">
+          <h3 class="m-0 text-[15px] font-semibold text-[var(--z-fg)]">
             {{ officialProvider.catalog.provider.name }}
           </h3>
           <ZBadge tone="accent">官方</ZBadge>
@@ -622,7 +622,7 @@ defineExpose({
             <template #trigger="{ open }">
               <button
                 type="button"
-                class="appearance-none font-[inherit] flex h-7 w-full cursor-pointer items-center justify-center gap-1 border-0 border-t border-solid border-[var(--z-divider)] bg-transparent text-[11.5px] font-medium text-[var(--z-fg-secondary)] select-none outline-none transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[var(--z-surface-hover)] hover:text-[var(--z-accent)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] motion-reduce:transition-none"
+                class="appearance-none font-[inherit] flex h-7 w-full cursor-pointer items-center justify-center gap-1 border-0 border-t border-solid border-[var(--z-divider)] bg-transparent text-[12px] font-medium text-[var(--z-fg-secondary)] select-none outline-none transition-[background-color,color,box-shadow] duration-150 ease-out hover:bg-[var(--z-surface-hover)] hover:text-[var(--z-accent)] active:bg-[var(--z-active)] focus-ring:shadow-[inset_0_0_0_2px_var(--z-accent)] motion-reduce:transition-none"
               >
                 <ZIcon
                   name="chevron-down"
@@ -660,7 +660,7 @@ defineExpose({
     >
       <header class="flex items-start justify-between gap-4">
         <div class="provider-identity min-w-0 flex-1">
-          <h3 class="m-0 mb-1 text-[14.5px] font-semibold text-[var(--z-fg)]">
+          <h3 class="m-0 mb-1 text-[15px] font-semibold text-[var(--z-fg)]">
             {{ provider.name }}
           </h3>
           <div class="truncate font-mono text-[12px] text-[var(--z-fg-secondary)]">
@@ -671,7 +671,7 @@ defineExpose({
           <ZTooltip :content="provider.enabled ? '关闭供应商' : '开启供应商'">
             <div class="mr-1.5 flex cursor-pointer items-center gap-2">
               <span
-                class="hidden min-w-[36px] text-right text-[11.5px] text-[var(--z-fg-secondary)] sm:inline"
+                class="hidden min-w-[36px] text-right text-[12px] text-[var(--z-fg-secondary)] sm:inline"
               >
                 {{ provider.enabled ? '已开启' : '未开启' }}
               </span>
@@ -721,7 +721,7 @@ defineExpose({
       </header>
 
       <div
-        class="provider-meta flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11.5px] text-[var(--z-fg-secondary)]"
+        class="provider-meta flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] text-[var(--z-fg-secondary)]"
       >
         <span class="tabular-nums">{{ provider.selectedModels.length }} 个模型</span>
         <span>{{ formatLabel(provider.apiFormat) }}</span>
@@ -732,7 +732,7 @@ defineExpose({
         <code
           v-for="model in provider.selectedModels"
           :key="model.ref"
-          class="max-w-full break-all rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-0.5 font-mono text-[11.5px] leading-snug text-[var(--z-fg)]"
+          class="max-w-full break-all rounded-[4px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-2 py-0.5 font-mono text-[12px] leading-snug text-[var(--z-fg)]"
         >
           {{ model.modelId }}
         </code>

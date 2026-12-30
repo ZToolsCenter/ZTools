@@ -129,7 +129,7 @@ async function purchase(): Promise<void> {
       @submit.prevent="purchase"
     >
       <div
-        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
+        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[13px]"
       >
         <span class="text-[var(--z-fg-secondary)]">可用余额</span>
         <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
@@ -159,7 +159,7 @@ async function purchase(): Promise<void> {
       >
         上次提交结果尚未确认，重试同一笔订单不会重复扣费。
       </p>
-      <p v-else-if="insufficient" class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]">
+      <p v-else-if="insufficient" class="m-0 text-[13px] leading-relaxed text-[var(--z-danger)]">
         Z 币余额不足，可前往
         <RouterLink
           :to="{ name: 'Account' }"
@@ -169,7 +169,7 @@ async function purchase(): Promise<void> {
         >
         充值。
       </p>
-      <p v-if="error" class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]" role="alert">
+      <p v-if="error" class="m-0 text-[13px] leading-relaxed text-[var(--z-danger)]" role="alert">
         {{ error }}
       </p>
     </form>

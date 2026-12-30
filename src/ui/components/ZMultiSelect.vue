@@ -345,7 +345,7 @@ watch(
           :key="toValueKey(item.value)"
           :class="
             cn(
-              'inline-flex max-w-full items-center gap-1 rounded-[4px] border border-solid border-[var(--z-divider)] bg-[var(--z-chip-bg)] px-1.5 py-[1px] text-[11.5px] leading-[1.35] font-medium text-[var(--z-fg)]',
+              'inline-flex max-w-full items-center gap-1 rounded-[4px] border border-solid border-[var(--z-divider)] bg-[var(--z-chip-bg)] px-1.5 py-[1px] text-[12px] leading-[1.35] font-medium text-[var(--z-fg)]',
               mono && 'font-mono'
             )
           "

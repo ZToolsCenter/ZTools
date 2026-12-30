@@ -180,7 +180,7 @@ function handleItemClick(option: ZRadioOption): void {
               </span>
               <span
                 v-if="option.description"
-                class="mt-0.5 block text-[11.5px] leading-snug text-[var(--z-fg-secondary)]"
+                class="mt-0.5 block text-[12px] leading-snug text-[var(--z-fg-secondary)]"
               >
                 {{ option.description }}
               </span>
@@ -221,7 +221,7 @@ function handleItemClick(option: ZRadioOption): void {
           <slot name="option" :option="option" :checked="option.value === modelValue">
             <slot name="item" :option="option" :checked="option.value === modelValue">
               <span
-                class="flex flex-wrap items-center gap-1.5 text-[13.5px] font-semibold text-[var(--z-fg)]"
+                class="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-[var(--z-fg)]"
               >
                 <span>{{ option.label }}</span>
                 <ZBadge v-if="option.badge" size="xs" tone="accent">
@@ -253,7 +253,7 @@ function handleItemClick(option: ZRadioOption): void {
             <span class="leading-tight">{{ option.label }}</span>
             <span
               v-if="option.description"
-              class="mt-0.5 text-[11.5px] font-normal leading-tight text-[var(--z-fg-secondary)]"
+              class="mt-0.5 text-[12px] font-normal leading-tight text-[var(--z-fg-secondary)]"
             >
               {{ option.description }}
             </span>
@@ -332,7 +332,7 @@ function handleItemClick(option: ZRadioOption): void {
               </span>
               <span
                 v-if="option.description"
-                class="mt-0.5 block text-[11.5px] leading-snug text-[var(--z-fg-secondary)]"
+                class="mt-0.5 block text-[12px] leading-snug text-[var(--z-fg-secondary)]"
               >
                 {{ option.description }}
               </span>

@@ -333,7 +333,7 @@ async function handleClearFloatingBallDoubleClick(): Promise<void> {
           <span class="block text-[13px] font-medium leading-snug text-[var(--z-fg)]">
             屏蔽弹出
           </span>
-          <p class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+          <p class="m-0 mt-0.5 text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]">
             在指定应用窗口中不触发超级面板
           </p>
         </div>

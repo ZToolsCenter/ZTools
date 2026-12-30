@@ -19,7 +19,7 @@ const props = defineProps<{
         <slot name="header">
           <h3
             v-if="title"
-            class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+            class="m-0 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
           >
             {{ title }}
           </h3>

@@ -9,8 +9,8 @@
       size === 'sm'
         ? 'h-[28px] min-h-[28px] px-2.5 text-[12px]'
         : size === 'lg'
-          ? 'h-[36px] min-h-[36px] px-3.5 text-[13.5px]'
-          : 'h-[32px] min-h-[32px] px-3 text-[12.5px]',
+          ? 'h-[36px] min-h-[36px] px-3.5 text-[14px]'
+          : 'h-[32px] min-h-[32px] px-3 text-[13px]',
       disabled
         ? 'cursor-not-allowed opacity-45 border-[var(--z-control-border)] bg-[var(--z-control)] text-[var(--z-fg)] shadow-[var(--z-control-shadow)]'
         : isRecording

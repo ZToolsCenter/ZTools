@@ -804,7 +804,7 @@ onUnmounted(() => {
 
       <ZCard padding="lg" :hoverable="false" data-testid="sync-service-settings">
         <div v-if="!isPrivateMode" class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
+          <div class="flex flex-wrap items-center justify-between gap-3 text-[13px]">
             <span class="font-medium text-[var(--z-fg)]">使用 ZTools 官方同步服务</span>
             <span class="text-[12px] text-[var(--z-fg-secondary)]">
               {{ loggedIn ? `当前账号：${loggedUser}` : '请通过左下角登录 ZTools 账号' }}
@@ -832,7 +832,7 @@ onUnmounted(() => {
         >
           <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-10">
             <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">同步服务器</span>
+              <span class="text-[12px] text-[var(--z-fg-secondary)]">同步服务器</span>
               <span
                 class="break-all font-mono text-[13px] leading-snug text-[var(--z-fg)]"
                 data-testid="private-sync-current-server"
@@ -841,7 +841,7 @@ onUnmounted(() => {
               </span>
             </div>
             <div class="flex min-w-0 flex-col gap-1">
-              <span class="text-[11.5px] text-[var(--z-fg-secondary)]">当前登录用户</span>
+              <span class="text-[12px] text-[var(--z-fg-secondary)]">当前登录用户</span>
               <span
                 class="break-all text-[13px] leading-snug text-[var(--z-fg)]"
                 data-testid="private-sync-current-user"
@@ -882,7 +882,7 @@ onUnmounted(() => {
                 data-testid="private-sync-server"
                 inputmode="url"
                 autocomplete="url"
-                class="box-border font-mono text-[12.5px]"
+                class="box-border font-mono text-[13px]"
                 type="url"
                 placeholder="https://sync.example.com"
                 @input="markPrivateFormDirty"

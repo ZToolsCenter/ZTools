@@ -66,7 +66,7 @@ defineExpose({
               v-model="packageName"
               type="text"
               class="w-full"
-              input-class="font-mono text-[12.5px]"
+              input-class="font-mono text-[13px]"
               placeholder="例如：@ztools/example-plugin 或 ztools-example"
               @keyup.enter="handleInstall"
             />

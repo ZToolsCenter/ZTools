@@ -837,9 +837,7 @@ onMounted(async () => {
         <div
           class="flex h-[44px] shrink-0 items-center border-b border-solid border-[var(--z-divider)] px-3.5"
         >
-          <h3 class="m-0 text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]">
-            指令来源
-          </h3>
+          <h3 class="m-0 text-[13px] font-semibold text-[var(--z-fg)]">指令来源</h3>
         </div>
         <div class="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
           <!-- 内置分组标题 -->
@@ -952,7 +950,7 @@ onMounted(async () => {
           </span>
           <span
             v-if="activeSource"
-            class="shrink-0 text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+            class="shrink-0 text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
           >
             {{ activeTab === 'text' ? textFeaturesCount : matchFeaturesCount }} 项
           </span>

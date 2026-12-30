@@ -229,7 +229,7 @@ onMounted(() => {
             </template>
             <div class="flex w-full items-center gap-2">
               <code
-                class="flex min-h-[32px] min-w-0 flex-1 items-center break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1 font-mono text-[12.5px] tabular-nums text-[var(--z-fg)] select-text"
+                class="flex min-h-[32px] min-w-0 flex-1 items-center break-all rounded-[6px] border border-solid border-[var(--z-control-border)] bg-[var(--z-control)] px-3 py-1 font-mono text-[13px] tabular-nums text-[var(--z-fg)] select-text"
               >
                 {{ mcpEndpoint }}
               </code>
@@ -243,7 +243,7 @@ onMounted(() => {
             <div>
               <div class="flex items-center gap-2">
                 <h3
-                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                  class="m-0 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
                   支持 MCP 的插件
                 </h3>
@@ -251,7 +251,7 @@ onMounted(() => {
                   {{ pluginGroups.length }}
                 </ZBadge>
               </div>
-              <p class="mt-0.5 mb-0 text-[11.5px] leading-relaxed text-[var(--z-fg-muted)]">
+              <p class="mt-0.5 mb-0 text-[12px] leading-relaxed text-[var(--z-fg-muted)]">
                 关闭某个插件后，它的所有 MCP 工具都会从服务端隐藏。
               </p>
             </div>
@@ -273,10 +273,10 @@ onMounted(() => {
                   :alt="plugin.pluginName"
                 />
                 <div class="flex min-w-0 flex-col gap-0.5">
-                  <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                  <span class="truncate text-[14px] font-medium text-[var(--z-fg)]">
                     {{ plugin.pluginName }}
                   </span>
-                  <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                  <span class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                     {{ plugin.tools.length }} 个工具 ·
                     {{ plugin.enabled ? '已暴露' : '已禁用' }}
                   </span>
@@ -310,15 +310,13 @@ onMounted(() => {
                       >
                         {{ tool.mcpName }}
                       </code>
-                      <code
-                        class="font-mono text-[11.5px] text-[var(--z-fg-secondary)] select-text"
-                      >
+                      <code class="font-mono text-[12px] text-[var(--z-fg-secondary)] select-text">
                         {{ tool.toolName }}
                       </code>
                     </div>
                     <ZButton size="sm" @click="openToolDetail(tool)">详情</ZButton>
                   </div>
-                  <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+                  <p class="mt-1.5 mb-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]">
                     {{ tool.description }}
                   </p>
                 </div>

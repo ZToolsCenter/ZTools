@@ -81,7 +81,7 @@ function handleSwitchChange(value: boolean): void {
   >
     <label
       :for="id"
-      class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[var(--z-fg)]"
+      class="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-[var(--z-fg)]"
     >
       <span
         class="size-1.5 rounded-full transition-colors duration-150"

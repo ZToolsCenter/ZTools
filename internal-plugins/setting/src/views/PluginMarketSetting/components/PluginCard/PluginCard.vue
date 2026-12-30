@@ -27,7 +27,7 @@ defineEmits<{
       clickable
       chevron
       :label="plugin.title || plugin.name"
-      label-class="plugin-name text-[13.5px] leading-[1.35] font-semibold truncate"
+      label-class="plugin-name text-[14px] leading-[1.35] font-semibold truncate"
       class="plugin-card h-full w-full"
       v-bind="$attrs"
       @click="$emit('click')"

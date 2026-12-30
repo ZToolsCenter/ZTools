@@ -55,10 +55,7 @@ const MAX_WIDTH_CLASSES: Record<ZPageMaxWidth, string> = {
       >
         <div class="min-w-0 flex-1">
           <slot name="header">
-            <h2
-              v-if="title"
-              class="m-0 text-[17px] leading-snug font-semibold tracking-[-0.015em] text-[var(--z-fg)]"
-            >
+            <h2 v-if="title" class="m-0 text-[17px] leading-snug font-semibold text-[var(--z-fg)]">
               {{ title }}
             </h2>
             <p

@@ -26,7 +26,7 @@
           class="w-full"
           placeholder="点击录制快捷键"
         />
-        <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+        <p class="m-0 text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
           {{
             isAppShortcut
               ? '仅在主窗口激活时生效，不会与其他应用冲突'
@@ -61,7 +61,7 @@
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
               {{ currentTarget.label }}
             </div>
-            <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+            <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
               {{ currentTarget.subtitle }}
             </div>
           </div>
@@ -74,10 +74,8 @@
             <ZIcon name="command" :size="14" />
           </ZIconBox>
           <div class="min-w-0 flex-1">
-            <div class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">未选择目标指令</div>
-            <div class="mt-0.5 text-[11.5px] text-[var(--z-fg-muted)]">
-              请从右侧选择一个目标指令
-            </div>
+            <div class="text-[13px] font-medium text-[var(--z-fg-secondary)]">未选择目标指令</div>
+            <div class="mt-0.5 text-[12px] text-[var(--z-fg-muted)]">请从右侧选择一个目标指令</div>
           </div>
         </div>
       </ZCard>
@@ -96,7 +94,7 @@
           >
             预截图优化
           </label>
-          <span class="text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+          <span class="text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
             仅对截图类全局快捷键生效，触发后会优先预抓取屏幕首帧
           </span>
         </div>

@@ -348,7 +348,7 @@ defineExpose({
             </ListboxItemIndicator>
           </span>
           <div class="min-w-0 flex-1">
-            <span :class="cn('block truncate text-[12.5px]', mono && 'font-mono')">
+            <span :class="cn('block truncate text-[13px]', mono && 'font-mono')">
               {{ opt.label }}
             </span>
             <p
@@ -362,10 +362,7 @@ defineExpose({
       </ListboxContent>
     </ListboxRoot>
 
-    <div
-      v-else
-      class="px-3 py-5 text-center text-[12.5px] text-[var(--z-fg-secondary)] select-none"
-    >
+    <div v-else class="px-3 py-5 text-center text-[13px] text-[var(--z-fg-secondary)] select-none">
       {{ emptyText }}
     </div>
   </div>

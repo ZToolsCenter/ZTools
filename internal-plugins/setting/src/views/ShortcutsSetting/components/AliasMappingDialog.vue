@@ -214,7 +214,7 @@ defineExpose({
                 清除图标
               </ZButton>
             </div>
-            <p class="m-0 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+            <p class="m-0 text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]">
               未上传时默认使用目标指令图标
             </p>
           </div>
@@ -254,7 +254,7 @@ defineExpose({
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
               {{ target.label }}
             </div>
-            <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+            <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
               {{ target.subtitle }}
             </div>
           </div>
@@ -267,10 +267,8 @@ defineExpose({
             <ZIcon name="command" :size="14" />
           </ZIconBox>
           <div class="min-w-0 flex-1">
-            <div class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">未选择目标指令</div>
-            <div class="mt-0.5 text-[11.5px] text-[var(--z-fg-muted)]">
-              请从右侧选择一个目标指令
-            </div>
+            <div class="text-[13px] font-medium text-[var(--z-fg-secondary)]">未选择目标指令</div>
+            <div class="mt-0.5 text-[12px] text-[var(--z-fg-muted)]">请从右侧选择一个目标指令</div>
           </div>
         </div>
       </ZCard>

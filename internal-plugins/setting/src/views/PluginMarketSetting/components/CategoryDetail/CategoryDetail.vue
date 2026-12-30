@@ -120,7 +120,7 @@ function shuffleSection(): void {
         >
           <span
             v-if="section.title"
-            class="text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+            class="text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
           >
             {{ section.title }}
           </span>

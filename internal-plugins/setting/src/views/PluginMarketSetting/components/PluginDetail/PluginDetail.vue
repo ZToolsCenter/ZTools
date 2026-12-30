@@ -407,7 +407,7 @@ function highlightComment(commentId: number): void {
             placeholder="写下你的评论"
           />
           <div class="flex items-center justify-between gap-2.5">
-            <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+            <span class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
               {{ commentText.trim().length }}/1000
             </span>
             <ZButton
@@ -527,7 +527,7 @@ function highlightComment(commentId: number): void {
                       :style="{ '--comment-like-icon': `url(${commentLikeIcon})` }"
                       aria-hidden="true"
                     ></span>
-                    <span class="text-[11.5px] tabular-nums">{{ item.likeCount || 0 }}</span>
+                    <span class="text-[12px] tabular-nums">{{ item.likeCount || 0 }}</span>
                   </ZButton>
                 </ZTooltip>
                 <ZButton variant="ghost" size="xs" type="button" @click="selectReply(item)">
@@ -560,7 +560,7 @@ function highlightComment(commentId: number): void {
           >
             上一页
           </ZButton>
-          <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+          <span class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
             {{ commentsPage }} / {{ Math.ceil(commentsTotal / commentsPageSize) }}
           </span>
           <ZButton

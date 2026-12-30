@@ -15,9 +15,7 @@
           class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
           draggable="false"
         />
-        <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
-          检测到旧版本数据
-        </h1>
+        <h1 class="truncate text-[14px] leading-none font-semibold text-fg">检测到旧版本数据</h1>
       </div>
 
       <ZBadge tone="neutral" size="sm" class="shrink-0">3.0 数据初始化</ZBadge>
@@ -43,12 +41,12 @@
       <section
         class="migration-details flex flex-1 flex-col rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
       >
-        <div class="text-[12.5px] font-semibold text-fg">
+        <div class="text-[13px] font-semibold text-fg">
           {{ mode === 'full' ? '完整迁移内容' : mode === 'compact' ? '精简迁移内容' : '全新开始' }}
         </div>
         <ul
           v-if="mode === 'full'"
-          class="mt-2 list-disc space-y-1 pl-4 text-[12.5px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
+          class="mt-2 list-disc space-y-1 pl-4 text-[13px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
         >
           <li>通用设置、插件安装状态、插件文件与私有数据、AI 模型</li>
           <li>固定指令、超级面板布局、本地启动项、快捷键和指令别名</li>
@@ -58,7 +56,7 @@
         </ul>
         <ul
           v-else-if="mode === 'compact'"
-          class="mt-2 list-disc space-y-1 pl-4 text-[12.5px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
+          class="mt-2 list-disc space-y-1 pl-4 text-[13px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
         >
           <li>通用设置与界面偏好</li>
           <li>插件安装清单、禁用状态、插件文件、私有数据和附件</li>
@@ -66,14 +64,14 @@
         </ul>
         <ul
           v-else
-          class="mt-2 list-disc space-y-1 pl-4 text-[12.5px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
+          class="mt-2 list-disc space-y-1 pl-4 text-[13px] leading-[1.58] text-fg-secondary marker:text-fg-muted"
         >
           <li>不迁移任何设置、插件、私有数据、快捷键和使用记录</li>
           <li>旧版本数据继续保留，可在需要时手动处理</li>
         </ul>
         <p
           v-if="mode !== 'fresh'"
-          class="mt-auto border-t border-solid border-divider pt-2.5 text-[11.5px] leading-[1.55] text-fg-muted"
+          class="mt-auto border-t border-solid border-divider pt-2.5 text-[12px] leading-[1.55] text-fg-muted"
         >
           不迁移同步账号、服务密钥、可重建缓存和浏览器会话。旧数据不会被删除。
         </p>

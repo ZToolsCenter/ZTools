@@ -244,11 +244,11 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
           </template>
         </ZAppIcon>
         <div class="min-w-0 flex-1">
-          <h2 class="m-0 truncate text-[18px] font-semibold tracking-[-0.015em] text-[var(--z-fg)]">
+          <h2 class="m-0 truncate text-[18px] font-semibold text-[var(--z-fg)]">
             {{ pluginInfo.title || pluginInfo.name }}
           </h2>
           <p
-            class="mt-1 mb-0 line-clamp-2 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+            class="mt-1 mb-0 line-clamp-2 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
           >
             {{ pluginInfo.description || '暂无描述' }}
           </p>
@@ -257,7 +257,7 @@ useJumpFunction<PluginInstallerJumpFunction>((state) => {
 
       <ZSettingGroup title="插件信息">
         <ZSettingRow label="插件名称">
-          <code class="font-mono text-[12.5px] text-[var(--z-fg)]">{{ pluginInfo.name }}</code>
+          <code class="font-mono text-[13px] text-[var(--z-fg)]">{{ pluginInfo.name }}</code>
         </ZSettingRow>
         <ZSettingRow label="版本号">
           <ZBadge tone="accent" class="tabular-nums">v{{ pluginInfo.version }}</ZBadge>

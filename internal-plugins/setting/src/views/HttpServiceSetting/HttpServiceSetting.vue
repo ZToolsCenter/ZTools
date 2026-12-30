@@ -260,7 +260,7 @@ onMounted(() => {
           <div class="flex w-full items-center gap-2">
             <ZInput
               :model-value="serviceAddress"
-              class="min-w-0 flex-1 font-mono text-[12.5px] tabular-nums"
+              class="min-w-0 flex-1 font-mono text-[13px] tabular-nums"
               readonly
             />
             <ZButton @click="copyAddress">复制</ZButton>
@@ -285,7 +285,7 @@ onMounted(() => {
           <div class="flex w-full flex-wrap items-center gap-2">
             <ZInput
               :model-value="showKey ? apiKey : '••••••••••••••••'"
-              class="min-w-[180px] flex-1 font-mono text-[12.5px]"
+              class="min-w-[180px] flex-1 font-mono text-[13px]"
               readonly
             />
             <ZButton @click="showKey = !showKey">
@@ -320,13 +320,13 @@ onMounted(() => {
               {{ item.method }}
             </ZBadge>
             <code
-              class="min-w-0 flex-1 truncate font-mono text-[12.5px] font-medium text-[var(--z-fg)] select-text"
+              class="min-w-0 flex-1 truncate font-mono text-[13px] font-medium text-[var(--z-fg)] select-text"
             >
               {{ item.path }}
             </code>
             <ZButton size="sm" class="shrink-0" @click="copyCurl(item)">复制 curl</ZButton>
           </div>
-          <p class="mt-1.5 mb-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]">
+          <p class="mt-1.5 mb-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]">
             {{ item.desc }}
           </p>
           <ZJsonViewer v-if="item.body" :data="item.body" :deep="3" compact class="mt-2.5" />

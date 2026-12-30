@@ -44,7 +44,7 @@ const hasCenteredLabel = computed(
       decorative
       :class="cn('h-px flex-1 bg-[var(--z-divider)]', lineClass)"
     />
-    <span class="shrink-0 text-[11.5px] leading-none text-[var(--z-fg-muted)] select-none">
+    <span class="shrink-0 text-[12px] leading-none text-[var(--z-fg-muted)] select-none">
       <slot>{{ label }}</slot>
     </span>
     <Separator

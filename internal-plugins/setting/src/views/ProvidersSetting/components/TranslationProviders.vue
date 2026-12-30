@@ -194,7 +194,7 @@ onMounted(() => {
     <!-- 插件翻译提供商列表 -->
     <section v-if="pluginProviders.length > 0" class="flex flex-col gap-2">
       <h3
-        class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+        class="m-0 px-1 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
       >
         插件翻译提供商
       </h3>
@@ -216,7 +216,7 @@ onMounted(() => {
               />
               <h4 class="m-0 text-[14px] font-semibold text-[var(--z-fg)]">{{ p.label }}</h4>
               <ZBadge tone="purple">插件</ZBadge>
-              <span v-if="p.pluginName" class="text-[11.5px] text-[var(--z-fg-secondary)]">
+              <span v-if="p.pluginName" class="text-[12px] text-[var(--z-fg-secondary)]">
                 来自：{{ p.pluginName }}
               </span>
             </div>

@@ -584,7 +584,7 @@ onUnmounted(() => {
               clickable
               chevron
               :label="docItem.key"
-              label-class="font-mono text-[12.5px] font-normal truncate"
+              label-class="font-mono text-[13px] font-normal truncate"
               :class="selectedDocKey === docItem.key && 'bg-[var(--z-selection-bg)]'"
               @click="viewDocContent(docItem.key)"
             >
@@ -626,7 +626,7 @@ onUnmounted(() => {
         <div class="mx-auto flex w-full max-w-[840px] flex-col gap-4 px-5 py-3.5">
           <ZSettingGroup title="文档元信息">
             <ZSettingRow label="文档标识 (Key)">
-              <code class="break-all font-mono text-[12.5px] text-[var(--z-fg)] select-text">
+              <code class="break-all font-mono text-[13px] text-[var(--z-fg)] select-text">
                 {{ selectedDocKey }}
               </code>
             </ZSettingRow>

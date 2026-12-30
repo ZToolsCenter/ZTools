@@ -15,7 +15,7 @@
           class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
           draggable="false"
         />
-        <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
+        <h1 class="truncate text-[14px] leading-none font-semibold text-fg">
           需要开启辅助功能权限
         </h1>
       </div>
@@ -28,7 +28,7 @@
       <section
         class="rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
       >
-        <div class="flex flex-col gap-1.5 text-[13.5px] leading-[1.62] text-fg">
+        <div class="flex flex-col gap-1.5 text-[14px] leading-[1.62] text-fg">
           <p>需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
           <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
         </div>

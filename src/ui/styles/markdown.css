@@ -7,7 +7,7 @@
 
 @layer components {
   .z-markdown {
-    font-size: 13.5px;
+    font-size: 14px;
     line-height: 1.65;
     color: var(--z-fg);
     word-break: break-word;
@@ -29,7 +29,6 @@
     margin-bottom: 0.5em;
     font-weight: 600;
     line-height: 1.4;
-    letter-spacing: -0.01em;
     color: var(--z-fg);
   }
 

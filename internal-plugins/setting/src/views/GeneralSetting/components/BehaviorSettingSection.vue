@@ -428,7 +428,7 @@ async function resetClipboardRetentionDays(): Promise<void> {
           @change="changeMainWindowSleepSeconds"
           @invalid="handleInvalidMainWindowSleepSeconds"
         />
-        <span class="text-[12.5px] text-[var(--z-fg-secondary)]">秒</span>
+        <span class="text-[13px] text-[var(--z-fg-secondary)]">秒</span>
       </div>
     </ZSettingRow>
 

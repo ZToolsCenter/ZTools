@@ -20,7 +20,7 @@
 
     <form id="ztools-account-login-form" class="grid gap-3.5" @submit.prevent="handleSubmit">
       <div class="grid gap-1.5">
-        <label :for="usernameId" class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+        <label :for="usernameId" class="text-[13px] font-medium text-[var(--z-fg-secondary)]">
           用户名
         </label>
         <ZInput
@@ -33,7 +33,7 @@
         />
       </div>
       <div class="grid gap-1.5">
-        <label :for="passwordId" class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+        <label :for="passwordId" class="text-[13px] font-medium text-[var(--z-fg-secondary)]">
           密码
         </label>
         <ZInput
