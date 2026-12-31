@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
 import type { Command } from '@shared/commandService'
-import { useListQuickLaunch } from '../../src/renderer/src/composables/useListQuickLaunch'
+import {
+  getVisibleQuickLaunchIndices,
+  useListQuickLaunch
+} from '../../src/renderer/src/composables/useListQuickLaunch'
 import {
   getAdminLaunchCommand,
   isAdminLaunchShortcut
@@ -26,7 +29,24 @@ afterEach(() => {
 })
 
 describe('列表快速启动', () => {
-  it('使用全列表的 1 至 9 索引，支持 Option 改写的数字字符，且不会重复启动', () => {
+  it('按半行阈值重新编号，排除预渲染行和不足半行的两端碎片', () => {
+    const rows = Array.from({ length: 16 }, (_, index) => ({
+      index,
+      start: 32 + index * 54,
+      end: 32 + index * 54 + 52
+    }))
+
+    // 保持同一批虚拟行，滚动一像素和调整高度仍会更新编号。
+    expect(getVisibleQuickLaunchIndices(rows, { top: 274, bottom: 435 })).toEqual([4, 5, 6])
+    expect(getVisibleQuickLaunchIndices(rows, { top: 275, bottom: 436 })).toEqual([5, 6, 7])
+    expect(getVisibleQuickLaunchIndices(rows, { top: 275, bottom: 490 })).toEqual([5, 6, 7, 8])
+    expect(getVisibleQuickLaunchIndices(rows, { top: 248, bottom: 800 })).toEqual([
+      4, 5, 6, 7, 8, 9, 10, 11, 12
+    ])
+    expect(getVisibleQuickLaunchIndices(rows, { top: 0, bottom: 57 })).toEqual([])
+  })
+
+  it('使用最新的视口编号，支持 Option 改写的数字字符，且不会重复启动', () => {
     const scope = effectScope()
     const modifier = ref<'alt' | 'ctrl' | 'off'>('alt')
     const items = ref<Command[]>(
@@ -38,7 +58,8 @@ describe('列表快速启动', () => {
     )
     const active = ref(false)
     const launch = vi.fn().mockResolvedValue(undefined)
-    const shortcuts = scope.run(() => useListQuickLaunch(modifier, items, active, launch))!
+    const indices = ref([3, 4, 5, 6, 7, 8, 9, 10, 11])
+    const shortcuts = scope.run(() => useListQuickLaunch(modifier, items, indices, active, launch))!
     try {
       const first = keyEvent('¡', { code: 'Digit1', altKey: true })
       expect(shortcuts.handleKeydown(first)).toBe(false)
@@ -56,7 +77,13 @@ describe('列表快速启动', () => {
       expect(shortcuts.handleKeydown(keyEvent('End', { code: 'Numpad1', altKey: true }))).toBe(
         false
       )
-      expect(launch.mock.calls).toEqual([[items.value[0]], [items.value[8]]])
+      indices.value = [6]
+      expect(shortcuts.handleKeydown(keyEvent('¡', { code: 'Digit1', altKey: true }))).toBe(true)
+      indices.value = []
+      const empty = keyEvent('¡', { code: 'Digit1', altKey: true })
+      expect(shortcuts.handleKeydown(empty)).toBe(false)
+      expect(empty.defaultPrevented).toBe(false)
+      expect(launch.mock.calls).toEqual([[items.value[3]], [items.value[11]], [items.value[6]]])
 
       shortcuts.handleKeyup(keyEvent('9', { altKey: true }))
       expect(active.value).toBe(true)
@@ -76,7 +103,7 @@ describe('列表快速启动', () => {
     const launch = vi.fn().mockResolvedValue(undefined)
     const items = ref<Command[]>([{ path: 'app', name: '应用', type: 'direct' }])
     const shortcuts = scope.run(() =>
-      useListQuickLaunch(ref<'ctrl'>('ctrl'), items, active, launch)
+      useListQuickLaunch(ref<'ctrl'>('ctrl'), items, ref([0]), active, launch)
     )!
     try {
       const blocked = keyEvent('1', { ctrlKey: true })
@@ -118,7 +145,7 @@ describe('列表快速启动', () => {
     const launch = vi.fn().mockResolvedValue(undefined)
     const items = ref<Command[]>([{ path: 'app', name: '应用', type: 'direct' }])
     const shortcuts = scope.run(() =>
-      useListQuickLaunch(ref<'meta'>('meta'), items, active, launch)
+      useListQuickLaunch(ref<'meta'>('meta'), items, ref([0]), active, launch)
     )!
     try {
       const editing = keyEvent('Meta', { metaKey: true })

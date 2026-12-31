@@ -103,9 +103,9 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await expect(logo).toBeHidden()
     await expect(placeholder).toBeHidden()
 
-    // 多放一项形成第二行，让用例能区分同行循环与跨行循环。
+    // 准备超过两屏的结果，确保能滚出原来的前九项。
     const query = 'ZtoolsShortcutFixture'
-    const shortcuts = Array.from({ length: GRID_COLUMNS + 1 }, (_, index) => ({
+    const shortcuts = Array.from({ length: GRID_COLUMNS * 3 }, (_, index) => ({
       name: `${query} ${index + 1}`,
       path: path.join(dataRoot, `${index + 1}.txt`),
       type: 'file'
@@ -143,14 +143,9 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     const secondNumber = secondIcon.getByText('2', { exact: true })
     const secondTitle = list.nth(1).locator('.item-title')
     await expect(secondTitle).toBeVisible()
-    const secondName = await secondTitle.innerText()
-    const secondResultId = await page.evaluate(async (name) => {
-      const catalog = await window.ztools.commands.getCatalog()
-      return catalog.find((item) => item.name === name)?.resultId
-    }, secondName)
-    expect(secondResultId).toBeTruthy()
+    const originalSecondName = await secondTitle.innerText()
 
-    // 分别验证按住和松开时的图标区域，再从首项选中状态直接启动第二项。
+    // 先验证首屏角标，再保持修饰键按下滚动到列表中段。
     await expect(list.nth(0)).toHaveClass(/\bselected\b/)
     await expect(firstIcon.locator('.z-app-icon')).toBeVisible()
     await expect(secondIcon.locator('.z-app-icon')).toBeVisible()
@@ -160,14 +155,68 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     try {
       await expect(firstNumber).toBeVisible()
       await expect(secondNumber).toBeVisible()
+      // 数字仅占图标右下角，保留原图标的主体供用户识别。
+      await expect(firstIcon.locator('.z-app-icon')).toBeVisible()
+      const icon = await firstIcon.boundingBox()
+      const badge = await firstNumber.boundingBox()
+      expect(badge!.width).toBeLessThanOrEqual(icon!.width * 0.625)
+      expect(badge!.height).toBeLessThanOrEqual(icon!.height * 0.625)
+      expect(badge!.x).toBeGreaterThan(icon!.x + icon!.width / 3)
+      expect(badge!.y).toBeGreaterThan(icon!.y + icon!.height / 3)
+
+      // 先让第十一行露出四分之三，再在同一行内滚动，验证跨过半行阈值后立即换号。
+      const scrollArea = page.locator('.scrollable-content:has(.vertical-list)')
+      const rowStep = await scrollArea.evaluate((container) => {
+        const rows = container.querySelectorAll('.list-item')
+        const step = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top
+        container.scrollTop = Math.round(step * 10.25)
+        return step
+      })
+      const firstNumberedRow = list.filter({
+        has: page.locator('.quick-launch-badge', { hasText: /^1$/ })
+      })
+      await expect(firstNumberedRow).toBeInViewport({ ratio: 0.6 })
+      const previousFirst = await firstNumberedRow.locator('.item-title').innerText()
+      await scrollArea.evaluate((container, step) => {
+        container.scrollTop = Math.round(step * 10.75)
+      }, rowStep)
+      await expect(firstNumberedRow.locator('.item-title')).not.toHaveText(previousFirst)
+      // 用实际行边界核对编号，避免把预渲染的屏外项算进去。
+      await expect
+        .poll(() =>
+          scrollArea.evaluate((container) => {
+            const viewport = container.getBoundingClientRect()
+            let count = 0
+            for (const row of container.querySelectorAll('.list-item')) {
+              const rect = row.getBoundingClientRect()
+              const visible =
+                Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top)
+              const expected = visible >= rect.height / 2 && count < 9 ? String(++count) : ''
+              const actual = row.querySelector('.quick-launch-badge')?.textContent?.trim() ?? ''
+              if (actual !== expected) return false
+            }
+            return count >= 2
+          })
+        )
+        .toBe(true)
     } finally {
       await page.keyboard.up('Alt')
     }
-    await expect(firstNumber).toBeHidden()
-    await expect(secondNumber).toBeHidden()
-    await expect(firstIcon.locator('.z-app-icon')).toBeVisible()
-    await expect(secondIcon.locator('.z-app-icon')).toBeVisible()
-    await page.keyboard.press('Alt+Digit2')
+    await expect(list.locator('.quick-launch-badge')).toHaveCount(0)
+    // 重新按住时仍以当前屏幕为准，核对编号 2 实际发送的命令。
+    await page.keyboard.down('Alt')
+    const numberedRow = list.filter({
+      has: page.locator('.quick-launch-badge', { hasText: /^2$/ })
+    })
+    const secondName = await numberedRow.locator('.item-title').innerText()
+    expect(secondName).not.toBe(originalSecondName)
+    const secondResultId = await page.evaluate(async (name) => {
+      const catalog = await window.ztools.commands.getCatalog()
+      return catalog.find((item) => item.name === name)?.resultId
+    }, secondName)
+    expect(secondResultId).toBeTruthy()
+    await page.keyboard.press('Digit2')
+    await page.keyboard.up('Alt')
     await expect
       .poll(() => executions.jsonValue())
       .toMatchObject({
@@ -179,7 +228,7 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await reloadWithSearchPreferences(page, 'aggregate')
     await search.fill(query)
     const grid = page.locator('.aggregate-view .app-grid .app-item').filter({ hasText: query })
-    await expect(grid).toHaveCount(shortcuts.length)
+    await expect(grid.nth(GRID_COLUMNS)).toBeVisible()
     await expect(grid.nth(0)).toHaveClass(/\bselected\b/)
     await search.press('ArrowLeft')
     await expect(grid.nth(GRID_COLUMNS - 1)).toHaveClass(/\bselected\b/)

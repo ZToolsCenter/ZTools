@@ -500,7 +500,7 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
     <ZSettingRow
       v-if="searchMode === 'list'"
       label="列表数字快捷启动"
-      description="按住修饰键时在列表前 9 项图标上显示 1-9，配合数字键快速启动"
+      description="按住修饰键，当前可见的前 9 项会显示编号，滚动后按新编号启动"
     >
       <ZSelect
         :model-value="displayedListQuickLaunchModifier"

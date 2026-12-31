@@ -9,9 +9,31 @@ import {
 } from '../utils/searchResultShortcuts'
 
 /**
+ * 将至少露出半行的虚拟行按显示顺序映射到数字键 1 至 9。
+ * @param rows 按显示顺序排列的虚拟行，包含视口外的预渲染行。
+ * @param viewport 与虚拟行使用相同坐标系的视口边界。
+ * @returns 数字键槽位对应的列表下标。
+ */
+export function getVisibleQuickLaunchIndices(
+  rows: ReadonlyArray<{ index: number; start: number; end: number }>,
+  viewport: { top: number; bottom: number }
+): number[] {
+  const indices: number[] = []
+  for (const row of rows) {
+    // 两端都以实际相交高度为准，行间距和视口外的预渲染区域不参与编号。
+    const visibleHeight = Math.min(row.end, viewport.bottom) - Math.max(row.start, viewport.top)
+    if (visibleHeight < (row.end - row.start) / 2) continue
+    indices.push(row.index)
+    if (indices.length === 9) break
+  }
+  return indices
+}
+
+/**
  * 跟踪主搜索列表的快速启动修饰键，并执行对应的显示项。
  * @param modifier 当前可用的修饰键，无可执行列表时为 off。
  * @param apps 按虚拟列表渲染顺序排列的搜索结果。
+ * @param visibleIndices 列表角标使用的数字键槽位映射。
  * @param active 与列表显示共享的修饰键按下状态。
  * @param launch 复用的普通结果启动入口。
  * @returns 列表快捷键的 keydown 和 keyup 处理函数。
@@ -19,6 +41,7 @@ import {
 export function useListQuickLaunch(
   modifier: Readonly<Ref<ListQuickLaunchModifier>>,
   apps: Readonly<Ref<Command[]>>,
+  visibleIndices: Readonly<Ref<readonly number[]>>,
   active: Ref<boolean>,
   launch: (app: Command) => Promise<void>
 ): {
@@ -56,8 +79,10 @@ export function useListQuickLaunch(
     if (!event.repeat && readModifierKey(event) === modifier.value) active.value = true
     if (!active.value) return false
 
-    // 与 VerticalList 的虚拟行使用同一索引，不按滚动窗口重新编号。
-    const app = apps.value[getListQuickLaunchIndex(event)]
+    // 只启动角标映射中的结果，视口没有可编号的行时保留按键默认行为。
+    const index = visibleIndices.value[getListQuickLaunchIndex(event)]
+    if (index === undefined) return false
+    const app = apps.value[index]
     if (!app || app.disabled) return false
 
     // 重复数字键仍由快捷键消费，避免首次启动后自动输入该数字。

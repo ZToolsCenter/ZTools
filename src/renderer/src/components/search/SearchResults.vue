@@ -45,8 +45,9 @@
     <!-- 列表模式 -->
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
+        ref="verticalListRef"
         :apps="allListModeResults"
-        :show-quick-launch-numbers="windowStore.listQuickLaunchActive"
+        :show-quick-launch-numbers="listQuickLaunchActive"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
         :scroll-element="scrollContainerRef"
@@ -143,6 +144,7 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 
 // 内部状态
 const scrollContainerRef = ref<HTMLElement>()
+const verticalListRef = ref<InstanceType<typeof VerticalList>>()
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
 let contextMenuRequestId = 0
 let submittedMenuRequestId: number | undefined
@@ -188,7 +190,7 @@ const hasSearchContent = computed(() => {
   )
 })
 
-// 快启共用 VerticalList 的结果数组和索引，仅在该列表有内容时跟踪按键。
+// 仅在列表有内容时跟踪修饰键，并以列表角标的视口映射处理数字键。
 const quickLaunchModifier = computed(() =>
   searchMode.value === 'list' && hasSearchContent.value && allListModeResults.value.length > 0
     ? windowStore.listQuickLaunchModifier
@@ -197,6 +199,7 @@ const quickLaunchModifier = computed(() =>
 const listQuickLaunch = useListQuickLaunch(
   quickLaunchModifier,
   allListModeResults,
+  computed(() => verticalListRef.value?.quickLaunchIndices ?? []),
   listQuickLaunchActive,
   handleSelectApp
 )
