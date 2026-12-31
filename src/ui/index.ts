@@ -47,6 +47,23 @@ export {
   type UseClipboardCopyReturn
 } from './composables/useClipboardCopy'
 export { useColorScheme } from './composables/useColorScheme'
+export {
+  computeChildPopoverPosition,
+  provideDialogWindowContext,
+  useDialogWindowContext,
+  type ChildPopoverAnchorOptions,
+  type ChildPopoverPositionResult,
+  type DialogWindowContext
+} from './composables/useDialogWindowContext'
+export {
+  parseSettingDialogWidth,
+  resolveSettingDialogBridge,
+  useSettingDialogWindow,
+  type SettingDialogBridge,
+  type SettingDialogMeasureTargets,
+  type UseSettingDialogWindowOptions,
+  type UseSettingDialogWindowReturn
+} from './composables/useSettingDialogWindow'
 export { useWindowBootstrap, type WindowBootstrapOptions } from './composables/useWindowBootstrap'
 export { vImgFade } from './directives/imgFade'
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useSlots, type HTMLAttributes } from 'vue'
+import { computed, ref, useId, useSlots, watch, type HTMLAttributes } from 'vue'
 import {
   DialogClose,
   DialogContent,
@@ -10,6 +10,10 @@ import {
   DialogTitle
 } from 'reka-ui'
 import { X } from 'lucide-vue-next'
+import {
+  parseSettingDialogWidth,
+  useSettingDialogWindow
+} from '../composables/useSettingDialogWindow'
 import { cn } from '../utils/cn'
 
 const props = withDefaults(
@@ -55,7 +59,15 @@ const emit = defineEmits<{
 }>()
 
 const slots = useSlots()
+const titleId = useId()
+const descriptionId = useId()
 const isWindowVariant = computed(() => props.variant === 'window')
+
+const windowDialogRef = ref<HTMLElement | null>(null)
+const windowHeaderRef = ref<HTMLElement | null>(null)
+const windowBodyRef = ref<HTMLElement | null>(null)
+const windowBodyInnerRef = ref<HTMLElement | null>(null)
+const windowFooterRef = ref<HTMLElement | null>(null)
 
 const resolvedWidth = computed(() => {
   // 独立子窗变体默认铺满整个窗口，不施加 maxWidth 限制。
@@ -81,6 +93,85 @@ function handleOpenChange(next: boolean): void {
   emit('update:open', next)
   if (!next) emit('close')
 }
+
+/**
+ * 独立子窗模式下统一派发关闭请求，避免弹窗已关闭时重复触发事件。
+ *
+ * @returns 无返回值。
+ */
+function requestCloseFromWindow(): void {
+  // 已关闭状态下忽略迟到的关闭回调。
+  if (!props.open) return
+  handleOpenChange(false)
+}
+
+/**
+ * 独立子窗就绪时定位初始焦点：优先支持调用方自定义聚焦，其次落入正文首个可输入控件，否则聚焦容器本身。
+ *
+ * @param _childDoc 子窗文档对象。
+ * @param childWin 子窗 window 对象。
+ * @returns 无返回值。
+ */
+function handleWindowInitialFocus(_childDoc: Document, childWin: Window): void {
+  const content = windowDialogRef.value
+  if (!content) return
+
+  // 透传可取消事件，保留与 Reka UI onOpenAutoFocus 一致的自定义聚焦契约。
+  if (props.onOpenAutoFocus) {
+    const focusEvent = new Event('openAutoFocus', { cancelable: true })
+    Object.defineProperty(focusEvent, 'currentTarget', { value: content })
+    props.onOpenAutoFocus(focusEvent)
+    if (focusEvent.defaultPrevented) {
+      childWin.focus()
+      return
+    }
+  }
+
+  // 在正文区寻找首个可用输入或组合框控件，否则聚焦弹窗容器以避免右上角关闭按钮出现默认焦点环。
+  const bodyInput = content.querySelector<HTMLElement>(
+    '.dialog-body input:not([type="hidden"]):not(:disabled):not([tabindex="-1"]):not([aria-hidden="true"]), .dialog-body textarea:not(:disabled), .dialog-body [role="combobox"]:not([aria-disabled="true"])'
+  )
+  childWin.focus()
+  if (bodyInput) {
+    bodyInput.focus({ preventScroll: true })
+  } else {
+    content.focus({ preventScroll: true })
+  }
+}
+
+// 内置设置环境提供子窗桥接时，居中模态弹窗自动走独立无框原生子窗；底部抽屉与外置 window 变体保持原样。
+const dialogWindow = useSettingDialogWindow({
+  isOpen: () => props.open,
+  isEligible: () => !isWindowVariant.value && props.placement !== 'bottom',
+  getTargetWidth: () => parseSettingDialogWidth(props.width, props.compact),
+  initialHeight: props.compact ? 260 : 320,
+  getTitle: () => props.title || 'ZTools',
+  getMeasureTargets: () => ({
+    dialogEl: windowDialogRef.value,
+    headerEl: windowHeaderRef.value,
+    bodyEl: windowBodyRef.value,
+    bodyInnerEl: windowBodyInnerRef.value,
+    footerEl: windowFooterRef.value
+  }),
+  onEscape: () => {
+    // 仅在允许 ESC 关闭时触发取消逻辑，提交中保持锁定。
+    if (props.closeOnEscape) requestCloseFromWindow()
+  },
+  onNativeClose: () => {
+    // 系统原生关闭请求遵循弹窗可关闭约束，等价于用户取消操作。
+    if (props.closeOnEscape || props.showClose) requestCloseFromWindow()
+  },
+  onInitialFocus: handleWindowInitialFocus
+})
+
+// 头部、正文或底部插槽在打开期间动态增删时，同步刷新高度监听目标与子窗尺寸。
+watch(
+  () => [windowHeaderRef.value, windowBodyInnerRef.value, windowFooterRef.value] as const,
+  () => {
+    dialogWindow.scheduleResize()
+  },
+  { flush: 'post' }
+)
 
 /**
  * 拦截独立子窗或禁止点击蒙层关闭时的外部交互，并放行传送至 body 的浮层交互。
@@ -154,7 +245,133 @@ function handleOpenAutoFocus(event: Event): void {
 </script>
 
 <template>
-  <DialogRoot :open="open" @update:open="handleOpenChange">
+  <template v-if="dialogWindow.active.value">
+    <Teleport
+      v-if="open && dialogWindow.mountTarget.value"
+      :to="dialogWindow.mountTarget.value"
+    >
+      <section
+        ref="windowDialogRef"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
+        :aria-labelledby="hasHeader && title && !$slots.header ? titleId : undefined"
+        :aria-describedby="hasHeader && description && !$slots.header ? descriptionId : undefined"
+        :aria-label="!(hasHeader && title && !$slots.header) ? title || undefined : undefined"
+        :class="
+          cn(
+            'relative flex h-full w-full flex-col overflow-hidden bg-transparent font-sans text-[var(--z-fg)] outline-none select-none',
+            props.class
+          )
+        "
+      >
+      <h2 v-if="!hasHeader && title" :id="titleId" class="sr-only">
+        {{ title }}
+      </h2>
+      <p v-if="!hasHeader && description" :id="descriptionId" class="sr-only">
+        {{ description }}
+      </p>
+
+      <header
+        v-if="hasHeader"
+        ref="windowHeaderRef"
+        data-z-window-drag-header="true"
+        :class="
+          cn(
+            'flex shrink-0 flex-col gap-1 px-5 pt-4 pb-2 text-left select-none [-webkit-app-region:drag]',
+            showClose && 'pr-12',
+            divided && 'border-b border-solid border-[var(--z-divider)] pb-3'
+          )
+        "
+      >
+        <div v-if="$slots.icon" class="flex min-w-0 items-center gap-3">
+          <slot name="icon" />
+          <div class="flex min-w-0 flex-1 flex-col gap-1">
+            <slot name="header">
+              <h2
+                v-if="title"
+                :id="titleId"
+                class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
+              >
+                {{ title }}
+              </h2>
+              <p
+                v-if="description"
+                :id="descriptionId"
+                class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
+              >
+                {{ description }}
+              </p>
+            </slot>
+          </div>
+        </div>
+        <template v-else>
+          <slot name="header">
+            <h2
+              v-if="title"
+              :id="titleId"
+              class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
+            >
+              {{ title }}
+            </h2>
+            <p
+              v-if="description"
+              :id="descriptionId"
+              class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
+            >
+              {{ description }}
+            </p>
+          </slot>
+        </template>
+      </header>
+
+      <div
+        ref="windowBodyRef"
+        :data-z-window-drag-body="!hasHeader ? 'true' : undefined"
+        :class="
+          cn(
+            'dialog-body flex-1 min-h-0 overflow-y-auto',
+            hasHeader && '[-webkit-app-region:no-drag]',
+            fullBleed
+              ? 'p-0'
+              : cn('px-5', hasHeader ? 'pt-2.5' : 'pt-5', $slots.footer ? 'pb-4' : 'pb-5'),
+            bodyClass
+          )
+        "
+      >
+        <div ref="windowBodyInnerRef" class="flow-root min-w-0">
+          <slot />
+        </div>
+      </div>
+
+      <footer
+        v-if="$slots.footer"
+        ref="windowFooterRef"
+        :class="
+          cn(
+            'flex shrink-0 items-center justify-end gap-2 px-5 pb-3.5 [-webkit-app-region:no-drag]',
+            divided ? 'border-t border-solid border-[var(--z-divider)] pt-3.5' : 'pt-2',
+            footerClass
+          )
+        "
+      >
+        <slot name="footer" />
+      </footer>
+
+      <button
+        v-if="showClose"
+        type="button"
+        class="appearance-none absolute top-3 right-3.5 z-[2] [-webkit-app-region:no-drag] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
+        aria-label="关闭"
+        @click="requestCloseFromWindow"
+      >
+        <X class="size-4" />
+      </button>
+      </section>
+    </Teleport>
+  </template>
+
+  <DialogRoot v-else :open="open" @update:open="handleOpenChange">
     <DialogPortal :disabled="isWindowVariant">
       <DialogOverlay
         v-if="!isWindowVariant"

@@ -1046,7 +1046,7 @@ function handleSave(): void {
         />
 
         <div
-          class="max-h-[min(360px,50vh)] min-h-[220px] divide-y divide-[var(--z-divider)] overflow-y-auto rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)]"
+          class="max-h-[340px] min-h-[220px] divide-y divide-[var(--z-divider)] overflow-y-auto rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)]"
         >
           <div
             v-for="model in filteredRemoteModels"
