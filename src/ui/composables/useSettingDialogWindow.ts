@@ -45,8 +45,8 @@ export interface UseSettingDialogWindowOptions {
   getMeasureTargets: () => SettingDialogMeasureTargets
   /** 子窗内按下 ESC 且未被局部浮层消费时的处理回调。 */
   onEscape: (event: KeyboardEvent) => void
-  /** 收到子窗原生关闭请求（ztools-dialog-close）或窗口意外关闭时的取消回调。 */
-  onNativeClose: () => void
+  /** 原生关闭回调。forced 为 true 时子窗已无法继续使用，必须同步关闭状态。 */
+  onNativeClose: (forced: boolean) => void
   /** 独立子窗首次就绪显示后执行的初始聚焦逻辑。 */
   onInitialFocus?: (childDoc: Document, childWin: Window) => void
 }
@@ -81,7 +81,6 @@ interface ActiveDialogSession {
   previousFocusedElement: HTMLElement | null
   getDialogElement: () => HTMLElement | null
   disposed: boolean
-  closingByOpener: boolean
   readyReported: boolean
   lastWidth: number
   lastHeight: number
@@ -713,15 +712,16 @@ export function useSettingDialogWindow(
    * 销毁当前独立子窗会话、释放全部监听并在顶层关闭时将焦点归还上层子窗或设置页。
    *
    * @param restoreFocus 是否在销毁后执行焦点归还。
+   * @param alreadyDestroyed 主进程已销毁该窗口，只需清理渲染端状态。
    * @returns 无返回值。
    */
-  function closeWindow(restoreFocus = true): void {
+  function closeWindow(restoreFocus = true, alreadyDestroyed = false): void {
     const session = activeSession
     if (!session) return
 
+    // 先让后续事件和观察器失去当前会话，再释放跨窗 DOM 与监听。
     activeSession = null
     session.disposed = true
-    session.closingByOpener = true
 
     if (session.resizeRafId !== null) {
       if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
@@ -758,6 +758,9 @@ export function useSettingDialogWindow(
       activeDialogStack.splice(stackIndex, 1)
     }
 
+    // 主进程主动销毁时已处理原生窗口与焦点，无需再发送关闭请求。
+    if (alreadyDestroyed) return
+
     // 通过约定桥接通知主进程 destroy 子窗；无桥接时兜底 window.close。
     const bridge = resolveSettingDialogBridge()
     try {
@@ -776,20 +779,23 @@ export function useSettingDialogWindow(
 
     // 仅当关闭的是最顶层弹窗且调用方允许回焦时，恢复上一层子窗或设置页焦点。
     if (!restoreFocus || !wasTopmost) return
-    const nextTopSession = activeDialogStack[activeDialogStack.length - 1] ?? null
+    const nextTopSession = activeDialogStack.at(-1)
     const focusWin = nextTopSession ? nextTopSession.window : session.previousWindow
+    if (!focusWin || focusWin.closed) return
     const focusEl =
       session.previousFocusedElement &&
-      focusWin &&
       session.previousFocusedElement.ownerDocument === focusWin.document &&
       session.previousFocusedElement.isConnected
         ? session.previousFocusedElement
         : (nextTopSession?.getDialogElement() ?? null)
 
-    if (!focusWin || focusWin.closed) return
-
+    /**
+     * 在回焦目标仍有效且栈顶未变化时恢复焦点。
+     * @returns 无返回值。
+     */
     const restore = (): void => {
-      if (focusWin.closed) return
+      // 延迟回焦期间可能打开另一个子窗，保留新会话取得的焦点。
+      if (focusWin.closed || activeDialogStack.at(-1) !== nextTopSession) return
       try {
         focusWin.focus()
         const target = asFocusableElement(focusEl)
@@ -816,15 +822,15 @@ export function useSettingDialogWindow(
     if (error) {
       console.warn('[SettingDialogWindow] 独立子窗打开失败，已回退页内弹窗:', error)
     }
-    const hasMountedTeleport = Boolean(activeSession && mountTarget.value && !isComponentUnmounted)
+    const session = activeSession
     if (!isComponentUnmounted) {
       fallbackToModal.value = true
     }
     // 若 Teleport 已挂载进子窗，先待 Vue 切回页内分支完成卸载后再 destroy 子窗，避免跨文档卸载竞态。
-    if (hasMountedTeleport && activeSession) {
-      activeSession.disposed = true
+    if (session && mountTarget.value && !isComponentUnmounted) {
+      session.disposed = true
       void nextTick(() => {
-        closeWindow(false)
+        if (activeSession === session) closeWindow(false)
       })
       return
     }
@@ -961,7 +967,6 @@ export function useSettingDialogWindow(
         previousFocusedElement,
         getDialogElement: () => options.getMeasureTargets().dialogEl ?? null,
         disposed: false,
-        closingByOpener: false,
         readyReported: false,
         lastWidth: targetWidth,
         lastHeight: initialHeight,
@@ -1091,24 +1096,55 @@ export function useSettingDialogWindow(
         childWin?.removeEventListener('keydown', handleChildKeydown, true)
       )
 
-      // 响应主进程派发的原生关闭请求事件，按用户取消逻辑处理。
+      /**
+       * 响应系统关闭按钮，交由组件按当时的可取消条件处理。
+       * @returns 无返回值。
+       */
       const handleNativeClose = (): void => {
-        if (session.disposed || session.closingByOpener) return
-        options.onNativeClose()
+        // 已清理的会话可能还有排队的系统事件。
+        if (session.disposed || activeSession !== session) return
+        options.onNativeClose(false)
       }
       childWin.addEventListener('ztools-dialog-close', handleNativeClose)
       session.cleanups.push(() =>
         childWin?.removeEventListener('ztools-dialog-close', handleNativeClose)
       )
 
-      // 若子窗被外部异常关闭，同步回收状态并通知业务取消，防止 visible 卡在 true。
+      /**
+       * 回收不可继续使用的子窗会话，并同步受控开关状态和取消回调。
+       * @param alreadyDestroyed 主进程是否已确认原生子窗销毁。
+       * @returns 无返回值。
+       */
+      const handleUnexpectedClose = (alreadyDestroyed: boolean): void => {
+        // 先清理再通知业务，保证重复事件和回调中重开的窗口都可安全处理。
+        if (session.disposed || activeSession !== session) return
+        closeWindow(false, alreadyDestroyed)
+        if (options.isOpen()) options.onNativeClose(true)
+      }
+
+      /**
+       * 在子窗主动离开文档时请求主进程回收该窗口。
+       * @returns 无返回值。
+       */
       const handleChildPageHide = (): void => {
-        if (session.disposed || session.closingByOpener) return
-        closeWindow(true)
-        options.onNativeClose()
+        handleUnexpectedClose(false)
       }
       childWin.addEventListener('pagehide', handleChildPageHide)
       session.cleanups.push(() => childWin?.removeEventListener('pagehide', handleChildPageHide))
+
+      /**
+       * 在仍存活的设置主页面处理原生窗口销毁通知。
+       * @param event preload 转发的窗口名事件。
+       * @returns 无返回值。
+       */
+      const handleHostWindowClosed = (event: Event): void => {
+        // 窗口名只对应一次打开，迟到消息不能关闭已经重开的会话。
+        if ((event as CustomEvent<string>).detail === session.name) handleUnexpectedClose(true)
+      }
+      window.addEventListener('ztools-setting-dialog-closed', handleHostWindowClosed)
+      session.cleanups.push(() =>
+        window.removeEventListener('ztools-setting-dialog-closed', handleHostWindowClosed)
+      )
 
       // 图片加载完成后补测高度，确保无固定尺寸图片不导致底部裁切。
       const handleImageLoad = (event: Event): void => {

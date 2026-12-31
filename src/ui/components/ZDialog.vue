@@ -157,9 +157,14 @@ const dialogWindow = useSettingDialogWindow({
     // 仅在允许 ESC 关闭时触发取消逻辑，提交中保持锁定。
     if (props.closeOnEscape) requestCloseFromWindow()
   },
-  onNativeClose: () => {
-    // 系统原生关闭请求遵循弹窗可关闭约束，等价于用户取消操作。
-    if (props.closeOnEscape || props.showClose) requestCloseFromWindow()
+  /**
+   * 按原生窗口的关闭状态同步组件的受控开关。
+   * @param forced 原生窗口已无法继续使用时为 true。
+   * @returns 无返回值。
+   */
+  onNativeClose: (forced) => {
+    // 系统关闭请求受组件约束，已销毁的窗口必须同步受控状态。
+    if (forced || props.closeOnEscape || props.showClose) requestCloseFromWindow()
   },
   onInitialFocus: handleWindowInitialFocus
 })

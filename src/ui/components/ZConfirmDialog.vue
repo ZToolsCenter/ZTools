@@ -89,11 +89,12 @@ const actionConfig = computed<{
  * 同步 Reka UI AlertDialog 的受控开关状态，取消关闭时派发取消事件。
  *
  * @param next 弹窗新开启状态。
+ * @param forced 原生窗口已无法继续使用时为 true。
  * @returns 无返回值。
  */
-function handleOpenChange(next: boolean): void {
-  // 异步提交中禁止外部关闭，避免中断正在执行的确认操作。
-  if (!next && props.loading) return
+function handleOpenChange(next: boolean, forced = false): void {
+  // 异步提交中锁定主动取消，窗口被系统销毁后仍需同步可见状态。
+  if (!next && props.loading && !forced) return
   emit('update:open', next)
   if (!next) emit('cancel')
 }
@@ -115,10 +116,8 @@ function handleConfirm(): void {
  * @returns 无返回值。
  */
 function handleCancel(): void {
-  // 异步提交中保持确认窗锁定，避免中断正在执行的高风险操作。
-  if (props.loading || !props.open) return
-  emit('update:open', false)
-  emit('cancel')
+  // 仅在确认框打开时处理按钮或键盘取消，加载锁由状态更新函数统一校验。
+  if (props.open) handleOpenChange(false)
 }
 
 // 内置设置环境提供独立子窗桥接时，确认框（含 PluginInstaller 直用）统一走独立无框原生子窗。
@@ -139,9 +138,16 @@ const dialogWindow = useSettingDialogWindow({
     // 仅在非加载态且允许 ESC 关闭时视作取消操作。
     if (!props.loading && props.closeOnEscape) handleCancel()
   },
-  onNativeClose: () => {
-    // 原生关闭请求与取消按钮保持同一加载锁约束。
-    if (!props.loading && (props.showCancel || props.closeOnEscape)) handleCancel()
+  /**
+   * 处理原生确认窗关闭，通知调用方更新开关并取消确认。
+   * @param forced 原生窗口已无法继续使用时为 true。
+   * @returns 无返回值。
+   */
+  onNativeClose: (forced) => {
+    // 仅在当前确认框仍打开时通知；系统关闭请求沿用按钮和加载锁约束。
+    if (props.open && (forced || props.showCancel || props.closeOnEscape)) {
+      handleOpenChange(false, forced)
+    }
   },
   onInitialFocus: (_childDoc, childWin) => {
     // 将初始焦点落到确认框容器本身，避免取消按钮在鼠标触发时出现默认焦点环。

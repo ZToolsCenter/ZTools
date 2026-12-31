@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   screen,
   type HandlerDetails,
+  type WebContents,
   type WebContentsView,
   type WindowOpenHandlerResponse
 } from 'electron'
@@ -55,6 +56,7 @@ export function getSettingDialogEntry(host: PluginViewHost): string | undefined 
 /** 同一设置文档持有的模态窗口栈，所有 IPC 均绑定原视图。 */
 export class SettingDialogWindow {
   private readonly stack: Dialog[] = []
+  private readonly caller: WebContents
   private parent?: BrowserWindow
   private releaseBlur?: () => void
   private stopWatchingLayout?: () => void
@@ -73,6 +75,7 @@ export class SettingDialogWindow {
     private readonly entry: string
   ) {
     const caller = view.webContents
+    this.caller = caller
     // 子窗只承载 DOM，尺寸和关闭请求始终来自原设置页面的顶层框架。
     caller.ipc.on('setting-dialog:ready', (event, name, width, height) => {
       if (event.senderFrame !== caller.mainFrame || this.resolveParent() !== this.parent) return
@@ -114,19 +117,26 @@ export class SettingDialogWindow {
   }
 
   /**
+   * 确认原设置入口仍是可接收消息的顶层文档，包含后台缓存中的设置页。
+   * @returns 当前设置 WebContents 存活且文档身份可信时为 true。
+   */
+  private isTrustedCaller(): boolean {
+    const { caller } = this
+    // 新建弹窗与投递通知都以原 WebContents 的存活状态和已提交入口为准。
+    return (
+      this.trustedDocument &&
+      !caller.isDestroyed() &&
+      !caller.isCrashed() &&
+      caller.getURL().split('#')[0] === this.entry
+    )
+  }
+
+  /**
    * 确认当前文档仍是已挂载的设置主视图，排除后台缓存和正在关闭的宿主。
    * @returns 当前实际宿主，无效时返回 null。
    */
   private resolveParent(): BrowserWindow | null {
-    const caller = this.view.webContents
-    if (
-      !this.trustedDocument ||
-      caller.isDestroyed() ||
-      caller.isCrashed() ||
-      caller.getURL().split('#')[0] !== this.entry
-    ) {
-      return null
-    }
+    if (!this.isTrustedCaller()) return null
     const parent = this.host.getParent(this.view)
     if (!parent || parent.isDestroyed() || !parent.contentView.children.includes(this.view)) {
       return null
@@ -308,7 +318,7 @@ export class SettingDialogWindow {
   }
 
   /**
-   * 销毁指定表单及其上层确认框，在失焦保护内恢复有效父级的焦点。
+   * 销毁指定表单及其上层确认框，通知原设置页清理，并在失焦保护内恢复有效父级的焦点。
    * @param dialog 开始关闭的窗口，缺省时清空整个栈且不恢复焦点。
    * @returns 无返回值。
    */
@@ -316,9 +326,18 @@ export class SettingDialogWindow {
     const index = dialog ? this.stack.indexOf(dialog) : 0
     if (index < 0) return
     // 先移出栈再销毁，避免同步 closed 回调重复释放资源。
-    for (const item of this.stack.splice(index).reverse()) {
+    const closed = this.stack.splice(index).reverse()
+    for (const item of closed) {
       clearTimeout(item.timer)
       if (!item.window.isDestroyed()) item.window.destroy()
+    }
+    // destroy 不保证触发子窗 pagehide；缓存设置页仍须按嵌套顺序清理对应会话。
+    if (closed.length && this.isTrustedCaller()) {
+      try {
+        this.caller.send('setting-dialog:closed', closed.map((item) => item.name))
+      } catch {
+        // 文档恰好退出时仍继续释放宿主监听和失焦保护。
+      }
     }
     const parent = this.parent
     if (!parent) return

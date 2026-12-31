@@ -7,7 +7,7 @@ import { dismissSettingDialog, waitForSettingDialog } from './fixtures/setting-d
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
 
-test('设置登录使用独立原生模态窗，按钮和 ESC 均可关闭并将焦点交回宿主', async () => {
+test('设置登录独立窗支持按钮和 ESC 关闭，缓存视图强制销毁子窗后可重开', async () => {
   test.setTimeout(60_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-setting-dialog-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
@@ -93,6 +93,58 @@ test('设置登录使用独立原生模态窗，按钮和 ESC 均可关闭并将
     await expect(generalSettings).toBeVisible()
     expect(await nativeHost.evaluate((win) => win.isVisible())).toBe(true)
     expect(await nativeHost.evaluate((win) => win.getSize())).toEqual(hostSize)
+
+    // 缓存设置页时走主进程的强制销毁路径，覆盖子窗 pagehide 无法清理的情况。
+    await account.click()
+    const forced = await waitForSettingDialog(app, 'dialog', '注册/登录')
+    const forcedName = await forced.evaluate(() => {
+      window.addEventListener('pagehide', (event) => event.stopImmediatePropagation(), {
+        capture: true
+      })
+      return window.name
+    })
+    /**
+     * 读取实际挂载到宿主的设置视图身份，区分缓存重进与页面重建。
+     * @returns 已挂载的设置 WebContents ID，未挂载时返回 undefined。
+     */
+    const attachedSettingId = (): Promise<number | undefined> =>
+      nativeHost.evaluate((win, url) => {
+        const view = win.contentView.children.find(
+          (child): child is Electron.WebContentsView =>
+            'webContents' in child &&
+            (child as Electron.WebContentsView).webContents.getURL() === url
+        )
+        return view?.webContents.id
+      }, settings.url())
+    const settingId = await attachedSettingId()
+    expect(settingId).toBeDefined()
+    const exited = await settings.evaluate(() => {
+      const pluginApi = window.ztools as unknown as { outPlugin: () => Promise<boolean> }
+      return pluginApi.outPlugin()
+    })
+    expect(exited).toBe(true)
+    await expect.poll(() => forced.isClosed()).toBe(true)
+    await expect.poll(attachedSettingId).toBeUndefined()
+    expect(settings.isClosed()).toBe(false)
+
+    await host.locator('.search-input').fill('通用设置')
+    await host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    await expect.poll(attachedSettingId).toBe(settingId)
+    await expect(generalSettings).toBeVisible()
+    await account.click()
+    const recovered = await waitForSettingDialog(app, 'dialog', '注册/登录')
+    expect(await recovered.evaluate(() => window.name)).not.toBe(forcedName)
+
+    // 模拟清理完成后的重复关闭通知，重开的窗口应继续接受输入并正常关闭。
+    await settings.evaluate((name) => {
+      const event = new CustomEvent('ztools-setting-dialog-closed', { detail: name })
+      window.dispatchEvent(event)
+      window.dispatchEvent(event)
+    }, forcedName)
+    const recoveredUsername = recovered.getByRole('textbox', { name: '用户名', exact: true })
+    await recoveredUsername.fill('e2e-reopened-dialog')
+    await expect(recoveredUsername).toHaveValue('e2e-reopened-dialog')
+    await dismissSettingDialog(app, recovered)
   } finally {
     // 先关闭 Electron，再清理本次创建的数据目录。
     await app?.close()

@@ -44,9 +44,10 @@ type TestWindow = EventEmitter & {
     mainFrame: { frames: unknown[] }
     setWindowOpenHandler: Mock
     executeJavaScript: Mock
+    send: Mock
     getURL: Mock<() => string>
-    isCrashed: () => boolean
-    isDestroyed: () => boolean
+    isCrashed: Mock<() => boolean>
+    isDestroyed: Mock<() => boolean>
     focus: Mock
   }
   getBounds: () => Electron.Rectangle
@@ -72,9 +73,10 @@ function makeWindow(): TestWindow {
       mainFrame: { frames: [] as unknown[] },
       setWindowOpenHandler: vi.fn(),
       executeJavaScript: vi.fn().mockResolvedValue(true),
+      send: vi.fn(),
       getURL: vi.fn(() => entry + '#/settings'),
-      isCrashed: () => false,
-      isDestroyed: () => false,
+      isCrashed: vi.fn(() => false),
+      isDestroyed: vi.fn(() => false),
       focus: vi.fn()
     }),
     getBounds: () => ({ x: -670, y: 50, width: 500, height: 450 }),
@@ -272,14 +274,62 @@ it('未就绪超时或视图被移除都能清理，不向已切换的宿主交�
   const timedOut = open()
   vi.advanceTimersByTime(10_000)
   expect(timedOut.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenCalledExactlyOnceWith('setting-dialog:closed', [name])
   const next = open(childName)
   parent.contentView.children.length = 0
   dialogs.closeAll()
   expect(next.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenLastCalledWith('setting-dialog:closed', [childName])
   expect(caller.focus).toHaveBeenCalledOnce()
   expect(release).toHaveBeenCalledTimes(2)
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('缓存设置页按栈顺序收到销毁通知，迟到的旧窗口事件不影响重开', () => {
+  const { open, caller, event, parent, view, dialogs, release } = setup()
+  const form = open()
+  const child = open(childName)
+  caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  caller.ipc.emit('setting-dialog:ready', event, childName, 300, 180)
+
+  // 模拟插件切换期间原设置文档仍存活，但设置视图已卸载。
+  parent.contentView.children.length = 0
+  dialogs.closeAll()
+  expect(form.destroy).toHaveBeenCalledOnce()
+  expect(child.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenCalledExactlyOnceWith('setting-dialog:closed', [childName, name])
+  expect(caller.focus).not.toHaveBeenCalled()
+  expect(release).toHaveBeenCalledOnce()
+
+  // 在同一设置文档打开新会话，再重复投递旧子窗的关闭事件与请求。
+  parent.contentView.children.push(view)
+  const reopenedName = name.slice(0, -1) + '8'
+  const reopened = open(reopenedName)
+  caller.ipc.emit('setting-dialog:ready', event, reopenedName, 420, 300)
+  child.emit('closed')
+  caller.ipc.emit('setting-dialog:close', event, name)
+  expect(reopened.isVisible()).toBe(true)
+  expect(caller.send).toHaveBeenCalledTimes(1)
+  expect(release).toHaveBeenCalledOnce()
+})
+
+it.each(['crashed', 'destroyed', 'untrusted'] as const)(
+  '关闭原生子窗时不通知失效的设置文档（%s）',
+  (state) => {
+    const { open, caller, dialogs, release } = setup()
+    const form = open()
+
+    // 在关闭前替换顶层文档或标记渲染进程已退出，覆盖发送前的身份检查。
+    if (state === 'crashed') caller.isCrashed.mockReturnValue(true)
+    if (state === 'destroyed') caller.isDestroyed.mockReturnValue(true)
+    if (state === 'untrusted') caller.emit('did-navigate', {}, entry + 'other.html')
+    dialogs.closeAll()
+
+    expect(form.destroy).toHaveBeenCalledOnce()
+    expect(caller.send).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalledOnce()
+  }
+)
 
 it('同一视图分离后绑定实际新宿主，旧主窗隐藏不影响分离窗口', () => {
   const { open, parent, host, view, caller, event, dialogs } = setup()

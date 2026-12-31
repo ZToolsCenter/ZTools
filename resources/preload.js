@@ -449,9 +449,28 @@ electron.ipcRenderer.on('plugin:scheduled-tasks:run', async (_event, { callId, t
   }
 })
 
+const isSettingDialogHost =
+  process.isMainFrame && process.argv.includes('--ztools-setting-dialog-host')
+if (isSettingDialogHost) {
+  /**
+   * 将原生窗口销毁通知转发给原设置页面中对应的会话。
+   * @param {Electron.IpcRendererEvent} _event 私有 IPC 事件，仅在 preload 内使用。
+   * @param {string[]} names 按嵌套窗口从上到下排列的窗口名。
+   * @returns {void} 无返回值。
+   */
+  function notifySettingDialogsClosed(_event, names) {
+    // 同步通知整个批次，使内层确认框的取消回调先于外层表单执行。
+    for (const name of names) {
+      window.dispatchEvent(new CustomEvent('ztools-setting-dialog-closed', { detail: name }))
+    }
+  }
+
+  electron.ipcRenderer.on('setting-dialog:closed', notifySettingDialogsClosed)
+}
+
 window.ztools = {
   // 只在内置设置主视图提供私有消息桥，身份和窗口归属由主进程再次校验。
-  ...(process.isMainFrame && process.argv.includes('--ztools-setting-dialog-host')
+  ...(isSettingDialogHost
     ? {
         /**
          * 通知主进程正文就绪，或更新已挂载窗口的尺寸。
