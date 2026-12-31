@@ -4,14 +4,23 @@ import { InternalPluginAPI, PermissionDeniedError } from '../../src/main/api/plu
 import { getRegisteredInternalApiChannels } from '../../src/main/core/internalPlugins'
 import type { PluginManager } from '../../src/main/managers/pluginManager'
 
-const { invokeHandlers, syncHandlers, getCaller, deleteMarketHistory, mergeMarketHistory } =
-  vi.hoisted(() => ({
-    invokeHandlers: new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>(),
-    syncHandlers: new Map<string, (event: IpcMainEvent) => void>(),
-    getCaller: vi.fn(),
-    deleteMarketHistory: vi.fn(),
-    mergeMarketHistory: vi.fn()
-  }))
+const {
+  invokeHandlers,
+  syncHandlers,
+  getCaller,
+  deleteMarketHistory,
+  mergeMarketHistory,
+  getPlugins,
+  getAllPlugins
+} = vi.hoisted(() => ({
+  invokeHandlers: new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>(),
+  syncHandlers: new Map<string, (event: IpcMainEvent) => void>(),
+  getCaller: vi.fn(),
+  deleteMarketHistory: vi.fn(),
+  mergeMarketHistory: vi.fn(),
+  getPlugins: vi.fn(),
+  getAllPlugins: vi.fn()
+}))
 
 vi.mock('electron', () => ({
   app: {},
@@ -33,6 +42,8 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/api/renderer/plugins.js', () => ({
   default: {
+    getPlugins,
+    getAllPlugins,
     deleteMarketInstallHistory: deleteMarketHistory,
     mergeLocalMarketInstallHistory: mergeMarketHistory
   }
@@ -126,6 +137,31 @@ describe('internal plugin API facade', () => {
     getCaller.mockReturnValue(undefined)
     syncHandlers.get('internal:get-platform')!(syncEvent)
     expect(syncEvent.returnValue).toBeNull()
+  })
+
+  it('opts into manifest platform reads only for the bundled setting plugin', async () => {
+    const list = invokeHandlers.get('internal:get-plugins')!
+    const listAll = invokeHandlers.get('internal:get-all-plugins')!
+
+    getCaller.mockReturnValue({
+      name: 'setting',
+      isBundledInternal: true,
+      canUseInternalApi: true
+    })
+    await list(event)
+    await listAll(event)
+    expect(getPlugins).toHaveBeenLastCalledWith(true)
+    expect(getAllPlugins).toHaveBeenLastCalledWith(true)
+
+    getCaller.mockReturnValue({
+      name: 'system',
+      isBundledInternal: true,
+      canUseInternalApi: true
+    })
+    await list(event)
+    await listAll(event)
+    expect(getPlugins).toHaveBeenLastCalledWith(false)
+    expect(getAllPlugins).toHaveBeenLastCalledWith(false)
   })
 
   it('requires bundled setting identity for platform checks and market history writes', () => {

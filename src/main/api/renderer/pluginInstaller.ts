@@ -778,6 +778,7 @@ export class PluginInstallerAPI {
     storageKind: PluginStorageKind,
     extra?: Record<string, any>
   ): any {
+    // 仅记录清单声明的平台，缺失时保留未知状态。
     return {
       name: config.name,
       title: config.title,
@@ -789,6 +790,7 @@ export class PluginInstallerAPI {
       main: config.main,
       preload: config.preload,
       features: config.features,
+      ...(config.platform !== undefined ? { platform: config.platform } : {}),
       path: pluginPath,
       storageKind,
       sourceType:

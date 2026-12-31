@@ -27,8 +27,8 @@ export type PluginManifestSnapshot = {
   features?: any[]
   /** 开发模式专用配置，如自定义 main 入口 */
   development?: { main?: string }
-  /** 插件可运行平台列表，如 ["win32", "darwin"] */
-  platform?: string[]
+  /** 插件声明的单个平台或平台列表 */
+  platform?: string | string[]
 }
 
 /** 已安装插件的快照记录，用于注册表与安装列表的交互 */
@@ -43,6 +43,7 @@ export type PluginInstallRecord = {
   main?: string
   preload?: string
   features?: any[]
+  platform?: PluginManifestSnapshot['platform']
   /** 插件的本地目录路径 */
   path?: string
   /** 是否为开发模式安装 */
@@ -522,6 +523,7 @@ export function buildInstalledDevelopmentPlugin(
     main: pluginConfig.development?.main,
     preload: pluginConfig.preload,
     features: Array.isArray(pluginConfig.features) ? pluginConfig.features : [],
+    ...(pluginConfig.platform !== undefined ? { platform: pluginConfig.platform } : {}),
     path: normalizedPath,
     isDevelopment: true,
     installedAt: nowIso()
