@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { waitForSettingDialog } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
@@ -172,7 +173,8 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
       expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
     }
 
-    const login = settings.getByRole('button', { name: `使用 ${provider} 登录` })
+    const loginWindow = await waitForSettingDialog(app, 'dialog', '注册/登录')
+    const login = loginWindow.getByRole('button', { name: `使用 ${provider} 登录` })
     if (!isGitHub) {
       const linuxDOIcon = login.locator('img')
       await expect(linuxDOIcon).toBeVisible()
@@ -196,7 +198,7 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     // 首次浏览器启动失败，主窗口恢复后可以直接重试。
     await login.click()
     const error = isGitHub ? '模拟浏览器启动失败' : 'LINUX DO 登录暂时不可用，请稍后重试'
-    await expect(settings.getByText(error)).toBeVisible()
+    await expect(loginWindow.getByText(error)).toBeVisible()
     await expect.poll(() => mainWindow.evaluate((win) => win.isVisible())).toBe(true)
     expect(await launches.jsonValue()).toEqual(hiddenLaunch)
     if (displayName) expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
@@ -204,7 +206,7 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     // 重试成功后，隐藏的窗口仍应完成轮询并保存会话。
     await login.click()
     const pending = isGitHub ? '等待 GitHub 授权完成...' : '请在浏览器中完成 LINUX DO 授权…'
-    await expect(settings.getByText(pending)).toBeVisible()
+    await expect(loginWindow.getByText(pending)).toBeVisible()
     await expect(account).toContainText(loginAccount)
     expect(polls).toBe(2)
     expect(await launches.jsonValue()).toEqual([...hiddenLaunch, ...hiddenLaunch])

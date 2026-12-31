@@ -2,6 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { clickSettingConfirmation, waitForSettingDialog } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 /** 授权弹窗页面 URL 中的标记（弹窗 HTML meta 名） */
@@ -151,19 +152,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    await waitForSettingsText(electronApp, '已知风险，批准')
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '已知风险，批准')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到批准确认按钮')
-        button.click()
-      })()
-    `
-    )
-    await waitForSettingsSelectorHidden(electronApp, '.dialog-overlay')
+    await clickSettingConfirmation(electronApp, '已知风险，批准')
 
     // 审批结果：切换到「已授权」页签后可见授权卡片。
     await executeInSettings(
@@ -344,17 +333,10 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    // 验证 ZDialog 内的跨窗 ZMultiSelect 可展开、勾选选项并安全收起，不误关闭外层弹窗。
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const trigger = document.querySelector('[role="dialog"] [role="combobox"]')
-        if (!(trigger instanceof HTMLElement)) throw new Error('未找到手动授权多选触发器')
-        trigger.click()
-      })()
-    `
-    )
+    // 从原生手动授权窗打开多选浮层，验证收起浮层后仍可操作授权表单。
+    const manualDialog = await waitForSettingDialog(electronApp, 'dialog', '授予全部高级 API')
+    const combobox = manualDialog.getByRole('combobox')
+    await combobox.click()
     await expect
       .poll(
         () =>
@@ -398,48 +380,25 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         { timeout: 5_000 }
       )
       .toBe(false)
-    await expect
-      .poll(() =>
-        executeInSettings(
-          electronApp,
-          `Boolean(document.querySelector('[role="dialog"]')?.textContent?.includes('internal:db-get'))`
-        )
-      )
-      .toBe(true)
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const input = document.querySelector('[data-testid="manual-plugin-name"]')
-        if (!(input instanceof HTMLInputElement)) throw new Error('未找到插件名输入框')
-        input.value = 'e2e-full-plugin'
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-        const toggle = document.querySelector('[data-testid="manual-full-access"]')
-        if (!(toggle instanceof HTMLElement)) throw new Error('未找到完全授权开关')
-        toggle.click()
-      })()
-    `
-    )
-    await executeInSettings(
-      electronApp,
-      `
-      document.querySelector('[data-testid="manual-add-grant"]')
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    `
-    )
-    // 风险确认弹窗中确认授予全部高级 API。
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '已知风险，继续授权')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到授权确认按钮')
-        button.click()
-      })()
-    `
-    )
-    await waitForSettingsSelectorHidden(electronApp, '.dialog-overlay')
+    await expect(manualDialog.getByRole('dialog')).toContainText('internal:db-get')
+    const pluginName = manualDialog.getByTestId('manual-plugin-name')
+    await pluginName.fill('e2e-full-plugin')
+    await manualDialog.getByTestId('manual-full-access').click()
+    const addGrant = manualDialog.getByTestId('manual-add-grant')
+
+    // 风险确认框在另一个子窗。按 ESC 仅取消这一层，手动授权表单可以继续提交。
+    await addGrant.click()
+    const risk = await waitForSettingDialog(electronApp, 'alertdialog', 'e2e-full-plugin')
+    expect(risk).not.toBe(manualDialog)
+    await expect(manualDialog.getByRole('alertdialog')).toHaveCount(0)
+    const nativeRisk = await electronApp.browserWindow(risk)
+    await expect.poll(() => nativeRisk.evaluate((win) => win.isFocused())).toBe(true)
+    await risk.keyboard.press('Escape')
+    await expect.poll(() => risk.isClosed()).toBe(true)
+    await expect(pluginName).toHaveValue('e2e-full-plugin')
+    await addGrant.click()
+    await clickSettingConfirmation(electronApp, '已知风险，继续授权', 'e2e-full-plugin')
+    await expect.poll(() => manualDialog.isClosed()).toBe(true)
 
     // 完全授权落库且卡片带徽章出现在「已授权」页签（权限广播触发自动刷新）。
     await expect
@@ -558,19 +517,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    await waitForSettingsText(electronApp, '移除插件授权')
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '移除')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到移除确认按钮')
-        button.click()
-      })()
-    `
-    )
-    await waitForSettingsSelectorHidden(electronApp, '.dialog-overlay')
+    await clickSettingConfirmation(electronApp, '移除', '移除插件授权')
     await expect
       .poll(
         () =>
@@ -1100,28 +1047,6 @@ async function waitForSettingsText(
       { timeout: 15_000 }
     )
     .toContain(expected)
-}
-
-/**
- * 等待设置插件中的指定元素从页面移除。
- * @param electronApp 当前 Electron 测试应用。
- * @param selector 要等待消失的 CSS 选择器。
- * @returns 元素消失后的 Promise。
- */
-async function waitForSettingsSelectorHidden(
-  electronApp: ElectronApplication,
-  selector: string
-): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        executeInSettings(
-          electronApp,
-          `Boolean(document.querySelector(${JSON.stringify(selector)}))`
-        ),
-      { timeout: 15_000 }
-    )
-    .toBe(false)
 }
 
 /**
