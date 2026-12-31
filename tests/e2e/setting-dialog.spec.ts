@@ -31,10 +31,11 @@ test('设置登录使用独立原生模态窗，按钮和 ESC 均可关闭并将
     const nativeHost = await app.browserWindow(host)
     await host.locator('.search-input').fill('通用设置')
     await host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    const context = host.context()
     await expect
-      .poll(() => host.context().pages().some((page) => page.url().startsWith(settingsUrl)))
+      .poll(() => context.pages().some((page) => page.url().startsWith(settingsUrl)))
       .toBe(true)
-    const settings = host.context().pages().find((page) => page.url().startsWith(settingsUrl))!
+    const settings = context.pages().find((page) => page.url().startsWith(settingsUrl))!
     const generalSettings = settings.getByText('开机自动启动', { exact: true })
     await expect(generalSettings).toBeVisible()
     const account = settings.locator('.account-dock')
