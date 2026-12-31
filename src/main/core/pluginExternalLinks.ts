@@ -1,4 +1,5 @@
 import { shell, type WebContents } from 'electron'
+import type { SettingDialogWindow } from './settingDialogWindow'
 
 /**
  * 判断地址是否使用 HTTP 或 HTTPS。
@@ -29,9 +30,13 @@ function isSameHttpOrigin(currentUrl: string, targetUrl: string): boolean {
 /**
  * 为插件视图注册外部链接拦截器，并保留插件内的同源导航。
  * @param webContents 主窗口或分离窗口中的插件页面。
+ * @param dialogs 仅为真实内置设置主视图注册的模态窗口管理器。
  * @returns 无返回值。
  */
-export function registerExternalLinkInterceptor(webContents: WebContents): void {
+export function registerExternalLinkInterceptor(
+  webContents: WebContents,
+  dialogs?: SettingDialogWindow
+): void {
   // 保留开发服务器热更新等同源导航，跨源 HTTP 链接交给默认浏览器。
   webContents.on('will-navigate', (event, url) => {
     const currentUrl = webContents.getURL()
@@ -46,7 +51,12 @@ export function registerExternalLinkInterceptor(webContents: WebContents): void 
   })
 
   // 拦截 target="_blank" 或 window.open 打开的链接，避免创建额外的插件窗口。
-  webContents.setWindowOpenHandler(({ url }) => {
+  webContents.setWindowOpenHandler((details) => {
+    // 保留名称的非法请求直接拒绝，不能退化为在系统浏览器打开任意地址。
+    if (dialogs && details.frameName.startsWith('ztools-setting-dialog-')) {
+      return dialogs.open(details)
+    }
+    const { url } = details
     if (isHttpUrl(url)) {
       console.log('[Plugin] 拦截新窗口打开，使用默认浏览器打开:', url)
       shell.openExternal(url)

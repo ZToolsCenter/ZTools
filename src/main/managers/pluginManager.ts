@@ -1,5 +1,5 @@
 import { MainWindowClient, type MainWindowSource } from '../common/mainWindowClient'
-import type { WebContents, WebContentsView } from 'electron'
+import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { invalidatePluginManifest } from '../core/pluginManifestCache'
@@ -40,6 +40,7 @@ import { snapshotPluginUpgradeEntry } from './plugin/pluginUpgradeHelpers'
 import {
   applyPluginViewStyles,
   createPluginWebContentsView,
+  getSettingDialogs,
   registerMainWindowPluginEvents,
   setupPluginSession
 } from './plugin/pluginViewFactory'
@@ -67,6 +68,7 @@ export interface PluginUpgradeRelaunchContext {
 
 interface PluginManagerHost {
   mainWindow: {
+    acquireBlurHideSuppression(): () => void
     getMainWindowHeaderHeight(): number
     notifyBackToSearch(): void
     updateFocusTarget(target: 'plugin'): void
@@ -616,7 +618,8 @@ export class PluginManager extends MainWindowClient {
       const pluginView = this.pluginView
       console.log('[Plugin] 隐藏插件视图:', { currentPath })
 
-      // 插件将进入缓存，先关闭依赖当前宿主的浮层。
+      // 插件将进入缓存，先关闭依赖当前宿主的浮层及模态窗口。
+      getSettingDialogs(pluginView)?.closeAll()
       floatingOverlayWindowManager.closeForWebContents(pluginView.webContents)
 
       // 发送插件退出事件（isKill=false 表示正常退出）
@@ -753,6 +756,7 @@ export class PluginManager extends MainWindowClient {
     if (
       (!isCurrent && this.activeLaunch?.pluginPath === plugin.path) ||
       this.activePluginCalls.has(plugin.view.webContents) ||
+      getSettingDialogs(plugin.view)?.isOpen() ||
       pluginWindowManager.hasWindowsByPlugin(plugin.path)
     ) {
       // 已经开始的打开请求、后台调用和子窗口继续使用原实例，空闲后再检查。
@@ -774,7 +778,8 @@ export class PluginManager extends MainWindowClient {
     if (!this.pluginView || !this.mainWindow) return
     const pluginView = this.pluginView
     console.log('[Plugin] 检测到主渲染进程刷新，移除当前插件视图以防叠层:', this.currentPluginPath)
-    // 宿主刷新会保留插件实例，移除前关闭浮层并清除悬停。
+    // 宿主刷新会保留插件实例，移除前关闭浮层和模态窗口并清除悬停。
+    getSettingDialogs(pluginView)?.closeAll()
     floatingOverlayWindowManager.closeForWebContents(pluginView.webContents)
     clearWebContentsHover(pluginView.webContents)
     this.mainWindow.contentView.removeChildView(pluginView)
@@ -995,6 +1000,45 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
+   * 创建可在主窗口与分离窗口之间迁移的插件主视图。
+   * @param session 已完成配置的插件会话。
+   * @param preloadPath 插件自定义 preload 的绝对路径。
+   * @param name 实例登记名称。
+   * @param pluginPath 插件实体目录。
+   * @returns 已绑定按需查询宿主能力的插件主视图。
+   */
+  private createView(
+    session: Electron.Session,
+    preloadPath: string | undefined,
+    name: string,
+    pluginPath: string
+  ): WebContentsView {
+    return createPluginWebContentsView(session, preloadPath, {
+      name,
+      path: pluginPath,
+      /**
+       * 只匹配实际活动的主视图或分离窗口正文，排除缓存实例。
+       * @param view 发起请求的视图。
+       * @returns 当前有效宿主，没有匹配时返回 null。
+       */
+      getParent: (view): BrowserWindow | null => {
+        if (this.pluginView === view && this.currentPluginPath === pluginPath) {
+          return this.mainWindow
+        }
+        const detached = detachedWindowManager.getAllWindows().find((info) => info.view === view)
+        return detached && !detached.isClosing ? detached.window : null
+      },
+      /**
+       * 分离窗口没有主窗失焦隐藏策略，不应影响其他正在使用的插件。
+       * @param parent 当前模态窗口的宿主。
+       * @returns 仅主窗口需要的保护释放函数。
+       */
+      acquireBlurProtection: (parent) =>
+        parent === this.mainWindow ? this.host.mainWindow.acquireBlurHideSuppression() : undefined
+    })
+  }
+
+  /**
    * 创建一个不附着到主窗口的后台插件视图。
    * @param pluginPath 插件路径
    * @param canCreate 检查创建任务是否仍未被终止操作取消
@@ -1026,7 +1070,7 @@ export class PluginManager extends MainWindowClient {
       const sess = await setupPluginSession(effectiveName, pluginPath)
       // 创建期间的终止请求必须生效，不能在 await 后重新生成已被终止的实例。
       if (!canCreate() || !this.mainWindow || this.mainWindow.isDestroyed()) return
-      const view = createPluginWebContentsView(sess, preloadPath)
+      const view = this.createView(sess, preloadPath, effectiveName, pluginPath)
       const loading = createPluginViewReadiness(view.webContents)
 
       // 视图负责监听 Electron 事件，实例状态变更仍在管理器内执行。
@@ -1166,7 +1210,8 @@ export class PluginManager extends MainWindowClient {
       if (isDetached) {
         const detachedView = detachedWindowManager.getViewByPlugin(pluginPath)
         if (detachedView && !detachedView.webContents.isDestroyed()) {
-          // 独立窗口在退出宽限期结束前仍然存在，先关闭插件浮层。
+          // 独立窗口在退出宽限期结束前仍然存在，先关闭插件浮层和模态窗口。
+          getSettingDialogs(detachedView)?.closeAll()
           floatingOverlayWindowManager.closeForWebContents(detachedView.webContents)
           sendPluginLifecycle(detachedView, 'PluginOut', true)
         }
@@ -1240,6 +1285,7 @@ export class PluginManager extends MainWindowClient {
     // 关闭所有分离窗口中的插件
     for (const detachedWindow of detachedWindowManager.getAllWindows()) {
       if (!detachedWindow.view.webContents.isDestroyed()) {
+        getSettingDialogs(detachedWindow.view)?.closeAll()
         floatingOverlayWindowManager.closeForWebContents(detachedWindow.view.webContents)
         sendPluginLifecycle(detachedWindow.view, 'PluginOut', true)
       }
@@ -1261,7 +1307,8 @@ export class PluginManager extends MainWindowClient {
     const webContents = view.webContents
     if (webContents.isDestroyed()) return
 
-    // 插件视图即将被移除，退出事件处理期间不再保留旧浮层。
+    // 插件视图即将被移除，退出事件处理期间不再保留旧浮层和模态窗口。
+    getSettingDialogs(view)?.closeAll()
     floatingOverlayWindowManager.closeForWebContents(webContents)
     sendPluginLifecycle(view, 'PluginOut', isKill)
     setTimeout(() => {
@@ -1897,7 +1944,7 @@ export class PluginManager extends MainWindowClient {
         : undefined
 
       const sess = await setupPluginSession(effectiveName, pluginPath)
-      const pluginView = createPluginWebContentsView(sess, preloadPath)
+      const pluginView = this.createView(sess, preloadPath, effectiveName, pluginPath)
 
       const storedSize = getStoredDetachedSize(effectiveName)
       const windowWidth = storedSize?.width ?? 800
@@ -2124,7 +2171,8 @@ export class PluginManager extends MainWindowClient {
       if (this.pluginView !== cached.view || this.activeLaunch !== request) {
         return { success: false, error: '当前插件已切换' }
       }
-      // 浮层绑定原宿主，迁移插件前结束相应会话。
+      // 浮层和模态窗口绑定原宿主，迁移插件前结束相应会话。
+      getSettingDialogs(cached.view)?.closeAll()
       floatingOverlayWindowManager.closeForWebContents(cached.view.webContents)
       sendPluginLifecycle(cached.view, 'PluginDetach')
 

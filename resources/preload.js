@@ -450,6 +450,29 @@ electron.ipcRenderer.on('plugin:scheduled-tasks:run', async (_event, { callId, t
 })
 
 window.ztools = {
+  // 只在内置设置主视图提供私有消息桥，身份和窗口归属由主进程再次校验。
+  ...(process.isMainFrame && process.argv.includes('--ztools-setting-dialog-host')
+    ? {
+        /**
+         * 通知主进程正文就绪，或更新已挂载窗口的尺寸。
+         * @param {string} name 原设置页面创建的子窗名称。
+         * @param {number} width 期望宽度，单位为 DIP。
+         * @param {number} height 期望高度，单位为 DIP。
+         * @returns {void} 无返回值。
+         */
+        __settingDialogReady(name, width, height) {
+          electron.ipcRenderer.send('setting-dialog:ready', name, width, height)
+        },
+        /**
+         * 仅在原设置页面确认关闭后请求销毁子窗。
+         * @param {string} name 当前页面的子窗名称。
+         * @returns {void} 无返回值。
+         */
+        __settingDialogClose(name) {
+          electron.ipcRenderer.send('setting-dialog:close', name)
+        }
+      }
+    : {}),
   scheduledTasks: {
     create: (options) =>
       electron.ipcRenderer.invoke('plugin:scheduled-tasks:create', toIpcCloneable(options)),

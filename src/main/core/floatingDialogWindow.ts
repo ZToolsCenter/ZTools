@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, type WebContents } from 'electron'
+import { BrowserWindow, type WebContents } from 'electron'
 import type {
   FloatingDialogAppearance,
   FloatingDialogClosed,
@@ -7,9 +7,10 @@ import type {
   FloatingDialogSubmitResult
 } from '@shared/floatingDialog'
 import { getPreloadPath } from '../utils/appBundlePath'
-import { clampBounds, watchDisplayLayout } from '../utils/displayLayout'
+import { watchDisplayLayout } from '../utils/displayLayout'
 import { loadFloatingOverlayWindow } from '../utils/floatingOverlay'
-import { attachHostWindowAppearance, getHostAppearanceWindowOptions } from '../utils/windowMaterial'
+import { getModalWindowOptions, positionModalWindow } from '../utils/modalWindow'
+import { attachHostWindowAppearance } from '../utils/windowMaterial'
 
 const WIDTH = 440
 const HEIGHT = 360
@@ -152,19 +153,7 @@ export class FloatingDialogWindow {
     try {
       // 使用共享材质，普通模态子窗由 Electron 管理层级和父窗输入。
       window = new BrowserWindow({
-        ...getHostAppearanceWindowOptions(this.parent),
-        type: undefined,
-        parent: this.parent,
-        modal: true,
-        show: false,
-        frame: false,
-        width: WIDTH,
-        height: HEIGHT,
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        skipTaskbar: true,
+        ...getModalWindowOptions(this.parent, WIDTH, HEIGHT),
         title: '自定义外观',
         webPreferences: {
           preload: getPreloadPath('floating-dialog.js'),
@@ -234,8 +223,10 @@ export class FloatingDialogWindow {
       try {
         // 正文已挂载，按宿主所在显示器的可用工作区定位，再交接焦点。
         clearTimeout(session.readyTimer)
-        this.position(window)
-        session.stopWatchingLayout = watchDisplayLayout(() => this.position(window))
+        positionModalWindow(window, this.parent, WIDTH, HEIGHT)
+        session.stopWatchingLayout = watchDisplayLayout(() =>
+          positionModalWindow(window, this.parent, WIDTH, HEIGHT)
+        )
         window.show()
         // 右键菜单关闭会把焦点交还宿主，显式激活编辑窗口以接收首次按键。
         window.focus()
@@ -274,30 +265,6 @@ export class FloatingDialogWindow {
       event.preventDefault()
       if (!session.saving) this.close(session.ready)
     })
-  }
-
-  /**
-   * 将窗口定位在宿主所在显示器的工作区中央。
-   * @param window 正在定位的独立窗口。
-   * @returns 无返回值。
-   */
-  private position(window: BrowserWindow): void {
-    if (window.isDestroyed() || this.parent.isDestroyed()) return
-    const { workArea } = screen.getDisplayMatching(this.parent.getBounds())
-    // 工作区小于默认尺寸时分别裁剪宽高，正文仍可滚动。
-    const width = Math.min(WIDTH, workArea.width)
-    const height = Math.min(HEIGHT, workArea.height)
-    window.setBounds(
-      clampBounds(
-        {
-          x: workArea.x + (workArea.width - width) / 2,
-          y: workArea.y + (workArea.height - height) / 2,
-          width,
-          height
-        },
-        workArea
-      )
-    )
   }
 
   /**

@@ -7,6 +7,11 @@ import { registerIconProtocolForSession } from '../../core/iconProtocol'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import { registerExternalLinkInterceptor } from '../../core/pluginExternalLinks'
 import { ensurePluginSessionPreload } from '../../core/pluginSessionPreload'
+import {
+  getSettingDialogEntry,
+  SettingDialogWindow,
+  type PluginViewHost
+} from '../../core/settingDialogWindow'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from '../../core/pluginTheme'
 import devToolsShortcut from '../../utils/devToolsShortcut'
 import proxyManager from '../proxyManager'
@@ -14,6 +19,16 @@ import proxyManager from '../proxyManager'
 console.log('[Plugin] mainPreload', mainPreload)
 
 const PLUGIN_PROXY_TIMEOUT_MS = 3000
+const settingDialogs = new WeakMap<WebContentsView, SettingDialogWindow>()
+
+/**
+ * 读取视图创建时登记的设置窗口栈，不为普通插件分配管理器。
+ * @param view 插件主视图。
+ * @returns 该视图独有的模态管理器，普通插件返回 undefined。
+ */
+export function getSettingDialogs(view: WebContentsView): SettingDialogWindow | undefined {
+  return settingDialogs.get(view)
+}
 
 interface MainWindowViewEvents {
   canOpenDevTools(): boolean
@@ -67,14 +82,19 @@ export async function setupPluginSession(
  * 使用插件会话和可选的插件 preload 创建视图。
  * @param sess 插件共享的 Session。
  * @param preloadPath 插件自定义 preload 的绝对路径。
+ * @param host 视图身份及宿主窗口查询接口。
  * @returns 尚未挂载到宿主的插件视图。
  */
 export function createPluginWebContentsView(
   sess: Electron.Session,
-  preloadPath?: string
+  preloadPath: string | undefined,
+  host: PluginViewHost
 ): WebContentsView {
+  // 只有真实设置主视图的 preload 需要暴露私有消息桥。
+  const entry = getSettingDialogEntry(host)
   const view = new WebContentsView({
     webPreferences: {
+      ...(entry ? { additionalArguments: ['--ztools-setting-dialog-host'] } : {}),
       backgroundThrottling: false,
       contextIsolation: false,
       nodeIntegration: false,
@@ -88,6 +108,10 @@ export function createPluginWebContentsView(
     }
   })
   view.setBackgroundColor('#00000000')
+  // 外链拦截随视图而非宿主注册，分离后继续使用同一份权限与事件监听。
+  const dialogs = entry ? new SettingDialogWindow(view, host, entry) : undefined
+  if (dialogs) settingDialogs.set(view, dialogs)
+  registerExternalLinkInterceptor(view.webContents, dialogs)
   return view
 }
 
@@ -102,7 +126,7 @@ export function applyPluginViewStyles(view: WebContentsView): void {
 }
 
 /**
- * 为主窗口插件注册快捷键、焦点、退出和外部链接监听。
+ * 为主窗口插件注册快捷键、焦点和退出监听。
  * @param view 主窗口中的插件视图。
  * @param pluginPath 实例对应的插件路径。
  * @param callbacks 由插件管理器提供的宿主操作。
@@ -169,7 +193,4 @@ export function registerMainWindowPluginEvents(
     })
     callbacks.renderExit()
   })
-
-  // 外部链接交给系统默认浏览器打开。
-  registerExternalLinkInterceptor(view.webContents)
 }
