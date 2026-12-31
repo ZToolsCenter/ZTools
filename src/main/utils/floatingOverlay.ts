@@ -231,13 +231,16 @@ export function createFloatingOverlayWindow(referenceWindow: BrowserWindow | nul
 /**
  * 加载随包发布的浮层入口，并在失败后回收窗口。
  * @param win 等待加载的浮层窗口。
+ * @param entry 随包发布的浮层页面文件名。
  * @returns 页面加载完成或失败的 Promise。
  * @throws 页面无法加载时抛出原始错误。
  */
-export async function loadFloatingOverlayWindow(win: BrowserWindow): Promise<void> {
+export async function loadFloatingOverlayWindow(
+  win: BrowserWindow,
+  entry = 'floating-overlay.html'
+): Promise<void> {
   try {
     // 开发与随包运行使用同一个浮层入口。
-    const entry = 'floating-overlay.html'
     const rendererUrl = process.env['ELECTRON_RENDERER_URL']
     await (is.dev && rendererUrl
       ? win.loadURL(`${rendererUrl}/${entry}`)

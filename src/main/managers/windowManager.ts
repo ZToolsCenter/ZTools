@@ -3,6 +3,7 @@ import { app, BrowserWindow, screen } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 
 import databaseAPI from '../api/shared/database'
+import { FloatingDialogWindow } from '../core/floatingDialogWindow'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 
 import globalInputManager from '../core/globalInputManager.js'
@@ -688,24 +689,16 @@ class WindowManager {
     this.mainWindow.webContents.setZoomFactor(1.0) // 重置缩放为 100%
     this.mainWindow.webContents.setVisualZoomLevelLimits(1, 1) // 禁用未来缩放
 
-    // 保护仅属于创建它的主搜索页面，重载、崩溃或休眠后不可残留。
-    let releaseEditorProtection: (() => void) | undefined
-    /**
-     * 释放本次编辑占用的失焦保护，恢复宿主快捷键。
-     * @returns 无返回值
-     */
-    const finishEditing = (): void => {
-      releaseEditorProtection?.()
-      releaseEditorProtection = undefined
-    }
-    host.webContents.ipc.on('set-command-appearance-editing', (event, editing) => {
-      // 仅接收当前主窗口顶层页面的布尔开关，重复打开不叠加保护。
-      if (event.senderFrame !== host.webContents.mainFrame || typeof editing !== 'boolean') return
-      if (editing) releaseEditorProtection ??= this.acquireBlurHideSuppression()
-      else finishEditing()
+    // 每次创建主搜索窗口时，绑定该宿主自己的独立弹窗及失焦保护。
+    const floatingDialog = new FloatingDialogWindow(host, {
+      acquireBlurHideSuppression: this.acquireBlurHideSuppression.bind(this),
+      /**
+       * 读取弹窗各项外观设置的当前值。
+       * @param window 等待显示的弹窗。
+       * @returns 当前宿主外观快照。
+       */
+      getWindowAppearance: (window) => floatingOverlayWindowManager.getWindowAppearance(window)
     })
-    host.webContents.on('render-process-gone', finishEditing)
-    host.once('closed', finishEditing)
 
     /**
      * 拦截宿主窗口的缩放按键并按当前视图分发应用快捷键。
@@ -729,7 +722,7 @@ class WindowManager {
       }
 
       // 弹窗编辑按键由页面处理，不能提前执行用户绑定的搜索快捷键。
-      if (releaseEditorProtection) return
+      if (floatingDialog.isOpen()) return
       // 快捷键只在按下时触发。
       if (input.type === 'keyDown') {
         if (
@@ -793,8 +786,6 @@ class WindowManager {
       'did-start-navigation',
       (_event, url, isInPlace, isMainFrame) => {
         if (!isMainFrame || isInPlace) return
-        // 只有主页面跨文档导航才结束编辑，子资源加载不影响保护。
-        finishEditing()
         const currentUrl = this.mainWindow?.webContents.getURL()
         if (currentUrl && url === currentUrl && pluginManager.getCurrentPluginPath() !== null) {
           pluginManager.detachPluginViewOnRefresh()

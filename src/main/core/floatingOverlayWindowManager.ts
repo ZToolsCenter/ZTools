@@ -459,6 +459,15 @@ class FloatingOverlayWindowManager {
   }
 
   /**
+   * 读取浮层或独立窗口当前使用的宿主材质和主题快照。
+   * @param win 需要同步外观的原生窗口。
+   * @returns 包含实时背景和主题色的窗口外观。
+   */
+  public getWindowAppearance(win: BrowserWindow): ReturnType<typeof getFloatingOverlayAppearance> {
+    return getFloatingOverlayAppearance(win, this.host.getWindowBackground, this.primaryColor)
+  }
+
+  /**
    * 监听显示器布局、调用方导航、宿主与调用方滚动，以及菜单测量期间的后续按下。
    * @param caller 调用方 WebContents，托盘菜单为 null。
    * @param host 宿主窗口，托盘菜单为 null。
@@ -1008,7 +1017,7 @@ class FloatingOverlayWindowManager {
         sessionId: session.windowId,
         payload: session.payload,
         workArea: { width, height },
-        ...getFloatingOverlayAppearance(win, this.host.getWindowBackground, this.primaryColor)
+        ...this.getWindowAppearance(win)
       }
       this.renderedSessionId = session.windowId
       win.webContents.send('floating-popover:window-open', data)
@@ -1074,7 +1083,7 @@ class FloatingOverlayWindowManager {
         minWidth: depth === 0 ? pending.minWidth : undefined,
         maxWidth: depth === 0 ? pending.maxWidth : undefined,
         role: depth === 0 ? pending.role : 'menu',
-        ...getFloatingOverlayAppearance(win, this.host.getWindowBackground, this.primaryColor),
+        ...this.getWindowAppearance(win),
         focusFirst: level.focusFirst
       }
       if (depth === 0) this.renderedSessionId = undefined

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingDialogHostBridge } from '@shared/floatingDialog'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type {
   FloatingPopoverBridge,
@@ -480,8 +481,38 @@ const api = {
    * @param editing 是否正在编辑指令外观
    * @returns 无返回值
    */
-  setCommandAppearanceEditing: (editing: boolean) =>
-    ipcRenderer.send('set-command-appearance-editing', editing),
+  floatingDialog: {
+    /**
+     * 请求主进程打开独立弹窗。
+     * @param request 本次弹窗数据及标识。
+     * @returns 无返回值。
+     */
+    open: (request) => ipcRenderer.send('floating-dialog:open', request),
+    /**
+     * 宿主切换上下文时取消当前弹窗。
+     * @param id 要关闭的请求标识。
+     * @returns 无返回值。
+     */
+    close: (id) => ipcRenderer.send('floating-dialog:host-close', id),
+    /**
+     * 报告宿主保存操作的完成状态。
+     * @param result 对应请求的保存结果。
+     * @returns 无返回值。
+     */
+    finishSubmit: (result) => ipcRenderer.send('floating-dialog:submit-result', result),
+    /**
+     * 订阅独立窗口的保存请求。
+     * @param callback 接收外观草稿的回调。
+     * @returns 解除本次订阅的函数。
+     */
+    onSubmit: (callback) => listenForFloatingOverlay('floating-dialog:host-submit', callback),
+    /**
+     * 订阅独立窗口的关闭结果。
+     * @param callback 接收会话关闭信息的回调。
+     * @returns 解除本次订阅的函数。
+     */
+    onClosed: (callback) => listenForFloatingOverlay('floating-dialog:closed', callback)
+  } satisfies FloatingDialogHostBridge,
   updateLaunchContext: (context: {
     searchQuery: string
     pastedImage: string | null
@@ -1306,7 +1337,7 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
-      setCommandAppearanceEditing: (editing: boolean) => void
+      floatingDialog: FloatingDialogHostBridge
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {
