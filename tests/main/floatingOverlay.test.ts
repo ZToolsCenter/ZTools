@@ -45,6 +45,20 @@ vi.mock('electron', async () => {
   }
 
   class TestWindow extends EventEmitter {
+    private parent: TestWindow | null = null
+    /**
+     * 查询复用浮层当前所属的窗口。
+     * @returns 当前父窗口，无绑定时为 null。
+     */
+    getParentWindow = vi.fn(() => this.parent)
+    /**
+     * 模拟浮层展示时绑定宿主、隐藏时解除绑定。
+     * @param parent 当前宿主或用于解绑的 null。
+     * @returns 无返回值。
+     */
+    setParentWindow = vi.fn((parent: TestWindow | null) => {
+      this.parent = parent
+    })
     visible: boolean
     bounds = workArea
     readonly webContents = new TestContents()

@@ -54,6 +54,7 @@ vi.mock('../../src/main/api/shared/database', () => ({
 vi.mock('../../src/main/managers/windowManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/managers/clipboardManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({ getSettingDialogs: vi.fn() }))
 vi.mock('../../src/main/core/detachedWindowManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/dndManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/logCollector.js', () => ({ default: {} }))

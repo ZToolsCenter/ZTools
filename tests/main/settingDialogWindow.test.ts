@@ -10,6 +10,9 @@ import {
   type PluginViewHost
 } from '../../src/main/core/settingDialogWindow'
 
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForHiddenHost: vi.fn() }
+}))
 vi.mock('../../src/main/utils/windowMaterial', () => ({
   getHostAppearanceWindowOptions: () => ({ transparent: true }),
   attachHostWindowAppearance: vi.fn()
@@ -246,11 +249,17 @@ it('只接受原视图主框架就绪和关闭，限位后显示，调整尺寸�
 it('嵌套确认框跟随宿主隐藏恢复，按栈交还焦点，重载释放保护和显示器监听', () => {
   const { open, caller, event, parent, release, dialogs } = setup()
   const form = open()
+  expect(dialogs.resolveOverlayAnchor(name)).toBeNull()
   caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  expect(dialogs.resolveOverlayAnchor(name)).toBe(form.webContents)
   const child = open(childName)
+  expect(dialogs.resolveOverlayAnchor(name)).toBeNull()
+  expect(dialogs.resolveOverlayAnchor(childName)).toBeNull()
   expect(WindowConstructor).toHaveBeenLastCalledWith(expect.objectContaining({ parent: form }))
   caller.ipc.emit('setting-dialog:ready', event, childName, 300, 180)
+  expect(dialogs.resolveOverlayAnchor(childName)).toBe(child.webContents)
   parent.hide()
+  expect(dialogs.resolveOverlayAnchor(childName)).toBeNull()
   expect(form.isVisible()).toBe(false)
   expect(child.isVisible()).toBe(false)
   expect(dialogs.isOpen()).toBe(true)
@@ -259,6 +268,8 @@ it('嵌套确认框跟随宿主隐藏恢复，按栈交还焦点，重载释放�
   expect(child.isVisible()).toBe(true)
   caller.ipc.emit('setting-dialog:close', event, childName)
   expect(child.destroy).toHaveBeenCalledOnce()
+  expect(dialogs.resolveOverlayAnchor(childName)).toBeNull()
+  expect(dialogs.resolveOverlayAnchor(name)).toBe(form.webContents)
   expect(form.focus).toHaveBeenCalledTimes(2)
   expect(release).not.toHaveBeenCalled()
   caller.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
