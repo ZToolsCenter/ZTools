@@ -82,7 +82,7 @@ function loadLocalTsModule(
 }
 
 /**
- * 构造专用于已编译 SFC / TS 模块的 require 解析器，支持样式忽略、相对 .vue/.ts 递归加载与共享运行时模块。
+ * 为已编译的 SFC / TS 模块解析相对路径、@shared 别名与共享运行时，并忽略样式。
  *
  * @param currentFilePath 当前正在执行的模块绝对路径。
  * @param overrides 调用方提供的模块覆盖映射。
@@ -101,8 +101,12 @@ function createModuleResolver(
     // Node 单测环境下忽略纯样式副作用导入。
     if (specifier.endsWith('.css')) return {}
 
-    if (specifier.startsWith('.')) {
-      const resolvedPath = resolveRelativeFile(baseDir, specifier)
+    // 递归编译的模块不经过 Vite，需在这里还原共享源码目录。
+    const shared = specifier.startsWith('@shared/')
+    if (shared || specifier.startsWith('.')) {
+      const resolvedPath = shared
+        ? resolveRelativeFile(resolve('src/shared'), specifier.slice('@shared/'.length))
+        : resolveRelativeFile(baseDir, specifier)
       if (resolvedPath in overrides) return overrides[resolvedPath]
       if (resolvedPath.endsWith('.vue')) {
         return { __esModule: true, default: loadVueSfc(resolvedPath, overrides) }
