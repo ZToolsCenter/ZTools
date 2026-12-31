@@ -10,7 +10,12 @@
         class="header flex shrink-0 items-center gap-2 px-5 pt-4 pb-2 pr-[84px] text-left [-webkit-app-region:drag]"
       >
         <h1 class="m-0 truncate text-[16px] leading-snug font-semibold text-fg">发现新版本</h1>
-        <ZBadge v-if="displayVersion" tone="accent" size="sm" class="shrink-0 font-semibold tabular-nums">
+        <ZBadge
+          v-if="displayVersion"
+          tone="accent"
+          size="sm"
+          class="shrink-0 font-semibold tabular-nums"
+        >
           {{ displayVersion }}
         </ZBadge>
       </header>
@@ -58,7 +63,10 @@
       </main>
 
       <!-- 状态与进度条：仅在下载、就绪、安装或失败时展示 -->
-      <section v-if="status !== 'available'" class="shrink-0 px-5 pb-4 [-webkit-app-region:no-drag]">
+      <section
+        v-if="status !== 'available'"
+        class="shrink-0 px-5 pb-4 [-webkit-app-region:no-drag]"
+      >
         <ZAlert
           v-if="status === 'error'"
           tone="danger"

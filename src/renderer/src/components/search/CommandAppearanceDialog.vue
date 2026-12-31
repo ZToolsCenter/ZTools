@@ -650,7 +650,7 @@ onUnmounted(() => {
 
     <template #footer>
       <ZButton
-        size="sm"
+        size="md"
         variant="ghost"
         type="button"
         :disabled="saving || isProcessingIcon || !canRestoreDefaults"
@@ -661,11 +661,11 @@ onUnmounted(() => {
       </ZButton>
 
       <div class="flex items-center gap-2">
-        <ZButton size="sm" variant="default" type="button" :disabled="saving" @click="handleCancel">
+        <ZButton size="md" variant="default" type="button" :disabled="saving" @click="handleCancel">
           取消
         </ZButton>
         <ZButton
-          size="sm"
+          size="md"
           variant="solid"
           type="button"
           :loading="saving"

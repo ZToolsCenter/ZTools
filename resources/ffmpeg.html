@@ -25,8 +25,7 @@
         --z-control-active: rgba(0, 0, 0, 0.045);
         --z-control-border: rgba(0, 0, 0, 0.095);
         --z-border-strong: rgba(0, 0, 0, 0.185);
-        --z-control-shadow:
-          0 1px 1px rgba(0, 0, 0, 0.026), inset 0 1px 0 rgba(255, 255, 255, 0.52);
+        --z-control-shadow: 0 1px 1px rgba(0, 0, 0, 0.026), inset 0 1px 0 rgba(255, 255, 255, 0.52);
         --z-hover: rgba(0, 0, 0, 0.036);
         --z-active: rgba(0, 0, 0, 0.072);
         --z-accent: #059669;
@@ -43,7 +42,8 @@
           var(--z-accent-solid),
           var(--z-accent-solid-mix) 17%
         );
-        --z-focus-inset-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--z-accent) 42%, transparent);
+        --z-focus-inset-shadow: inset 0 0 0 0.5px
+          color-mix(in srgb, var(--z-accent) 42%, transparent);
         --z-focus-outline: color-mix(in srgb, var(--z-accent) 88%, transparent);
         --z-solid-shadow:
           0 1px 2px color-mix(in srgb, var(--z-accent-solid) 20%, rgba(0, 0, 0, 0.11)),
@@ -112,8 +112,7 @@
         --z-control-active: rgba(255, 255, 255, 0.036);
         --z-control-border: rgba(255, 255, 255, 0.095);
         --z-border-strong: rgba(255, 255, 255, 0.185);
-        --z-control-shadow:
-          0 1px 1px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+        --z-control-shadow: 0 1px 1px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.045);
         --z-hover: rgba(255, 255, 255, 0.046);
         --z-active: rgba(255, 255, 255, 0.082);
         --z-accent: #34d399;
@@ -616,8 +615,7 @@
         if (typeof theme.accent === 'string' && theme.accent) {
           root.style.setProperty('--z-accent', theme.accent)
         }
-        const solid =
-          typeof theme.solid === 'string' && theme.solid ? theme.solid : theme.accent
+        const solid = typeof theme.solid === 'string' && theme.solid ? theme.solid : theme.accent
         const solidForeground =
           typeof theme.solidForeground === 'string' && theme.solidForeground
             ? theme.solidForeground

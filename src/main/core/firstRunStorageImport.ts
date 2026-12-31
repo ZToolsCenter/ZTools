@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, screen } from 'electron'
+import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { getPreloadPath } from '../utils/appBundlePath'
 import { loadBootstrapWindow } from './accessibilityPermissionGate'
 import { showApplicationMessageBox } from './applicationMessageBox'
@@ -46,16 +46,8 @@ export async function handleFirstRunStorageImport(): Promise<void> {
     }
 
     if (result.action === 'error') {
-      await showApplicationMessageBox(
-        {
-          type: 'error',
-          title: '旧数据导入失败',
-          message: '旧数据导入失败',
-          detail: result.error,
-          buttons: ['确定']
-        },
-        null
-      )
+      // 启动异常不能依赖另一个渲染页面，写入初始化标记前先向用户报告失败。
+      dialog.showErrorBox('旧数据导入失败', result.error)
     }
 
     // 用户跳过导入或已关闭失败提示时，继续初始化新数据。

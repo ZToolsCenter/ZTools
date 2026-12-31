@@ -14,9 +14,7 @@
         </h1>
         <ZBadge tone="neutral" size="sm" class="shrink-0">3.0 数据初始化</ZBadge>
       </div>
-      <p class="m-0 text-[13px] leading-relaxed text-fg-secondary">
-        选择要从 2.x 迁移的数据范围。
-      </p>
+      <p class="m-0 text-[13px] leading-relaxed text-fg-secondary">选择要从 2.x 迁移的数据范围。</p>
     </header>
 
     <!-- 正文：迁移模式选择与 L1 毛玻璃详情卡片 -->
