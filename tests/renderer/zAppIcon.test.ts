@@ -185,6 +185,110 @@ describe('ZAppIcon 应用与指令图标', () => {
     }
   })
 
+  it('等待负缓存过期后以原 URL 恢复本地图标，并忽略同 URL 旧元素的迟到错误', async () => {
+    vi.useFakeTimers()
+    const src = 'ztools-icon://editor%2Eexe'
+    const onError = vi.fn()
+    const mounted = mountInVirtualDom(ZAppIcon, { src, name: 'editor', onError })
+    try {
+      const { container } = mounted
+      const firstImage = container.querySelector('img')!
+      const firstError = firstImage.trigger('error')
+      firstImage.trigger('error')
+      await nextTick()
+      expect(onError).toHaveBeenCalledExactlyOnceWith(firstError)
+      expect(container.querySelector('.z-app-icon-placeholder')?.textContent).toBe('E')
+
+      // 整个负缓存期间维持占位，计时到期才用原地址创建新图片。
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(container.querySelector('img')).toBeNull()
+      await vi.advanceTimersByTimeAsync(1_000)
+      const retriedImage = container.querySelector('img')!
+      expect(retriedImage).not.toBe(firstImage)
+      expect(retriedImage.getAttribute('src')).toBe(src)
+
+      retriedImage.trigger('error', { target: firstImage })
+      retriedImage.trigger('load')
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(onError).toHaveBeenCalledExactlyOnceWith(firstError)
+      expect(container.querySelector('img')).toBe(retriedImage)
+      expect(container.querySelector('.z-app-icon-placeholder')).toBeNull()
+    } finally {
+      mounted.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('本地图标持续失败时最多重试两次并保留兜底插槽', async () => {
+    vi.useFakeTimers()
+    const src = 'ztools-icon://missing'
+    const onError = vi.fn()
+    const mounted = mountInVirtualDom(() =>
+      h(ZAppIcon, { src, onError }, { fallback: () => h('span', { class: 'missing-icon' }) })
+    )
+    try {
+      const { container } = mounted
+      for (const delay of [31_000, 62_000]) {
+        container.querySelector('img')!.trigger('error')
+        await vi.advanceTimersByTimeAsync(delay - 1)
+        expect(container.querySelector('.missing-icon')).not.toBeNull()
+        expect(container.querySelector('img')).toBeNull()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(container.querySelector('img')?.getAttribute('src')).toBe(src)
+      }
+
+      container.querySelector('img')!.trigger('error')
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(container.querySelector('.missing-icon')).not.toBeNull()
+      expect(container.querySelector('img')).toBeNull()
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      mounted.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('切换图源和卸载时取消尚未执行的重试', async () => {
+    vi.useFakeTimers()
+    const src = ref('ztools-icon://first')
+    const mounted = mountInVirtualDom(() => h(ZAppIcon, { src: src.value }))
+    try {
+      mounted.container.querySelector('img')!.trigger('error')
+      expect(vi.getTimerCount()).toBe(1)
+      src.value = 'ztools-icon://second'
+      await nextTick()
+      expect(vi.getTimerCount()).toBe(0)
+      const secondImage = mounted.container.querySelector('img')!
+      expect(secondImage.getAttribute('src')).toBe(src.value)
+
+      secondImage.trigger('error')
+      expect(vi.getTimerCount()).toBe(1)
+    } finally {
+      mounted.unmount()
+      const timerCount = vi.getTimerCount()
+      vi.useRealTimers()
+      expect(timerCount).toBe(0)
+    }
+  })
+
+  it.each(['https://example.com/icon.png', 'data:image/png;base64,broken', 'file:///icon.png'])(
+    '非本地图标协议 %s 失败后保持占位',
+    async (src) => {
+      vi.useFakeTimers()
+      const mounted = mountInVirtualDom(ZAppIcon, { src, name: 'editor' })
+      try {
+        mounted.container.querySelector('img')!.trigger('error')
+        await nextTick()
+        expect(mounted.container.querySelector('.z-app-icon-placeholder')?.textContent).toBe('E')
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        mounted.unmount()
+        vi.useRealTimers()
+      }
+    }
+  )
+
   it('无图和加载失败时使用专用插槽，存在图源时优先展示图片', async () => {
     const src = ref<string>()
     const mounted = mountInVirtualDom(() =>

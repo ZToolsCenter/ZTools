@@ -23,12 +23,23 @@ const EMPTY_PLACEHOLDER_BG = '#6E7B8C'
 // 启用双字符拉丁/数字缩写（如 VS、7Z）的最小像素尺寸阈值。
 const DOUBLE_INITIAL_MIN_SIZE = 36
 
+// 主进程会缓存提取失败 30 秒。每次重试都等负缓存过期，且只安排两次重试。
+const LOCAL_ICON_RETRY_DELAYS_MS = [31_000, 62_000]
+
 /** 占位内容视觉类型，用于区分四宫格空态与不同字形的字号及字重比例。 */
 type PlaceholderGlyphKind = 'empty' | 'double-latin' | 'single-latin' | 'grapheme'
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch, type CSSProperties, type HTMLAttributes } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+  type CSSProperties,
+  type HTMLAttributes
+} from 'vue'
 import { cn } from '../utils/cn'
 import ZAdaptiveIcon from './ZAdaptiveIcon.vue'
 
@@ -184,8 +195,11 @@ const activeSrc = computed(() => {
   return raw && raw.trim().length > 0 ? raw : ''
 })
 
-const failedSrc = ref<string | null>(null)
-const showImage = computed(() => Boolean(activeSrc.value) && failedSrc.value !== activeSrc.value)
+const rootRef = shallowRef<HTMLDivElement | null>(null)
+const imageFailed = ref(false)
+const showImage = computed(() => Boolean(activeSrc.value) && !imageFailed.value)
+let retryCount = 0
+let retryTimer: ReturnType<typeof setTimeout> | undefined
 const trimmedName = computed(() => props.name?.trim() ?? '')
 const initial = computed(() => extractDisplayInitial(props.name))
 const hasAlt = computed(() => Boolean(props.alt && props.alt.trim().length > 0))
@@ -210,12 +224,22 @@ const placeholderModel = computed<{ text: string; kind: PlaceholderGlyphKind }>(
   return { text: single, kind }
 })
 
-// 切换图源后重置失败状态，保证新图源与后续重新切回的图源均可正常重试。
-watch(activeSrc, (nextSrc) => {
-  if (failedSrc.value !== nextSrc) {
-    failedSrc.value = null
-  }
+/**
+ * 取消当前图源尚未开始的重试。
+ * @returns 无返回值。
+ */
+function cancelImageRetry(): void {
+  clearTimeout(retryTimer)
+  retryTimer = undefined
+}
+
+watch(activeSrc, () => {
+  // 新图源独立计算失败和重试状态，旧计时器不得重新挂载图片。
+  cancelImageRetry()
+  retryCount = 0
+  imageFailed.value = false
 })
+onBeforeUnmount(cancelImageRetry)
 
 const rootStyle = computed<CSSProperties | undefined>(() => {
   if (isFill.value) return undefined
@@ -237,30 +261,37 @@ const placeholderStyle = computed<CSSProperties>(() => ({
 }))
 
 /**
- * 处理底层图标加载失败，仅在失败归属当前图源时回退占位并向上抛出错误，防止迟到回调污染新图源。
+ * 处理当前图片的加载失败，显示兜底并为本地图标协议安排有限重试。
  *
  * @param event 底层图片加载失败事件。
- * @param boundSrc 绑定该图片实例时的图源地址。
  * @returns 无返回值。
  */
-function handleImageError(event: Event, boundSrc: string): void {
-  // 图源已切换时直接丢弃旧图源的迟到错误。
-  if (!boundSrc || boundSrc !== activeSrc.value) return
+function handleImageError(event: Event): void {
+  const src = activeSrc.value
+  const image = event.target as HTMLImageElement | null
+  // 同一 URL 的旧图片也可能发出迟到错误，只有仍挂载在容器里的图片可以切换显示状态。
+  if (!src || imageFailed.value || !rootRef.value || image?.parentNode !== rootRef.value) return
+  if (image.getAttribute('src') !== src) return
 
-  // 真实或虚拟 DOM 元素携带 src 属性时二次校验，拦截尚未下发或已变更的异常事件。
-  const target = event.target as { getAttribute?: (name: string) => string | null } | null
-  if (typeof target?.getAttribute === 'function') {
-    const currentAttrSrc = target.getAttribute('src')
-    if (currentAttrSrc !== boundSrc) return
+  // 立即回退占位，等待负缓存过期后用原 URL 重新挂载图片。
+  imageFailed.value = true
+  const retryDelay = LOCAL_ICON_RETRY_DELAYS_MS[retryCount]
+  if (src.startsWith('ztools-icon://') && retryDelay !== undefined) {
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      retryCount += 1
+      imageFailed.value = false
+    }, retryDelay)
   }
 
-  failedSrc.value = boundSrc
-  emit('error', event)
+  // 保持每次图源切换后的首次错误通知，后台重试失败仍由组件自己处理。
+  if (retryCount === 0) emit('error', event)
 }
 </script>
 
 <template>
   <div
+    ref="rootRef"
     :class="
       cn(
         'z-app-icon relative box-border inline-flex items-center justify-center',
@@ -284,7 +315,7 @@ function handleImageError(event: Event, boundSrc: string): void {
       :force-adaptive="forceAdaptive"
       draggable="false"
       class="z-app-icon-img size-full object-contain"
-      @error="(event) => handleImageError(event, activeSrc)"
+      @error="handleImageError"
     />
     <slot v-else-if="$slots.fallback" name="fallback" :initial="initial" />
     <div
