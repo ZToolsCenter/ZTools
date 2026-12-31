@@ -1003,7 +1003,7 @@ defineExpose({ loadPanelItems })
       @mousedown.capture="settlePendingSortableAnimation"
     >
       <div class="flex items-end justify-between gap-3 px-1">
-        <h3 class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]">
+        <h3 class="m-0 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]">
           面板内容
         </h3>
       </div>
@@ -1093,7 +1093,7 @@ defineExpose({ loadPanelItems })
                 </div>
                 <div
                   v-else
-                  class="item-name folder-name-editable max-w-full cursor-text truncate rounded-[4px] text-[13.5px] font-medium text-[var(--z-fg)] transition-colors duration-150 hover:text-[var(--z-accent)]"
+                  class="item-name folder-name-editable max-w-full cursor-text truncate rounded-[4px] text-[14px] font-medium text-[var(--z-fg)] transition-colors duration-150 hover:text-[var(--z-accent)]"
                   title="点击重命名文件夹"
                   @click.stop="startRenameFolder(item)"
                 >
@@ -1180,7 +1180,7 @@ defineExpose({ loadPanelItems })
                   <div class="item-name truncate text-[13px] font-medium text-[var(--z-fg)]">
                     {{ child.name }}
                   </div>
-                  <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+                  <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
                     {{ child.pluginExplain || child.path }}
                   </div>
                 </div>
@@ -1225,7 +1225,7 @@ defineExpose({ loadPanelItems })
             <ZAppIcon :src="item.icon" :name="item.name" :size="36" alt="指令图标" />
 
             <div class="min-w-0 flex-1">
-              <div class="item-name truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+              <div class="item-name truncate text-[14px] font-medium text-[var(--z-fg)]">
                 {{ item.name }}
               </div>
               <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
@@ -1270,7 +1270,7 @@ defineExpose({ loadPanelItems })
       <!-- 仅拖动文件夹内子项时出现的移出放置区，拖到此处松手可放回顶层末尾。 -->
       <div
         v-if="isDraggingFolderChild"
-        class="move-out-dropzone mt-1 flex items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] px-3.5 py-3 text-[12.5px] font-medium text-[var(--z-accent)] transition-colors duration-150 select-none"
+        class="move-out-dropzone mt-1 flex items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[var(--z-accent-border)] bg-[var(--z-accent-soft)] px-3.5 py-3 text-[13px] font-medium text-[var(--z-accent)] transition-colors duration-150 select-none"
         @dragenter.prevent
         @dragover.prevent
         @drop.stop.prevent="handleDropMoveOutToTop"

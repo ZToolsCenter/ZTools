@@ -316,7 +316,7 @@ onMounted(() => {
             {{ folder.label }}
           </ZButton>
         </div>
-        <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+        <p class="m-0 text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
           面板已有文件夹时可直接选择放入位置，否则将追加到顶层
         </p>
       </ZCard>
@@ -348,7 +348,7 @@ onMounted(() => {
             <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
               {{ selected.cmdName }}
             </div>
-            <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+            <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
               {{ selected.label }}
             </div>
           </div>
@@ -362,16 +362,16 @@ onMounted(() => {
             <ZIcon name="command" :size="14" />
           </ZIconBox>
           <div class="min-w-0 flex-1">
-            <div class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+            <div class="text-[13px] font-medium text-[var(--z-fg-secondary)]">
               {{ loading ? '正在加载可用指令…' : '未选择待添加指令' }}
             </div>
-            <div class="mt-0.5 text-[11.5px] text-[var(--z-fg-muted)]">
+            <div class="mt-0.5 text-[12px] text-[var(--z-fg-muted)]">
               从右侧列表中选择一个指令后点击确定
             </div>
           </div>
         </div>
 
-        <p class="m-0 text-[11.5px] leading-[1.45] text-[var(--z-fg-secondary)]">
+        <p class="m-0 text-[12px] leading-[1.45] text-[var(--z-fg-secondary)]">
           {{ containerLabel }}
         </p>
       </ZCard>

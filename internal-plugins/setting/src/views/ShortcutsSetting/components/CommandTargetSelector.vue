@@ -202,7 +202,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
         <div class="truncate text-[13px] font-semibold text-[var(--z-fg)]">
           {{ currentTarget.label }}
         </div>
-        <div class="mt-0.5 truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+        <div class="mt-0.5 truncate text-[12px] text-[var(--z-fg-secondary)]">
           {{ currentTarget.subtitle }}
         </div>
       </div>
@@ -235,7 +235,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
           class="rounded-[4px]"
         />
         <div
-          class="selector-title min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--z-fg)]"
+          class="selector-title min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--z-fg)]"
         >
           {{ selectorTitle }}
         </div>
@@ -280,9 +280,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
               >
                 {{ item.cmdName }}
               </div>
-              <div
-                class="mt-0.5 truncate text-[11.5px] leading-[1.35] text-[var(--z-fg-secondary)]"
-              >
+              <div class="mt-0.5 truncate text-[12px] leading-[1.35] text-[var(--z-fg-secondary)]">
                 {{ item.subtitle }}
               </div>
             </div>
@@ -322,7 +320,7 @@ function handleSelectTarget(target: ShortcutsSettingCommandTargetOptionBase): vo
                 {{ plugin.pluginTitle }}
               </div>
               <div
-                class="mt-0.5 truncate text-[11.5px] leading-[1.35] tabular-nums text-[var(--z-fg-secondary)]"
+                class="mt-0.5 truncate text-[12px] leading-[1.35] tabular-nums text-[var(--z-fg-secondary)]"
               >
                 {{ plugin.commands.length }} 个指令
               </div>

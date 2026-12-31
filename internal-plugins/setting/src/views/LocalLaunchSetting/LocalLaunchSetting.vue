@@ -433,14 +433,14 @@ onMounted(() => {
               </div>
               <!-- 正常显示模式 -->
               <div v-else class="flex items-center gap-2">
-                <span class="truncate text-[13.5px] font-medium text-[var(--z-fg)]">
+                <span class="truncate text-[14px] font-medium text-[var(--z-fg)]">
                   {{ shortcut.alias || shortcut.name }}
                 </span>
                 <ZBadge :tone="getTypeTone(shortcut.type)">{{
                   getTypeLabel(shortcut.type)
                 }}</ZBadge>
               </div>
-              <div class="mt-0.5 truncate font-mono text-[11.5px] text-[var(--z-fg-secondary)]">
+              <div class="mt-0.5 truncate font-mono text-[12px] text-[var(--z-fg-secondary)]">
                 {{ shortcut.path }}
               </div>
             </div>

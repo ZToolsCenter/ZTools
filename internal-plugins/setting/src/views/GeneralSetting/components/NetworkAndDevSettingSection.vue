@@ -161,12 +161,12 @@ async function handleDisableGpuAccelerationChange(): Promise<void> {
         </span>
         <p
           v-if="platform === 'win32'"
-          class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]"
+          class="m-0 mt-0.5 text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]"
         >
           默认仅关闭 GPU 图层合成，保留 3D
           等硬件加速。遇到渲染兼容性问题时可开启此项，修改后需重启。
         </p>
-        <p v-else class="m-0 mt-0.5 text-[11.5px] leading-[1.4] text-[var(--z-fg-secondary)]">
+        <p v-else class="m-0 mt-0.5 text-[12px] leading-[1.4] text-[var(--z-fg-secondary)]">
           禁用硬件加速渲染，可解决白屏、渲染异常等 GPU 兼容性问题，修改后需重启应用生效
         </p>
       </div>

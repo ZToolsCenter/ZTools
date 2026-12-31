@@ -251,7 +251,7 @@ function handleSave(): void {
         :items="kindTabItems"
         size="sm"
         aria-label="运行时间类型"
-        class="kind-group grid w-full grid-cols-5 [&_.tab-btn]:h-[28px] [&_.tab-btn]:min-w-0 [&_.tab-btn]:px-1 [&_.tab-btn]:text-[12.5px]"
+        class="kind-group grid w-full grid-cols-5 [&_.tab-btn]:h-[28px] [&_.tab-btn]:min-w-0 [&_.tab-btn]:px-1 [&_.tab-btn]:text-[13px]"
         @update:model-value="handleKindChange"
       />
 
@@ -289,7 +289,7 @@ function handleSave(): void {
           id="scheduled-task-cron"
           v-model="expression"
           maxlength="256"
-          class="box-border font-mono text-[12.5px]"
+          class="box-border font-mono text-[13px]"
           type="text"
           placeholder="分 时 日 月 周，例如 0 9 * * 1-5"
         />
@@ -386,7 +386,7 @@ function handleSave(): void {
         <div class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">插件 / 任务标识</div>
         <div class="break-all text-[13px] font-medium text-[var(--z-fg)]">
           {{ task.plugin.pluginTitle }} /
-          <code class="font-mono text-[12.5px]">{{ task.plugin.key }}</code>
+          <code class="font-mono text-[13px]">{{ task.plugin.key }}</code>
         </div>
       </ZCard>
       <CommandTargetSelector

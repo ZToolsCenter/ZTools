@@ -175,7 +175,7 @@ function getBadgeClasses(item: ZTabItem): string {
           cn(
             'tab-btn relative appearance-none border border-solid border-transparent bg-transparent font-[inherit] inline-flex items-center justify-center gap-1.5 rounded-[7px] font-medium text-[var(--z-fg-secondary)] select-none cursor-pointer outline-none transition-[background-color,border-color,color,box-shadow] duration-150 motion-reduce:transition-none hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] data-[state=active]:border-[var(--z-tab-active-border)] data-[state=active]:bg-[var(--z-tab-active-bg)] data-[state=active]:text-[var(--z-fg)] data-[state=active]:font-semibold data-[state=active]:shadow-[var(--z-tab-active-shadow)] hover:data-[state=active]:bg-[var(--z-tab-active-bg)] disabled:opacity-45 disabled:pointer-events-none focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]',
             modelValue === item.value && 'active',
-            size === 'sm' ? 'h-[26px] px-2.5 text-[12px]' : 'h-[29px] px-3 text-[12.5px]'
+            size === 'sm' ? 'h-[26px] px-2.5 text-[12px]' : 'h-[29px] px-3 text-[13px]'
           )
         "
         @mousedown="handleTabMouseDown(item, $event)"
@@ -188,7 +188,7 @@ function getBadgeClasses(item: ZTabItem): string {
           v-if="item.badge !== undefined && item.badge !== ''"
           :class="
             cn(
-              'tab-count ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-px text-[10.5px] tabular-nums transition-colors duration-150',
+              'tab-count ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-px text-[11px] tabular-nums transition-colors duration-150',
               getBadgeClasses(item)
             )
           "

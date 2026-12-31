@@ -453,7 +453,6 @@ async function handleOAuthLoginSuccess(
   white-space: nowrap;
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: -0.01em;
   line-height: 1.3;
   color: var(--z-fg);
 }
@@ -509,7 +508,7 @@ async function handleOAuthLoginSuccess(
   border-radius: 9999px;
   background: var(--z-danger-solid);
   padding: 0 3px;
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 700;
   line-height: 1;
   box-shadow: var(--z-shadow-xs);

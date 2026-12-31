@@ -32,7 +32,7 @@
               />
               <span
                 v-if="app.pluginName && isDevelopmentPluginName(app.pluginName)"
-                class="app-dev-badge absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
+                class="app-dev-badge absolute -right-1 -bottom-1 inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[9px] leading-none font-bold text-white"
                 >DEV</span
               >
               <ZTooltip v-if="props.showPinnedIndicator && app.isPinnedInSearch" content="已置顶">

@@ -1036,7 +1036,7 @@ async function handleInstallFromNpm(data: {
 
             <template #title>
               <div
-                class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[13.5px] leading-[1.35] font-semibold text-[var(--z-fg)]"
+                class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[14px] leading-[1.35] font-semibold text-[var(--z-fg)]"
               >
                 <span class="min-w-0 truncate">{{ plugin.title || plugin.name }}</span>
                 <ZBadge v-if="plugin.isDevelopment" tone="warning" size="xs" shape="tag">

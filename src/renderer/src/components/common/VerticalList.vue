@@ -25,7 +25,7 @@
               apps[virtualRow.index].pluginName &&
               isDevelopmentPluginName(apps[virtualRow.index].pluginName!)
             "
-            class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[8.5px] leading-none font-bold text-white"
+            class="item-dev-badge absolute -right-[5px] -bottom-[5px] inline-flex min-w-[18px] items-center justify-center rounded-[4px] border border-solid border-(--z-canvas) bg-(--z-warning-solid) px-1 py-0.5 text-[9px] leading-none font-bold text-white"
             >DEV</span
           >
         </div>

@@ -19,7 +19,7 @@ defineEmits<{
     clickable
     chevron
     :label="title"
-    label-class="category-title text-[13.5px] leading-[1.35] font-semibold truncate"
+    label-class="category-title text-[14px] leading-[1.35] font-semibold truncate"
     class="category-card h-full w-full text-start"
     @click="$emit('click')"
   >

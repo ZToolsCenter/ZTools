@@ -711,7 +711,7 @@ onMounted(() => {
               >
                 <h3
                   v-if="section.title"
-                  class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                  class="m-0 px-1 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
                   {{ section.title }}
                 </h3>
@@ -740,7 +740,7 @@ onMounted(() => {
                 >
                   <h3
                     v-if="section.title"
-                    class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                    class="m-0 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                   >
                     {{ section.title }}
                   </h3>

@@ -16,14 +16,8 @@
             class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
             draggable="false"
           />
-          <h1 class="truncate text-[13.5px] leading-none font-semibold tracking-[-0.01em] text-fg">
-            发现新版本
-          </h1>
-          <ZBadge
-            v-if="displayVersion"
-            tone="accent"
-            class="shrink-0 font-semibold tracking-[-0.01em] tabular-nums"
-          >
+          <h1 class="truncate text-[14px] leading-none font-semibold text-fg">发现新版本</h1>
+          <ZBadge v-if="displayVersion" tone="accent" class="shrink-0 font-semibold tabular-nums">
             {{ displayVersion }}
           </ZBadge>
         </div>
@@ -102,7 +96,7 @@
             </div>
             <span
               v-if="status === 'downloading'"
-              class="shrink-0 text-[11.5px] font-medium tabular-nums text-fg-secondary"
+              class="shrink-0 text-[12px] font-medium tabular-nums text-fg-secondary"
             >
               {{ progressText }}
             </span>
@@ -576,9 +570,14 @@ onBeforeUnmount(() => {
   box-shadow: var(--z-specular);
 }
 
-.os-windows .update-window,
+.os-windows[data-material='acrylic'] .update-window,
 .os-linux .update-window {
   border-radius: 8px;
+}
+
+/* Windows 实色模式去除更新窗口外框圆角，避免 Win10 直角窗露出四角底色。 */
+.os-windows[data-material='none'] .update-window {
+  border-radius: 0;
 }
 
 /* Linux 共享 style.css 将 body 设为透明以配合模糊层，非透明更新窗口由外壳直接承载画布底色。 */

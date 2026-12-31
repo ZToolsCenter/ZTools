@@ -118,7 +118,7 @@ ZTools 全局界面遵循 **90% 中性原生毛玻璃表面 + 5% 克制主题强
   - `ZIconBox` 为装饰图标预留对齐空间，按色调着色，去掉底框与高光。`flush` 贴边图片保留原色和裁切。应用图标使用 `ZAppIcon`。
   - `ZToaster` 边框采用 `--z-dialog-border` 与 `--z-shadow-popover`，`info` 图标基座独立消费 `--z-info-soft` + `--z-info`，不随用户主题色漂移。
 - **`ZCard`** 默认静态，悬停不变色。可点击卡片使用 `clickable`，悬停时增强边界并轻微抬升，键盘焦点轮廓始终可见。根节点保留 `div`、`role="button"` 和 `tabindex="0"`。按 Enter 或 Space 可激活卡片，操作内部按钮或输入框时跳过卡片激活。
-- **`ZSettingGroup` + `ZSettingRow`**：分组眉标为 `11.5px`–`12px font-semibold text-[var(--z-fg-secondary)]`；`ZSettingRow` 统一内边距 **`px-4 py-3`（`min-h-[46px]`、`min-w-0`）**，支持 `label` / `labelClass`、`#leading`、`#title`、`#badge`、`#description`、`#default` 插槽以及 `vertical`、`clickable` 与 `chevron`（内嵌 `inset 0 0 0 2px var(--z-accent)` 焦点环，完美贴合分组卡片 `overflow-hidden` 圆角）。同组内自定义复合设置行必须同样遵守 `px-4 py-3`。
+- **`ZSettingGroup` + `ZSettingRow`**：分组眉标为 `12px font-semibold text-[var(--z-fg-secondary)]`；`ZSettingRow` 统一内边距 **`px-4 py-3`（`min-h-[46px]`、`min-w-0`）**，支持 `label` / `labelClass`、`#leading`、`#title`、`#badge`、`#description`、`#default` 插槽以及 `vertical`、`clickable` 与 `chevron`（内嵌 `inset 0 0 0 2px var(--z-accent)` 焦点环，完美贴合分组卡片 `overflow-hidden` 圆角）。同组内自定义复合设置行必须同样遵守 `px-4 py-3`。
   - **单列进入子页面统一范式**：全站所有单列「点击进入子页面 / 详情面板 / 跨页设置入口」的列表与入口（覆盖已安装插件列表、我的数据 / 数据管理 1/2 级列表、数据同步冲突入口与列表、消息中心列表、个人中心「我的插件」、通用设置跳转行等）统一使用 **`ZSettingGroup` + `ZSettingRow[clickable, chevron]`**，呈现一致的 L1 分组容器、`1px` `--z-divider` 分割线、整行 `--z-hover` / `--z-active` 反馈与右侧 `ChevronRight` 指示箭头；行内附属操作按钮须阻止冒泡（`@click.stop`）。
   - **多列卡片网格与适用边界**：多列进入子页卡片网格（插件市场 2 列 `CategoryCard` / `PluginCard`）统一复用 **`ZSettingRow[card, clickable, chevron]`**（自带独立 L1 玻璃外框、呼吸间距网格适配与统一右侧 `ChevronRight` 指示箭头，不再手写 `ZCard` + `ChevronRight` 样板）；纯外链/展示卡片网格（如关于页 4 列外链卡片）使用独立 `ZCard[clickable]`；非进入子页面的操作行（如我的插件多选历史、本地启动、快捷键、定时任务）及独立空状态（`ZEmpty framed`）保持各自语义容器，不强行套用 `chevron`。
 - **`ZPageShell` 头部槽位分工**：
@@ -152,14 +152,14 @@ ZTools 全局界面遵循 **90% 中性原生毛玻璃表面 + 5% 克制主题强
   - `--z-font-sans`：`-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`
   - `--z-font-mono`：`'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace`
   - `button`、`input`、`select`、`textarea` 继承无衬线字体；`ZKbd`（`font-mono`）与 `code` / `pre` / `samp` / `tt` 显式绑定 `--z-font-mono`，避免在 Windows 无 Preflight 下回退为 `Courier New` 或宋体。
-- **字号层级**：
+- **字号层级（全站统一整数像素，避免高分屏 150% 缩放下的半像素模糊，且 UI 标题/正文不加负 `letter-spacing`）**：
   - **主搜索框输入**（[SearchBox.vue](../src/renderer/src/components/search/SearchBox.vue)）：默认 **`22px`**（紧凑顶部栏模式 **`19px`**）；**插件子输入框模式**（`is-plugin-mode`）默认 **`18px`**（紧凑模式 **`16px`**）。
-  - 页面主标题（`ZPageShell`）：`17px`（`font-semibold tracking-[-0.015em]`），单行副标题 `12px`（`text-[var(--z-fg-secondary)]`）。
-  - 二级详情顶栏标题（`DetailPanel`）与紧凑子窗标题栏：`13.5px`–`14px`（`font-semibold`）。
-  - 弹窗标题（`ZDialog` / `ZConfirmDialog` / `pluginRequestDialog`）：`16px`（`font-semibold tracking-[-0.015em]`）。
-  - 正文 / 设置项标签 / 标准按钮：`13px`–`13.5px`。
-  - 辅助说明 / 代码路径 / 次级按钮：`11.5px`–`12.5px`。
-  - 键帽（`ZKbd`）/ 微型计数徽标：`10.5px`–`11px`（数字计数统一加 `tabular-nums`）。
+  - 页面主标题（`ZPageShell`）：`17px`（`font-semibold`），单行副标题 `12px`（`text-[var(--z-fg-secondary)]`）。
+  - 二级详情顶栏标题（`DetailPanel`）与紧凑子窗标题栏：`14px`（`font-semibold`）。
+  - 弹窗标题（`ZDialog` / `ZConfirmDialog` / `pluginRequestDialog`）：`16px`（`font-semibold`）。
+  - 正文 / 设置项标签 / 标准按钮：`13px`–`14px`。
+  - 辅助说明 / 代码路径 / 次级按钮：`12px`–`13px`。
+  - 键帽（`ZKbd`）/ 微型计数徽标：`11px`（数字计数统一加 `tabular-nums`）。
 - **表单与交互控件高度标尺**：
   - `xs`（紧凑行内辅助按钮）：`24px`
   - **`sm`（标准行内/页头次级按钮、小号输入与选择控件）：统一 `28px`**

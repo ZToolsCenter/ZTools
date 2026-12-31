@@ -624,7 +624,7 @@ function handleSave(): void {
           <ZSettingGroup title="连接配置">
             <div class="connection-fields grid gap-4 p-4">
               <div class="min-w-0">
-                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                <label class="mb-1.5 block text-[13px] font-medium text-[var(--z-fg-secondary)]">
                   供应商名称 *
                 </label>
                 <ZInput
@@ -636,7 +636,7 @@ function handleSave(): void {
               </div>
 
               <div class="min-w-0">
-                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                <label class="mb-1.5 block text-[13px] font-medium text-[var(--z-fg-secondary)]">
                   API 格式 *
                 </label>
                 <ZSelect
@@ -648,26 +648,26 @@ function handleSave(): void {
               </div>
 
               <div class="full-width-field min-w-0">
-                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                <label class="mb-1.5 block text-[13px] font-medium text-[var(--z-fg-secondary)]">
                   API 地址 *
                 </label>
                 <ZInput
                   v-model="formData.apiUrl"
                   type="url"
-                  class="box-border font-mono text-[12.5px]"
+                  class="box-border font-mono text-[13px]"
                   placeholder="https://api.example.com/v1"
                 />
               </div>
 
               <div class="full-width-field min-w-0">
-                <label class="mb-1.5 block text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+                <label class="mb-1.5 block text-[13px] font-medium text-[var(--z-fg-secondary)]">
                   API 密钥 *
                 </label>
                 <div class="relative flex items-center">
                   <ZInput
                     v-model="formData.apiKey"
                     :type="showPassword ? 'text' : 'password'"
-                    class="box-border pr-10 font-mono text-[12.5px]"
+                    class="box-border pr-10 font-mono text-[13px]"
                     placeholder="输入 API 密钥"
                   />
                   <ZTooltip :content="showPassword ? '隐藏 API 密钥' : '显示 API 密钥'">
@@ -692,11 +692,11 @@ function handleSave(): void {
             <div class="flex items-center justify-between gap-3 px-1">
               <div class="flex items-baseline gap-2">
                 <h3
-                  class="m-0 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+                  class="m-0 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
                 >
                   模型
                 </h3>
-                <span class="text-[11.5px] tabular-nums text-[var(--z-fg-muted)]">
+                <span class="text-[12px] tabular-nums text-[var(--z-fg-muted)]">
                   {{ selectedModelIds.size }} 个已选择
                 </span>
               </div>
@@ -731,7 +731,7 @@ function handleSave(): void {
               <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <ZInput
                   v-model="manualModelId"
-                  class="box-border font-mono text-[12.5px]"
+                  class="box-border font-mono text-[13px]"
                   type="text"
                   placeholder="手动输入模型 ID"
                   @keyup.enter="addManualModel"
@@ -824,7 +824,7 @@ function handleSave(): void {
                       )
                     "
                     :label="modality.label"
-                    class="min-h-[24px] text-[11.5px]"
+                    class="min-h-[24px] text-[12px]"
                     @change="setInputModality(modelId, modality.value, $event)"
                   />
                 </fieldset>
@@ -968,7 +968,7 @@ function handleSave(): void {
                           )
                         "
                         :label="reasoningEffortLabels[effort]"
-                        class="text-[11.5px]"
+                        class="text-[12px]"
                         @change="toggleSupportedReasoningEffort(modelId, effort, $event)"
                       />
                       <ZInput
@@ -1051,7 +1051,7 @@ function handleSave(): void {
           <div
             v-for="model in filteredRemoteModels"
             :key="model.id"
-            class="grid min-h-[38px] cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-1.5 text-[12.5px] text-[var(--z-fg)] transition-colors hover:bg-[var(--z-surface-hover)]"
+            class="grid min-h-[38px] cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-1.5 text-[13px] text-[var(--z-fg)] transition-colors hover:bg-[var(--z-surface-hover)]"
             :class="{
               'cursor-default opacity-60 hover:bg-transparent': selectedModelIds.has(model.id)
             }"

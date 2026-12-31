@@ -227,11 +227,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
         </div>
         <div class="flex min-w-0 flex-col gap-1">
           <div class="flex flex-wrap items-center gap-2.5">
-            <h2
-              class="m-0 text-[21px] leading-tight font-bold tracking-[-0.02em] text-[var(--z-fg)]"
-            >
-              ZTools
-            </h2>
+            <h2 class="m-0 text-[21px] leading-tight font-bold text-[var(--z-fg)]">ZTools</h2>
             <ZBadge size="md" class="tabular-nums">v{{ appVersion }}</ZBadge>
           </div>
           <p class="m-0 text-[13px] leading-[1.45] text-[var(--z-fg-secondary)]">
@@ -254,7 +250,7 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
     <!-- 社区与支持卡片网格 -->
     <section class="flex flex-col gap-2">
       <h3
-        class="m-0 px-1 text-[11.5px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
+        class="m-0 px-1 text-[12px] font-semibold tracking-[0.015em] text-[var(--z-fg-secondary)]"
       >
         社区与支持
       </h3>
@@ -265,8 +261,8 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           >
             <User :size="19" :stroke-width="1.8" />
           </div>
-          <div class="mb-0.5 text-[11.5px] text-[var(--z-fg-secondary)]">作者</div>
-          <div class="text-[13.5px] font-semibold text-[var(--z-fg)]">Zing</div>
+          <div class="mb-0.5 text-[12px] text-[var(--z-fg-secondary)]">作者</div>
+          <div class="text-[14px] font-semibold text-[var(--z-fg)]">Zing</div>
         </ZCard>
 
         <ZCard clickable class="flex flex-col items-center text-center" @click="openQQGroup">
@@ -275,9 +271,9 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           >
             <MessageCircle :size="19" :stroke-width="1.8" />
           </div>
-          <div class="mb-0.5 text-[11.5px] text-[var(--z-fg-secondary)]">QQ 交流群</div>
+          <div class="mb-0.5 text-[12px] text-[var(--z-fg-secondary)]">QQ 交流群</div>
           <div
-            class="inline-flex items-center gap-1 text-[12.5px] font-semibold tabular-nums text-[var(--z-fg)]"
+            class="inline-flex items-center gap-1 text-[13px] font-semibold tabular-nums text-[var(--z-fg)]"
           >
             1076942619
             <ZIcon
@@ -294,10 +290,8 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           >
             <ZIcon name="github" :size="19" />
           </div>
-          <div class="mb-0.5 text-[11.5px] text-[var(--z-fg-secondary)]">开源地址</div>
-          <div
-            class="inline-flex items-center gap-1 text-[13.5px] font-semibold text-[var(--z-fg)]"
-          >
+          <div class="mb-0.5 text-[12px] text-[var(--z-fg-secondary)]">开源地址</div>
+          <div class="inline-flex items-center gap-1 text-[14px] font-semibold text-[var(--z-fg)]">
             GitHub
             <ZIcon
               name="external-link"
@@ -313,8 +307,8 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           >
             <Heart :size="19" :stroke-width="1.8" />
           </div>
-          <div class="mb-0.5 text-[11.5px] text-[var(--z-fg-secondary)]">赞助支持</div>
-          <div class="text-[13.5px] font-semibold text-[var(--z-fg)]">支持作者</div>
+          <div class="mb-0.5 text-[12px] text-[var(--z-fg-secondary)]">赞助支持</div>
+          <div class="text-[14px] font-semibold text-[var(--z-fg)]">支持作者</div>
         </ZCard>
       </div>
     </section>

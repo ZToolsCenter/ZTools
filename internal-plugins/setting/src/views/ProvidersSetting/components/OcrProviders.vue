@@ -115,7 +115,7 @@ onMounted(load)
             />
             <h3 class="m-0 text-[14px] font-semibold text-[var(--z-fg)]">{{ p.label }}</h3>
             <ZBadge tone="purple">插件</ZBadge>
-            <span v-if="p.pluginName" class="text-[11.5px] text-[var(--z-fg-secondary)]">
+            <span v-if="p.pluginName" class="text-[12px] text-[var(--z-fg-secondary)]">
               来自：{{ p.pluginName }}
             </span>
           </div>

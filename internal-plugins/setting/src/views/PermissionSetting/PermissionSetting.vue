@@ -628,11 +628,11 @@ onUnmounted(() => {
             <div class="flex min-w-0 items-center gap-2.5">
               <ZAppIcon :name="request.pluginName" :size="28" />
               <div class="flex min-w-0 flex-col gap-0.5">
-                <span class="break-all text-[13.5px] font-medium text-[var(--z-fg)]">
+                <span class="break-all text-[14px] font-medium text-[var(--z-fg)]">
                   {{ request.pluginName }}
                 </span>
                 <ZTooltip :content="formatFullTime(request.requestedAt)">
-                  <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+                  <span class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                     {{ request.apis.length }} 个 API · {{ formatRelativeTime(request.requestedAt) }}
                   </span>
                 </ZTooltip>
@@ -656,7 +656,7 @@ onUnmounted(() => {
 
           <p
             v-if="request.reason"
-            class="mx-4 mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+            class="mx-4 mt-2.5 mb-0 rounded-[6px] border border-solid border-[var(--z-divider)] bg-[var(--z-control)] px-3 py-2 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
           >
             {{ request.reason }}
           </p>
@@ -722,12 +722,12 @@ onUnmounted(() => {
             />
             <div class="flex min-w-0 flex-col gap-0.5">
               <span
-                class="flex flex-wrap items-center gap-1.5 break-all text-[13.5px] font-medium text-[var(--z-fg)]"
+                class="flex flex-wrap items-center gap-1.5 break-all text-[14px] font-medium text-[var(--z-fg)]"
               >
                 {{ grant.pluginName }}
                 <ZBadge v-if="grant.fullAccess" tone="warning">完全授权</ZBadge>
               </span>
-              <span class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]">
+              <span class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]">
                 {{ grantMetaText(grant) }}
               </span>
             </div>
@@ -756,7 +756,7 @@ onUnmounted(() => {
             <!-- 完全授权插件：已持有全部通道，移除任一即转为按通道授权 -->
             <p
               v-if="grant.fullAccess"
-              class="m-0 text-[12.5px] leading-relaxed text-[var(--z-fg-secondary)]"
+              class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
             >
               已授予全部高级 API；移除任一权限后将转为按通道授权。
             </p>
@@ -836,7 +836,7 @@ onUnmounted(() => {
             v-model="manualPluginName"
             data-testid="manual-plugin-name"
             type="text"
-            class="box-border font-mono text-[12.5px]"
+            class="box-border font-mono text-[13px]"
             placeholder="输入插件 name"
           />
         </label>

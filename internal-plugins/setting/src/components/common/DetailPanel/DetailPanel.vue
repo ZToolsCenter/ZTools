@@ -107,9 +107,8 @@ useEscapeHandler(handleEscape, { priority: 50 })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.01em;
   color: var(--z-fg);
 }
 

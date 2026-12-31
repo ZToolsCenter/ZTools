@@ -195,7 +195,7 @@ async function copyRule(): Promise<void> {
             {{ row.label }}
           </span>
           <code
-            class="overflow-x-auto font-mono text-[12.5px] leading-[1.55] whitespace-pre text-[var(--z-fg)] select-text"
+            class="overflow-x-auto font-mono text-[13px] leading-[1.55] whitespace-pre text-[var(--z-fg)] select-text"
             >{{ row.value }}</code
           >
         </div>

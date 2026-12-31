@@ -504,3 +504,10 @@ onBeforeUnmount(unsubscribe)
     </div>
   </div>
 </template>
+
+<style>
+/* Windows 实色模式去除独立浮层外框圆角，避免 Win10 直角窗露出四角底色。 */
+html.os-windows[data-material='none'] .floating-popover-surface {
+  border-radius: 0;
+}
+</style>

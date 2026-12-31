@@ -8,9 +8,7 @@
       :root {
         color-scheme: light;
         --z-font-sans:
-          'Inter Variable', 'Inter', 'MiSans VF', 'MiSans', -apple-system, BlinkMacSystemFont,
-          'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI',
-          Roboto, sans-serif;
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         --z-font-mono:
           'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo,
           Consolas, monospace;
@@ -102,7 +100,6 @@
 
       body {
         font-family: var(--z-font-sans);
-        font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
         background-color: var(--z-canvas);
@@ -152,7 +149,6 @@
         display: block;
         font-size: 15px;
         font-weight: 600;
-        letter-spacing: -0.015em;
         line-height: 1.3;
         color: var(--z-fg);
       }
@@ -160,7 +156,7 @@
       .titlebar-subtitle {
         display: block;
         margin-top: 2px;
-        font-size: 11.5px;
+        font-size: 12px;
         line-height: 1.3;
         color: var(--z-fg-secondary);
       }
@@ -226,13 +222,12 @@
       .description h2 {
         font-size: 14px;
         font-weight: 600;
-        letter-spacing: -0.01em;
         line-height: 1.4;
         color: var(--z-fg);
       }
 
       .description p {
-        font-size: 12.5px;
+        font-size: 13px;
         line-height: 1.62;
         color: var(--z-fg-secondary);
       }
@@ -413,7 +408,13 @@
         aria-label="关闭窗口"
         title="关闭"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.9"
+          stroke-linecap="round"
+        >
           <path d="M18 6L6 18M6 6l12 12" />
         </svg>
       </button>

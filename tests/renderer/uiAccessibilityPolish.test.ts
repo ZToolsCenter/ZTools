@@ -133,7 +133,7 @@ describe('UI 无障碍与交互修复回归测试', () => {
       )
       expect(overlay.className).not.toContain('motion-reduce:animate-none')
       expect(content.className).toContain(
-        'motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards]'
+        'motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)]'
       )
       expect(content.className).toContain(
         'motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]'

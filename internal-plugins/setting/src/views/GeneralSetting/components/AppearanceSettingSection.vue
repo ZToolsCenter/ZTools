@@ -722,7 +722,7 @@ async function handleClearSearchWallpaper(): Promise<void> {
         </div>
         <div class="flex min-w-0 flex-col items-end gap-1.5">
           <ZTooltip v-if="searchWallpaper" :content="searchWallpaper.path">
-            <span class="max-w-[176px] truncate text-[11.5px] text-[var(--z-fg-secondary)]">
+            <span class="max-w-[176px] truncate text-[12px] text-[var(--z-fg-secondary)]">
               {{ searchWallpaperFileName }}
             </span>
           </ZTooltip>
@@ -795,7 +795,7 @@ html[data-material='acrylic'] .window-opacity-setting {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--z-fg-secondary);
 }
 

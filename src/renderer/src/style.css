@@ -60,12 +60,19 @@
     background-color: var(--window-background-light, var(--z-canvas));
   }
 
-  /* Windows / Linux 无边框窗口圆角裁切。 */
-  .os-windows #app,
-  .os-windows body,
+  /* Windows 11 亚克力 / Linux 无边框窗口圆角裁切。 */
+  .os-windows[data-material='acrylic'] #app,
+  .os-windows[data-material='acrylic'] body,
   .os-linux #app,
   .os-linux body {
     border-radius: 8px;
+    overflow: hidden;
+  }
+
+  /* Windows 实色模式去除外框圆角裁切，避免 Win10 直角窗露出四角底色。 */
+  .os-windows[data-material='none'] #app,
+  .os-windows[data-material='none'] body {
+    border-radius: 0;
     overflow: hidden;
   }
 
@@ -95,7 +102,7 @@
   }
 }
 
-/* 实色窗口填充宿主圆角外的根节点背景。 */
+/* 实色窗口根节点保持不透明画布底色，避免与 body 的半透明自定义背景色重复叠加。 */
 .os-windows[data-material='none']:root {
   background-color: var(--z-canvas);
 }

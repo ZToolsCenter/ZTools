@@ -182,7 +182,7 @@ function applyOrder(next: WeChatCashOrder): boolean {
         <div class="grid gap-1.5">
           <label
             for="wechat-payment-amount"
-            class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]"
+            class="text-[13px] font-medium text-[var(--z-fg-secondary)]"
           >
             {{ isRecharge ? '充值数量' : '赞助金额（元）' }}
           </label>
@@ -216,10 +216,10 @@ function applyOrder(next: WeChatCashOrder): boolean {
           alt="微信支付二维码"
           class="size-[196px] rounded-[10px] border border-solid border-[var(--z-card-border)] bg-white p-2 [image-rendering:pixelated]"
         />
-        <p class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]" role="status">{{ status }}</p>
+        <p class="m-0 text-[13px] text-[var(--z-fg-secondary)]" role="status">{{ status }}</p>
       </div>
 
-      <p v-if="error" role="alert" class="m-0 text-[12.5px] text-[var(--z-danger)]">{{ error }}</p>
+      <p v-if="error" role="alert" class="m-0 text-[13px] text-[var(--z-danger)]">{{ error }}</p>
     </div>
 
     <template #footer>

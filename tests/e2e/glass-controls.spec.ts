@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Locator } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -53,6 +53,117 @@ async function expectCurrentItem(item: Locator): Promise<void> {
   await expect(item).toHaveCSS('background-color', colors.accent, { pseudo: 'before' })
 }
 
+/**
+ * 在主窗口实测不同平台与材质属性下外层容器的圆角与根节点背景色解析结果，防止 Windows 10 直角窗出现圆角露底。
+ *
+ * @param host 主渲染进程窗口页面。
+ * @returns 校验完成并恢复页面原始属性后结束的 Promise。
+ * @throws 计算样式与预期圆角或背景色不一致时抛出断言错误。
+ */
+async function expectWin10SquareCornerBehavior(host: Page): Promise<void> {
+  // 在页面内临时切换根节点平台类与材质属性，并在 finally 中恢复原始状态。
+  const snapshot = await host.evaluate(() => {
+    const root = document.documentElement
+    const app = document.querySelector('#app') as HTMLElement | null
+    const container = document.querySelector('.app-container') as HTMLElement | null
+    const blurLayer = document.querySelector('.window-blur-layer') as HTMLElement | null
+    const tintLayer = document.querySelector('.window-tint-layer') as HTMLElement | null
+    const originalClass = root.className
+    const originalMaterial = root.getAttribute('data-material')
+    const originalWindowBlur = root.getAttribute('data-window-blur')
+    const originalLightBg = root.style.getPropertyValue('--window-background-light')
+    const originalDarkBg = root.style.getPropertyValue('--window-background-dark')
+
+    /**
+     * 读取 body、#app 与主容器当前计算后的圆角值。
+     *
+     * @returns 三层外框的 computed borderRadius 映射。
+     */
+    const readRadii = (): { body: string; app: string; container: string } => ({
+      body: getComputedStyle(document.body).borderRadius,
+      app: app ? getComputedStyle(app).borderRadius : '',
+      container: container ? getComputedStyle(container).borderRadius : ''
+    })
+
+    try {
+      // 1. 验证 Windows 10 实色模式（data-material="none"）：直角无裁切，且 :root 保持不透明画布、仅 body 承载半透明自定义色，避免双重叠加 Alpha。
+      root.className = 'os-windows light'
+      root.setAttribute('data-material', 'none')
+      root.style.setProperty('--window-background-light', 'rgba(220, 38, 38, 0.5)')
+      root.style.setProperty('--window-background-dark', 'rgba(185, 28, 28, 0.5)')
+      const winNoneLight = {
+        radii: readRadii(),
+        rootBg: getComputedStyle(root).backgroundColor,
+        bodyBg: getComputedStyle(document.body).backgroundColor
+      }
+
+      root.className = 'os-windows dark'
+      const winNoneDark = {
+        rootBg: getComputedStyle(root).backgroundColor,
+        bodyBg: getComputedStyle(document.body).backgroundColor
+      }
+
+      // 2. 验证 Windows 11 亚克力模式保留 8px 圆角。
+      root.className = 'os-windows light'
+      root.setAttribute('data-material', 'acrylic')
+      const winAcrylic = readRadii()
+
+      // 3. 验证 Linux 透明窗口保留 8px 圆角，且模糊层/着色层定位在 #app 内不被 fixed 逃逸破坏圆角。
+      root.className = 'os-linux light'
+      root.removeAttribute('data-material')
+      root.setAttribute('data-window-blur', 'on')
+      const linux = {
+        radii: readRadii(),
+        appPosition: app ? getComputedStyle(app).position : '',
+        blurPosition: blurLayer ? getComputedStyle(blurLayer).position : '',
+        tintPosition: tintLayer ? getComputedStyle(tintLayer).position : '',
+        blurOffsetParentId: blurLayer?.offsetParent?.id ?? '',
+        tintOffsetParentId: tintLayer?.offsetParent?.id ?? ''
+      }
+
+      return { winNoneLight, winNoneDark, winAcrylic, linux }
+    } finally {
+      // 恢复主窗口原有平台类、材质属性与背景色变量，不影响后续用例。
+      root.className = originalClass
+      if (originalMaterial === null) {
+        root.removeAttribute('data-material')
+      } else {
+        root.setAttribute('data-material', originalMaterial)
+      }
+      if (originalWindowBlur === null) {
+        root.removeAttribute('data-window-blur')
+      } else {
+        root.setAttribute('data-window-blur', originalWindowBlur)
+      }
+      if (originalLightBg) {
+        root.style.setProperty('--window-background-light', originalLightBg)
+      } else {
+        root.style.removeProperty('--window-background-light')
+      }
+      if (originalDarkBg) {
+        root.style.setProperty('--window-background-dark', originalDarkBg)
+      } else {
+        root.style.removeProperty('--window-background-dark')
+      }
+    }
+  })
+
+  expect(snapshot.winNoneLight.radii).toEqual({ body: '0px', app: '0px', container: '0px' })
+  expect(snapshot.winNoneLight.rootBg).toBe('rgb(244, 244, 244)')
+  expect(snapshot.winNoneLight.bodyBg).toBe('rgba(220, 38, 38, 0.5)')
+  expect(snapshot.winNoneDark.rootBg).toBe('rgb(48, 49, 51)')
+  expect(snapshot.winNoneDark.bodyBg).toBe('rgba(185, 28, 28, 0.5)')
+  expect(snapshot.winAcrylic).toEqual({ body: '8px', app: '8px', container: '8px' })
+  expect(snapshot.linux).toEqual({
+    radii: { body: '8px', app: '8px', container: '8px' },
+    appPosition: 'relative',
+    blurPosition: 'absolute',
+    tintPosition: 'absolute',
+    blurOffsetParentId: 'app',
+    tintOffsetParentId: 'app'
+  })
+}
+
 test('设置导航切换玻璃选中态，搜索开关支持键盘切换并保留焦点环', async ({ playwright }) => {
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-glass-controls-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
@@ -74,8 +185,10 @@ test('设置导航切换玻璃选中态，搜索开关支持键盘切换并保�
       }
     })
 
-    // 通过主窗口进入插件，等待通用设置正文完成初始化。
+    // 通过主窗口进入插件前，先在搜索态验证 Windows 10 直角窗口与亚克力/Linux 圆角裁切规则。
     const host = await app.firstWindow()
+    await expect(host.locator('.app-container')).toBeVisible()
+    await expectWin10SquareCornerBehavior(host)
     await host.locator('.search-input').fill('通用设置')
     await host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
     const context = host.context()

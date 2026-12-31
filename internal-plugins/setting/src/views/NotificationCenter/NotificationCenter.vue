@@ -435,7 +435,7 @@ function formatDetailTime(value: number): string {
             </header>
 
             <div
-              class="text-[13.5px] leading-[1.85] whitespace-pre-wrap text-[var(--z-fg)] select-text [overflow-wrap:anywhere]"
+              class="text-[14px] leading-[1.85] whitespace-pre-wrap text-[var(--z-fg)] select-text [overflow-wrap:anywhere]"
             >
               {{ selectedAnnouncement.content }}
             </div>

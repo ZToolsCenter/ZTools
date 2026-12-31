@@ -159,10 +159,10 @@ function handleOpenAutoFocus(event: Event): void {
         :aria-label="title || undefined"
         :class="
           cn(
-            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none will-change-[opacity,transform]',
+            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none',
             placement === 'bottom'
-              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-drawer)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
-              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
+              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-drawer)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
             fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
             props.class
           )
@@ -195,7 +195,7 @@ function handleOpenAutoFocus(event: Event): void {
                 <DialogTitle
                   v-if="title"
                   as="h2"
-                  class="m-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)]"
+                  class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
                 >
                   {{ title }}
                 </DialogTitle>
@@ -214,7 +214,7 @@ function handleOpenAutoFocus(event: Event): void {
               <DialogTitle
                 v-if="title"
                 as="h2"
-                class="m-0 text-[16px] font-semibold leading-snug tracking-[-0.015em] text-[var(--z-fg)]"
+                class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
               >
                 {{ title }}
               </DialogTitle>

@@ -11,9 +11,9 @@ const HEX6_RE = /^#[0-9a-f]{6}$/i
 const HEX3_RE = /^#[0-9a-f]{3}$/i
 
 const TRIGGER_SIZE_CLASSES: Record<ZColorPickerSize, string> = {
-  sm: 'h-[28px] min-h-[28px] px-2 text-[11.5px]',
+  sm: 'h-[28px] min-h-[28px] px-2 text-[12px]',
   md: 'h-[32px] min-h-[32px] px-2.5 text-[12px]',
-  lg: 'h-[36px] min-h-[36px] px-3 text-[12.5px]'
+  lg: 'h-[36px] min-h-[36px] px-3 text-[13px]'
 }
 
 const props = withDefaults(

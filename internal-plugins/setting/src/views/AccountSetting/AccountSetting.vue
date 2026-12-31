@@ -492,16 +492,14 @@ function formatBytes(value?: number): string {
         </ZButton>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <strong
-              class="truncate text-[18px] font-semibold tracking-[-0.01em] text-[var(--z-fg)]"
-            >
+            <strong class="truncate text-[18px] font-semibold text-[var(--z-fg)]">
               {{ displayName }}
             </strong>
             <ZBadge v-if="accountProfile.linuxDoUsername" tone="accent">
               @{{ accountProfile.linuxDoUsername }}
             </ZBadge>
           </div>
-          <p class="mt-1 mb-0 text-[12.5px] text-[var(--z-fg-secondary)]">ZTools 云同步账号</p>
+          <p class="mt-1 mb-0 text-[13px] text-[var(--z-fg-secondary)]">ZTools 云同步账号</p>
         </div>
       </ZCard>
 
@@ -513,7 +511,7 @@ function formatBytes(value?: number): string {
 
         <ZSettingRow label="昵称">
           <div v-if="!editingNickname" class="flex items-center gap-2">
-            <span class="text-[13.5px] text-[var(--z-fg)] break-all">
+            <span class="text-[14px] text-[var(--z-fg)] break-all">
               {{ nickname || username }}
             </span>
             <ZButton variant="link" size="xs" @click="startEditNickname">修改</ZButton>
@@ -669,7 +667,7 @@ function formatBytes(value?: number): string {
         @close="closePasswordDialog"
       >
         <form class="grid gap-3.5" @submit.prevent="changePassword">
-          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+          <label class="grid gap-1.5 text-[13px] font-medium text-[var(--z-fg-secondary)]">
             <span>当前密码</span>
             <ZInput
               v-model="currentPassword"
@@ -678,7 +676,7 @@ function formatBytes(value?: number): string {
               type="password"
             />
           </label>
-          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+          <label class="grid gap-1.5 text-[13px] font-medium text-[var(--z-fg-secondary)]">
             <span>新密码</span>
             <ZInput
               v-model="newPassword"
@@ -687,7 +685,7 @@ function formatBytes(value?: number): string {
               type="password"
             />
           </label>
-          <label class="grid gap-1.5 text-[12.5px] font-medium text-[var(--z-fg-secondary)]">
+          <label class="grid gap-1.5 text-[13px] font-medium text-[var(--z-fg-secondary)]">
             <span>确认新密码</span>
             <ZInput
               v-model="confirmPassword"

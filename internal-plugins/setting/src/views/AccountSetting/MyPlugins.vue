@@ -373,7 +373,7 @@ onUnmounted(() => {
             :model-value="selected.length === removable.length"
             :disabled="busy"
             label="全选未安装插件"
-            class="text-[12.5px] font-medium"
+            class="text-[13px] font-medium"
             @change="toggleSelectAll"
           />
           <div class="ml-auto flex flex-wrap items-center gap-2">
@@ -473,7 +473,7 @@ onUnmounted(() => {
               <span class="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
                 <span class="flex flex-wrap items-center gap-1.5">
                   <strong
-                    class="text-[13.5px] font-medium text-[var(--z-fg)] transition-colors group-enabled:group-hover:text-[var(--z-accent)]"
+                    class="text-[14px] font-medium text-[var(--z-fg)] transition-colors group-enabled:group-hover:text-[var(--z-accent)]"
                   >
                     {{ row.title }}
                   </strong>
@@ -484,7 +484,7 @@ onUnmounted(() => {
                 <time
                   v-if="!row.localInstallTimeUnknown"
                   :datetime="row.installedAt"
-                  class="text-[11.5px] tabular-nums text-[var(--z-fg-secondary)]"
+                  class="text-[12px] tabular-nums text-[var(--z-fg-secondary)]"
                 >
                   {{ row.source === 'local-merge' ? '本机安装于' : '首次安装于' }}
                   {{ dateFormat.format(new Date(row.installedAt)) }}

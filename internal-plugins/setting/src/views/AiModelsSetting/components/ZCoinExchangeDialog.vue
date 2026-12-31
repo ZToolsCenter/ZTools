@@ -113,7 +113,7 @@ function completeExchange(result: ZCoinExchange): void {
   >
     <div class="grid gap-3.5 text-[13px] text-[var(--z-fg)]">
       <div
-        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[12.5px]"
+        class="flex items-center justify-between rounded-[8px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2 text-[13px]"
       >
         <span class="text-[var(--z-fg-secondary)]">可用余额</span>
         <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
@@ -128,7 +128,7 @@ function completeExchange(result: ZCoinExchange): void {
       >
         <label
           for="zcoin-exchange-amount"
-          class="text-[12.5px] font-medium text-[var(--z-fg-secondary)]"
+          class="text-[13px] font-medium text-[var(--z-fg-secondary)]"
         >
           使用数量
         </label>
@@ -140,7 +140,7 @@ function completeExchange(result: ZCoinExchange): void {
           class="box-border tabular-nums"
           :disabled="submitting"
         />
-        <p v-if="valid" class="m-0 text-[12.5px] text-[var(--z-fg-secondary)]">
+        <p v-if="valid" class="m-0 text-[13px] text-[var(--z-fg-secondary)]">
           获得
           <strong class="font-semibold tabular-nums text-[var(--z-fg)]">
             {{ quantity / 10 }}
@@ -152,7 +152,7 @@ function completeExchange(result: ZCoinExchange): void {
         </p>
         <p
           v-if="valid && profile.zCoinBalance != null && quantity > profile.zCoinBalance"
-          class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]"
+          class="m-0 text-[13px] leading-relaxed text-[var(--z-danger)]"
         >
           Z 币余额不足，可在
           <RouterLink
@@ -170,7 +170,7 @@ function completeExchange(result: ZCoinExchange): void {
       </p>
       <p
         v-if="formError"
-        class="m-0 text-[12.5px] leading-relaxed text-[var(--z-danger)]"
+        class="m-0 text-[13px] leading-relaxed text-[var(--z-danger)]"
         role="alert"
       >
         {{ formError }}

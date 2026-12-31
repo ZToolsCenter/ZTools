@@ -312,7 +312,6 @@ export function renderPluginRequestDialog(
         .dialog-title {
           font-size: 16px;
           font-weight: 600;
-          letter-spacing: -0.015em;
           line-height: 1.35;
         }
         .dialog-subtitle {

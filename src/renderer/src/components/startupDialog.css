@@ -18,9 +18,14 @@
   box-shadow: var(--z-specular);
 }
 
-.os-windows .startup-dialog-window,
+.os-windows[data-material='acrylic'] .startup-dialog-window,
 .os-linux .startup-dialog-window {
   border-radius: 8px;
+}
+
+/* Windows 实色模式去除启动引导外壳圆角，避免 Win10 直角窗露出四角底色。 */
+.os-windows[data-material='none'] .startup-dialog-window {
+  border-radius: 0;
 }
 
 .startup-dialog-window .window-drag-region {

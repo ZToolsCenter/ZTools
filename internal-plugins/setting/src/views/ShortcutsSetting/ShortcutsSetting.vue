@@ -1106,7 +1106,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
             />
 
             <div class="min-w-0">
-              <div class="truncate text-[13.5px] font-semibold text-[var(--z-fg)]">
+              <div class="truncate text-[14px] font-semibold text-[var(--z-fg)]">
                 {{ row.alias }}
               </div>
             </div>
@@ -1120,7 +1120,7 @@ useJumpFunction<ShortcutsSettingJumpFunction>(async (state) => {
               </div>
               <div
                 class="mt-0.5 truncate text-[var(--z-fg-secondary)]"
-                :class="row.missingTarget ? 'font-mono text-[11.5px]' : 'text-[12px]'"
+                :class="row.missingTarget ? 'font-mono text-[12px]' : 'text-[12px]'"
               >
                 {{ row.missingTarget ? row.commandId : row.target?.subtitle }}
               </div>
