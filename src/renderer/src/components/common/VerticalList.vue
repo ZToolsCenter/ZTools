@@ -30,12 +30,11 @@
           >
           <Transition name="quick-launch-mask">
             <span
-              v-if="getQuickLaunchNumber(virtualRow.index) !== null"
+              v-if="showQuickLaunchNumbers && virtualRow.index < QUICK_LAUNCH_MAX_ITEMS"
               class="quick-launch-overlay pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[7px] text-[15px] leading-none font-bold tabular-nums select-none"
-              :data-quick-launch-number="getQuickLaunchNumber(virtualRow.index)"
               aria-hidden="true"
             >
-              {{ getQuickLaunchNumber(virtualRow.index) }}
+              {{ virtualRow.index + 1 }}
             </span>
           </Transition>
         </div>
@@ -69,11 +68,9 @@
 
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { getActivePinia } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import type { Command } from '../../stores/commandDataStore'
-import { useWindowStore } from '../../stores/windowStore'
 import { highlightMatch } from '../../utils/highlight'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
 
@@ -93,17 +90,7 @@ const props = withDefaults(defineProps<Props>(), {
   selectedIndex: -1,
   searchQuery: '',
   scrollElement: null,
-  showQuickLaunchNumbers: undefined
-})
-
-// 在存在活跃 Pinia 实例时直连窗口状态，响应列表数字快捷启动修饰键按住状态。
-const windowStore = getActivePinia() ? useWindowStore() : null
-
-const showQuickLaunchOverlay = computed(() => {
-  if (props.showQuickLaunchNumbers !== undefined) {
-    return props.showQuickLaunchNumbers
-  }
-  return Boolean(windowStore?.listQuickLaunchActive)
+  showQuickLaunchNumbers: false
 })
 
 const listRootRef = ref<HTMLElement | null>(null)
@@ -181,20 +168,6 @@ defineExpose({
  */
 function getHighlightedName(app: Command): string {
   return highlightMatch(app.name, props.searchQuery, app.highlightRanges)
-}
-
-/**
- * 计算指定结果下标在列表模式数字快捷启动激活时应显示的 1-9 序号。
- *
- * @param index 当前结果项在列表中的 0 基下标。
- * @returns 处于激活态且位于前 9 项内时返回 1 至 9 的序号，否则返回 null。
- */
-function getQuickLaunchNumber(index: number): number | null {
-  // 仅在修饰键按住且结果位于前 9 项（下标 0-8）时覆盖图标显示序号。
-  if (!showQuickLaunchOverlay.value || index < 0 || index >= QUICK_LAUNCH_MAX_ITEMS) {
-    return null
-  }
-  return index + 1
 }
 
 /**

@@ -46,6 +46,7 @@
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
         :apps="allListModeResults"
+        :show-quick-launch-numbers="windowStore.listQuickLaunchActive"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
         :scroll-element="scrollContainerRef"
