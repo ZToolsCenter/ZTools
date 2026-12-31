@@ -86,15 +86,20 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await expect(logo).toBeHidden()
     await expect(placeholder).toBeHidden()
 
-    // 仅拦截执行 IPC，保留真实搜索、排序及键盘处理，且不会打开外部程序。
+    // 拦截普通启动与提权请求，保留真实搜索和键盘处理，避免启动外部程序或弹出 UAC。
     const executions = await app.evaluateHandle(({ ipcMain }) => {
       const requests: CommandExecutionRequest[] = []
+      const elevated: { path: string; name: string }[] = []
+      ipcMain.removeHandler('launch-as-admin')
+      ipcMain.handle('launch-as-admin', (_event, path: string, name: string) => {
+        elevated.push({ path, name })
+      })
       ipcMain.removeHandler('commands:execute')
       ipcMain.handle('commands:execute', (_event, request: CommandExecutionRequest) => {
         requests.push(request)
         return { success: true }
       })
-      return requests
+      return { requests, elevated }
     })
     await search.fill(query)
     const list = page.locator('.list-mode-results .list-item')
@@ -129,7 +134,12 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await expect(firstIcon.locator('.z-app-icon')).toBeVisible()
     await expect(secondIcon.locator('.z-app-icon')).toBeVisible()
     await page.keyboard.press('Alt+Digit2')
-    await expect.poll(() => executions.jsonValue()).toMatchObject([{ resultId: secondResultId }])
+    await expect
+      .poll(() => executions.jsonValue())
+      .toMatchObject({
+        requests: [{ resultId: secondResultId }],
+        elevated: []
+      })
 
     // 两行结果都出现后，再用左右键检查首行的两个边界。
     await reloadWithSearchPreferences(page, 'aggregate')
@@ -141,6 +151,20 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await expect(grid.nth(GRID_COLUMNS - 1)).toHaveClass(/\bselected\b/)
     await search.press('ArrowRight')
     await expect(grid.nth(0)).toHaveClass(/\bselected\b/)
+
+    // 使用屏幕上的实际排序核对提权目标，且同一次按键不能再走普通启动。
+    if (process.platform === 'win32') {
+      const name = await grid.first().locator('.app-name').textContent()
+      const target = shortcuts.find((item) => item.name === name)
+      expect(target).toBeDefined()
+      await search.press('Shift+Enter')
+      await expect
+        .poll(() => executions.jsonValue())
+        .toMatchObject({
+          requests: [{ resultId: secondResultId }],
+          elevated: [{ path: target!.path, name }]
+        })
+    }
   } finally {
     // 先关闭 Electron，再清理该实例独占的数据目录。
     await app?.close()
