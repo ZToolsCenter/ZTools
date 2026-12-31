@@ -544,7 +544,7 @@ export function useSettingDialogWindow(
   const isChildWindow = computed(() => active.value && targetWindow.value !== null)
 
   /**
-   * 注册当前子窗内的局部浮层（下拉框、Tooltip 等）ESC 关闭处理。
+   * 注册当前子窗内的浮层 ESC 关闭处理，包括等待焦点交接的原生浮层。
    *
    * @param close 尝试关闭浮层的回调函数，关闭成功返回 true。
    * @returns 注销该浮层监听的清理函数。
@@ -564,7 +564,7 @@ export function useSettingDialogWindow(
   const readonlyTargetWindow = computed(() => targetWindow.value)
   const readonlyTargetDocument = computed(() => targetDocument.value)
 
-  // 向 Teleport 子树提供子窗上下文，使内部下拉框与 Tooltip 归属到子窗文档。
+  // 向 Teleport 子树提供子窗上下文，供浮层定位及子窗内工具使用。
   provideDialogWindowContext({
     targetWindow: readonlyTargetWindow,
     targetDocument: readonlyTargetDocument,
@@ -1069,7 +1069,7 @@ export function useSettingDialogWindow(
         session.cleanups.push(() => headObserver.disconnect())
       }
 
-      // 捕获子窗 ESC：忽略输入法组合键，优先关闭子窗内展开的下拉框/Tooltip，再走弹窗取消逻辑。
+      // 子窗持有焦点时，先让等待交接焦点的原生浮层或 Tooltip 消费 ESC。
       const handleChildKeydown = (event: KeyboardEvent): void => {
         if (
           session.disposed ||

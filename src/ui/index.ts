@@ -48,11 +48,8 @@ export {
 } from './composables/useClipboardCopy'
 export { useColorScheme } from './composables/useColorScheme'
 export {
-  computeChildPopoverPosition,
   provideDialogWindowContext,
   useDialogWindowContext,
-  type ChildPopoverAnchorOptions,
-  type ChildPopoverPositionResult,
   type DialogWindowContext
 } from './composables/useDialogWindowContext'
 export {

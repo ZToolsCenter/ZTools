@@ -1,16 +1,12 @@
 <script setup lang="ts">
 import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
+import { computed, nextTick, ref, watch, type HTMLAttributes } from 'vue'
 import type {
   FloatingPopoverAnchor,
   FloatingPopoverPayload,
   FloatingPopoverPrimitiveValue
 } from '@shared/floatingPopover'
-import { Check, ChevronDown, X } from 'lucide-vue-next'
-import {
-  computeChildPopoverPosition,
-  useDialogWindowContext
-} from '../composables/useDialogWindowContext'
+import { ChevronDown, X } from 'lucide-vue-next'
 import { useFloatingPopover } from '../composables/useFloatingPopover'
 import { zControlSurfaceVariants, type ZControlSize } from '../styles/variants'
 import { cn } from '../utils/cn'
@@ -64,24 +60,7 @@ const emit = defineEmits<{
 }>()
 
 const anchorEl = ref<HTMLElement | null>(null)
-const localPanelEl = ref<HTMLElement | null>(null)
-const localListboxEl = ref<HTMLElement | null>(null)
-const localOpen = ref(false)
-const highlightedIndex = ref(-1)
-const localPanelStyle = ref<Record<string, string>>({})
-const localListMaxHeight = ref(240)
 let lastAnchor: FloatingPopoverAnchor | undefined
-let cleanupLocalListeners: (() => void) | null = null
-
-const dialogContext = useDialogWindowContext()
-const isChildWindowMode = computed(() =>
-  Boolean(
-    dialogContext?.isChildWindow.value &&
-    dialogContext.portalContainer.value &&
-    dialogContext.targetWindow.value &&
-    dialogContext.targetDocument.value
-  )
-)
 
 /**
  * 为选项值生成稳定且区分 string 与 number 类型的内部键。
@@ -104,10 +83,6 @@ const optionMap = computed(() => {
 
 const selectedValues = computed<ZMultiSelectValue[]>(() =>
   Array.isArray(props.modelValue) ? props.modelValue : []
-)
-
-const selectedKeySet = computed<Set<string>>(
-  () => new Set(selectedValues.value.map((value) => toValueKey(value)))
 )
 
 const selectedItems = computed<ZMultiSelectOption[]>(() =>
@@ -195,235 +170,7 @@ const popover = useFloatingPopover<FloatingPopoverPrimitiveValue[]>({
   }
 })
 
-const isDropdownOpen = computed(() =>
-  isChildWindowMode.value ? localOpen.value : popover.open.value
-)
-
-/**
- * 释放子窗内局部下拉浮层的外部点击、滚动与 ESC 注册监听。
- *
- * @returns 无返回值。
- */
-function releaseLocalListeners(): void {
-  cleanupLocalListeners?.()
-  cleanupLocalListeners = null
-}
-
-/**
- * 按触发器在子窗视口中的当前边界重新计算局部多选面板的位置与最大高度。
- *
- * @returns 无返回值。
- */
-function updateLocalDropdownPosition(): void {
-  const trigger = anchorEl.value
-  const childWin = dialogContext?.targetWindow.value
-  if (!trigger || !childWin) return
-  const rect = trigger.getBoundingClientRect()
-  const positioned = computeChildPopoverPosition(rect, childWin.innerWidth, childWin.innerHeight, {
-    align: 'start',
-    sideOffset: 4,
-    minWidth: rect.width,
-    maxWidth: Math.max(rect.width, 360),
-    maxHeight: 240
-  })
-  localPanelStyle.value = positioned.panelStyle
-  localListMaxHeight.value = positioned.listMaxHeight
-}
-
-/**
- * 解析独立子窗内下拉框打开时应高亮的首个可用选项下标。
- *
- * @returns 目标选项下标；无可用选项时返回 -1。
- */
-function resolveInitialHighlightIndex(): number {
-  const selectedIndex = props.options.findIndex(
-    (option) => !option.disabled && selectedKeySet.value.has(toValueKey(option.value))
-  )
-  if (selectedIndex >= 0) return selectedIndex
-  return props.options.findIndex((option) => !option.disabled)
-}
-
-/**
- * 查找下一个或上一个可用选项的下标，支持循环导航。
- *
- * @param current 当前高亮下标。
- * @param step 步进方向（1 或 -1）。
- * @returns 下一个可用选项下标；不存在可用选项时返回 -1。
- */
-function findNextEnabledOptionIndex(current: number, step: 1 | -1): number {
-  const total = props.options.length
-  if (total === 0) return -1
-  for (let offset = 1; offset <= total; offset += 1) {
-    const candidate =
-      current < 0
-        ? step === 1
-          ? (offset - 1) % total
-          : (total - offset) % total
-        : (current + step * offset + total) % total
-    if (!props.options[candidate]?.disabled) return candidate
-  }
-  return -1
-}
-
-/**
- * 将当前高亮选项滚入子窗多选列表的可视范围。
- *
- * @param index 目标选项下标。
- * @returns 无返回值。
- */
-function scrollHighlightedOptionIntoView(index: number): void {
-  if (index < 0) return
-  const target = localListboxEl.value?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)
-  target?.scrollIntoView?.({ block: 'nearest' })
-}
-
-/**
- * 关闭独立子窗内的局部多选下拉面板，并按需将焦点归还触发器。
- *
- * @param restoreFocus 是否在收起后把焦点交还触发器。
- * @returns 无返回值。
- */
-function closeLocalDropdown(restoreFocus = false): void {
-  if (!localOpen.value) return
-  localOpen.value = false
-  highlightedIndex.value = -1
-  releaseLocalListeners()
-  if (restoreFocus) {
-    anchorEl.value?.focus({ preventScroll: true })
-  }
-}
-
-/**
- * 在独立子窗内部展开归属该子窗的多选下拉面板，避免跨窗 IPC 误锚定到主设置窗口。
- *
- * @returns 无返回值。
- */
-function openLocalDropdown(): void {
-  const childWin = dialogContext?.targetWindow.value
-  const childDoc = dialogContext?.targetDocument.value
-  if (props.disabled || !anchorEl.value || !childWin || !childDoc || !dialogContext) return
-
-  updateLocalDropdownPosition()
-  highlightedIndex.value = resolveInitialHighlightIndex()
-  localOpen.value = true
-
-  // 优先向子窗 ESC 栈注册局部关闭逻辑，确保按下 ESC 先收起下拉框而不直接关掉弹窗。
-  const unregisterOverlay = dialogContext.registerOverlay(() => {
-    if (!localOpen.value) return false
-    closeLocalDropdown(true)
-    return true
-  })
-
-  const handlePointerDownOutside = (event: PointerEvent): void => {
-    const target = event.target as Node | null
-    if (!target) return
-    if (anchorEl.value?.contains(target) || localPanelEl.value?.contains(target)) return
-    closeLocalDropdown(false)
-  }
-
-  const handleViewportChange = (event: Event): void => {
-    // 列表内部滚动时不重算外层位置，仅在弹窗正文滚动或窗口尺寸改变时实时重定位。
-    const target = event.target as Node | null
-    if (target && localPanelEl.value?.contains(target)) return
-    updateLocalDropdownPosition()
-  }
-
-  const handleWindowBlur = (): void => {
-    closeLocalDropdown(false)
-  }
-
-  childDoc.addEventListener('pointerdown', handlePointerDownOutside, true)
-  childDoc.addEventListener('scroll', handleViewportChange, true)
-  childWin.addEventListener('resize', handleViewportChange)
-  childWin.addEventListener('blur', handleWindowBlur)
-
-  cleanupLocalListeners = () => {
-    unregisterOverlay()
-    childDoc.removeEventListener('pointerdown', handlePointerDownOutside, true)
-    childDoc.removeEventListener('scroll', handleViewportChange, true)
-    childWin.removeEventListener('resize', handleViewportChange)
-    childWin.removeEventListener('blur', handleWindowBlur)
-  }
-
-  void nextTick(() => {
-    if (!localOpen.value) return
-    updateLocalDropdownPosition()
-    localListboxEl.value?.focus({ preventScroll: true })
-    scrollHighlightedOptionIntoView(highlightedIndex.value)
-  })
-}
-
-/**
- * 切换独立子窗内单个候选项的勾选状态。
- *
- * @param option 被点击或回车触发的选项。
- * @returns 无返回值。
- */
-function toggleLocalOption(option: ZMultiSelectOption): void {
-  if (props.disabled || option.disabled) return
-  const targetKey = toValueKey(option.value)
-  const exists = selectedKeySet.value.has(targetKey)
-  const nextValues = exists
-    ? selectedValues.value.filter((item) => toValueKey(item) !== targetKey)
-    : [...selectedValues.value, option.value]
-  commitValues(nextValues)
-}
-
-/**
- * 处理独立子窗多选列表的键盘上下导航、勾选切换与退出收起。
- *
- * @param event 键盘按下事件。
- * @returns 无返回值。
- */
-function handleLocalListboxKeydown(event: KeyboardEvent): void {
-  if (!localOpen.value) return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    highlightedIndex.value = findNextEnabledOptionIndex(highlightedIndex.value, 1)
-    scrollHighlightedOptionIntoView(highlightedIndex.value)
-    return
-  }
-  if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    highlightedIndex.value = findNextEnabledOptionIndex(highlightedIndex.value, -1)
-    scrollHighlightedOptionIntoView(highlightedIndex.value)
-    return
-  }
-  if (event.key === 'Home') {
-    event.preventDefault()
-    highlightedIndex.value = props.options.findIndex((option) => !option.disabled)
-    scrollHighlightedOptionIntoView(highlightedIndex.value)
-    return
-  }
-  if (event.key === 'End') {
-    event.preventDefault()
-    for (let i = props.options.length - 1; i >= 0; i -= 1) {
-      if (!props.options[i]?.disabled) {
-        highlightedIndex.value = i
-        scrollHighlightedOptionIntoView(i)
-        break
-      }
-    }
-    return
-  }
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    const option = props.options[highlightedIndex.value]
-    if (option && !option.disabled) {
-      toggleLocalOption(option)
-    }
-    return
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    closeLocalDropdown(true)
-    return
-  }
-  if (event.key === 'Tab') {
-    closeLocalDropdown(false)
-  }
-}
+const isDropdownOpen = popover.open
 
 /**
  * 在跨窗浮层展开期间同步最新载荷与可选的新锚点位置。
@@ -438,17 +185,13 @@ function syncFloatingSelect(includeAnchor = false): void {
 }
 
 /**
- * 以触发器容器为锚点打开多选面板：子窗模式使用归属子窗的局部下拉，页内模式使用跨窗浮层。
+ * 以触发器容器为锚点打开原生多选面板。
  *
  * @returns 无返回值。
  */
 function openFloatingSelect(): void {
   // 禁用态或锚点未挂载时拒绝打开。
   if (props.disabled || !anchorEl.value) return
-  if (isChildWindowMode.value) {
-    openLocalDropdown()
-    return
-  }
   const anchor = readAnchorRect()
   void popover.openPopover(anchorEl.value, buildPopoverPayload(anchor), {
     align: 'start',
@@ -457,22 +200,16 @@ function openFloatingSelect(): void {
 }
 
 /**
- * 响应触发器点击，按当前运行模式切换多选面板。
+ * 响应触发器点击，切换原生多选面板。
  *
  * @returns 无返回值。
  */
 function handleTriggerClick(): void {
-  if (isChildWindowMode.value) {
-    if (props.disabled) return
-    if (localOpen.value) {
-      closeLocalDropdown(false)
-      return
-    }
-    openLocalDropdown()
+  // 同一次点击既不重开已失焦的浮层，也可以取消仍在测量的浮层。
+  if (popover.consumeSuppressedClick()) {
+    if (popover.open.value) popover.close()
     return
   }
-  // 拦截点击已展开触发器导致的防重开点击，避免失焦收起后立刻重开。
-  if (popover.consumeSuppressedClick()) return
   if (props.disabled) return
   if (popover.open.value) {
     popover.close()
@@ -522,8 +259,7 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
       return
     }
     if (isDropdownOpen.value) {
-      if (isChildWindowMode.value) closeLocalDropdown(false)
-      else popover.close()
+      popover.close()
       return
     }
     openFloatingSelect()
@@ -541,10 +277,6 @@ watch(
 )
 
 useResizeObserver(observedAnchor, () => {
-  if (isChildWindowMode.value) {
-    if (localOpen.value) updateLocalDropdownPosition()
-    return
-  }
   const nextAnchor = readAnchorRect()
   if (!nextAnchor) return
   if (
@@ -563,13 +295,6 @@ useResizeObserver(observedAnchor, () => {
 watch(
   () => [props.modelValue, props.options, props.emptyText, props.mono] as const,
   () => {
-    if (isChildWindowMode.value) {
-      if (!localOpen.value) return
-      void nextTick(() => {
-        updateLocalDropdownPosition()
-      })
-      return
-    }
     if (!popover.open.value) return
     // 等待已选标签重新排版后再同步载荷与锚点，确保换行高度变化一并生效。
     void nextTick(() => {
@@ -581,24 +306,16 @@ watch(
 
 watch(
   () => props.disabled,
+  /**
+   * 禁用多选控件时收起其活动浮层。
+   * @param isDisabled 控件是否已禁用。
+   * @returns 无返回值。
+   */
   (isDisabled) => {
     // 禁用态生效时自动收起展开中的浮层。
-    if (!isDisabled) return
-    if (localOpen.value) closeLocalDropdown(false)
-    if (popover.open.value) popover.close()
+    if (isDisabled) popover.close()
   }
 )
-
-watch(isChildWindowMode, (inChildWindow) => {
-  // 切换宿主窗口模式时回收旧态局部下拉监听。
-  if (!inChildWindow && localOpen.value) {
-    closeLocalDropdown(false)
-  }
-})
-
-onBeforeUnmount(() => {
-  releaseLocalListeners()
-})
 </script>
 
 <template>
@@ -687,76 +404,4 @@ onBeforeUnmount(() => {
       />
     </div>
   </div>
-
-  <Teleport
-    v-if="isChildWindowMode && localOpen && dialogContext?.portalContainer.value"
-    :to="dialogContext.portalContainer.value"
-  >
-    <div
-      ref="localPanelEl"
-      data-z-popover-content
-      :style="localPanelStyle"
-      :class="
-        cn(
-          'pointer-events-auto fixed z-[30050] box-border rounded-[10px] border border-solid border-[var(--z-dialog-border)] bg-[var(--z-popover)] p-1 font-sans text-[var(--z-fg)] shadow-[var(--z-shadow-popover)] select-none',
-          contentClass
-        )
-      "
-    >
-      <div
-        v-if="options.length > 0"
-        ref="localListboxEl"
-        role="listbox"
-        aria-multiselectable="true"
-        tabindex="-1"
-        :style="{ maxHeight: `${localListMaxHeight}px` }"
-        class="flex flex-col gap-[1px] overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
-        @keydown="handleLocalListboxKeydown"
-      >
-        <div
-          v-for="(opt, index) in options"
-          :key="toValueKey(opt.value)"
-          role="option"
-          :aria-selected="selectedKeySet.has(toValueKey(opt.value))"
-          :aria-disabled="opt.disabled ? 'true' : undefined"
-          :data-option-index="index"
-          :data-option-key="toValueKey(opt.value)"
-          :data-state="selectedKeySet.has(toValueKey(opt.value)) ? 'checked' : 'unchecked'"
-          :data-highlighted="index === highlightedIndex ? '' : undefined"
-          :data-disabled="opt.disabled ? '' : undefined"
-          class="group/item relative flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-[6px] text-[13px] leading-[1.35] text-[var(--z-fg)] select-none outline-none transition-colors duration-100 motion-reduce:transition-none data-[highlighted]:bg-[var(--z-selection-bg)] data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-          @pointermove="!opt.disabled && (highlightedIndex = index)"
-          @mousedown.prevent
-          @click="toggleLocalOption(opt)"
-        >
-          <span
-            class="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-solid border-[var(--z-check-border)] bg-[var(--z-control)] text-[var(--z-accent-solid-fg)] shadow-[var(--z-field-shadow)] transition-[background-color,border-color] duration-150 group-data-[state=checked]/item:border-[var(--z-accent-solid)] group-data-[state=checked]/item:bg-[var(--z-accent-solid)] group-data-[state=checked]/item:shadow-none"
-          >
-            <Check
-              v-if="selectedKeySet.has(toValueKey(opt.value))"
-              class="size-3"
-              :stroke-width="2.75"
-            />
-          </span>
-          <div class="min-w-0 flex-1">
-            <span :class="cn('block truncate text-[13px]', mono && 'font-mono')">
-              {{ opt.label }}
-            </span>
-            <p
-              v-if="opt.description"
-              class="m-0 mt-0.5 truncate text-[11px] font-normal leading-[1.35] text-[var(--z-fg-secondary)]"
-            >
-              {{ opt.description }}
-            </p>
-          </div>
-        </div>
-      </div>
-      <div
-        v-else
-        class="px-3 py-5 text-center text-[13px] text-[var(--z-fg-secondary)] select-none"
-      >
-        {{ emptyText }}
-      </div>
-    </div>
-  </Teleport>
 </template>

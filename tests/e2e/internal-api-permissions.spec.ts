@@ -1,4 +1,10 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import {
+  expect,
+  test,
+  _electron as electron,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -337,23 +343,57 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    // 从原生手动授权窗打开多选浮层，验证收起浮层后仍可操作授权表单。
+    // 从原生手动授权窗打开多选浮层，以第三个原生页面作为实际交互目标。
     const manualDialog = await waitForSettingDialog(electronApp, 'dialog', '授予全部高级 API')
+    const manualWindow = await electronApp.browserWindow(manualDialog)
+    const manualWindowId = await manualWindow.evaluate((win) => win.id)
     const combobox = manualDialog.getByRole('combobox')
     await combobox.click()
-    // 浮层挂在同一子窗内，检查初始键盘焦点与等宽标签后再真实点击。
-    const option = manualDialog.getByRole('option', { name: 'internal:db-get', exact: true })
+    const overlay = await waitForApiMultiSelectOverlay(electronApp)
+    const overlayWindow = await electronApp.browserWindow(overlay)
+    expect(await overlayWindow.evaluate((win) => win.getParentWindow()?.id)).toBe(manualWindowId)
+    await expect.poll(() => overlayWindow.evaluate((win) => win.isFocused())).toBe(true)
+    await expect(manualDialog.getByRole('listbox')).toHaveCount(0)
+
+    // 将 CSS 锚点转换为屏幕 DIP，验证浮层与子窗内触发器对齐且宽度一致。
+    const trigger = await combobox.boundingBox()
+    expect(trigger).not.toBeNull()
+    const origin = await manualWindow.evaluate((win) => ({
+      ...win.getContentBounds(),
+      zoom: win.webContents.getZoomFactor()
+    }))
+    const overlayBounds = await overlayWindow.evaluate((win) => win.getBounds())
+    expect(Math.abs(overlayBounds.x - (origin.x + trigger!.x * origin.zoom))).toBeLessThanOrEqual(2)
+    expect(Math.abs(overlayBounds.width - trigger!.width * origin.zoom)).toBeLessThanOrEqual(2)
+    const triggerTop = origin.y + trigger!.y * origin.zoom
+    const triggerBottom = triggerTop + trigger!.height * origin.zoom
+    const gapBelow = Math.abs(overlayBounds.y - triggerBottom - 4)
+    const gapAbove = Math.abs(triggerTop - overlayBounds.y - overlayBounds.height - 4)
+    expect(Math.min(gapBelow, gapAbove)).toBeLessThanOrEqual(2)
+
+    // 验证首项焦点与等宽字体，真实点击后多选列表保持打开并回写到表单。
+    const option = overlay.getByRole('option', { name: 'internal:db-get', exact: true })
     await expect(option).toBeVisible()
-    await expect(manualDialog.getByRole('listbox')).toBeFocused()
     await expect(
-      manualDialog.locator('[role="option"][data-highlighted]:not([data-disabled])')
-    ).toHaveCount(1)
+      overlay.locator('[role="option"][data-highlighted]:not([data-disabled])')
+    ).toBeFocused()
     await expect(option.locator('.font-mono')).toHaveCSS('font-family', /monospace/)
     await option.click()
-    await manualDialog.keyboard.press('Escape')
-    await expect(manualDialog.getByRole('listbox')).toHaveCount(0)
-    await expect(combobox).toBeFocused()
+    await expect(option).toHaveAttribute('aria-selected', 'true')
     await expect(manualDialog.getByRole('dialog')).toContainText('internal:db-get')
+    await overlay.keyboard.press('Escape')
+    await expect.poll(() => overlayWindow.evaluate((win) => win.isVisible())).toBe(false)
+    await expect.poll(() => manualWindow.evaluate((win) => win.isFocused())).toBe(true)
+    await expect(combobox).toBeFocused()
+    await expect(combobox).toHaveAttribute('aria-expanded', 'false')
+
+    // 再次点击触发器使活动浮层失焦，验证同一次点击收起后不会重开。
+    await combobox.click()
+    await expect.poll(() => overlayWindow.evaluate((win) => win.isVisible())).toBe(true)
+    await combobox.click()
+    await expect.poll(() => overlayWindow.evaluate((win) => win.isVisible())).toBe(false)
+    await expect(combobox).toHaveAttribute('aria-expanded', 'false')
+
     const pluginName = manualDialog.getByTestId('manual-plugin-name')
     await pluginName.fill('e2e-full-plugin')
     await manualDialog.getByTestId('manual-full-access').click()
@@ -362,7 +402,9 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
     // 风险确认框在另一个子窗。按 ESC 仅取消这一层，手动授权表单可以继续提交。
     await addGrant.click()
     const risk = await waitForSettingDialog(electronApp, 'alertdialog', 'e2e-full-plugin')
-    expect(risk).not.toBe(manualDialog)
+    const riskWindow = await electronApp.browserWindow(risk)
+    expect(await riskWindow.evaluate((win) => win.getParentWindow()?.id)).toBe(manualWindowId)
+    expect(await overlayWindow.evaluate((win) => win.isVisible())).toBe(false)
     await expect(manualDialog.getByRole('alertdialog')).toHaveCount(0)
     await dismissSettingDialog(electronApp, risk)
     await expect(pluginName).toHaveValue('e2e-full-plugin')
@@ -873,6 +915,37 @@ test('插件申请高级 API 时立即弹出授权窗口并可部分批准', asy
     await fs.rm(dataRoot, { recursive: true, force: true })
   }
 })
+
+/**
+ * 等待授权 API 的选项呈现在可交互的原生浮层窗口中。
+ * @param electronApp 使用隔离目录启动的 Electron 实例。
+ * @returns 承载原生多选列表的独立页面。
+ * @throws 未出现包含授权选项的可见浮层时抛出断言错误。
+ */
+async function waitForApiMultiSelectOverlay(electronApp: ElectronApplication): Promise<Page> {
+  let overlay: Page | undefined
+  // 预热窗口也有页面句柄，等待原生窗口可见且实际载入授权选项后再返回。
+  await expect
+    .poll(
+      async () => {
+        for (const page of electronApp.windows()) {
+          if (page.isClosed() || !page.url().includes('floating-overlay.html')) continue
+          const win = await electronApp.browserWindow(page)
+          if (
+            (await win.evaluate((window) => window.isVisible())) &&
+            (await page.getByRole('option', { name: 'internal:db-get', exact: true }).isVisible())
+          ) {
+            overlay = page
+            return true
+          }
+        }
+        return false
+      },
+      { timeout: 15_000 }
+    )
+    .toBe(true)
+  return overlay!
+}
 
 /**
  * 从主搜索窗口打开内置设置插件，并等待插件正文加载完成。

@@ -1,4 +1,4 @@
-import { session, WebContentsView } from 'electron'
+import { session, WebContentsView, type WebContents } from 'electron'
 import mainPreload from '../../../../resources/preload.js?asset'
 import { getPluginSessionPartition } from '../../../shared/pluginRuntimeNamespace'
 import databaseAPI from '../../api/shared/database'
@@ -19,15 +19,18 @@ import proxyManager from '../proxyManager'
 console.log('[Plugin] mainPreload', mainPreload)
 
 const PLUGIN_PROXY_TIMEOUT_MS = 3000
-const settingDialogs = new WeakMap<WebContentsView, SettingDialogWindow>()
+const settingDialogs = new WeakMap<WebContents, SettingDialogWindow>()
 
 /**
  * 读取视图创建时登记的设置窗口栈，不为普通插件分配管理器。
- * @param view 插件主视图。
+ * @param view 插件主视图或该视图的 WebContents。
  * @returns 该视图独有的模态管理器，普通插件返回 undefined。
  */
-export function getSettingDialogs(view: WebContentsView): SettingDialogWindow | undefined {
-  return settingDialogs.get(view)
+export function getSettingDialogs(
+  view: WebContentsView | WebContents
+): SettingDialogWindow | undefined {
+  // 只登记原始视图，独立子窗无法凭自己的发送者身份查到栈。
+  return settingDialogs.get(view instanceof WebContentsView ? view.webContents : view)
 }
 
 interface MainWindowViewEvents {
@@ -110,7 +113,7 @@ export function createPluginWebContentsView(
   view.setBackgroundColor('#00000000')
   // 外链拦截随视图而非宿主注册，分离后继续使用同一份权限与事件监听。
   const dialogs = entry ? new SettingDialogWindow(view, host, entry) : undefined
-  if (dialogs) settingDialogs.set(view, dialogs)
+  if (dialogs) settingDialogs.set(view.webContents, dialogs)
   registerExternalLinkInterceptor(view.webContents, dialogs)
   return view
 }

@@ -31,6 +31,8 @@ export interface GlassContextMenuAnchor {
 export interface GlassContextMenuShowOptions {
   /** 调用页面用于定向取消异步打开请求的序号。 */
   callerRequestId?: number
+  /** 内置设置主文档请求定位的栈顶子窗名称。 */
+  dialogName?: string
   x?: number
   y?: number
   anchor?: GlassContextMenuAnchor

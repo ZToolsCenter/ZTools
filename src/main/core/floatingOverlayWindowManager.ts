@@ -74,6 +74,7 @@ interface PendingMenu {
   id: number
   callerRequestId?: number
   sender: WebContents | null
+  anchorContents: WebContents | null
   host: BrowserWindow | null
   materialReferenceWindow: BrowserWindow | null
   cursor: ScreenPoint
@@ -109,9 +110,11 @@ interface PopoverSession {
   callerId: string
   windowId: string
   caller: WebContents
+  anchorContents: WebContents
   host: BrowserWindow
   payload: FloatingPopoverPayload
   anchor: FloatingPopoverAnchor
+  viewportAnchor: FloatingPopoverAnchor
   align?: FloatingPopoverAlign
   sideOffset: number
   workArea: Rectangle
@@ -655,24 +658,28 @@ class FloatingOverlayWindowManager {
    * @param items 可跨 IPC 序列化的菜单项。
    * @param options 可选的调用方请求序号、定位参数、宽度限制和根菜单角色。
    * @param materialReferenceWindow 主进程指定的材质参考窗口。null 使用平台默认材质，省略时使用宿主或主窗口。
+   * @param anchorContents 受信的坐标与焦点宿主页面，缺省使用原调用方。
    * @returns 选中的条目 ID，取消或失败时为 null。
    */
   public async showMenu(
     senderWebContents: WebContents | null,
     items: GlassContextMenuItem[],
     options?: GlassContextMenuShowOptions,
-    materialReferenceWindow?: BrowserWindow | null
+    materialReferenceWindow?: BrowserWindow | null,
+    anchorContents = senderWebContents
   ): Promise<string | null> {
     // 只有托盘菜单可以脱离宿主窗口打开。
     if (!Array.isArray(items) || items.length === 0) return null
-    if (senderWebContents?.isDestroyed()) return null
-    const target = senderWebContents ? findWebContentsHost(senderWebContents) : null
+    if (senderWebContents?.isDestroyed() || anchorContents?.isDestroyed()) return null
+    const target = anchorContents ? findWebContentsHost(anchorContents) : null
     const host = target?.window ?? null
     if (senderWebContents && (!host || host.isDestroyed() || !host.isVisible())) return null
     const hostWasFocused = !!host?.isFocusable() && host.isFocused()
 
     // 在渲染菜单前选定目标显示器，让菜单按该工作区尺寸测量。
-    const anchor = resolveScreenAnchor(senderWebContents, options?.anchor, target?.origin)
+    const anchor = resolveScreenAnchor(anchorContents, options?.anchor, target?.origin)
+    // 子窗菜单使用该视口中的锚点，避免无效坐标退回全局光标位置。
+    if (anchorContents !== senderWebContents && !anchor) return null
     const { x, y } = options ?? {}
     const cursor =
       !options?.anchor &&
@@ -715,6 +722,7 @@ class FloatingOverlayWindowManager {
         id,
         callerRequestId: options?.callerRequestId,
         sender: senderWebContents,
+        anchorContents,
         host,
         materialReferenceWindow: liveReferenceWindow,
         cursor,
@@ -762,12 +770,18 @@ class FloatingOverlayWindowManager {
    * 为可见宿主打开交互式浮层会话。
    * @param caller 调用方 WebContents，顶层窗口或嵌入视图均可。
    * @param request 本次调用方会话、锚点与组件数据。
+   * @param anchorContents 受信的坐标与焦点宿主页面，缺省使用原调用方。
    * @returns 已接受请求时为 true，最终关闭原因通过事件返回。
    */
-  public openPopover(caller: WebContents, request?: FloatingPopoverOpenRequest): boolean {
+  public openPopover(
+    caller: WebContents,
+    request?: FloatingPopoverOpenRequest,
+    anchorContents = caller
+  ): boolean {
     // 校验请求后再替换当前浮层，避免非法请求打断交互。
     if (
       caller.isDestroyed() ||
+      anchorContents.isDestroyed() ||
       this.windows.some((win) => win.webContents === caller) ||
       typeof request?.sessionId !== 'string' ||
       !request.sessionId.trim() ||
@@ -776,10 +790,10 @@ class FloatingOverlayWindowManager {
       return false
     }
     const payload = parsePayload(request.payload)
-    const target = findWebContentsHost(caller)
+    const target = findWebContentsHost(anchorContents)
     if (!payload || !target || target.window.isDestroyed() || !target.window.isVisible())
       return false
-    const anchor = resolveScreenAnchor(caller, request.anchor, target.origin)
+    const anchor = resolveScreenAnchor(anchorContents, request.anchor, target.origin)
     if (!anchor) return false
 
     const workArea = screen.getDisplayNearestPoint(getAnchorCenter(anchor)).workArea
@@ -789,11 +803,22 @@ class FloatingOverlayWindowManager {
     this.refreshWindowMaterial(host)
 
     /**
-     * 锚点随宿主移动、滚动或调用方导航失效时立即关闭浮层。
+     * 在原设置文档或锚点所在视口失效时关闭浮层。
+     * @returns 无返回值。
+     */
+    const onAnchorInvalidated = (): void => {
+      if (this.session === session) this.finishPopover('host-moved')
+    }
+
+    /**
+     * 设置子窗随正文重新居中时同步原生浮层的位置。
      * @returns 无返回值。
      */
     const onHostMoved = (): void => {
-      if (this.session === session) this.finishPopover('host-moved')
+      if (this.session !== session) return
+      // 只有已验证的设置子窗允许浮层跟随自身布局调整。
+      if (anchorContents === caller) return onAnchorInvalidated()
+      this.syncPopover(caller, session.callerId, session.payload, session.viewportAnchor)
     }
 
     // 窗口会话 ID 由主进程分配，隔离不同调用方传入的同名会话。
@@ -801,9 +826,11 @@ class FloatingOverlayWindowManager {
       callerId: request.sessionId,
       windowId: String(++this.nextWindowSessionId),
       caller,
+      anchorContents,
       host,
       payload,
       anchor,
+      viewportAnchor: request.anchor,
       align: request.align,
       sideOffset:
         typeof request.sideOffset === 'number' && Number.isFinite(request.sideOffset)
@@ -812,7 +839,7 @@ class FloatingOverlayWindowManager {
       workArea,
       positioned: false,
       hostWasFocused,
-      disposeCallerWatch: this.watchCallerInputAndNavigation(caller, host, onHostMoved),
+      disposeCallerWatch: this.watchCallerInputAndNavigation(caller, host, onAnchorInvalidated),
       /**
        * 宿主隐藏时取消本次浮层。
        * @returns 无返回值。
@@ -874,15 +901,19 @@ class FloatingOverlayWindowManager {
 
     // 重新选择锚点所在的显示器，并直接移动已显示的窗口以保留焦点。
     const win = this.windows[0]
-    const nextAnchor = anchor === undefined ? null : resolveScreenAnchor(caller, anchor)
+    const nextAnchor =
+      anchor === undefined || session.anchorContents.isDestroyed()
+        ? null
+        : resolveScreenAnchor(session.anchorContents, anchor)
     let workArea: FloatingPopoverWindowSync['workArea']
-    if (nextAnchor) {
+    if (anchor && nextAnchor) {
       const nextWorkArea = screen.getDisplayNearestPoint(getAnchorCenter(nextAnchor)).workArea
       const { width, height } = nextWorkArea
       if (width !== session.workArea.width || height !== session.workArea.height) {
         workArea = { width, height }
       }
       session.anchor = nextAnchor
+      session.viewportAnchor = anchor
       session.workArea = nextWorkArea
       if (session.positioned && win && !win.isDestroyed()) {
         const bounds = getAnchoredBounds(session, nextAnchor, win.getBounds())
@@ -929,8 +960,8 @@ class FloatingOverlayWindowManager {
   }
 
   /**
-   * 取消已隐藏宿主上的浮层会话。
-   * @param host 已隐藏的宿主窗口。
+   * 取消已隐藏、即将关闭或被下一模态层阻挡的宿主上的浮层会话。
+   * @param host 即将失去交互能力的宿主窗口。
    * @returns 无返回值。
    */
   public closeForHiddenHost(host: BrowserWindow): void {
@@ -1199,9 +1230,10 @@ class FloatingOverlayWindowManager {
   private positionMenu(pending: PendingMenu, level: PendingLevel, data: ContextMenuReady): void {
     const { width, height } = data
     if (![width, height].every(Number.isInteger) || width <= 0 || height <= 0) return
-    const { sender, host, cursor, anchor, workArea } = pending
-    // 测量结束时要求调用方仍挂载在原来的可见宿主上。
-    const currentHost = sender && !sender.isDestroyed() ? findWebContentsHost(sender) : null
+    const { sender, anchorContents, host, cursor, anchor, workArea } = pending
+    // 测量结束时要求原锚点页面仍挂载在可见宿主上。
+    const currentHost =
+      anchorContents && !anchorContents.isDestroyed() ? findWebContentsHost(anchorContents) : null
     if (
       sender &&
       (!host || currentHost?.window !== host || host.isDestroyed() || !host.isVisible())
@@ -1246,6 +1278,7 @@ class FloatingOverlayWindowManager {
 
     const win = this.windows[level.depth]
     // 在交接焦点前应用测量尺寸和原生窗口层级。
+    if (anchorContents !== sender && host) win.setParentWindow(host)
     setFloatingOverlayBounds(win, bounds)
     if (this.pending !== pending) return
     if (level.depth === 0) {
@@ -1297,9 +1330,9 @@ class FloatingOverlayWindowManager {
       height <= 0
     )
       return
-    // 页面测量期间调用方可能退出或迁移到另一宿主。
-    const { caller, host } = session
-    const currentHost = caller.isDestroyed() ? null : findWebContentsHost(caller)
+    // 页面测量期间锚点所在的页面可能退出或迁移到另一宿主。
+    const { caller, anchorContents, host } = session
+    const currentHost = anchorContents.isDestroyed() ? null : findWebContentsHost(anchorContents)
     if (currentHost?.window !== host || host.isDestroyed()) {
       this.finishPopover('host-closed')
       return
@@ -1309,9 +1342,12 @@ class FloatingOverlayWindowManager {
       return
     }
 
-    // 直接应用测量得到的边界，已显示的窗口继续保留焦点。
-    setFloatingOverlayBounds(win, getAnchoredBounds(session, session.anchor, size))
-    if (this.session !== session || session.positioned) return
+    // 后续测量只更新屏幕边界，保留当前焦点。
+    const bounds = getAnchoredBounds(session, session.anchor, size)
+    if (session.positioned) {
+      setFloatingOverlayBounds(win, bounds)
+      return
+    }
 
     // 复查尚未派发 blur 的焦点变化，只在交接焦点时启用宿主失焦保护。
     if (session.hostWasFocused && !host.isFocused()) {
@@ -1321,6 +1357,10 @@ class FloatingOverlayWindowManager {
     host.removeListener('blur', session.onHostBlurBeforeReady)
     session.releaseBlurProtection = this.host.mainWindow.acquireBlurHideSuppression()
     clearTimeout(session.readyTimer)
+    // 设置子窗的浮层加入原生模态窗口层级，确保可见且可接收鼠标与键盘。
+    if (anchorContents !== caller) win.setParentWindow(host)
+    setFloatingOverlayBounds(win, bounds)
+    if (this.session !== session) return
     session.positioned = true
     win.show()
     win.focus()
@@ -1447,8 +1487,9 @@ class FloatingOverlayWindowManager {
     const win = this.windows[depth]
     if (!win || win.isDestroyed()) return
 
-    // 先隐藏窗口，为系统过渡保留页面内容。
+    // 隐藏后解除设置子窗的所有权，保留该窗口供其他浮层会话复用。
     hideFloatingOverlayWindow(win)
+    if (win.getParentWindow()) win.setParentWindow(null)
     this.scheduleWindowReset(depth, win)
   }
 
@@ -1504,17 +1545,18 @@ class FloatingOverlayWindowManager {
     const hadFocusHandoff = pending.levels[0]?.positioned
     // 先隐藏整栈菜单，再按需要交还焦点。
     this.hideSubmenus(pending, -1)
-    if (refocusCaller && hadFocusHandoff && pending.sender && !pending.sender.isDestroyed()) {
-      const caller = findWebContentsHost(pending.sender)?.window
+    const { anchorContents } = pending
+    if (refocusCaller && hadFocusHandoff && anchorContents && !anchorContents.isDestroyed()) {
+      const anchorHost = findWebContentsHost(anchorContents)?.window
       if (
-        caller &&
-        caller === pending.host &&
-        caller.isVisible() &&
-        (platform.isLinux || caller.isFocusable())
+        anchorHost &&
+        anchorHost === pending.host &&
+        anchorHost.isVisible() &&
+        (platform.isLinux || anchorHost.isFocusable())
       ) {
         // 宿主接回系统焦点，嵌入视图接回键盘输入。
-        caller.focus()
-        if (caller.webContents !== pending.sender) pending.sender.focus()
+        anchorHost.focus()
+        if (anchorHost.webContents !== anchorContents) anchorContents.focus()
       }
     }
     if (pending.releaseBlurProtection) {
@@ -1537,7 +1579,7 @@ class FloatingOverlayWindowManager {
     this.session = null
     session.disposeOutsideClickWatch?.()
     clearTimeout(session.readyTimer)
-    const { host, caller, releaseBlurProtection } = session
+    const { host, caller, anchorContents, releaseBlurProtection } = session
     session.disposeCallerWatch()
     session.disposeHostInteractionWatch?.()
     host.removeListener('hide', session.onHostHidden)
@@ -1556,14 +1598,15 @@ class FloatingOverlayWindowManager {
       (reason === 'confirm' || reason === 'escape') &&
       session.positioned &&
       !caller.isDestroyed() &&
+      !anchorContents.isDestroyed() &&
       !host.isDestroyed() &&
       host.isVisible() &&
-      findWebContentsHost(caller)?.window === host &&
+      findWebContentsHost(anchorContents)?.window === host &&
       (platform.isLinux || host.isFocusable())
     ) {
-      // 先把系统焦点交还宿主，再交还嵌入视图。
+      // 系统焦点回到实际锚点窗口，只有锚点位于嵌入视图时才单独聚焦其页面。
       host.focus()
-      if (host.webContents !== caller) caller.focus()
+      if (host.webContents !== anchorContents) anchorContents.focus()
     }
 
     if (releaseBlurProtection) {

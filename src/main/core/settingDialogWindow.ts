@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { watchDisplayLayout } from '../utils/displayLayout'
 import { getModalWindowOptions, positionModalWindow } from '../utils/modalWindow'
 import { attachHostWindowAppearance } from '../utils/windowMaterial'
+import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 import { getInternalPluginPath } from './internalPlugins'
 
 const DIALOG_NAME =
@@ -145,6 +146,32 @@ export class SettingDialogWindow {
   }
 
   /**
+   * 解析原设置文档为浮层指定的栈顶子窗。
+   * @param name 原设置文档提交的子窗名称，由主进程与已登记的栈顶窗口核对。
+   * @returns 可交互子窗的页面，名称、宿主或文档失效时返回 null。
+   */
+  public resolveOverlayAnchor(name: string): WebContents | null {
+    const parent = this.resolveParent()
+    const dialog = this.stack.at(-1)
+    // 只接受就绪且可交互的最上层，拒绝后台、旧子窗和未登记的窗口。
+    if (
+      !parent ||
+      parent !== this.parent ||
+      !parent.isVisible() ||
+      parent.isMinimized() ||
+      this.view.getBounds().height <= 0 ||
+      !dialog ||
+      dialog.name !== name ||
+      dialog.timer ||
+      dialog.window.isDestroyed() ||
+      !dialog.window.isVisible()
+    ) {
+      return null
+    }
+    return dialog.window.webContents
+  }
+
+  /**
    * 只接受设置主文档按约定发起的空白窗口，不解析任何额外窗口选项。
    * @param details Electron 解析后的开窗请求。
    * @returns 拒绝请求或由 Electron 关联原生子窗与同源 WindowProxy 的配置。
@@ -238,6 +265,9 @@ export class SettingDialogWindow {
   private bindDialog(dialog: Dialog): void {
     const { window } = dialog
     const contents = window.webContents
+    // 新模态层接管交互前收起旧栈顶的原生浮层，避免其覆盖确认框。
+    const previous = this.stack.at(-1)?.window ?? this.parent
+    if (previous) floatingOverlayWindowManager.closeForHiddenHost(previous)
     this.stack.push(dialog)
     window.once('closed', () => this.closeFrom(dialog))
     dialog.timer = setTimeout(() => this.closeFrom(dialog), READY_TIMEOUT_MS)
@@ -329,6 +359,8 @@ export class SettingDialogWindow {
     const closed = this.stack.splice(index).reverse()
     for (const item of closed) {
       clearTimeout(item.timer)
+      // 先解除复用浮层的父子关系，再销毁它的模态宿主。
+      floatingOverlayWindowManager.closeForHiddenHost(item.window)
       if (!item.window.isDestroyed()) item.window.destroy()
     }
     // destroy 不保证触发子窗 pagehide；缓存设置页仍须按嵌套顺序清理对应会话。
