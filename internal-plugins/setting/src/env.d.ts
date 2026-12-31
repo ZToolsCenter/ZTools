@@ -100,6 +100,7 @@ declare global {
             description?: string
             logo?: string
             features?: any[]
+            platform?: string | string[]
             isDevelopment?: boolean
           }>
         >
@@ -120,6 +121,7 @@ declare global {
             description?: string
             logo?: string
             features?: any[]
+            platform?: string | string[]
             isDevelopment?: boolean
           }>
         >
@@ -197,6 +199,7 @@ declare global {
           storefront?: any
           error?: string
         }>
+        fetchPluginMarketPlatforms: (name: string) => Promise<string[] | null>
         fetchPluginMarketRecommendations: (limit?: number) => Promise<any[]>
         fetchPluginMarketComments: (
           pluginName: string,
