@@ -2,7 +2,11 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { clickSettingConfirmation, waitForSettingDialog } from './fixtures/setting-dialog'
+import {
+  clickSettingConfirmation,
+  dismissSettingDialog,
+  waitForSettingDialog
+} from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 /** 授权弹窗页面 URL 中的标记（弹窗 HTML meta 名） */
@@ -337,49 +341,18 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
     const manualDialog = await waitForSettingDialog(electronApp, 'dialog', '授予全部高级 API')
     const combobox = manualDialog.getByRole('combobox')
     await combobox.click()
-    await expect
-      .poll(
-        () =>
-          electronApp!.evaluate(async ({ BrowserWindow }) => {
-            const win = BrowserWindow.getAllWindows().find(
-              (item) =>
-                !item.isDestroyed() &&
-                item.isVisible() &&
-                item.webContents.getURL().includes('floating-overlay.html')
-            )
-            if (!win) return false
-            return win.webContents.executeJavaScript(`(() => {
-              const option = [...document.querySelectorAll('[role="option"]')].find((item) =>
-                item.textContent?.includes('internal:db-get')
-              )
-              if (!(option instanceof HTMLElement)) return false
-              // 首次打开时焦点应落在可用选项，方向键无需先点一次列表。
-              if (!document.activeElement?.matches('[role="option"]:not([data-disabled])')) return false
-              // 权限标识在独立浮层中也应沿用触发器的等宽字体。
-              const label = option.querySelector('.font-mono')
-              if (!label || !getComputedStyle(label).fontFamily.includes('monospace')) return false
-              option.click()
-              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-              return true
-            })()`)
-          }),
-        { timeout: 5_000 }
-      )
-      .toBe(true)
-    await expect
-      .poll(
-        () =>
-          electronApp!.evaluate(({ BrowserWindow }) =>
-            BrowserWindow.getAllWindows().some(
-              (item) =>
-                !item.isDestroyed() &&
-                item.isVisible() &&
-                item.webContents.getURL().includes('floating-overlay.html')
-            )
-          ),
-        { timeout: 5_000 }
-      )
-      .toBe(false)
+    // 浮层挂在同一子窗内，检查初始键盘焦点与等宽标签后再真实点击。
+    const option = manualDialog.getByRole('option', { name: 'internal:db-get', exact: true })
+    await expect(option).toBeVisible()
+    await expect(manualDialog.getByRole('listbox')).toBeFocused()
+    await expect(
+      manualDialog.locator('[role="option"][data-highlighted]:not([data-disabled])')
+    ).toHaveCount(1)
+    await expect(option.locator('.font-mono')).toHaveCSS('font-family', /monospace/)
+    await option.click()
+    await manualDialog.keyboard.press('Escape')
+    await expect(manualDialog.getByRole('listbox')).toHaveCount(0)
+    await expect(combobox).toBeFocused()
     await expect(manualDialog.getByRole('dialog')).toContainText('internal:db-get')
     const pluginName = manualDialog.getByTestId('manual-plugin-name')
     await pluginName.fill('e2e-full-plugin')
@@ -391,10 +364,7 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
     const risk = await waitForSettingDialog(electronApp, 'alertdialog', 'e2e-full-plugin')
     expect(risk).not.toBe(manualDialog)
     await expect(manualDialog.getByRole('alertdialog')).toHaveCount(0)
-    const nativeRisk = await electronApp.browserWindow(risk)
-    await expect.poll(() => nativeRisk.evaluate((win) => win.isFocused())).toBe(true)
-    await risk.keyboard.press('Escape')
-    await expect.poll(() => risk.isClosed()).toBe(true)
+    await dismissSettingDialog(electronApp, risk)
     await expect(pluginName).toHaveValue('e2e-full-plugin')
     await addGrant.click()
     await clickSettingConfirmation(electronApp, '已知风险，继续授权', 'e2e-full-plugin')

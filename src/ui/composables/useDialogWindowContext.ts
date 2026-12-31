@@ -90,7 +90,10 @@ export function computeChildPopoverPosition(
   const rawMinWidth = options.minWidth ?? Math.round(anchorRect.width)
   const resolvedMinWidth = Math.min(maxViewportWidth, Math.max(120, Math.round(rawMinWidth)))
   const rawMaxWidth = options.maxWidth ?? Math.max(resolvedMinWidth, 320)
-  const resolvedMaxWidth = Math.min(maxViewportWidth, Math.max(resolvedMinWidth, Math.round(rawMaxWidth)))
+  const resolvedMaxWidth = Math.min(
+    maxViewportWidth,
+    Math.max(resolvedMinWidth, Math.round(rawMaxWidth))
+  )
 
   // 计算水平基准位置，并按估算宽度限制在安全视口范围内。
   let left = anchorRect.left
@@ -101,11 +104,17 @@ export function computeChildPopoverPosition(
   }
   const clampedLeft = Math.max(
     margin,
-    Math.min(Math.round(left), Math.max(margin, Math.floor(viewportWidth - margin - resolvedMinWidth)))
+    Math.min(
+      Math.round(left),
+      Math.max(margin, Math.floor(viewportWidth - margin - resolvedMinWidth))
+    )
   )
 
   // 比较触发器上下可用空间：下方充足或优于上方时向下展开，否则向上翻转。
-  const availableBelow = Math.max(0, Math.floor(viewportHeight - anchorRect.bottom - sideOffset - margin))
+  const availableBelow = Math.max(
+    0,
+    Math.floor(viewportHeight - anchorRect.bottom - sideOffset - margin)
+  )
   const availableAbove = Math.max(0, Math.floor(anchorRect.top - sideOffset - margin))
   const preferBottom =
     availableBelow >= Math.min(desiredMaxHeight, 160) || availableBelow >= availableAbove
@@ -114,7 +123,10 @@ export function computeChildPopoverPosition(
 
   // 预留外框内边距与边框高度，避免滚动列表顶出浮层边界。
   const chromeHeight = 10
-  const listMaxHeight = Math.max(88, Math.min(desiredMaxHeight, Math.max(88, chosenSpace - chromeHeight)))
+  const listMaxHeight = Math.max(
+    88,
+    Math.min(desiredMaxHeight, Math.max(88, chosenSpace - chromeHeight))
+  )
 
   const panelStyle: Record<string, string> = {
     left: `${clampedLeft}px`,

@@ -362,14 +362,16 @@ test('个人中心修改密码后退出登录并保留本地账号数据', async
       electronApp,
       `document.querySelector('[data-testid="change-password"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
     )
-    await waitForSettingsText(electronApp, '修改成功后，所有设备都会退出登录')
-    await fillSettingsInput(electronApp, 'current-password', 'old-password')
-    await fillSettingsInput(electronApp, 'new-password', 'new-password')
-    await fillSettingsInput(electronApp, 'confirm-password', 'new-password')
-    await executeInSettings(
+    const passwordDialog = await waitForSettingDialog(
       electronApp,
-      `document.querySelector('[data-testid="submit-password-change"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
+      'dialog',
+      '修改成功后，所有设备都会退出登录'
     )
+    await passwordDialog.getByTestId('current-password').fill('old-password')
+    await passwordDialog.getByTestId('new-password').fill('new-password')
+    await passwordDialog.getByTestId('confirm-password').fill('new-password')
+    await passwordDialog.getByTestId('submit-password-change').click()
+    await expect.poll(() => passwordDialog.isClosed()).toBe(true)
     await waitForSettingsText(electronApp, '开机自动启动')
     await waitForSettingsText(electronApp, '注册/登录 ZTools')
 

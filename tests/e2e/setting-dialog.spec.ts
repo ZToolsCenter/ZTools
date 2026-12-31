@@ -2,7 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { waitForSettingDialog } from './fixtures/setting-dialog'
+import { dismissSettingDialog, waitForSettingDialog } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
@@ -69,7 +69,9 @@ test('设置登录使用独立原生模态窗，按钮和 ESC 均可关闭并将
     const { bounds, area } = nativeState
     expect(bounds.width).toBeGreaterThan(0)
     expect(bounds.height).toBeGreaterThan(0)
-    expect(nativeState.contentSize).toEqual([bounds.width, bounds.height])
+    // 混合缩放下客户区与外框分别取整，允许至多 1 DIP 的误差。
+    expect(Math.abs(nativeState.contentSize[0] - bounds.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(nativeState.contentSize[1] - bounds.height)).toBeLessThanOrEqual(1)
     expect(bounds.x).toBeGreaterThanOrEqual(area.x)
     expect(bounds.y).toBeGreaterThanOrEqual(area.y)
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(area.x + area.width)
@@ -85,8 +87,8 @@ test('设置登录使用独立原生模态窗，按钮和 ESC 均可关闭并将
     await expect.poll(() => nativeHost.evaluate((win) => win.isFocused())).toBe(true)
     await account.click()
     const reopened = await waitForSettingDialog(app, 'dialog', '注册/登录')
-    await reopened.getByRole('textbox', { name: '用户名', exact: true }).press('Escape')
-    await expect.poll(() => reopened.isClosed()).toBe(true)
+    await reopened.getByRole('textbox', { name: '用户名', exact: true }).focus()
+    await dismissSettingDialog(app, reopened)
     await expect.poll(() => nativeHost.evaluate((win) => win.isFocused())).toBe(true)
     await expect(generalSettings).toBeVisible()
     expect(await nativeHost.evaluate((win) => win.isVisible())).toBe(true)

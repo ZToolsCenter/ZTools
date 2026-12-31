@@ -61,9 +61,9 @@ const dialogContext = useDialogWindowContext()
 const isChildWindowMode = computed(() =>
   Boolean(
     dialogContext?.isChildWindow.value &&
-      dialogContext.portalContainer.value &&
-      dialogContext.targetWindow.value &&
-      dialogContext.targetDocument.value
+    dialogContext.portalContainer.value &&
+    dialogContext.targetWindow.value &&
+    dialogContext.targetDocument.value
   )
 )
 const isOpen = computed(() => (isChildWindowMode.value ? localOpen.value : nativeOpen.value))
@@ -170,7 +170,14 @@ function findNextEnabledIndex(current: number, step: 1 | -1): number {
 function openLocalDropdown(): void {
   const childWin = dialogContext?.targetWindow.value
   const childDoc = dialogContext?.targetDocument.value
-  if (props.disabled || !props.options.length || !triggerEl.value || !childWin || !childDoc || !dialogContext) {
+  if (
+    props.disabled ||
+    !props.options.length ||
+    !triggerEl.value ||
+    !childWin ||
+    !childDoc ||
+    !dialogContext
+  ) {
     return
   }
 

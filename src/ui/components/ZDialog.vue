@@ -246,10 +246,7 @@ function handleOpenAutoFocus(event: Event): void {
 
 <template>
   <template v-if="dialogWindow.active.value">
-    <Teleport
-      v-if="open && dialogWindow.mountTarget.value"
-      :to="dialogWindow.mountTarget.value"
-    >
+    <Teleport v-if="open && dialogWindow.mountTarget.value" :to="dialogWindow.mountTarget.value">
       <section
         ref="windowDialogRef"
         role="dialog"
@@ -265,28 +262,47 @@ function handleOpenAutoFocus(event: Event): void {
           )
         "
       >
-      <h2 v-if="!hasHeader && title" :id="titleId" class="sr-only">
-        {{ title }}
-      </h2>
-      <p v-if="!hasHeader && description" :id="descriptionId" class="sr-only">
-        {{ description }}
-      </p>
+        <h2 v-if="!hasHeader && title" :id="titleId" class="sr-only">
+          {{ title }}
+        </h2>
+        <p v-if="!hasHeader && description" :id="descriptionId" class="sr-only">
+          {{ description }}
+        </p>
 
-      <header
-        v-if="hasHeader"
-        ref="windowHeaderRef"
-        data-z-window-drag-header="true"
-        :class="
-          cn(
-            'flex shrink-0 flex-col gap-1 px-5 pt-4 pb-2 text-left select-none [-webkit-app-region:drag]',
-            showClose && 'pr-12',
-            divided && 'border-b border-solid border-[var(--z-divider)] pb-3'
-          )
-        "
-      >
-        <div v-if="$slots.icon" class="flex min-w-0 items-center gap-3">
-          <slot name="icon" />
-          <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <header
+          v-if="hasHeader"
+          ref="windowHeaderRef"
+          data-z-window-drag-header="true"
+          :class="
+            cn(
+              'flex shrink-0 flex-col gap-1 px-5 pt-4 pb-2 text-left select-none [-webkit-app-region:drag]',
+              showClose && 'pr-12',
+              divided && 'border-b border-solid border-[var(--z-divider)] pb-3'
+            )
+          "
+        >
+          <div v-if="$slots.icon" class="flex min-w-0 items-center gap-3">
+            <slot name="icon" />
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              <slot name="header">
+                <h2
+                  v-if="title"
+                  :id="titleId"
+                  class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
+                >
+                  {{ title }}
+                </h2>
+                <p
+                  v-if="description"
+                  :id="descriptionId"
+                  class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
+                >
+                  {{ description }}
+                </p>
+              </slot>
+            </div>
+          </div>
+          <template v-else>
             <slot name="header">
               <h2
                 v-if="title"
@@ -303,70 +319,51 @@ function handleOpenAutoFocus(event: Event): void {
                 {{ description }}
               </p>
             </slot>
+          </template>
+        </header>
+
+        <div
+          ref="windowBodyRef"
+          :data-z-window-drag-body="!hasHeader ? 'true' : undefined"
+          :class="
+            cn(
+              'dialog-body flex-1 min-h-0 overflow-y-auto',
+              hasHeader && '[-webkit-app-region:no-drag]',
+              fullBleed
+                ? 'p-0'
+                : cn('px-5', hasHeader ? 'pt-2.5' : 'pt-5', $slots.footer ? 'pb-4' : 'pb-5'),
+              bodyClass
+            )
+          "
+        >
+          <div ref="windowBodyInnerRef" class="flow-root min-w-0">
+            <slot />
           </div>
         </div>
-        <template v-else>
-          <slot name="header">
-            <h2
-              v-if="title"
-              :id="titleId"
-              class="m-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)]"
-            >
-              {{ title }}
-            </h2>
-            <p
-              v-if="description"
-              :id="descriptionId"
-              class="m-0 text-[13px] leading-relaxed text-[var(--z-fg-secondary)]"
-            >
-              {{ description }}
-            </p>
-          </slot>
-        </template>
-      </header>
 
-      <div
-        ref="windowBodyRef"
-        :data-z-window-drag-body="!hasHeader ? 'true' : undefined"
-        :class="
-          cn(
-            'dialog-body flex-1 min-h-0 overflow-y-auto',
-            hasHeader && '[-webkit-app-region:no-drag]',
-            fullBleed
-              ? 'p-0'
-              : cn('px-5', hasHeader ? 'pt-2.5' : 'pt-5', $slots.footer ? 'pb-4' : 'pb-5'),
-            bodyClass
-          )
-        "
-      >
-        <div ref="windowBodyInnerRef" class="flow-root min-w-0">
-          <slot />
-        </div>
-      </div>
+        <footer
+          v-if="$slots.footer"
+          ref="windowFooterRef"
+          :class="
+            cn(
+              'flex shrink-0 items-center justify-end gap-2 px-5 pb-3.5 [-webkit-app-region:no-drag]',
+              divided ? 'border-t border-solid border-[var(--z-divider)] pt-3.5' : 'pt-2',
+              footerClass
+            )
+          "
+        >
+          <slot name="footer" />
+        </footer>
 
-      <footer
-        v-if="$slots.footer"
-        ref="windowFooterRef"
-        :class="
-          cn(
-            'flex shrink-0 items-center justify-end gap-2 px-5 pb-3.5 [-webkit-app-region:no-drag]',
-            divided ? 'border-t border-solid border-[var(--z-divider)] pt-3.5' : 'pt-2',
-            footerClass
-          )
-        "
-      >
-        <slot name="footer" />
-      </footer>
-
-      <button
-        v-if="showClose"
-        type="button"
-        class="appearance-none absolute top-3 right-3.5 z-[2] [-webkit-app-region:no-drag] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
-        aria-label="关闭"
-        @click="requestCloseFromWindow"
-      >
-        <X class="size-4" />
-      </button>
+        <button
+          v-if="showClose"
+          type="button"
+          class="appearance-none absolute top-3 right-3.5 z-[2] [-webkit-app-region:no-drag] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
+          aria-label="关闭"
+          @click="requestCloseFromWindow"
+        >
+          <X class="size-4" />
+        </button>
       </section>
     </Teleport>
   </template>

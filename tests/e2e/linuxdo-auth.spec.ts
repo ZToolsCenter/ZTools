@@ -176,15 +176,11 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     const loginWindow = await waitForSettingDialog(app, 'dialog', '注册/登录')
     const login = loginWindow.getByRole('button', { name: `使用 ${provider} 登录` })
     if (!isGitHub) {
-      const linuxDOIcon = login.locator('img')
+      const linuxDOIcon = login.locator('svg')
       await expect(linuxDOIcon).toBeVisible()
-      await expect(linuxDOIcon).toHaveAttribute(
-        'src',
-        /\/assets\/icons\/linuxdo\.svg$|^data:image\/svg\+xml,.*linuxdo-clip-ayuo8ve34/
-      )
-      await expect(linuxDOIcon).toHaveJSProperty('naturalWidth', 25)
-      await expect(linuxDOIcon).toHaveCSS('width', '25px')
-      await expect(linuxDOIcon).toHaveCSS('height', '25px')
+      await expect(linuxDOIcon.locator('path').first()).toBeAttached()
+      await expect(linuxDOIcon).toHaveCSS('width', '16px')
+      await expect(linuxDOIcon).toHaveCSS('height', '16px')
     }
     const initPath = isGitHub ? '/api/auth/github/init-session' : '/api/auth/linuxdo/init-session'
     const authUrl = isGitHub
@@ -232,7 +228,9 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
       ])
     expect(bindingRequests).toHaveLength(0)
     bindingAuthorized = true
-    await expect(settings.getByText('@forum-user', { exact: true })).toBeVisible()
+    await expect(
+      settings.getByLabel('账号安全').getByText('@forum-user', { exact: true })
+    ).toBeVisible()
     await expect(settings.getByRole('button', { name: '确认绑定' })).toHaveCount(0)
     expect(bindingRequests).toEqual([
       { authorization: 'Bearer member-token', sessionId: 'bind-state', pollToken: 'desktop-ticket' }

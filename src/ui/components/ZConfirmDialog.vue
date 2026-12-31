@@ -205,10 +205,7 @@ function handleOpenAutoFocus(event: Event): void {
 
 <template>
   <template v-if="dialogWindow.active.value">
-    <Teleport
-      v-if="open && dialogWindow.mountTarget.value"
-      :to="dialogWindow.mountTarget.value"
-    >
+    <Teleport v-if="open && dialogWindow.mountTarget.value" :to="dialogWindow.mountTarget.value">
       <section
         ref="windowDialogRef"
         role="alertdialog"
@@ -223,78 +220,78 @@ function handleOpenAutoFocus(event: Event): void {
           )
         "
       >
-      <header
-        ref="windowHeaderRef"
-        data-z-window-drag-header="true"
-        :class="
-          cn(
-            'flex shrink-0 flex-col px-5 pt-4 pb-1.5 text-left select-none [-webkit-app-region:drag]',
-            showCancel && 'pr-12'
-          )
-        "
-      >
-        <h2
-          :id="titleId"
-          class="m-0 min-w-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
+        <header
+          ref="windowHeaderRef"
+          data-z-window-drag-header="true"
+          :class="
+            cn(
+              'flex shrink-0 flex-col px-5 pt-4 pb-1.5 text-left select-none [-webkit-app-region:drag]',
+              showCancel && 'pr-12'
+            )
+          "
         >
-          {{ title }}
-        </h2>
-      </header>
-
-      <div
-        ref="windowBodyRef"
-        class="dialog-body flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-5 pt-1.5 pb-4 [-webkit-app-region:no-drag]"
-      >
-        <div ref="windowBodyInnerRef" class="flex min-w-0 flex-col gap-3.5">
-          <p
-            v-if="message"
-            :id="descriptionId"
-            class="dialog-message m-0 min-w-0 text-[14px] leading-relaxed text-[var(--z-fg-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere]"
+          <h2
+            :id="titleId"
+            class="m-0 min-w-0 text-[16px] font-semibold leading-snug text-[var(--z-fg)] [overflow-wrap:anywhere]"
           >
-            {{ message }}
-          </p>
-          <div v-if="$slots.default" class="min-w-0">
-            <slot />
+            {{ title }}
+          </h2>
+        </header>
+
+        <div
+          ref="windowBodyRef"
+          class="dialog-body flex-1 min-h-0 overflow-x-hidden overflow-y-auto px-5 pt-1.5 pb-4 [-webkit-app-region:no-drag]"
+        >
+          <div ref="windowBodyInnerRef" class="flex min-w-0 flex-col gap-3.5">
+            <p
+              v-if="message"
+              :id="descriptionId"
+              class="dialog-message m-0 min-w-0 text-[14px] leading-relaxed text-[var(--z-fg-secondary)] whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
+              {{ message }}
+            </p>
+            <div v-if="$slots.default" class="min-w-0">
+              <slot />
+            </div>
           </div>
         </div>
-      </div>
 
-      <footer
-        ref="windowFooterRef"
-        class="dialog-footer flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-4 [-webkit-app-region:no-drag]"
-      >
-        <ZButton
+        <footer
+          ref="windowFooterRef"
+          class="dialog-footer flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-4 [-webkit-app-region:no-drag]"
+        >
+          <ZButton
+            v-if="showCancel"
+            variant="default"
+            size="md"
+            class="btn-secondary min-w-[72px]"
+            :disabled="loading"
+            @click="handleCancel"
+          >
+            {{ cancelText }}
+          </ZButton>
+          <ZButton
+            :variant="actionConfig.variant"
+            size="md"
+            :class="[actionConfig.buttonClass, 'min-w-[72px]']"
+            data-confirm-action
+            :loading="loading"
+            @click="handleConfirm"
+          >
+            {{ confirmText }}
+          </ZButton>
+        </footer>
+
+        <button
           v-if="showCancel"
-          variant="default"
-          size="md"
-          class="btn-secondary min-w-[72px]"
+          type="button"
           :disabled="loading"
+          class="appearance-none absolute top-3 right-3.5 z-[2] [-webkit-app-region:no-drag] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:enabled:opacity-100 hover:enabled:text-[var(--z-fg)] hover:enabled:bg-[var(--z-hover)] active:enabled:bg-[var(--z-active)] disabled:cursor-not-allowed disabled:opacity-40 transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
+          aria-label="关闭"
           @click="handleCancel"
         >
-          {{ cancelText }}
-        </ZButton>
-        <ZButton
-          :variant="actionConfig.variant"
-          size="md"
-          :class="[actionConfig.buttonClass, 'min-w-[72px]']"
-          data-confirm-action
-          :loading="loading"
-          @click="handleConfirm"
-        >
-          {{ confirmText }}
-        </ZButton>
-      </footer>
-
-      <button
-        v-if="showCancel"
-        type="button"
-        :disabled="loading"
-        class="appearance-none absolute top-3 right-3.5 z-[2] [-webkit-app-region:no-drag] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:enabled:opacity-100 hover:enabled:text-[var(--z-fg)] hover:enabled:bg-[var(--z-hover)] active:enabled:bg-[var(--z-active)] disabled:cursor-not-allowed disabled:opacity-40 transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
-        aria-label="关闭"
-        @click="handleCancel"
-      >
-        <X class="size-4" />
-      </button>
+          <X class="size-4" />
+        </button>
       </section>
     </Teleport>
   </template>

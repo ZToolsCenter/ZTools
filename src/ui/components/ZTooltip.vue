@@ -48,9 +48,9 @@ const dialogContext = useDialogWindowContext()
 const isChildWindowMode = computed(() =>
   Boolean(
     dialogContext?.isChildWindow.value &&
-      dialogContext.portalContainer.value &&
-      dialogContext.targetWindow.value &&
-      dialogContext.targetDocument.value
+    dialogContext.portalContainer.value &&
+    dialogContext.targetWindow.value &&
+    dialogContext.targetDocument.value
   )
 )
 
@@ -119,13 +119,29 @@ function updateLocalTooltipPosition(): void {
 
   // 按首选方向判断可用空间，不足时翻转到对侧。
   let side = props.side
-  if (side === 'top' && rect.top - offset - tipRect.height < pad && rect.bottom + offset + tipRect.height <= vh - pad) {
+  if (
+    side === 'top' &&
+    rect.top - offset - tipRect.height < pad &&
+    rect.bottom + offset + tipRect.height <= vh - pad
+  ) {
     side = 'bottom'
-  } else if (side === 'bottom' && rect.bottom + offset + tipRect.height > vh - pad && rect.top - offset - tipRect.height >= pad) {
+  } else if (
+    side === 'bottom' &&
+    rect.bottom + offset + tipRect.height > vh - pad &&
+    rect.top - offset - tipRect.height >= pad
+  ) {
     side = 'top'
-  } else if (side === 'left' && rect.left - offset - tipRect.width < pad && rect.right + offset + tipRect.width <= vw - pad) {
+  } else if (
+    side === 'left' &&
+    rect.left - offset - tipRect.width < pad &&
+    rect.right + offset + tipRect.width <= vw - pad
+  ) {
     side = 'right'
-  } else if (side === 'right' && rect.right + offset + tipRect.width > vw - pad && rect.left - offset - tipRect.width >= pad) {
+  } else if (
+    side === 'right' &&
+    rect.right + offset + tipRect.width > vw - pad &&
+    rect.left - offset - tipRect.width >= pad
+  ) {
     side = 'left'
   }
 
@@ -144,8 +160,14 @@ function updateLocalTooltipPosition(): void {
     else top = rect.top + (rect.height - tipRect.height) / 2
   }
 
-  const clampedLeft = Math.max(pad, Math.min(Math.round(left), Math.max(pad, Math.floor(vw - pad - tipRect.width))))
-  const clampedTop = Math.max(pad, Math.min(Math.round(top), Math.max(pad, Math.floor(vh - pad - tipRect.height))))
+  const clampedLeft = Math.max(
+    pad,
+    Math.min(Math.round(left), Math.max(pad, Math.floor(vw - pad - tipRect.width)))
+  )
+  const clampedTop = Math.max(
+    pad,
+    Math.min(Math.round(top), Math.max(pad, Math.floor(vh - pad - tipRect.height)))
+  )
   localTooltipStyle.value = {
     left: `${clampedLeft}px`,
     top: `${clampedTop}px`,

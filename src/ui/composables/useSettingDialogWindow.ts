@@ -541,9 +541,7 @@ export function useSettingDialogWindow(
   let isComponentUnmounted = false
 
   const supported = computed(() => resolveSettingDialogBridge() !== null)
-  const active = computed(
-    () => supported.value && options.isEligible() && !fallbackToModal.value
-  )
+  const active = computed(() => supported.value && options.isEligible() && !fallbackToModal.value)
   const isChildWindow = computed(() => active.value && targetWindow.value !== null)
 
   /**
@@ -597,8 +595,7 @@ export function useSettingDialogWindow(
     if (bodyEl) {
       const computedStyle = session.window.getComputedStyle(bodyEl)
       const paddingY =
-        (parseFloat(computedStyle.paddingTop) || 0) +
-        (parseFloat(computedStyle.paddingBottom) || 0)
+        (parseFloat(computedStyle.paddingTop) || 0) + (parseFloat(computedStyle.paddingBottom) || 0)
       const borderY =
         (parseFloat(computedStyle.borderTopWidth) || 0) +
         (parseFloat(computedStyle.borderBottomWidth) || 0)
@@ -611,10 +608,7 @@ export function useSettingDialogWindow(
     }
 
     // 向上取整防止半像素裁切诱发多余纵向滚动条。
-    const height = Math.max(
-      MIN_DIALOG_HEIGHT,
-      Math.ceil(headerHeight + bodyHeight + footerHeight)
-    )
+    const height = Math.max(MIN_DIALOG_HEIGHT, Math.ceil(headerHeight + bodyHeight + footerHeight))
     return { width, height }
   }
 
@@ -640,7 +634,12 @@ export function useSettingDialogWindow(
     if (!targetSize) return true
     const { width, height } = targetSize
 
-    if (!force && session.readyReported && width === session.lastWidth && height === session.lastHeight) {
+    if (
+      !force &&
+      session.readyReported &&
+      width === session.lastWidth &&
+      height === session.lastHeight
+    ) {
       return true
     }
 
@@ -785,7 +784,7 @@ export function useSettingDialogWindow(
       session.previousFocusedElement.ownerDocument === focusWin.document &&
       session.previousFocusedElement.isConnected
         ? session.previousFocusedElement
-        : nextTopSession?.getDialogElement() ?? null
+        : (nextTopSession?.getDialogElement() ?? null)
 
     if (!focusWin || focusWin.closed) return
 
@@ -1030,7 +1029,11 @@ export function useSettingDialogWindow(
               }
             } else if (mutation.type === 'characterData') {
               const parentStyle = mutation.target.parentNode
-              if (parentStyle && parentStyle.nodeType === 1 && (parentStyle as Element).tagName === 'STYLE') {
+              if (
+                parentStyle &&
+                parentStyle.nodeType === 1 &&
+                (parentStyle as Element).tagName === 'STYLE'
+              ) {
                 const mirrored = mirroredStyles.get(parentStyle)
                 if (mirrored) {
                   mirrored.textContent = readStyleText(parentStyle as HTMLStyleElement)
@@ -1084,7 +1087,9 @@ export function useSettingDialogWindow(
         options.onEscape(event)
       }
       childWin.addEventListener('keydown', handleChildKeydown, true)
-      session.cleanups.push(() => childWin?.removeEventListener('keydown', handleChildKeydown, true))
+      session.cleanups.push(() =>
+        childWin?.removeEventListener('keydown', handleChildKeydown, true)
+      )
 
       // 响应主进程派发的原生关闭请求事件，按用户取消逻辑处理。
       const handleNativeClose = (): void => {
@@ -1186,14 +1191,16 @@ export function useSettingDialogWindow(
     const handleFirstWindowFocus = (): void => {
       if (session.disposed || session !== activeSession) return
       const activeEl = session.document.activeElement
-      if (!activeEl || activeEl === session.document.body || activeEl === session.document.documentElement) {
+      if (
+        !activeEl ||
+        activeEl === session.document.body ||
+        activeEl === session.document.documentElement
+      ) {
         applyFocus()
       }
     }
     session.window.addEventListener('focus', handleFirstWindowFocus, { once: true })
-    session.cleanups.push(() =>
-      session.window.removeEventListener('focus', handleFirstWindowFocus)
-    )
+    session.cleanups.push(() => session.window.removeEventListener('focus', handleFirstWindowFocus))
   }
 
   /**

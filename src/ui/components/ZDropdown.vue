@@ -56,9 +56,9 @@ const dialogContext = useDialogWindowContext()
 const isChildWindowMode = computed(() =>
   Boolean(
     dialogContext?.isChildWindow.value &&
-      dialogContext.portalContainer.value &&
-      dialogContext.targetWindow.value &&
-      dialogContext.targetDocument.value
+    dialogContext.portalContainer.value &&
+    dialogContext.targetWindow.value &&
+    dialogContext.targetDocument.value
   )
 )
 const isOpen = computed(() => (isChildWindowMode.value ? localOpen.value : nativeOpen.value))
@@ -455,11 +455,7 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
               :size="14"
               class="shrink-0 opacity-85"
             />
-            <component
-              :is="item.icon"
-              v-else-if="item.icon"
-              class="size-3.5 shrink-0 opacity-85"
-            />
+            <component :is="item.icon" v-else-if="item.icon" class="size-3.5 shrink-0 opacity-85" />
             <span :class="cn('min-w-0 flex-1 truncate', item.mono && 'font-mono')">
               {{ item.label }}
             </span>

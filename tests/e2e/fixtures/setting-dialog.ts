@@ -37,6 +37,24 @@ export async function waitForSettingDialog(
 }
 
 /**
+ * 向已聚焦的原生弹窗发送 Esc，并确认只有目标窗口关闭。
+ * @param app 隔离的 Electron 测试实例。
+ * @param page 当前应关闭的独立弹窗。
+ * @returns 窗口关闭后结束的 Promise。
+ * @throws 弹窗未获取焦点或未关闭时抛出断言错误。
+ */
+export async function dismissSettingDialog(app: ElectronApplication, page: Page): Promise<void> {
+  const dialog = await app.browserWindow(page)
+  await expect.poll(() => dialog.evaluate((win) => win.isFocused())).toBe(true)
+  // keydown 会立即销毁子页面，由主进程连续派发按下和释放，避免在已关闭的页面等待 keyup。
+  await app.evaluate((_, win) => {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  }, dialog)
+  await expect.poll(() => page.isClosed()).toBe(true)
+}
+
+/**
  * 点击独立确认框的指定按钮并等待其窗口关闭。
  * @param app 使用隔离目录启动的 Electron 实例。
  * @param button 按钮显示的准确名称。

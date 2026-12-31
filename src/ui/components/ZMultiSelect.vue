@@ -77,9 +77,9 @@ const dialogContext = useDialogWindowContext()
 const isChildWindowMode = computed(() =>
   Boolean(
     dialogContext?.isChildWindow.value &&
-      dialogContext.portalContainer.value &&
-      dialogContext.targetWindow.value &&
-      dialogContext.targetDocument.value
+    dialogContext.portalContainer.value &&
+    dialogContext.targetWindow.value &&
+    dialogContext.targetDocument.value
   )
 )
 
@@ -273,9 +273,7 @@ function findNextEnabledOptionIndex(current: number, step: 1 | -1): number {
  */
 function scrollHighlightedOptionIntoView(index: number): void {
   if (index < 0) return
-  const target = localListboxEl.value?.querySelector<HTMLElement>(
-    `[data-option-index="${index}"]`
-  )
+  const target = localListboxEl.value?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)
   target?.scrollIntoView?.({ block: 'nearest' })
 }
 
