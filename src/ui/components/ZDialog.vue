@@ -18,6 +18,8 @@ const props = withDefaults(
     title?: string
     description?: string
     width?: string
+    /** 渲染形态：modal 为页内模态浮层，window 为铺满独立无框原生子窗的透明表单容器。 */
+    variant?: 'modal' | 'window'
     placement?: 'center' | 'bottom'
     showHeader?: boolean
     showClose?: boolean
@@ -35,6 +37,7 @@ const props = withDefaults(
   }>(),
   {
     open: false,
+    variant: 'modal',
     placement: 'center',
     showHeader: true,
     showClose: true,
@@ -52,8 +55,11 @@ const emit = defineEmits<{
 }>()
 
 const slots = useSlots()
+const isWindowVariant = computed(() => props.variant === 'window')
 
 const resolvedWidth = computed(() => {
+  // 独立子窗变体默认铺满整个窗口，不施加 maxWidth 限制。
+  if (isWindowVariant.value) return undefined
   // 显式宽度优先；底部抽屉默认铺满容器全宽，居中弹窗按 compact 回退到 380px / 420px。
   if (props.width) return props.width
   if (props.placement === 'bottom') return undefined
@@ -77,12 +83,18 @@ function handleOpenChange(next: boolean): void {
 }
 
 /**
- * 根据 closeOnOverlay 控制点击外部蒙层是否阻止关闭，并放行传送至 body 的浮层交互。
+ * 拦截独立子窗或禁止点击蒙层关闭时的外部交互，并放行传送至 body 的浮层交互。
  *
  * @param event Reka UI 外部交互事件。
  * @returns 无返回值。
  */
 function handleInteractOutside(event: Event): void {
+  // 独立子窗无外围蒙层，始终阻止外部交互误关闭弹窗。
+  if (isWindowVariant.value) {
+    event.preventDefault()
+    return
+  }
+
   // 禁止点击蒙层关闭时拦截 Reka UI 默认外部关闭行为。
   if (!props.closeOnOverlay) {
     event.preventDefault()
@@ -143,8 +155,9 @@ function handleOpenAutoFocus(event: Event): void {
 
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
-    <DialogPortal>
+    <DialogPortal :disabled="isWindowVariant">
       <DialogOverlay
+        v-if="!isWindowVariant"
         :class="
           cn(
             'fixed inset-0 z-[30000] bg-[var(--z-dialog-overlay)] motion-safe:data-[state=open]:animate-[z-dialog-overlay-in_0.15s_ease-out_forwards] motion-safe:data-[state=closed]:animate-[z-dialog-overlay-out_0.12s_ease-in_forwards]',
@@ -159,11 +172,16 @@ function handleOpenAutoFocus(event: Event): void {
         :aria-label="title || undefined"
         :class="
           cn(
-            'fixed z-[30001] flex flex-col overflow-hidden bg-[var(--z-dialog-bg)] z-dialog-glass font-sans text-[var(--z-fg)] outline-none',
-            placement === 'bottom'
-              ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-drawer)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
-              : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
-            fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]',
+            'fixed flex flex-col overflow-hidden font-sans text-[var(--z-fg)] outline-none',
+            isWindowVariant
+              ? 'inset-0 z-[2] h-full w-full bg-transparent select-none'
+              : cn(
+                  'z-[30001] bg-[var(--z-dialog-bg)] z-dialog-glass',
+                  placement === 'bottom'
+                    ? 'inset-x-0 bottom-0 w-full rounded-t-[12px] rounded-b-none border-t border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-drawer)] motion-safe:data-[state=open]:animate-[z-dialog-bottom-in_0.2s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-bottom-out_0.15s_ease-in_forwards]'
+                    : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2.5rem)] rounded-[12px] border border-solid border-[var(--z-dialog-border)] shadow-[var(--z-shadow-dialog)] motion-safe:data-[state=open]:animate-[z-dialog-in_0.16s_cubic-bezier(0.22,1,0.36,1)] motion-safe:data-[state=closed]:animate-[z-dialog-out_0.12s_ease-in_forwards]',
+                  fullBleed ? 'max-h-[90vh]' : 'max-h-[85vh]'
+                ),
             props.class
           )
         "
@@ -182,9 +200,16 @@ function handleOpenAutoFocus(event: Event): void {
           v-if="hasHeader"
           :class="
             cn(
-              'flex flex-col gap-1.5 text-left px-6 pt-6 shrink-0',
+              'flex flex-col text-left shrink-0',
+              isWindowVariant
+                ? 'gap-1 px-5 pt-4 pb-2 select-none [-webkit-app-region:drag]'
+                : 'gap-1.5 px-6 pt-6',
               showClose && 'pr-12',
-              divided && 'pb-4 border-b border-solid border-[var(--z-divider)]'
+              divided &&
+                cn(
+                  'border-b border-solid border-[var(--z-divider)]',
+                  isWindowVariant ? 'pb-3' : 'pb-4'
+                )
             )
           "
         >
@@ -233,9 +258,12 @@ function handleOpenAutoFocus(event: Event): void {
           :class="
             cn(
               'dialog-body flex-1 min-h-0 overflow-y-auto',
+              isWindowVariant && '[-webkit-app-region:no-drag]',
               fullBleed
                 ? 'p-0'
-                : cn('px-6', hasHeader ? 'pt-4' : 'pt-6', $slots.footer ? 'pb-4' : 'pb-6'),
+                : isWindowVariant
+                  ? cn('px-5', hasHeader ? 'pt-2.5' : 'pt-5', $slots.footer ? 'pb-4' : 'pb-5')
+                  : cn('px-6', hasHeader ? 'pt-4' : 'pt-6', $slots.footer ? 'pb-4' : 'pb-6'),
               bodyClass
             )
           "
@@ -247,8 +275,16 @@ function handleOpenAutoFocus(event: Event): void {
           v-if="$slots.footer"
           :class="
             cn(
-              'flex items-center justify-end gap-2 px-6 pb-6 shrink-0',
-              divided ? 'border-t border-solid border-[var(--z-divider)] pt-4' : 'pt-2',
+              'flex items-center justify-end gap-2 shrink-0',
+              isWindowVariant
+                ? cn(
+                    'px-5 pb-3.5 [-webkit-app-region:no-drag]',
+                    divided ? 'border-t border-solid border-[var(--z-divider)] pt-3.5' : 'pt-2'
+                  )
+                : cn(
+                    'px-6 pb-6',
+                    divided ? 'border-t border-solid border-[var(--z-divider)] pt-4' : 'pt-2'
+                  ),
               footerClass
             )
           "
@@ -258,7 +294,12 @@ function handleOpenAutoFocus(event: Event): void {
 
         <DialogClose
           v-if="showClose"
-          class="appearance-none absolute top-4 right-4 z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]"
+          :class="
+            cn(
+              'appearance-none absolute z-[2] border border-solid border-transparent bg-transparent p-0 inline-flex items-center justify-center size-7 rounded-[7px] text-[var(--z-fg-secondary)] opacity-75 hover:opacity-100 hover:text-[var(--z-fg)] hover:bg-[var(--z-hover)] active:bg-[var(--z-active)] transition-[opacity,background-color,border-color,color,box-shadow] duration-150 cursor-pointer outline-none focus-ring:opacity-100 focus-ring:border-[var(--z-accent)] focus-ring:shadow-[var(--z-focus-inset-shadow)]',
+              isWindowVariant ? 'top-3 right-3.5 [-webkit-app-region:no-drag]' : 'top-4 right-4'
+            )
+          "
           aria-label="关闭"
         >
           <X class="size-4" />

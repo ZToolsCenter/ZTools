@@ -55,6 +55,7 @@ const emit = defineEmits<{
 const titleInputId = useId()
 const titleInputRef = ref<InstanceType<typeof ZInput> | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const errorAlertRef = ref<HTMLDivElement | null>(null)
 
 const titleDraft = ref('')
 const customIconDraft = ref<string | undefined>(undefined)
@@ -146,14 +147,12 @@ function setBodyKeydownIsolation(active: boolean): void {
 }
 
 /**
- * 在弹窗打开自动聚焦阶段将焦点落入标题输入框并选中已有自定义标题。
+ * 将焦点落入标题输入框，并在存在已有自定义标题时全选文本以便直接覆盖。
  *
- * @param event Reka UI 打开自动聚焦事件。
  * @returns 无返回值。
  */
-function handleOpenAutoFocus(event: Event): void {
-  // 接管默认自动聚焦，避免误聚焦隐藏文件输入或右上角关闭按钮。
-  event.preventDefault()
+function focusTitleInput(): void {
+  // 等待当前帧 DOM 与草稿文本同步后再聚焦，避免聚焦到旧值或尚未挂载的节点。
   nextTick(() => {
     const input = titleInputRef.value
     if (!input) return
@@ -162,6 +161,30 @@ function handleOpenAutoFocus(event: Event): void {
       input.select()
     }
   })
+}
+
+/**
+ * 在出现错误提示时将告警区域滚动到可视范围内，避免紧凑子窗内错误被折叠在底部。
+ *
+ * @returns 无返回值。
+ */
+function scrollErrorIntoView(): void {
+  // 等待 ZAlert 完成挂载布局后再滚动，并兼容未实现 scrollIntoView 的测试环境。
+  nextTick(() => {
+    errorAlertRef.value?.scrollIntoView?.({ block: 'nearest' })
+  })
+}
+
+/**
+ * 在弹窗打开自动聚焦阶段将焦点落入标题输入框并选中已有自定义标题。
+ *
+ * @param event Reka UI 打开自动聚焦事件。
+ * @returns 无返回值。
+ */
+function handleOpenAutoFocus(event: Event): void {
+  // 接管默认自动聚焦，避免误聚焦隐藏文件输入或右上角关闭按钮。
+  event.preventDefault()
+  focusTitleInput()
 }
 
 /**
@@ -470,15 +493,31 @@ watch(
     () => props.appearance?.title,
     () => props.appearance?.icon
   ],
-  ([isOpen]) => {
+  ([isOpen, nextName], oldValues) => {
+    const prevOpen = oldValues?.[0] ?? false
+    const prevName = oldValues?.[1]
     // 弹窗打开或目标指令变更时同步草稿并启用键盘隔离；关闭时释放监听并中止未完成任务。
     setBodyKeydownIsolation(isOpen)
     if (isOpen) {
       syncDraftFromProps()
+      // 独立子窗处于打开态且异步载入新目标指令时，补充聚焦并全选已有自定义标题。
+      if (prevOpen && nextName !== prevName) {
+        focusTitleInput()
+      }
     } else {
       invalidateIconTasks()
       localError.value = ''
     }
+  },
+  { immediate: true }
+)
+
+watch(
+  activeError,
+  (message) => {
+    // 出现错误提示时自动滚动至可视区域，清空错误时不改动当前滚动位置。
+    if (!message) return
+    scrollErrorIntoView()
   },
   { immediate: true }
 )
@@ -493,26 +532,25 @@ onUnmounted(() => {
 <template>
   <ZDialog
     :open="open"
+    variant="window"
     title="自定义外观"
-    width="440px"
-    compact
-    :close-on-overlay="!saving"
+    :close-on-overlay="false"
     :close-on-escape="!saving"
     :on-escape-key-down="handleEscapeKeyDown"
     :on-open-auto-focus="handleOpenAutoFocus"
-    class="command-appearance-dialog max-h-[calc(100vh-16px)]"
-    body-class="px-6 pt-3 pb-3.5"
-    footer-class="justify-between border-t border-solid border-[var(--z-divider)] px-6 pt-2.5 pb-4"
+    class="command-appearance-dialog"
+    body-class="px-5 pt-2.5 pb-4"
+    footer-class="justify-between border-t border-solid border-[var(--z-divider)] px-5 py-3.5"
     @update:open="handleOpenChange"
   >
-    <form class="flex flex-col gap-2.5" novalidate @submit.prevent="handleFormSubmit">
+    <form class="flex flex-col gap-3.5" novalidate @submit.prevent="handleFormSubmit">
       <!-- 实时效果预览与图标操作区块 -->
       <div
-        class="flex items-center gap-3 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3 py-2"
+        class="flex items-center gap-3.5 rounded-[10px] border border-solid border-[var(--z-card-border)] bg-[var(--z-surface)] px-3.5 py-3"
       >
         <!-- 仿主搜索网格尺寸的紧凑预览块 -->
         <div
-          class="flex w-[84px] shrink-0 flex-col items-center justify-center rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-nested-surface)] px-1.5 py-1.5 select-none"
+          class="flex w-[88px] shrink-0 flex-col items-center justify-center rounded-[8px] border border-solid border-[var(--z-divider)] bg-[var(--z-nested-surface)] px-2 py-2 select-none"
         >
           <ZAppIcon :src="previewIcon" :name="previewTitle" :size="36" alt="指令外观预览" />
           <span
@@ -524,7 +562,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 图标更换与单独还原控件 -->
-        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-1 flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[12px] font-semibold text-[var(--z-fg-secondary)]">图标</span>
             <span
@@ -561,7 +599,7 @@ onUnmounted(() => {
             </ZButton>
           </div>
 
-          <p class="m-0 text-[11px] leading-[1.35] text-[var(--z-fg-muted)]">
+          <p class="m-0 text-[11px] leading-[1.4] text-[var(--z-fg-muted)]">
             支持常见图片格式，最大 5MB，自动压缩为小尺寸 PNG
           </p>
         </div>
@@ -594,13 +632,9 @@ onUnmounted(() => {
       </div>
 
       <!-- 本地选图或父层保存失败提示 -->
-      <ZAlert
-        v-if="activeError"
-        tone="danger"
-        compact
-        :description="activeError"
-        class="py-2 text-[12px]"
-      />
+      <div v-if="activeError" ref="errorAlertRef">
+        <ZAlert tone="danger" compact :description="activeError" class="py-2 text-[12px]" />
+      </div>
 
       <!-- 隐藏文件选择器置于表单末尾并排除焦点顺序，避免干扰弹窗自动聚焦 -->
       <input
