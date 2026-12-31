@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { BrowserWindow, HandlerDetails, WebContentsView } from 'electron'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { registerExternalLinkInterceptor } from '../../src/main/core/pluginExternalLinks'
 import {
   getSettingDialogEntry,
@@ -37,11 +37,34 @@ const childName = name.slice(0, -1) + '7'
 const entry = 'http://127.0.0.1:15177/'
 const request = { url: 'about:blank', frameName: name, features: 'width=420,height=300' }
 
+type TestWindow = EventEmitter & {
+  contentView: { children: unknown[] }
+  webContents: EventEmitter & {
+    ipc: EventEmitter
+    mainFrame: { frames: unknown[] }
+    setWindowOpenHandler: Mock
+    executeJavaScript: Mock
+    getURL: Mock<() => string>
+    isCrashed: () => boolean
+    isDestroyed: () => boolean
+    focus: Mock
+  }
+  getBounds: () => Electron.Rectangle
+  setBounds: Mock
+  isDestroyed: Mock<() => boolean>
+  isVisible: Mock<() => boolean>
+  isMinimized: Mock<() => boolean>
+  focus: Mock
+  show: Mock<() => void>
+  hide: Mock<() => void>
+  destroy: Mock<() => void>
+}
+
 /**
  * 创建可同步派发 closed、检查显示与焦点状态的窗口替身。
  * @returns 模拟的 Electron 窗口。
  */
-function makeWindow() {
+function makeWindow(): TestWindow {
   const window = Object.assign(new EventEmitter(), {
     contentView: { children: [] as unknown[] },
     webContents: Object.assign(new EventEmitter(), {
@@ -80,7 +103,17 @@ function makeWindow() {
  * 将可信设置文档挂载到可切换的宿主，并取得实际注册的开窗处理器。
  * @returns 测试可驱动的视图、宿主及消息接口。
  */
-function setup() {
+function setup(): {
+  parent: TestWindow
+  caller: TestWindow['webContents']
+  view: WebContentsView
+  host: PluginViewHost & { getParent: Mock<PluginViewHost['getParent']> }
+  dialogs: SettingDialogWindow
+  release: Mock
+  handle: (details: Partial<HandlerDetails>) => Electron.WindowOpenHandlerResponse
+  event: { senderFrame: TestWindow['webContents']['mainFrame'] }
+  open: (frameName?: string) => TestWindow
+} {
   const parent = makeWindow()
   parent.show()
   const caller = parent.webContents
@@ -105,11 +138,11 @@ function setup() {
    * @param frameName 页面生成的独立窗口名称。
    * @returns 对应的原生窗口替身。
    */
-  const open = (frameName = name) => {
+  const open = (frameName = name): TestWindow => {
     const result = handle({ ...request, frameName })
     expect(result.action).toBe('allow')
     result.createWindow!(result.overrideBrowserWindowOptions!)
-    return vi.mocked(WindowConstructor).mock.results.at(-1)!.value as ReturnType<typeof makeWindow>
+    return vi.mocked(WindowConstructor).mock.results.at(-1)!.value as TestWindow
   }
   return { parent, caller, view, host, dialogs, release, handle, event, open }
 }
