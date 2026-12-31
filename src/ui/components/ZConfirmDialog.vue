@@ -210,8 +210,12 @@ function handleOpenAutoFocus(event: Event): void {
 </script>
 
 <template>
-  <template v-if="dialogWindow.active.value">
-    <Teleport v-if="open && dialogWindow.mountTarget.value" :to="dialogWindow.mountTarget.value">
+  <template v-if="variant === 'window' || dialogWindow.active.value">
+    <Teleport
+      v-if="open && (variant === 'window' || dialogWindow.mountTarget.value)"
+      :to="dialogWindow.mountTarget.value ?? 'body'"
+      :disabled="variant === 'window'"
+    >
       <section
         ref="windowDialogRef"
         role="alertdialog"
@@ -266,11 +270,13 @@ function handleOpenAutoFocus(event: Event): void {
           ref="windowFooterRef"
           class="dialog-footer flex shrink-0 flex-row flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-4 [-webkit-app-region:no-drag]"
         >
+          <slot name="secondary-actions" />
           <ZButton
             v-if="showCancel"
             variant="default"
             size="md"
             class="btn-secondary min-w-[72px]"
+            data-cancel-action
             :disabled="loading"
             @click="handleCancel"
           >

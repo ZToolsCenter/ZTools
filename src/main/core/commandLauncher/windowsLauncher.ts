@@ -1,6 +1,7 @@
 import { spawn } from 'child_process'
 import path from 'path'
-import { dialog, shell } from 'electron'
+import { shell } from 'electron'
+import { showApplicationMessageBox } from '../applicationMessageBox'
 import { UwpManager, WindowsShellLauncher } from '../native'
 import { isLegacyEmptyRecycleBinUri } from '../trashConstants'
 import type { ConfirmDialogOptions } from './types'
@@ -192,22 +193,11 @@ export async function launchApp(
     return
   }
 
-  // 如果需要确认，先显示确认对话框
+  // 仅在用户选择了有效的非取消按钮后继续启动。
   if (confirmDialog) {
     const cancelId = confirmDialog.cancelId ?? 0
-    const result = await dialog.showMessageBox({
-      type: confirmDialog.type,
-      buttons: confirmDialog.buttons,
-      defaultId: confirmDialog.defaultId ?? 0,
-      cancelId,
-      title: confirmDialog.title,
-      message: confirmDialog.message,
-      detail: confirmDialog.detail,
-      noLink: true
-    })
-
-    // 如果用户点击取消按钮，则不执行
-    if (result.response === cancelId) {
+    const { response } = await showApplicationMessageBox({ ...confirmDialog, cancelId })
+    if (response < 0 || response === cancelId) {
       console.log('[Launcher] 用户取消了操作')
       return
     }

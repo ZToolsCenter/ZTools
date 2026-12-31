@@ -23,8 +23,18 @@ export interface FloatingDialogAppearance {
   windowBackground: Partial<WindowBackground>
 }
 
+export interface FloatingMessageBoxPayload {
+  readonly kind: 'message-box'
+  readonly title: string
+  readonly message: string
+  readonly tone: 'info' | 'warning' | 'danger'
+  readonly buttons: readonly string[]
+  readonly defaultId: number
+  readonly cancelId: number
+}
+
 export interface FloatingDialogOpen {
-  payload: FloatingDialogRequest['payload']
+  payload: FloatingDialogRequest['payload'] | FloatingMessageBoxPayload
   appearance: FloatingDialogAppearance
 }
 
@@ -56,6 +66,8 @@ export interface FloatingDialogWindowBridge {
   ready: () => void
   cancel: () => void
   submit: (value: FloatingDialogCommandAppearance | null) => void
+  messageBoxReady: (height: number) => void
+  respondToMessageBox: (index: number) => void
   onOpen: (callback: (data: FloatingDialogOpen) => void) => () => void
   onError: (callback: (error: string) => void) => () => void
   onPrimaryColor: (

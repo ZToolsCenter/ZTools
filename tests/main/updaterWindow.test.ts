@@ -54,9 +54,6 @@ vi.mock('electron', () => ({
     isPackaged: false
   },
   BrowserWindow: mocks.browserWindow,
-  dialog: {
-    showMessageBox: vi.fn()
-  },
   ipcMain: {
     handle: vi.fn(),
     on: vi.fn((channel: string, listener: IPCListener) => {
@@ -71,6 +68,9 @@ vi.mock('electron', () => ({
   shell: {
     openExternal: mocks.openExternal
   }
+}))
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  showApplicationMessageBox: vi.fn(async () => ({ response: 0 }))
 }))
 
 vi.mock('@electron-toolkit/utils', () => ({

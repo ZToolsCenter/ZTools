@@ -40,8 +40,10 @@ const {
 
 vi.mock('child_process', () => ({ spawn: mockSpawn }))
 vi.mock('electron', () => ({
-  dialog: { showMessageBox: mockShowMessageBox },
   shell: { openPath: mockOpenPath, openExternal: mockOpenExternal }
+}))
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  showApplicationMessageBox: mockShowMessageBox
 }))
 vi.mock('../../src/main/core/native', () => ({
   UwpManager: { launchUwpApp: mockUwpLaunch },

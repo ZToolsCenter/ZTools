@@ -1,8 +1,9 @@
 import { platform } from '@electron-toolkit/utils'
-import { app, dialog, Menu, nativeImage, screen, Tray } from 'electron'
+import { app, Menu, nativeImage, screen, Tray } from 'electron'
 import trayIcon from '../../../../resources/icons/trayTemplate@2x.png?asset'
 import windowsIcon from '../../../../resources/icons/windows-icon.png?asset'
 import databaseAPI from '../../api/shared/database'
+import { showApplicationMessageBox } from '../../core/applicationMessageBox'
 import dndManager from '../../core/dndManager.js'
 import floatingOverlayWindowManager from '../../core/floatingOverlayWindowManager'
 import { formatShortcutForDisplay } from '../../../shared/shortcut'
@@ -202,20 +203,19 @@ export class TrayController {
   /**
    * 执行手动更新检查，并反馈已是最新版本或检查失败的状态。
    * @returns 检查完成并展示结果后结束的 Promise。
-   * @throws 更新服务或 Electron 提示框报错时拒绝 Promise。
+   * @throws 更新服务报错时拒绝 Promise。
    */
   private async checkUpdateFromTray(): Promise<void> {
     const result = await this.actions.getHost().checkUpdate()
     // 更新服务发现新版本时会直接显示更新窗口。
     if (result.hasUpdate) return
 
-    await dialog.showMessageBox({
+    await showApplicationMessageBox({
       type: result.success ? 'info' : 'warning',
       title: '检查更新',
       message: result.success ? '当前已是最新版本' : '检查更新失败',
       detail: result.success ? `当前版本：${app.getVersion()}` : result.error,
-      buttons: ['确定'],
-      noLink: true
+      buttons: ['确定']
     })
   }
 
@@ -247,7 +247,7 @@ export class TrayController {
   /**
    * 将当前唤出快捷键安装为 GNOME 自定义快捷键，未注册时沿用用户配置或默认值。
    * @returns 提示框关闭后结束的 Promise。
-   * @throws 系统快捷键集成加载、配置读取或提示框创建失败时拒绝 Promise。
+   * @throws 系统快捷键集成加载或配置读取失败时拒绝 Promise。
    */
   private async installLinuxShortcut(): Promise<void> {
     const { installGnomeShortcut } = await import('../../core/linuxShortcutIntegration')
@@ -258,13 +258,13 @@ export class TrayController {
       DEFAULT_MAIN_WINDOW_SHORTCUT
     const result = installGnomeShortcut(shortcut)
 
-    await dialog.showMessageBox({
+    // 在应用确认窗中反馈系统快捷键的安装结果。
+    await showApplicationMessageBox({
       type: result.success ? 'info' : 'warning',
       title: '系统唤出快捷键',
       message: result.success ? '设置成功' : '设置失败',
       detail: result.message,
-      buttons: ['确定'],
-      noLink: true
+      buttons: ['确定']
     })
   }
 

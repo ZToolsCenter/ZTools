@@ -1,5 +1,5 @@
 import { MainWindowClient, type MainWindowSource } from '../common/mainWindowClient'
-import { app, BrowserWindow, dialog, ipcMain, screen, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, shell, type WebContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 import createPlatformUpdater from '@platform-updater'
@@ -10,6 +10,7 @@ import {
   initializeWindowsHostWindowMaterial
 } from '../utils/windowMaterial'
 import { isWindows11 } from '../utils/windowUtils'
+import { showApplicationMessageBox } from '../core/applicationMessageBox'
 import { WindowManager as NativeWindowManager } from '../core/native/index.js'
 import appIcon from '@shared/assets/icons/ztools-logo.png?asset'
 import { isInAppUpdateSource } from '../../shared/updateSource'
@@ -338,23 +339,14 @@ export class UpdaterAPI extends MainWindowClient {
    */
   private async rejectDevelopmentUpdate(): Promise<{ success: false; error: string }> {
     const error = '开发环境不支持升级'
-    const options: Electron.MessageBoxOptions = {
-      type: 'info',
-      title: 'ZTools',
-      message: error,
-      buttons: ['知道了'],
-      defaultId: 0,
-      noLink: true
-    }
     const parentWindow =
       this.updateWindow && !this.updateWindow.isDestroyed() ? this.updateWindow : this.mainWindow
 
-    // 优先绑定更新窗口，避免原生对话框被其他窗口遮挡。
-    if (parentWindow && !parentWindow.isDestroyed()) {
-      await dialog.showMessageBox(parentWindow, options)
-    } else {
-      await dialog.showMessageBox(options)
-    }
+    // 优先绑定可见的更新窗口，宿主不可用时由应用消息框独立显示。
+    await showApplicationMessageBox(
+      { type: 'info', title: 'ZTools', message: error, buttons: ['知道了'], defaultId: 0 },
+      parentWindow
+    )
 
     return { success: false, error }
   }

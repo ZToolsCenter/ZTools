@@ -44,6 +44,18 @@ const bridge: FloatingDialogWindowBridge = {
    */
   submit: (value) => ipcRenderer.send('floating-dialog:submit', value),
   /**
+   * 通知主进程消息框正文已挂载并报告所需高度。
+   * @param height 内容的自然高度，单位为 CSS 像素。
+   * @returns 无返回值。
+   */
+  messageBoxReady: (height) => ipcRenderer.send('floating-dialog:message-box-ready', height),
+  /**
+   * 回传用户选择的按钮索引。
+   * @param index 按钮在打开消息框时的原始索引。
+   * @returns 无返回值。
+   */
+  respondToMessageBox: (index) => ipcRenderer.send('floating-dialog:message-box-response', index),
+  /**
    * 接收打开弹窗时提供的数据和外观。
    * @param callback 接收初始数据的回调。
    * @returns 解除本次订阅的函数。

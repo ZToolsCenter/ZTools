@@ -3,16 +3,16 @@ import { nextTick, onUnmounted, ref, shallowRef } from 'vue'
 import type {
   FloatingDialogAppearance,
   FloatingDialogCommandAppearance,
-  FloatingDialogOpen,
-  FloatingDialogRequest
+  FloatingDialogOpen
 } from '@shared/floatingDialog'
 import type { WindowBackground } from '@shared/windowBackground'
 import { applyPrimaryColor, applyWindowMaterial, normalizePrimaryColor } from '@ui/utils/theme'
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
 import CommandAppearanceDialog from '../search/CommandAppearanceDialog.vue'
+import FloatingMessageBox from './FloatingMessageBox.vue'
 
 const bridge = window.floatingDialog
-const payload = shallowRef<FloatingDialogRequest['payload']>()
+const payload = shallowRef<FloatingDialogOpen['payload']>()
 const saving = ref(false)
 const error = ref('')
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -50,7 +50,7 @@ function applyBackground(background: Partial<WindowBackground>): void {
 
 /**
  * 接收弹窗初始数据，等正文和主题就绪后通知原生窗口显示。
- * @param data 宿主提供的外观及编辑内容。
+ * @param data 主进程提供的外观与弹窗内容。
  * @returns 正文挂载后结束的 Promise。
  */
 async function openDialog(data: FloatingDialogOpen): Promise<void> {
@@ -61,7 +61,8 @@ async function openDialog(data: FloatingDialogOpen): Promise<void> {
   applyBackground(appearance.windowBackground)
   payload.value = data.payload
   await nextTick()
-  bridge.ready()
+  // 消息框在完成自身的尺寸测量后单独报告就绪。
+  if (data.payload.kind === 'command-appearance') bridge.ready()
 }
 
 /**
@@ -147,6 +148,13 @@ onUnmounted(() => {
       :error="error"
       @update:open="updateOpen"
       @save="submit"
+    />
+    <FloatingMessageBox
+      v-else-if="payload?.kind === 'message-box'"
+      :payload="payload"
+      @ready="bridge.messageBoxReady"
+      @respond="bridge.respondToMessageBox"
+      @cancel="bridge.cancel"
     />
   </ZTooltipProvider>
 </template>
