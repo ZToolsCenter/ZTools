@@ -89,8 +89,8 @@
                 <template v-for="i in 4" :key="i">
                   <ZAppIcon
                     v-if="cmd.items[i - 1]"
-                    :src="cmd.items[i - 1].icon"
-                    :name="cmd.items[i - 1].name"
+                    :src="commandIcon(cmd.items[i - 1])"
+                    :name="commandTitle(cmd.items[i - 1])"
                     size="fill"
                     :loading="index < 9 ? 'eager' : 'lazy'"
                     decoding="async"
@@ -105,8 +105,8 @@
             <template v-else>
               <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
                 <ZAppIcon
-                  :src="cmd.icon"
-                  :name="cmd.name"
+                  :src="commandIcon(cmd)"
+                  :name="commandTitle(cmd)"
                   :size="36"
                   :loading="index < 9 ? 'eager' : 'lazy'"
                   decoding="async"
@@ -121,7 +121,7 @@
                   DEV
                 </ZBadge>
               </div>
-              <span class="grid-name">{{ cmd.name }}</span>
+              <span class="grid-name">{{ commandTitle(cmd) }}</span>
             </template>
           </div>
         </div>
@@ -203,8 +203,8 @@
           >
             <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
               <ZAppIcon
-                :src="result.icon"
-                :name="result.name"
+                :src="commandIcon(result)"
+                :name="commandTitle(result)"
                 :size="28"
                 :loading="index < 10 ? 'eager' : 'lazy'"
                 decoding="async"
@@ -221,7 +221,7 @@
             </div>
             <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
-                result.name
+                commandTitle(result)
               }}</span>
               <span
                 v-if="result.pluginExplain"
@@ -326,8 +326,8 @@
             >
               <div class="command-icon-wrap grid-icon-wrap relative mb-1.5 size-9 shrink-0">
                 <ZAppIcon
-                  :src="cmd.icon"
-                  :name="cmd.name"
+                  :src="commandIcon(cmd)"
+                  :name="commandTitle(cmd)"
                   :size="36"
                   :loading="idx < 9 ? 'eager' : 'lazy'"
                   decoding="async"
@@ -342,7 +342,7 @@
                   DEV
                 </ZBadge>
               </div>
-              <span class="grid-name">{{ cmd.name }}</span>
+              <span class="grid-name">{{ commandTitle(cmd) }}</span>
             </div>
           </div>
         </div>
@@ -461,8 +461,8 @@
               >
                 <div class="command-icon-wrap list-icon-wrap relative size-7 shrink-0">
                   <ZAppIcon
-                    :src="item.icon"
-                    :name="item.name"
+                    :src="commandIcon(item)"
+                    :name="commandTitle(item)"
                     :size="28"
                     :loading="index < 10 ? 'eager' : 'lazy'"
                     decoding="async"
@@ -479,7 +479,7 @@
                 </div>
                 <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
                   <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
-                    item.name
+                    commandTitle(item)
                   }}</span>
                   <span
                     v-if="item.pluginExplain"
@@ -524,6 +524,7 @@ import ZIcon from '@ui/components/ZIcon.vue'
 import ZInput from '@ui/components/ZInput.vue'
 import ZSpinner from '@ui/components/ZSpinner.vue'
 import { useSuperPanelDrag } from '../composables/useSuperPanelDrag'
+import { commandIcon, commandTitle, useCommandAppearances } from '../stores/commandAppearances'
 import { isDevelopmentPluginName } from '../../../shared/pluginRuntimeNamespace'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
@@ -604,6 +605,7 @@ interface SuperPanelDataPayload {
   windowInfo?: CurrentWindowInfo | null
 }
 
+useCommandAppearances()
 const mode = ref<'pinned' | 'search' | 'loading'>('pinned')
 const pinnedCommands = ref<GridItem[]>([])
 const searchResults = ref<CommandItem[]>([])

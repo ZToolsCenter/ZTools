@@ -475,6 +475,13 @@ const api = {
   mainSearchReady: () => ipcRenderer.send('main-search-ready'),
   hideWindow: () => ipcRenderer.send('hide-window'),
   resizeWindow: (height: number) => ipcRenderer.send('resize-window', height),
+  /**
+   * 同步主搜索外观弹窗状态，交由宿主控制失焦隐藏和应用快捷键。
+   * @param editing 是否正在编辑指令外观
+   * @returns 无返回值
+   */
+  setCommandAppearanceEditing: (editing: boolean) =>
+    ipcRenderer.send('set-command-appearance-editing', editing),
   updateLaunchContext: (context: {
     searchQuery: string
     pastedImage: string | null
@@ -1299,6 +1306,7 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
+      setCommandAppearanceEditing: (editing: boolean) => void
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {

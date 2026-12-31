@@ -688,6 +688,25 @@ class WindowManager {
     this.mainWindow.webContents.setZoomFactor(1.0) // 重置缩放为 100%
     this.mainWindow.webContents.setVisualZoomLevelLimits(1, 1) // 禁用未来缩放
 
+    // 保护仅属于创建它的主搜索页面，重载、崩溃或休眠后不可残留。
+    let releaseEditorProtection: (() => void) | undefined
+    /**
+     * 释放本次编辑占用的失焦保护，恢复宿主快捷键。
+     * @returns 无返回值
+     */
+    const finishEditing = (): void => {
+      releaseEditorProtection?.()
+      releaseEditorProtection = undefined
+    }
+    host.webContents.ipc.on('set-command-appearance-editing', (event, editing) => {
+      // 仅接收当前主窗口顶层页面的布尔开关，重复打开不叠加保护。
+      if (event.senderFrame !== host.webContents.mainFrame || typeof editing !== 'boolean') return
+      if (editing) releaseEditorProtection ??= this.acquireBlurHideSuppression()
+      else finishEditing()
+    })
+    host.webContents.on('render-process-gone', finishEditing)
+    host.once('closed', finishEditing)
+
     /**
      * 拦截宿主窗口的缩放按键并按当前视图分发应用快捷键。
      * @param event Electron 按键分发事件。
@@ -709,6 +728,8 @@ class WindowManager {
         }
       }
 
+      // 弹窗编辑按键由页面处理，不能提前执行用户绑定的搜索快捷键。
+      if (releaseEditorProtection) return
       // 快捷键只在按下时触发。
       if (input.type === 'keyDown') {
         if (
@@ -772,6 +793,8 @@ class WindowManager {
       'did-start-navigation',
       (_event, url, isInPlace, isMainFrame) => {
         if (!isMainFrame || isInPlace) return
+        // 只有主页面跨文档导航才结束编辑，子资源加载不影响保护。
+        finishEditing()
         const currentUrl = this.mainWindow?.webContents.getURL()
         if (currentUrl && url === currentUrl && pluginManager.getCurrentPluginPath() !== null) {
           pluginManager.detachPluginViewOnRefresh()

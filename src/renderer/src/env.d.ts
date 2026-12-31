@@ -99,6 +99,7 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
+      setCommandAppearanceEditing: (editing: boolean) => void
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {

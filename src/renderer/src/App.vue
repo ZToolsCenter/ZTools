@@ -15,7 +15,7 @@
         class="search-wallpaper-layer pointer-events-none absolute z-0 bg-cover bg-center bg-no-repeat select-none"
         :style="searchWallpaperStyle"
       ></div>
-      <div class="search-window relative z-[1] flex size-full flex-col">
+      <div class="search-window relative z-[1] flex size-full flex-col" :inert="appearanceOpen">
         <div class="search-box-wrapper shrink-0">
           <SearchBox
             ref="searchBoxRef"
@@ -42,6 +42,7 @@
           @height-changed="updateWindowHeight"
           @focus-input="handleFocusInput"
           @restore-match="handleRestoreMatch"
+          @edit-appearance="editAppearance"
         />
 
         <!-- 插件占位区域 -->
@@ -53,15 +54,31 @@
         </div>
       </div>
     </div>
+    <CommandAppearanceDialog
+      v-model:open="appearanceOpen"
+      :name="appearanceTarget?.name || ''"
+      :icon="appearanceTarget?.icon"
+      :appearance="appearanceTarget && getCommandAppearance(appearanceTarget)"
+      :saving="appearanceSaving"
+      :error="appearanceError"
+      @save="saveAppearance"
+    />
   </ZTooltipProvider>
 </template>
 
 <script setup lang="ts">
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import CommandAppearanceDialog from './components/search/CommandAppearanceDialog.vue'
 import SearchBox from './components/search/SearchBox.vue'
 import SearchResults from './components/search/SearchResults.vue'
-import { useCommandDataStore } from './stores/commandDataStore'
+import { useCommandDataStore, type Command } from './stores/commandDataStore'
+import {
+  getCommandAppearance,
+  saveCommandAppearance,
+  useCommandAppearances,
+  type CommandAppearance
+} from './stores/commandAppearances'
 import { useWindowStore } from './stores/windowStore'
 import {
   NavDirectionKey,
@@ -198,9 +215,57 @@ watch([searchQuery, pastedImageData, pastedFilesData, pastedTextData], () => {
 })
 
 let scheduledHeightUpdate: Promise<void> | undefined
+useCommandAppearances()
+const appearanceTarget = shallowRef<Command>()
+const appearanceOpen = ref(false)
+const appearanceSaving = ref(false)
+const appearanceError = ref('')
 
 /**
- * 在搜索展示提交后测量高度，跳过插件页面和查询等待期间的尺寸更新。
+ * 以右键命中的原始指令打开外观编辑器。
+ * @param app 搜索或主页中的指令
+ * @returns 无返回值
+ */
+function editAppearance(app: Command): void {
+  if (appearanceSaving.value) return
+  // 作废唤出时尚未返回的自动粘贴，避免编辑期间切换搜索结果。
+  searchFocusVersion++
+  appearanceError.value = ''
+  appearanceTarget.value = app
+  appearanceOpen.value = true
+}
+
+/**
+ * 保存或恢复外观，失败时保留编辑状态。
+ * @param value 要覆盖的字段，null 表示恢复默认
+ * @returns 保存尝试完成后结束的 Promise
+ */
+async function saveAppearance(value: CommandAppearance | null): Promise<void> {
+  if (!appearanceTarget.value || appearanceSaving.value) return
+  appearanceSaving.value = true
+  appearanceError.value = ''
+  try {
+    await saveCommandAppearance(appearanceTarget.value, value)
+    appearanceOpen.value = false
+  } catch (error) {
+    appearanceError.value = error instanceof Error ? error.message : '保存指令外观失败'
+  } finally {
+    appearanceSaving.value = false
+  }
+}
+
+// 原生文件选择框会暂时取得焦点，整个编辑期间均保留宿主窗口。
+watch(appearanceOpen, (open, _, onCleanup) => {
+  if (open) {
+    window.ztools.setCommandAppearanceEditing(true)
+    onCleanup(() => window.ztools.setCommandAppearanceEditing(false))
+  }
+  void updateWindowHeight()
+  if (!open && currentView.value === ViewMode.Search) void nextTick(handleFocusInput)
+})
+
+/**
+ * 测量搜索内容并为外观编辑预留空间，普通查询等待期间保留上次高度。
  * @returns DOM 更新与高度调整完成的 Promise
  */
 function updateWindowHeight(): Promise<void> {
@@ -209,11 +274,13 @@ function updateWindowHeight(): Promise<void> {
   scheduledHeightUpdate = nextTick(() => {
     scheduledHeightUpdate = undefined
     // 插件高度由主进程和插件 API 控制，丢弃切换前已排队的搜索测量。
-    if (currentView.value !== ViewMode.Search || commandDataStore.searchPending) return
+    if (currentView.value !== ViewMode.Search) return
+    if (!appearanceOpen.value && commandDataStore.searchPending) return
     const container = document.querySelector('.app-container')
     if (container) {
       const height = container.scrollHeight
-      window.ztools.resizeWindow(height + 1)
+      // 弹窗传送至 body，不参与搜索内容测量，短列表需额外预留编辑空间。
+      window.ztools.resizeWindow(appearanceOpen.value ? Math.max(520, height + 1) : height + 1)
     }
   })
   return scheduledHeightUpdate
@@ -375,7 +442,13 @@ watch(currentView, (newView) => {
  * @returns 操作完成后的 Promise。
  */
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
-  // 如果正在输入法组合中,忽略所有键盘事件
+  // 弹窗可能在事件冒泡至窗口前已经关闭，避免同一次 Esc 再清空搜索词。
+  if (
+    appearanceOpen.value ||
+    (event.target instanceof Element && event.target.closest('[role="dialog"]'))
+  ) {
+    return
+  }
   if (isComposing.value) {
     return
   }
@@ -658,6 +731,7 @@ onMounted(async () => {
    */
   window.ztools.onShowPluginPlaceholder((state) => {
     console.log('显示插件占位区域')
+    appearanceOpen.value = false
     searchFocusVersion++
     currentView.value = ViewMode.Plugin
     // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
@@ -674,6 +748,9 @@ onMounted(async () => {
    * @returns 本次搜索布局请求完成后结束的 Promise。
    */
   window.ztools.onFocusSearch(async (windowInfo, input) => {
+    // 从文件选择框回焦时保留正在编辑的指令和原搜索上下文。
+    if (appearanceOpen.value && !input) return
+    appearanceOpen.value = false
     const version = ++searchFocusVersion
     console.log('窗口聚焦事件:', windowInfo)
     // 更新窗口信息

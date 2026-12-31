@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     const nativeHide = vi.fn()
     const win = {
       webContents: {
+        mainFrame: {},
         ipc: { on: vi.fn() },
         setZoomFactor: vi.fn(),
         setVisualZoomLevelLimits: vi.fn(),
@@ -303,6 +304,40 @@ describe('windowManager macOS activation', () => {
       vi.advanceTimersByTime(200)
 
       expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['close', 'reload', 'crash'])(
+    'protects appearance editing from blur and shortcuts until %s',
+    async (reason) => {
+      const { default: windowManager } = await import('../../src/main/managers/windowManager')
+      windowManager.createWindow()
+      const win = mocks.latestWindow.current
+      win.isVisible.mockReturnValue(true)
+      const contents = win.webContents
+      const edit = contents.ipc.on.mock.calls.find(
+        ([name]: [string]) => name === 'set-command-appearance-editing'
+      )[1]
+      const handlers = Object.fromEntries(contents.on.mock.calls)
+      const event = { senderFrame: contents.mainFrame, preventDefault: vi.fn() }
+      const shortcut = { type: 'keyDown', meta: true, key: 'q' }
+
+      // 重复开启和子框架伪造的关闭消息都不能改变保护的生命周期。
+      edit(event, true)
+      edit(event, true)
+      edit({ senderFrame: {} }, false)
+      win.emit('blur')
+      handlers['before-input-event'](event, shortcut)
+      expect(win.nativeHide).not.toHaveBeenCalled()
+      expect(event.preventDefault).not.toHaveBeenCalled()
+
+      if (reason === 'close') edit(event, false)
+      if (reason === 'reload') handlers['did-start-navigation']({}, 'app://ztools', false, true)
+      if (reason === 'crash') handlers['render-process-gone']()
+      win.emit('blur')
+      expect(win.nativeHide).toHaveBeenCalledOnce()
+      handlers['before-input-event'](event, shortcut)
+      expect(event.preventDefault).toHaveBeenCalledOnce()
     }
   )
 
