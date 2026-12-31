@@ -334,7 +334,10 @@ export class SettingDialogWindow {
     // destroy 不保证触发子窗 pagehide；缓存设置页仍须按嵌套顺序清理对应会话。
     if (closed.length && this.isTrustedCaller()) {
       try {
-        this.caller.send('setting-dialog:closed', closed.map((item) => item.name))
+        this.caller.send(
+          'setting-dialog:closed',
+          closed.map((item) => item.name)
+        )
       } catch {
         // 文档恰好退出时仍继续释放宿主监听和失焦保护。
       }
