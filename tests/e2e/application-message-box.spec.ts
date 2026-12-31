@@ -54,10 +54,16 @@ test('更新提示使用独立确认窗，支持默认按钮及无可见宿主�
       expect(await page.evaluate(() => 'ztools' in window || 'require' in window)).toBe(false)
 
       // 有宿主时使用键盘默认按钮，独立窗口用原生关闭路径取消。
-      if (hasVisibleHost) await action.press('Enter')
-      else await dialog.evaluate((window) => window.close())
-      await expect(result).resolves.toEqual({ success: false, error: '开发环境不支持升级' })
+      if (hasVisibleHost) {
+        // Chromium 在回车激活按钮后立即销毁页面，松键可能已找不到原页面。
+        await page.keyboard.press('Enter').catch((error) => {
+          if (!page.isClosed() || !String(error).includes('has been closed')) throw error
+        })
+      } else {
+        await dialog.evaluate((window) => window.close())
+      }
       await expect.poll(() => page.isClosed()).toBe(true)
+      await expect(result).resolves.toEqual({ success: false, error: '开发环境不支持升级' })
     }
   } finally {
     await app?.close()

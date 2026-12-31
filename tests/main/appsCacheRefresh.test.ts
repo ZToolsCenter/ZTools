@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
   }
 })
 
+vi.mock('../../src/main/core/applicationMessageBox', () => ({ showApplicationMessageBox: vi.fn() }))
 vi.mock('electron', () => ({
   app: { getPreferredSystemLanguages: () => ['en-US'] },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
