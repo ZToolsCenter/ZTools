@@ -1,15 +1,18 @@
 import { app } from 'electron'
-import fs from 'fs'
+import { promises as fs } from 'fs'
 import path from 'path'
 import yaml from 'yaml'
 import { getGitHubReleaseUrl, GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
-import { EXPECTED_ELECTRON_VERSION } from '../runtimeCompatibility'
+import {
+  EXPECTED_ELECTRON_VERSION,
+  WINDOWS_INSTALL_INFO_FILE,
+  WINDOWS_NSIS_INSTALL_MARKER_FILE
+} from '../runtimeCompatibility'
 
 export const WINDOWS_APP_ID = 'top.z-tools'
 export const WINDOWS_ELECTRON_VERSION = EXPECTED_ELECTRON_VERSION
 export const WINDOWS_UPDATER_TYPE = 'electron-updater-nsis'
-export const WINDOWS_INSTALL_INFO_FILE = 'ztools-install-info.json'
-export const WINDOWS_NSIS_INSTALL_MARKER_FILE = '.ztools-nsis-installed'
+export { WINDOWS_INSTALL_INFO_FILE, WINDOWS_NSIS_INSTALL_MARKER_FILE }
 export const WINDOWS_RELEASE_URL = GITHUB_LATEST_RELEASE_URL
 
 export interface WindowsInstallInfo {
@@ -85,10 +88,10 @@ export function validateWindowsInstall(
 }
 
 /**
- * 同步识别当前 Windows 安装类型，供应用就绪前配置数据目录及更新器使用。
+ * 读取当前 Windows 应用的安装标记与更新配置并执行兼容校验。
  * @returns Windows 安装类型及其更新兼容性结果。
  */
-export function getWindowsInstallCompatibility(): WindowsInstallCompatibility {
+export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCompatibility> {
   if (process.platform !== 'win32') {
     return {
       compatible: false,
@@ -113,15 +116,16 @@ export function getWindowsInstallCompatibility(): WindowsInstallCompatibility {
   const nsisInstallMarkerPath = path.join(process.resourcesPath, WINDOWS_NSIS_INSTALL_MARKER_FILE)
   let installInfo: WindowsInstallInfo | null = null
   let hasUpdateConfig = false
-  // 仅认可完整发行包的安装信息和更新配置，避免误判旧版或残缺的应用目录。
+  let hasNsisInstallMarker = false
+
   try {
-    installInfo = JSON.parse(fs.readFileSync(installInfoPath, 'utf8')) as WindowsInstallInfo
+    installInfo = JSON.parse(await fs.readFile(installInfoPath, 'utf8')) as WindowsInstallInfo
   } catch {
     installInfo = null
   }
 
   try {
-    const updateConfig = yaml.parse(fs.readFileSync(updateConfigPath, 'utf8'))
+    const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
       updateConfig?.owner === 'ZToolsCenter' &&
@@ -130,10 +134,17 @@ export function getWindowsInstallCompatibility(): WindowsInstallCompatibility {
     hasUpdateConfig = false
   }
 
+  try {
+    await fs.access(nsisInstallMarkerPath)
+    hasNsisInstallMarker = true
+  } catch {
+    hasNsisInstallMarker = false
+  }
+
   return validateWindowsInstall(
     process.versions.electron,
     installInfo,
     hasUpdateConfig,
-    fs.existsSync(nsisInstallMarkerPath)
+    hasNsisInstallMarker
   )
 }

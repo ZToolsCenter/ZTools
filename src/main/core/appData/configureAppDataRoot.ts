@@ -1,7 +1,10 @@
 import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import { getWindowsInstallCompatibility } from '../../api/windowsInstallCompatibility'
+import {
+  WINDOWS_INSTALL_INFO_FILE,
+  WINDOWS_NSIS_INSTALL_MARKER_FILE
+} from '../../runtimeCompatibility'
 import { getZToolsRoot, setPortableDataRoot } from './appDataPaths'
 
 const LEGACY_USER_DATA_ENV = 'ZTOOLS_LEGACY_USER_DATA_PATH'
@@ -33,13 +36,21 @@ export function configureAppDataRoot(): string | undefined {
  */
 function configurePortableDataRoot(): string | undefined {
   // 数据根目录覆盖用于隔离测试，优先于便携包的目录选择。
-  if (process.env.ZTOOLS_DATA_ROOT || !getWindowsInstallCompatibility().portable) return
+  if (process.env.ZTOOLS_DATA_ROOT || process.platform !== 'win32' || !app.isPackaged) return
 
   const candidate = path.join(path.dirname(app.getPath('exe')), '.ztools')
   try {
     // 只接受用户预先创建的目录，避免首次启动改变现有 ZIP 用户的数据位置。
     const entry = fs.lstatSync(candidate, { throwIfNoEntry: false })
     if (!entry) return
+    // 旧版和 NSIS 安装版继续使用用户目录。更新源配置异常不能改变数据位置。
+    const resources = process.resourcesPath
+    if (
+      !fs.existsSync(path.join(resources, WINDOWS_INSTALL_INFO_FILE)) ||
+      fs.existsSync(path.join(resources, WINDOWS_NSIS_INSTALL_MARKER_FILE))
+    ) {
+      return
+    }
     if (!entry.isDirectory()) throw new Error('请在 ZTools.exe 旁创建 .ztools 文件夹。')
 
     // 实际创建临时目录以验证 Windows 写入权限，使用真实路径统一单实例锁的身份。

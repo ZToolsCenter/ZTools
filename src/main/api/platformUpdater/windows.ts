@@ -34,7 +34,7 @@ class WindowsPlatformUpdater implements PlatformUpdaterService {
    */
   public async initialize(): Promise<void> {
     // 先完成 NSIS 安装兼容校验，避免 portable 或 legacy 安装进入标准更新流程。
-    this.compatibility = getWindowsInstallCompatibility()
+    this.compatibility = await getWindowsInstallCompatibility()
     if (this.compatibility.migrationRequired) {
       await this.showMigrationPrompt()
       return

@@ -135,6 +135,13 @@ describe('Windows ZIP 版便携数据目录', () => {
     }
   )
 
+  it('更新源配置损坏时仍读取已经启用的便携数据', async () => {
+    fs.mkdirSync(portableRoot)
+    fs.writeFileSync(path.join(resourcesPath, 'app-update.yml'), 'invalid: [')
+    await import('../../src/main/index')
+    expect(mocks.app.setPath).toHaveBeenCalledWith('userData', fs.realpathSync.native(portableRoot))
+  })
+
   it('显式测试数据目录优先于便携目录，并保留隔离的旧数据位置', async () => {
     const overrideRoot = path.join(sandbox, 'override')
     const isolatedLegacyRoot = path.join(sandbox, 'legacy-override')
