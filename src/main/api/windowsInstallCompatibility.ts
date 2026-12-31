@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { promises as fs } from 'fs'
+import fs from 'fs'
 import path from 'path'
 import yaml from 'yaml'
 import { getGitHubReleaseUrl, GITHUB_LATEST_RELEASE_URL } from '@shared/updateSource'
@@ -85,10 +85,10 @@ export function validateWindowsInstall(
 }
 
 /**
- * 读取当前 Windows 应用的安装标记与更新配置并执行兼容校验。
+ * 同步识别当前 Windows 安装类型，供应用就绪前配置数据目录及更新器使用。
  * @returns Windows 安装类型及其更新兼容性结果。
  */
-export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCompatibility> {
+export function getWindowsInstallCompatibility(): WindowsInstallCompatibility {
   if (process.platform !== 'win32') {
     return {
       compatible: false,
@@ -113,16 +113,15 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
   const nsisInstallMarkerPath = path.join(process.resourcesPath, WINDOWS_NSIS_INSTALL_MARKER_FILE)
   let installInfo: WindowsInstallInfo | null = null
   let hasUpdateConfig = false
-  let hasNsisInstallMarker = false
-
+  // 仅认可完整发行包的安装信息和更新配置，避免误判旧版或残缺的应用目录。
   try {
-    installInfo = JSON.parse(await fs.readFile(installInfoPath, 'utf8')) as WindowsInstallInfo
+    installInfo = JSON.parse(fs.readFileSync(installInfoPath, 'utf8')) as WindowsInstallInfo
   } catch {
     installInfo = null
   }
 
   try {
-    const updateConfig = yaml.parse(await fs.readFile(updateConfigPath, 'utf8'))
+    const updateConfig = yaml.parse(fs.readFileSync(updateConfigPath, 'utf8'))
     hasUpdateConfig =
       updateConfig?.provider === 'github' &&
       updateConfig?.owner === 'ZToolsCenter' &&
@@ -131,17 +130,10 @@ export async function getWindowsInstallCompatibility(): Promise<WindowsInstallCo
     hasUpdateConfig = false
   }
 
-  try {
-    await fs.access(nsisInstallMarkerPath)
-    hasNsisInstallMarker = true
-  } catch {
-    hasNsisInstallMarker = false
-  }
-
   return validateWindowsInstall(
     process.versions.electron,
     installInfo,
     hasUpdateConfig,
-    hasNsisInstallMarker
+    fs.existsSync(nsisInstallMarkerPath)
   )
 }

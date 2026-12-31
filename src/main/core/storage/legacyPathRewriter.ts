@@ -84,6 +84,8 @@ function rewriteLegacyStoragePath(
  * @returns 映射后的路径；不属于旧目录时返回 null
  */
 function rebaseLegacyLocalPath(localPath: string, layout: ZToolsDataLayout): string | null {
+  // 便携模式停用宿主机旧路径映射。
+  if (!layout.legacyUserDataPath) return null
   const relativePath = path.relative(layout.legacyUserDataPath, localPath)
 
   // 防止相同字符串前缀或上级目录被误判为旧版数据目录内容。
