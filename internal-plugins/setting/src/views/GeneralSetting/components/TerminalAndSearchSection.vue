@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ZButton, ZIcon, ZInput, ZSelect, ZSettingGroup, ZSettingRow, ZSwitch, ZTooltip } from '@ui'
 import { computed } from 'vue'
-import { DEFAULT_AVATAR, DEFAULT_PLACEHOLDER, type ListQuickLaunchModifier } from '@/constants'
+import { DEFAULT_AVATAR, DEFAULT_PLACEHOLDER } from '@/constants'
+import type { ListQuickLaunchModifier } from '@shared/searchPreferences'
 import { useGeneralSettingsContext } from '../useGeneralSettings'
 
 const {
@@ -215,12 +216,6 @@ async function handleSearchPreferencesChange(): Promise<void> {
     if (!saved) return
     // 将完整搜索偏好快照同步给宿主主窗口。
     await window.ztools.internal.updateSearchPreferences({
-      listQuickLaunchModifier: listQuickLaunchModifier.value,
-      gridRowWrap: gridRowWrap.value,
-      showSearchLogo: showSearchLogo.value,
-      showSearchPlaceholder: showSearchPlaceholder.value
-    })
-    console.log('搜索偏好配置已更新:', {
       listQuickLaunchModifier: listQuickLaunchModifier.value,
       gridRowWrap: gridRowWrap.value,
       showSearchLogo: showSearchLogo.value,
@@ -463,7 +458,7 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
 
     <ZSettingRow
       label="显示搜索框右侧 Logo"
-      description="仅作用于主搜索页，关闭后隐藏头像并收起右侧空位；插件页保留图标与菜单"
+      description="关闭后隐藏主搜索页的头像，插件页仍保留图标与菜单"
     >
       <ZSwitch
         v-model="showSearchLogo"

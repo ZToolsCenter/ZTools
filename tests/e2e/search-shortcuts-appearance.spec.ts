@@ -69,6 +69,40 @@ test('主搜索可隐藏 Logo 和提示，并支持列表 Alt 快捷启动及网
     await expect(logo).toBeVisible()
     await expect(placeholder).toBeVisible()
 
+    // 通过真实设置插件验证即时更新，避免仅测试重载后的数据库读取路径。
+    await search.fill('通用设置')
+    await page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
+    const settingsUrl = 'http://127.0.0.1:15177'
+    await expect
+      .poll(() =>
+        page
+          .context()
+          .pages()
+          .some((p) => p.url().startsWith(settingsUrl))
+      )
+      .toBe(true)
+    const settings = page
+      .context()
+      .pages()
+      .find((p) => p.url().startsWith(settingsUrl))!
+    for (const name of ['显示输入提示文字', '显示搜索框右侧 Logo']) {
+      const control = settings.getByRole('switch', { name, exact: true })
+      await expect(control).toBeChecked()
+      await control.click()
+      await expect(control).not.toBeChecked()
+    }
+    await expect
+      .poll(() => page.evaluate(() => window.ztools.dbGet('settings-general')))
+      .toMatchObject({
+        showSearchLogo: false,
+        showSearchPlaceholder: false
+      })
+    await expect(page.locator('.avatar-wrapper')).toBeVisible()
+    await page.locator('.plugin-tag-close').click()
+    await search.fill('')
+    await expect(logo).toBeHidden()
+    await expect(placeholder).toBeHidden()
+
     // 多放一项形成第二行，让用例能区分同行循环与跨行循环。
     const query = 'ZtoolsShortcutFixture'
     const shortcuts = Array.from({ length: GRID_COLUMNS + 1 }, (_, index) => ({

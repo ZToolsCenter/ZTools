@@ -262,6 +262,13 @@ export const useWindowStore = defineStore('window', () => {
    */
   function updateSearchPreferences(value: unknown): void {
     const preferences = normalizeSearchPreferences(value)
+    // 跨平台同步的 Command 配置只在 macOS 生效，不占用 Windows 或 Linux 系统键。
+    if (
+      preferences.listQuickLaunchModifier === 'meta' &&
+      window.ztools.getPlatform() !== 'darwin'
+    ) {
+      preferences.listQuickLaunchModifier = 'off'
+    }
     searchPreferencesVersion++
     // 更换快捷修饰键后，等待新按键的首次按下。
     if (preferences.listQuickLaunchModifier !== listQuickLaunchModifier.value) {

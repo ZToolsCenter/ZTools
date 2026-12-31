@@ -58,9 +58,18 @@ describe('宿主搜索偏好', () => {
     expect(store.listQuickLaunchActive).toBe(false)
   })
 
+  it.each(['win32', 'linux'])('%s 不启用从 macOS 同步的 Command 快捷键', (platform) => {
+    vi.stubGlobal('window', { ztools: { getPlatform: () => platform } })
+    const store = useWindowStore()
+    store.updateSearchPreferences({ ...savedPreferences, listQuickLaunchModifier: 'meta' })
+    expect(store.listQuickLaunchModifier).toBe('off')
+  })
+
   it('实时更新到达后忽略尚未返回的初始化偏好', async () => {
     const pending = Promise.withResolvers<SearchPreferences>()
-    vi.stubGlobal('window', { ztools: { dbGet: vi.fn().mockReturnValue(pending.promise) } })
+    vi.stubGlobal('window', {
+      ztools: { dbGet: vi.fn().mockReturnValue(pending.promise), getPlatform: () => 'darwin' }
+    })
     const store = useWindowStore()
     const loading = store.loadSettings()
     const incoming = {
