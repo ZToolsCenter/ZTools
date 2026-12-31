@@ -333,6 +333,30 @@ export class PluginMarketAPI {
   }
 
   /**
+   * 按市场实际发布情况查询详情页的桌面平台列表。
+   * @param name 插件唯一名称。
+   * @returns 可下载的系统列表，无法确认完整列表时返回 null。
+   */
+  public async fetchPluginMarketPlatforms(name: string): Promise<string[] | null> {
+    if (typeof name !== 'string' || !name.trim()) return null
+
+    // 市场摘要没有平台清单。仅详情页按需查询，复用版本检查的请求合并和缓存。
+    const platforms = ['win32', 'darwin', 'linux'] as const
+    try {
+      const results = await Promise.all(
+        platforms.map((platform) => this.fetchLatestPlugin(name, platform))
+      )
+      // 不把接口异常、缺少字段或下架误报成平台不兼容。
+      if (results.some((result) => !result.available && result.reason !== 'unsupported_platform')) {
+        return null
+      }
+      return platforms.filter((_, index) => results[index].available)
+    } catch {
+      return null
+    }
+  }
+
+  /**
    * 获取单个插件在当前平台可用的市场最新版本，并合并并发请求及短期缓存结果。
    * @param pluginName 插件唯一名称
    * @param platform 目标运行平台

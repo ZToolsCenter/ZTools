@@ -83,7 +83,7 @@ beforeEach(() => {
 
 describe('internal plugin API facade', () => {
   it('registers every IPC channel in the API registry without duplicates, spanning all domains', () => {
-    expect(invokeHandlers.size).toBe(158)
+    expect(invokeHandlers.size).toBe(159)
     expect(syncHandlers.size).toBe(1)
     expect(getRegisteredInternalApiChannels()).toEqual(
       [...invokeHandlers.keys(), ...syncHandlers.keys()].sort()
@@ -92,6 +92,7 @@ describe('internal plugin API facade', () => {
       'internal:get-commands',
       'internal:get-plugins',
       'internal:fetch-plugin-market',
+      'internal:fetch-plugin-market-platforms',
       'internal:providers-get-all',
       'internal:register-global-shortcut',
       'internal:get-window-background',
@@ -127,7 +128,8 @@ describe('internal plugin API facade', () => {
     expect(syncEvent.returnValue).toBeNull()
   })
 
-  it('requires bundled setting identity for both market history writes', () => {
+  it('requires bundled setting identity for platform checks and market history writes', () => {
+    const platforms = invokeHandlers.get('internal:fetch-plugin-market-platforms')!
     const remove = invokeHandlers.get('internal:delete-market-install-history')!
     const merge = invokeHandlers.get('internal:merge-local-market-install-history')!
     for (const [name, isBundledInternal] of [
@@ -135,6 +137,7 @@ describe('internal plugin API facade', () => {
       ['system', true]
     ]) {
       getCaller.mockReturnValue({ name, isBundledInternal, canUseInternalApi: true })
+      expect(() => platforms(event, 'demo')).toThrow(PermissionDeniedError)
       expect(() => remove(event, 'user', ['one'])).toThrow(PermissionDeniedError)
       expect(() => merge(event, 'user')).toThrow(PermissionDeniedError)
     }

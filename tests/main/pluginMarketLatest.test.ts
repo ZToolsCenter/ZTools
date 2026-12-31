@@ -24,6 +24,39 @@ vi.mock('../../src/main/api/shared/database', () => ({
 import { PluginMarketAPI } from '../../src/main/api/renderer/pluginMarket'
 import databaseAPI from '../../src/main/api/shared/database'
 
+describe('PluginMarketAPI.fetchPluginMarketPlatforms', () => {
+  beforeEach(() => {
+    mockRequestPluginMarket.mockReset()
+  })
+
+  it('仅展示市场有版本的平台，同时打开详情时复用请求', async () => {
+    mockRequestPluginMarket.mockImplementation(async (url: string) => ({
+      data: url.includes('platform=linux')
+        ? { available: false, reason: 'unsupported_platform' }
+        : { available: true, plugin: { name: 'demo', version: '1.0' } }
+    }))
+    const api = new PluginMarketAPI()
+    const results = await Promise.all([
+      api.fetchPluginMarketPlatforms('demo'),
+      api.fetchPluginMarketPlatforms('demo')
+    ])
+    expect(results).toEqual([
+      ['win32', 'darwin'],
+      ['win32', 'darwin']
+    ])
+    expect(mockRequestPluginMarket).toHaveBeenCalledTimes(3)
+  })
+
+  it('网络错误或插件下架时不推断平台支持情况', async () => {
+    mockRequestPluginMarket
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ data: { available: false, reason: 'not_found' } })
+    const api = new PluginMarketAPI()
+    await expect(api.fetchPluginMarketPlatforms('demo')).resolves.toBeNull()
+    await expect(api.fetchPluginMarketPlatforms('removed')).resolves.toBeNull()
+  })
+})
+
 describe('PluginMarketAPI.fetchPluginMarket', () => {
   const pingError = new Error('net::ERR_HTTP2_PING_FAILED')
   const catalog = vi.fn()

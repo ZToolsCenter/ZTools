@@ -1258,6 +1258,8 @@ window.ztools = {
       electron.ipcRenderer.invoke('internal:merge-local-market-install-history', username),
     fetchPluginMarket: async () =>
       await electron.ipcRenderer.invoke('internal:fetch-plugin-market'),
+    fetchPluginMarketPlatforms: async (name) =>
+      await electron.ipcRenderer.invoke('internal:fetch-plugin-market-platforms', name),
     fetchPluginMarketRecommendations: async (limit) =>
       await electron.ipcRenderer.invoke('internal:fetch-plugin-market-recommendations', limit),
     fetchPluginMarketComments: async (pluginName, page, pageSize, anchorId) =>
