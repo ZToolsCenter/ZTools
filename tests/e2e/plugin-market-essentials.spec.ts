@@ -15,12 +15,30 @@ test('插件市场一次加载所有可见标签，并保留每个标签的插�
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-market-essentials-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
   const requests: Array<{ platform: string | null; encoding?: string }> = []
+  const platformChecks: string[] = []
   const plugins = [
     { name: 'z-last', title: '乙插件', version: '1.0.0', downloadCount: 1 },
     { name: 'a-first', title: '甲插件', version: '1.0.0', downloadCount: 100 }
   ]
   const api = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+    // 用缺少平台字段的列表模拟真实市场，只有详情页才应逐平台检查可用版本。
+    if (
+      url.pathname === '/api/market/plugins/latest' &&
+      url.searchParams.get('name') === 'z-last'
+    ) {
+      const platform = url.searchParams.get('platform') ?? ''
+      platformChecks.push(platform)
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(
+        JSON.stringify(
+          platform === 'linux'
+            ? { available: false, reason: 'unsupported_platform' }
+            : { available: true, plugin: plugins[0] }
+        )
+      )
+      return
+    }
     if (url.pathname !== tagPath) {
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ type: url.searchParams.get('type'), items: [] }))
@@ -152,6 +170,21 @@ test('插件市场一次加载所有可见标签，并保留每个标签的插�
     await ranking.getByRole('button', { name: '写作' }).click()
     await expect(settings.getByText('暂无插件', { exact: true })).toBeVisible()
     expect(requests).toHaveLength(1)
+
+    // 从分类进入详情，核对真实的设置插件鉴权和主进程平台请求。
+    expect(platformChecks).toHaveLength(0)
+    await settings.getByRole('button', { name: '返回' }).click()
+    await entry.click()
+    await settings
+      .locator('.category-detail-content .plugin-name')
+      .filter({ hasText: '乙插件' })
+      .click()
+    await expect.poll(() => [...platformChecks].sort()).toEqual(['darwin', 'linux', 'win32'])
+    const platforms = settings.locator('.plugin-platforms-row')
+    await expect(platforms).toContainText('市场可用平台')
+    await expect(platforms).toContainText('Windows')
+    await expect(platforms).toContainText('macOS')
+    await expect(platforms).not.toContainText('Linux')
   } finally {
     await app?.close()
     api.closeAllConnections()
