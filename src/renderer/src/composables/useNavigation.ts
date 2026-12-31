@@ -1,12 +1,18 @@
 import { computed, ref, watch, type Ref } from 'vue'
+import type { NavigationGridRow } from '../components/search/navigationGrid'
+import { readModifiers } from '../utils/convertKeyboardEvent'
 
 /**
- * 导航逻辑 Composable
- * 处理键盘导航、选中状态等
+ * 管理列表和聚合网格的按键导航及当前选中项。
+ * @param mode 当前搜索展示模式。
+ * @param navigationGrid 按界面显示顺序排列的结果行。
+ * @param gridRowWrap 聚合网格左、右方向键是否在同行循环。
+ * @returns 当前选中项和处理导航或重置选择的方法。
  */
 export function useNavigation(
   mode: Ref<'aggregate' | 'list'>,
-  navigationGrid: Ref<any[]>
+  navigationGrid: Ref<NavigationGridRow[]>,
+  gridRowWrap: Readonly<Ref<boolean>> = ref(false)
 ): {
   selectedRow: Ref<number>
   selectedCol: Ref<number>
@@ -85,7 +91,12 @@ export function useNavigation(
     }
   }
 
-  // 聚合模式键盘导航
+  /**
+   * 处理聚合视图的导航、网格行内循环和选中结果执行。
+   * @param event 原生键盘事件。
+   * @param onSelect 当前选中结果的执行回调。
+   * @returns 无返回值。
+   */
   function handleAggregateModeKeydown(event: KeyboardEvent, onSelect: (item: any) => void): void {
     const grid = navigationGrid.value
     if (!grid || grid.length === 0) return
@@ -113,34 +124,28 @@ export function useNavigation(
         selectedCol.value = Math.min(selectedCol.value, upRowItems.length - 1)
         break
       }
-      case 'ArrowRight': {
-        event.preventDefault()
-        if (grid.length > 0 && selectedRow.value < grid.length) {
-          const currentRowItems = grid[selectedRow.value].items
-          if (selectedCol.value < currentRowItems.length - 1) {
-            selectedCol.value++
-          } else if (selectedRow.value < grid.length - 1) {
-            selectedRow.value++
-            selectedCol.value = 0
-          } else {
-            selectedRow.value = 0
-            selectedCol.value = 0
-          }
-        }
-        break
-      }
+      case 'ArrowRight':
       case 'ArrowLeft': {
+        const row = grid[selectedRow.value]
+        if (!row?.items.length) break
+        // 插件动态结果以纵向列表展示，保持原有的跨行导航。
+        const wrapInRow = gridRowWrap.value && !row.type.startsWith('mainPush:')
+        if (wrapInRow && (readModifiers(event).length || event.getModifierState?.('AltGraph'))) {
+          // 修饰方向键交给输入框处理选区或光标移动。
+          break
+        }
         event.preventDefault()
-        if (selectedCol.value > 0) {
-          selectedCol.value--
-        } else if (selectedRow.value > 0) {
-          selectedRow.value--
-          const prevRowItems = grid[selectedRow.value].items
-          selectedCol.value = prevRowItems.length - 1
+        const movingRight = event.key === 'ArrowRight'
+        const step = movingRight ? 1 : -1
+        const nextCol = selectedCol.value + step
+        if (nextCol >= 0 && nextCol < row.items.length) {
+          selectedCol.value = nextCol
+        } else if (wrapInRow) {
+          // 使用实际行宽处理最后一行和只有一个项目的行。
+          selectedCol.value = movingRight ? 0 : row.items.length - 1
         } else {
-          selectedRow.value = grid.length - 1
-          const lastRowItems = grid[selectedRow.value].items
-          selectedCol.value = lastRowItems.length - 1
+          selectedRow.value = (selectedRow.value + step + grid.length) % grid.length
+          selectedCol.value = movingRight ? 0 : grid[selectedRow.value].items.length - 1
         }
         break
       }

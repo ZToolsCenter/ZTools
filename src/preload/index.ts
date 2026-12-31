@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { SearchPreferences } from '@shared/searchPreferences'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type {
@@ -974,6 +975,31 @@ const api = {
     ipcRenderer.on('update-search-mode', (_event, mode) => callback(mode))
   },
   /**
+   * 订阅宿主主搜索偏好的实时更新。
+   * @param callback 接收完整偏好快照的回调。
+   * @returns 移除此订阅的清理函数。
+   */
+  onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void): (() => void) => {
+    /**
+     * 转发搜索偏好快照，隔离原生 IPC 事件。
+     * @param _event Electron 发出的 IPC 事件。
+     * @param preferences 已规范化的搜索偏好。
+     * @returns 无返回值。
+     */
+    const handler = (_event: Electron.IpcRendererEvent, preferences: SearchPreferences): void => {
+      callback(preferences)
+    }
+    // 订阅和解绑使用同一个函数引用。
+    ipcRenderer.on('update-search-preferences', handler)
+    /**
+     * 清理此次注册的搜索偏好监听。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      ipcRenderer.removeListener('update-search-preferences', handler)
+    }
+  },
+  /**
    * 监听宿主的主色变化。
    * @param callback 接收主色和可选自定义色的回调函数。
    * @returns 用于移除本次监听的清理函数。
@@ -1300,6 +1326,7 @@ declare global {
       hideWindow: () => void
       resizeWindow: (height: number) => void
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
+      onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {
         searchQuery: string

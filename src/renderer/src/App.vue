@@ -93,11 +93,14 @@ let searchFocusVersion = 0
 const searchBoxRef = ref<{ focus: () => void; selectAll: () => void } | null>(null)
 const searchResultsRef = ref<{
   handleKeydown: (e: KeyboardEvent) => void
+  handleListQuickLaunchKeydown: (event: KeyboardEvent) => boolean
+  handleListQuickLaunchKeyup: (event: KeyboardEvent) => void
   resetSelection: () => void
   resetCollapseState: () => void
 } | null>(null)
 let removeAutoCheckUpdateChangedListener: (() => void) | null = null
 let removeSearchWallpaperListener: (() => void) | null = null
+let removeSearchPreferencesListener: (() => void) | null = null
 let removeCompactMainWindowHeaderListener: (() => void) | null = null
 let removeHideMainWindowOnPluginEscListener: (() => void) | null = null
 
@@ -238,9 +241,15 @@ function handleRestoreMatch(state: any): void {
   })
 }
 
-// 处理输入法组合状态
+/**
+ * 同步输入法组合状态并结束可能已经按下的列表快捷键。
+ * @param composing 搜索输入框是否正在进行输入法组合。
+ * @returns 无返回值。
+ */
 function handleComposing(composing: boolean): void {
+  // 组合期间数字键可能用于选词，立即收起列表快捷编号。
   isComposing.value = composing
+  if (composing) windowStore.listQuickLaunchActive = false
 }
 
 // 关闭插件，返回搜索页（胶囊标签关闭按钮）
@@ -375,8 +384,17 @@ watch(currentView, (newView) => {
  * @returns 操作完成后的 Promise。
  */
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
-  // 如果正在输入法组合中,忽略所有键盘事件
-  if (isComposing.value) {
+  // 在组合开始通知和原生按键时序不一致时也保护输入法。
+  if (isComposing.value || event.isComposing || event.keyCode === 229) {
+    windowStore.listQuickLaunchActive = false
+    return
+  }
+
+  // 搜索列表先处理数字快捷键，其余按键沿用宿主和插件分发。
+  if (
+    currentView.value === ViewMode.Search &&
+    searchResultsRef.value?.handleListQuickLaunchKeydown(event)
+  ) {
     return
   }
 
@@ -527,25 +545,40 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
 }
 
 /**
- * 处理子输入框的修饰键抬起，同步给插件以结束按下状态。
+ * 将修饰键释放交给当前搜索列表或插件子输入框。
  * @param event 键盘事件对象。
  * @returns 无返回值。
  */
 function handleKeyup(event: KeyboardEvent): void {
-  if (isSubInputEventTarget(event)) {
+  // 根据当前视图清理按键状态，避免搜索快捷键进入插件。
+  if (currentView.value === ViewMode.Search) {
+    searchResultsRef.value?.handleListQuickLaunchKeyup(event)
+  } else if (isSubInputEventTarget(event)) {
     modifierForwarder.handleKeyup(event)
   }
 }
 
 /**
- * 子输入框失焦时清空宿主侧按键记录，不合成 keyup 触发插件回焦。
+ * 搜索框或子输入框失焦时清空宿主侧按键记录。
  * @param event 焦点事件。
  * @returns 无返回值。
  */
 function handleSubInputFocusout(event: FocusEvent): void {
   if (event.target instanceof HTMLInputElement && event.target.classList.contains('search-input')) {
+    // 焦点可能转到插件 WebContents，后续释放事件无法送达当前输入框。
     modifierForwarder.clear()
+    windowStore.listQuickLaunchActive = false
   }
+}
+
+/**
+ * 在宿主失焦或卸载时清除搜索和子输入框的修饰键状态。
+ * @returns 无返回值。
+ */
+function clearHostModifiers(): void {
+  // 失焦后系统可能把松键发给其他窗口，因此同时清理两种视图的按键状态。
+  modifierForwarder.clear()
+  windowStore.listQuickLaunchActive = false
 }
 
 /**
@@ -561,6 +594,7 @@ function enterSearch(input?: MainSearchInput): void {
   windowStore.updateSubInputVisible(false)
   windowStore.subInputPlaceholder = '搜索'
   isComposing.value = false
+  windowStore.listQuickLaunchActive = false
 
   // 同一轮更新中替换粘贴态，防止上一份文本或图片参与匹配。
   searchQuery.value = input?.type === 'text' ? input.text : input ? previousQuery : ''
@@ -660,6 +694,7 @@ onMounted(async () => {
     console.log('显示插件占位区域')
     searchFocusVersion++
     currentView.value = ViewMode.Plugin
+    windowStore.listQuickLaunchActive = false
     // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
     searchQuery.value = state.subInputValue
     pastedImageData.value = null
@@ -842,6 +877,11 @@ onMounted(async () => {
     windowStore.updateSearchMode(mode as 'aggregate' | 'list')
   })
 
+  // 设置页保存后立即同步宿主的键盘与外观偏好。
+  removeSearchPreferencesListener = window.ztools.onUpdateSearchPreferences(
+    windowStore.updateSearchPreferences
+  )
+
   // 监听主题色更新事件
   window.ztools.onUpdatePrimaryColor((data: { primaryColor: string; customColor?: string }) => {
     console.log('更新主题色:', data)
@@ -953,7 +993,7 @@ onMounted(async () => {
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('keyup', handleKeyup)
   // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
-  window.addEventListener('blur', modifierForwarder.clear)
+  window.addEventListener('blur', clearHostModifiers)
   window.addEventListener('focusout', handleSubInputFocusout)
 
   // 焦点和启动监听已注册，先恢复休眠输入与自动清空设置，再允许宿主处理唤出。
@@ -990,15 +1030,17 @@ onUnmounted(() => {
   removeAutoCheckUpdateChangedListener = null
   removeSearchWallpaperListener?.()
   removeSearchWallpaperListener = null
+  removeSearchPreferencesListener?.()
+  removeSearchPreferencesListener = null
   removeCompactMainWindowHeaderListener?.()
   removeCompactMainWindowHeaderListener = null
   removeHideMainWindowOnPluginEscListener?.()
   removeHideMainWindowOnPluginEscListener = null
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('keyup', handleKeyup)
-  window.removeEventListener('blur', modifierForwarder.clear)
+  window.removeEventListener('blur', clearHostModifiers)
   window.removeEventListener('focusout', handleSubInputFocusout)
-  modifierForwarder.clear()
+  clearHostModifiers()
 })
 </script>
 

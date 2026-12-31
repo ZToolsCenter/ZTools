@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, ref } from 'vue'
+import type { Command } from '@shared/commandService'
+import { useListQuickLaunch } from '../../src/renderer/src/composables/useListQuickLaunch'
+import {
+  getAdminLaunchCommand,
+  isAdminLaunchShortcut
+} from '../../src/renderer/src/utils/searchResultShortcuts'
+
+/**
+ * 构造与宿主按键处理器兼容的可取消键盘事件。
+ * @param key 浏览器报告的按键。
+ * @param options 物理键和修饰键等原生属性。
+ * @returns 可检验是否保留默认行为的键盘事件。
+ */
+function keyEvent(key: string, options: Partial<KeyboardEvent> = {}): KeyboardEvent {
+  return Object.assign(new Event('keydown', { cancelable: true }), {
+    key,
+    shiftKey: false,
+    ...options
+  }) as KeyboardEvent
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('列表快速启动', () => {
+  it('使用全列表的 1 至 9 索引，支持 Option 改写的数字字符，且不会重复启动', () => {
+    const scope = effectScope()
+    const modifier = ref<'alt' | 'ctrl' | 'off'>('alt')
+    const items = ref<Command[]>(
+      Array.from({ length: 14 }, (_, index) => ({
+        path: `app-${14 - index}`,
+        name: `结果 ${14 - index}`,
+        type: index === 0 ? 'plugin' : 'direct'
+      }))
+    )
+    const active = ref(false)
+    const launch = vi.fn().mockResolvedValue(undefined)
+    const shortcuts = scope.run(() => useListQuickLaunch(modifier, items, active, launch))!
+    try {
+      const first = keyEvent('¡', { code: 'Digit1', altKey: true })
+      expect(shortcuts.handleKeydown(first)).toBe(false)
+      expect(first.defaultPrevented).toBe(false)
+
+      shortcuts.handleKeydown(keyEvent('Alt', { altKey: true }))
+      expect(active.value).toBe(true)
+      expect(shortcuts.handleKeydown(first)).toBe(true)
+      expect(first.defaultPrevented).toBe(true)
+      expect(shortcuts.handleKeydown(keyEvent('9', { code: 'Numpad9', altKey: true }))).toBe(true)
+      const repeated = keyEvent('¡', { code: 'Digit1', altKey: true, repeat: true })
+      expect(shortcuts.handleKeydown(repeated)).toBe(true)
+      expect(repeated.defaultPrevented).toBe(true)
+      expect(shortcuts.handleKeydown(keyEvent('0', { code: 'Digit0', altKey: true }))).toBe(false)
+      expect(shortcuts.handleKeydown(keyEvent('End', { code: 'Numpad1', altKey: true }))).toBe(
+        false
+      )
+      expect(launch.mock.calls).toEqual([[items.value[0]], [items.value[8]]])
+
+      shortcuts.handleKeyup(keyEvent('9', { altKey: true }))
+      expect(active.value).toBe(true)
+      shortcuts.handleKeyup(keyEvent('Alt'))
+      expect(active.value).toBe(false)
+      shortcuts.handleKeydown(keyEvent('Alt', { altKey: true }))
+      modifier.value = 'off'
+      expect(active.value).toBe(false)
+    } finally {
+      scope.stop()
+    }
+  })
+
+  it('组合键、AltGr、IME 和已消费事件清除状态，失效后需要重新按下修饰键', () => {
+    const scope = effectScope()
+    const active = ref(false)
+    const launch = vi.fn().mockResolvedValue(undefined)
+    const items = ref<Command[]>([{ path: 'app', name: '应用', type: 'direct' }])
+    const shortcuts = scope.run(() =>
+      useListQuickLaunch(ref<'ctrl'>('ctrl'), items, active, launch)
+    )!
+    try {
+      const blocked = keyEvent('1', { ctrlKey: true })
+      blocked.preventDefault()
+      for (const blockedKey of [
+        keyEvent('1', { ctrlKey: true, shiftKey: true }),
+        keyEvent('1', { ctrlKey: true, altKey: true }),
+        keyEvent('1', { ctrlKey: true, getModifierState: (key) => key === 'AltGraph' }),
+        keyEvent('1', { ctrlKey: true, isComposing: true }),
+        keyEvent('1', { ctrlKey: true, keyCode: 229 }),
+        blocked
+      ]) {
+        shortcuts.handleKeydown(keyEvent('Control', { ctrlKey: true }))
+        expect(active.value).toBe(true)
+        expect(shortcuts.handleKeydown(blockedKey)).toBe(false)
+        expect(active.value).toBe(false)
+        shortcuts.handleKeydown(keyEvent('Control', { ctrlKey: true, repeat: true }))
+        expect(shortcuts.handleKeydown(keyEvent('1', { ctrlKey: true }))).toBe(false)
+      }
+      expect(launch).not.toHaveBeenCalled()
+      shortcuts.handleKeydown(keyEvent('Control', { ctrlKey: true }))
+    } finally {
+      scope.stop()
+    }
+    expect(active.value).toBe(false)
+  })
+
+  it('保留普通数字输入、文本选区和空快捷键槽位', () => {
+    class Input extends EventTarget {}
+    vi.stubGlobal('HTMLElement', Input)
+    vi.stubGlobal('HTMLInputElement', Input)
+    const input = Object.assign(new Input(), {
+      classList: { contains: vi.fn().mockReturnValue(true) },
+      selectionStart: 0,
+      selectionEnd: 1
+    })
+    const scope = effectScope()
+    const active = ref(false)
+    const launch = vi.fn().mockResolvedValue(undefined)
+    const items = ref<Command[]>([{ path: 'app', name: '应用', type: 'direct' }])
+    const shortcuts = scope.run(() =>
+      useListQuickLaunch(ref<'meta'>('meta'), items, active, launch)
+    )!
+    try {
+      const editing = keyEvent('Meta', { metaKey: true })
+      Object.defineProperty(editing, 'target', { value: input })
+      shortcuts.handleKeydown(editing)
+      expect(active.value).toBe(false)
+      const plain = keyEvent('1', { code: 'Digit1' })
+      expect(shortcuts.handleKeydown(plain)).toBe(false)
+      expect(plain.defaultPrevented).toBe(false)
+
+      shortcuts.handleKeydown(keyEvent('Meta', { metaKey: true }))
+      const missing = keyEvent('2', { metaKey: true })
+      expect(shortcuts.handleKeydown(missing)).toBe(false)
+      expect(missing.defaultPrevented).toBe(false)
+      expect(launch).not.toHaveBeenCalled()
+    } finally {
+      scope.stop()
+    }
+  })
+})
+
+describe('管理员启动快捷键', () => {
+  it('使用 Windows 右键已有命令及原始路径和名称', () => {
+    const target = { path: 'C:\\Apps\\工具.lnk', name: '工具', type: 'direct' }
+    expect(getAdminLaunchCommand(target, 'win32')).toBe(
+      `launch-as-admin:${JSON.stringify({ path: target.path, name: target.name })}`
+    )
+    expect(getAdminLaunchCommand(target, 'darwin')).toBeNull()
+    expect(getAdminLaunchCommand({ ...target, type: 'plugin' }, 'win32')).toBeNull()
+    expect(getAdminLaunchCommand({ ...target, path: 'ms-settings:display' }, 'win32')).toBeNull()
+    expect(getAdminLaunchCommand({ ...target, path: '' }, 'win32')).toBeNull()
+    expect(getAdminLaunchCommand({ ...target, path: 'cmd.exe' }, 'win32')).toContain(
+      'launch-as-admin:'
+    )
+  })
+
+  it('仅识别单独的 Shift+Enter，并为输入法和已消费事件保留原处理', () => {
+    expect(isAdminLaunchShortcut(keyEvent('Enter', { shiftKey: true }))).toBe(true)
+    expect(isAdminLaunchShortcut(keyEvent('Enter'))).toBe(false)
+    expect(isAdminLaunchShortcut(keyEvent('Enter', { shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(isAdminLaunchShortcut(keyEvent('Enter', { shiftKey: true, isComposing: true }))).toBe(
+      false
+    )
+    const consumed = keyEvent('Enter', { shiftKey: true })
+    consumed.preventDefault()
+    expect(isAdminLaunchShortcut(consumed)).toBe(false)
+  })
+})
