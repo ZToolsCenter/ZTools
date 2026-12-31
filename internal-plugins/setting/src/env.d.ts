@@ -477,6 +477,12 @@ declare global {
         updateRecentRows: (rows: number) => Promise<void>
         updatePinnedRows: (rows: number) => Promise<void>
         updateSearchMode: (searchMode: 'aggregate' | 'list') => Promise<void>
+        updateSearchPreferences: (preferences: {
+          listQuickLaunchModifier: 'off' | 'alt' | 'ctrl' | 'meta'
+          gridRowWrap: boolean
+          showSearchLogo: boolean
+          showSearchPlaceholder: boolean
+        }) => Promise<void>
         updateTabKeyFunction: (mode: 'navigate' | 'target-command') => Promise<void>
         updateTabTarget: (target: string) => Promise<void>
         updateSpaceOpenCommand: (enabled: boolean) => Promise<void>

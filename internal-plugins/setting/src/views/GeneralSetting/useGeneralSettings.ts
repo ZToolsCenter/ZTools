@@ -16,6 +16,7 @@ import {
   type AutoBackToSearchOption,
   type AutoClearOption,
   type AutoPasteOption,
+  type ListQuickLaunchModifier,
   type MouseButtonType,
   type PrimaryColor,
   type TerminalType,
@@ -77,7 +78,11 @@ export interface GeneralSettingsContext {
   // 搜索
   placeholder: Ref<string>
   avatar: Ref<string>
+  showSearchPlaceholder: Ref<boolean>
+  showSearchLogo: Ref<boolean>
   searchMode: Ref<'aggregate' | 'list'>
+  listQuickLaunchModifier: Ref<ListQuickLaunchModifier>
+  gridRowWrap: Ref<boolean>
   showRecentInSearch: Ref<boolean>
   showMatchRecommendation: Ref<boolean>
   recentRows: Ref<number>
@@ -124,6 +129,20 @@ const GENERAL_SETTINGS_KEY: InjectionKey<GeneralSettingsContext> = Symbol.for(
 )
 
 /**
+ * 校验并规范化列表模式数字快捷启动修饰键配置。
+ *
+ * @param value 数据库读取到的原始修饰键值。
+ * @returns 合法的修饰键枚举值，缺省或非法时回退为 'off'。
+ */
+function normalizeListQuickLaunchModifier(value: unknown): ListQuickLaunchModifier {
+  // 仅保留契约定义的修饰键枚举，异常或历史缺省值统一关闭。
+  if (value === 'alt' || value === 'ctrl' || value === 'meta' || value === 'off') {
+    return value
+  }
+  return 'off'
+}
+
+/**
  * 创建并提供通用设置页面的共享状态、初始化加载、持久化保存与宿主事件订阅。
  *
  * @returns 通用设置上下文对象。
@@ -160,7 +179,11 @@ export function useGeneralSettings(): GeneralSettingsContext {
   // 搜索
   const placeholder = ref(DEFAULT_PLACEHOLDER)
   const avatar = ref(DEFAULT_AVATAR)
+  const showSearchPlaceholder = ref(true)
+  const showSearchLogo = ref(true)
   const searchMode = ref<'aggregate' | 'list'>('aggregate')
+  const listQuickLaunchModifier = ref<ListQuickLaunchModifier>('off')
+  const gridRowWrap = ref(false)
   const showRecentInSearch = ref(true)
   const showMatchRecommendation = ref(true)
   const recentRows = ref(2)
@@ -296,6 +319,13 @@ export function useGeneralSettings(): GeneralSettingsContext {
         showTrayIcon.value = data.showTrayIcon ?? true
         placeholder.value = data.placeholder ?? DEFAULT_PLACEHOLDER
         avatar.value = data.avatar ?? DEFAULT_AVATAR
+        // 搜索偏好缺省按契约回退默认值，兼容未写入新字段的历史配置。
+        showSearchPlaceholder.value = data.showSearchPlaceholder !== false
+        showSearchLogo.value = data.showSearchLogo !== false
+        listQuickLaunchModifier.value = normalizeListQuickLaunchModifier(
+          data.listQuickLaunchModifier
+        )
+        gridRowWrap.value = data.gridRowWrap === true
         autoPaste.value = data.autoPaste ?? '3s'
         autoClear.value = data.autoClear ?? 'immediately'
         hideMainWindowOnPluginEsc.value = data.hideMainWindowOnPluginEsc === true
@@ -380,6 +410,10 @@ export function useGeneralSettings(): GeneralSettingsContext {
         hotkey: hotkey.value,
         placeholder: placeholder.value,
         avatar: avatarToSave,
+        showSearchPlaceholder: showSearchPlaceholder.value,
+        showSearchLogo: showSearchLogo.value,
+        listQuickLaunchModifier: listQuickLaunchModifier.value,
+        gridRowWrap: gridRowWrap.value,
         autoPaste: autoPaste.value,
         autoClear: autoClear.value,
         autoBackToSearch: autoBackToSearch.value,
@@ -494,7 +528,11 @@ export function useGeneralSettings(): GeneralSettingsContext {
     terminalCustomCommand,
     placeholder,
     avatar,
+    showSearchPlaceholder,
+    showSearchLogo,
     searchMode,
+    listQuickLaunchModifier,
+    gridRowWrap,
     showRecentInSearch,
     showMatchRecommendation,
     recentRows,
