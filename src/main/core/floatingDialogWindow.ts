@@ -237,6 +237,8 @@ export class FloatingDialogWindow {
         this.position(window)
         session.stopWatchingLayout = watchDisplayLayout(() => this.position(window))
         window.show()
+        // 右键菜单关闭会把焦点交还宿主，显式激活编辑窗口以接收首次按键。
+        window.focus()
         session.ready = true
         session.result = { restoreFocus: false }
       } catch (error) {

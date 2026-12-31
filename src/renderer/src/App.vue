@@ -213,6 +213,32 @@ let appearanceRequestId = 0
 let appearanceSaving = false
 
 /**
+ * 将开发服务器下已显示的本地图标转换为沙箱子窗可加载的预览。
+ * @param icon 指令原始图标地址。
+ * @returns 仅供本次预览的 PNG，其他来源保持原地址。
+ */
+function getAppearancePreviewIcon(icon?: string): string | undefined {
+  if (!import.meta.env.DEV || !icon?.startsWith('file:')) return icon
+  // HTTP 开发页不能在沙箱中直接引用 file:，复用宿主已解码的图标，避免阻塞弹窗。
+  const image = new Image()
+  image.src = icon
+  if (!image.complete || !image.naturalWidth || !image.naturalHeight) return icon
+  try {
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight))
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) return icon
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/png')
+  } catch {
+    // 预览失败不影响编辑标题和上传新图标。
+    return icon
+  }
+}
+
+/**
  * 以右键命中的原始指令打开外观编辑器。
  * @param app 搜索或主页中的指令
  * @returns 无返回值
@@ -228,7 +254,7 @@ function editAppearance(app: Command): void {
     payload: {
       kind: 'command-appearance',
       name: app.name,
-      icon: app.icon,
+      icon: getAppearancePreviewIcon(app.icon),
       appearance: appearance && { ...appearance }
     }
   })
