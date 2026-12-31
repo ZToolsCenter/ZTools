@@ -113,25 +113,32 @@ test('FFmpeg 集成支持取消、重试和安装失败后的清理', async () =
     }
 
     const first = await requestFFmpeg()
-    await first.close()
+    await first.getByRole('button', { name: '取消', exact: true }).click()
     await expect(pluginPage.locator('body')).toHaveAttribute('data-ffmpeg-error', /用户取消下载/)
 
     const second = await requestFFmpeg()
     // 主进程会拦截确认操作发起的导航，在关闭窗口前读取弹窗反馈。
-    const message = await second.locator('#downloadBtn').evaluate(
+    const feedback = await second.locator('#downloadBtn').evaluate(
       (button: HTMLButtonElement) =>
-        new Promise<string>((resolve) => {
+        new Promise<{ message: string; action: string; status: string }>((resolve) => {
+          // 在模拟下载立即失败前，记录用户确认后实际看到的操作和后台提示。
+          let action = ''
+          let status = ''
           const observer = new MutationObserver(() => {
             if (!button.classList.contains('error')) return
             observer.disconnect()
-            resolve(button.textContent ?? '')
+            resolve({ message: button.textContent ?? '', action, status })
           })
           observer.observe(button, { attributes: true })
           button.click()
+          action = document.getElementById('cancelBtn')?.textContent ?? ''
+          status = document.getElementById('installStatus')?.textContent ?? ''
         })
     )
     const failure = windows ? /SHA-256 校验失败/ : /不支持自动下载 FFmpeg/
-    expect(message).toMatch(failure)
+    expect(feedback.action).toBe('关闭')
+    expect(feedback.status).toContain('后台继续')
+    expect(feedback.message).toMatch(failure)
     await expect(pluginPage.locator('body')).toHaveAttribute('data-ffmpeg-error', failure)
     if (windows) expect(await fs.readdir(extendsDir)).toEqual([])
 

@@ -522,7 +522,7 @@
     <!-- 标题栏 -->
     <header class="dialog-header">
       <h1 class="dialog-title">FFmpeg 集成</h1>
-      <p class="dialog-subtitle">音视频处理组件安装向导</p>
+      <p class="dialog-subtitle" id="installStatus" aria-live="polite">音视频处理组件安装向导</p>
     </header>
 
     <button
@@ -596,6 +596,8 @@
 
     <script>
       const downloadBtn = document.getElementById('downloadBtn')
+      const cancelBtn = document.getElementById('cancelBtn')
+      const installStatus = document.getElementById('installStatus')
       const downloadBtnLabel = document.getElementById('downloadBtnLabel')
       const downloadErrorDetail = document.getElementById('downloadErrorDetail')
       const errorMessage = document.getElementById('errorMessage')
@@ -639,6 +641,9 @@
       })
 
       downloadBtn.addEventListener('click', () => {
+        // 确认后下载由主进程继续执行，关闭窗口不会中断安装。
+        cancelBtn.textContent = '关闭'
+        installStatus.textContent = '关闭窗口后，安装将在后台继续。'
         downloadBtn.disabled = true
         downloadBtn.classList.remove('error')
         errorMessage.hidden = true
@@ -661,6 +666,7 @@
       }
 
       window.downloadFailed = (message) => {
+        installStatus.textContent = '安装失败，可以重试或关闭窗口。'
         const detail = typeof message === 'string' ? message : ''
         progressTrack.classList.remove('visible')
         progressTrack.hidden = true
