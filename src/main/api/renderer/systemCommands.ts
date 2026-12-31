@@ -1,9 +1,9 @@
 import { exec } from 'child_process'
 import os from 'os'
 import type { PluginManager } from '../../managers/pluginManager'
-import { BrowserWindow, clipboard, nativeImage, Notification, shell } from 'electron'
+import { BrowserWindow, clipboard, nativeImage, nativeTheme, Notification, shell } from 'electron'
 import { promisify } from 'util'
-import { GLOBAL_SCROLLBAR_CSS } from '../../core/globalStyles'
+import { resolveSharedSurfaceTokens } from '../../../shared/theme'
 import { screenCapture } from '../../core/screenCapture'
 import windowManager from '../../managers/windowManager'
 import databaseAPI from '../shared/database'
@@ -12,6 +12,11 @@ import { ColorPicker } from '../../core/native/index.js'
 import { invalidateSystemTrashIconCache } from '../../core/iconProtocol'
 import { confirmAndEmptyTrash } from '../../core/trashService'
 import { getExplorerFolderPathFromWindow } from '../../utils/common'
+import {
+  attachPluginRequestThemeSync,
+  escapeDialogHTML,
+  renderPluginRequestDialog
+} from '../plugin/pluginRequestDialog'
 import pluginToastAPI from '../plugin/toast'
 
 interface SystemCommandContext {
@@ -344,6 +349,12 @@ async function handleOpenUrl(ctx: SystemCommandContext, param: any): Promise<any
   return { success: false, error: '缺少网址' }
 }
 
+/**
+ * 展示前一个活动窗口的坐标、尺寸与进程信息弹窗，视觉复用 ZDialog 原生子窗精简风格。
+ *
+ * @param ctx 系统指令执行上下文。
+ * @returns 展示结果对象。
+ */
 function handleWindowInfo(ctx: SystemCommandContext): any {
   console.log('[SystemCmd] 执行窗口信息')
   const winInfo = windowManager.getPreviousActiveWindow()
@@ -361,108 +372,129 @@ function handleWindowInfo(ctx: SystemCommandContext): any {
     { label: '应用位置', value: winInfo?.appPath || '未知' }
   ]
 
-  // macOS 平台添加 Bundle ID
+  // macOS 平台补充应用 Bundle ID，便于定位系统包信息。
   if (process.platform === 'darwin' && winInfo?.bundleId) {
     items.push({ label: '应用 ID', value: winInfo.bundleId })
   }
 
+  // 对窗口标题与路径等外部文本执行 HTML 转义，防止特殊字符破坏布局或注入脚本。
   const infoRows = items
     .map(
       (item) =>
-        `<div class="row"><span class="label">${item.label}</span><span class="value">${item.value}</span></div>`
+        `<div><dt>${escapeDialogHTML(item.label)}</dt><dd>${escapeDialogHTML(String(item.value))}</dd></div>`
     )
     .join('')
 
-  const html = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    background: rgba(0, 0, 0, 0.75);
-    color: #fff;
-    font-family:
-      -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 100vh;
-    -webkit-app-region: drag;
-  }
-  .container {
-    padding: 32px 40px;
-    min-width: 420px;
-    -webkit-app-region: no-drag;
-    user-select: text;
-    cursor: text;
-  }
-  .title {
-    font-size: 18px;
-    font-weight: 600;
-    margin-bottom: 24px;
-    color: rgba(255, 255, 255, 0.9);
-    letter-spacing: 0.5px;
-  }
-  .row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  }
-  .row:last-child { border-bottom: none; }
-  .label {
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 13px;
-    flex-shrink: 0;
-    margin-right: 20px;
-  }
-  .value {
-    color: rgba(255, 255, 255, 0.95);
-    font-size: 13px;
-    font-family: 'SFMono-Regular', Consolas, 'Cascadia Code', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-    text-align: right;
-    word-break: break-all;
-  }
-  .hint {
-    margin-top: 20px;
-    text-align: center;
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.3);
-  }
-</style>
-</head>
-<body>
-  <div class="container">
-    <div class="title">窗口信息</div>
-    ${infoRows}
-    <div class="hint">点击窗口外部区域关闭</div>
-  </div>
-</body>
-</html>`
+  const isDark = Boolean(nativeTheme?.shouldUseDarkColors)
+  const html = renderPluginRequestDialog(
+    {
+      marker: 'ztools-window-info-dialog',
+      testId: 'window-info-dialog',
+      title: '窗口信息',
+      closeButton: { attr: 'data-window-close', label: '关闭窗口' },
+      styles: `
+        .info-card {
+          border: 1px solid var(--border);
+          border-radius: 10px;
+          background: var(--card-bg);
+          padding: 2px 14px;
+          font-size: 13px;
+          line-height: 1.55;
+        }
+        .info-card > div {
+          display: grid;
+          grid-template-columns: 76px minmax(0, 1fr);
+          gap: 12px;
+          align-items: start;
+          padding: 9px 0;
+        }
+        .info-card > div + div { border-top: 1px solid var(--divider); }
+        .info-card dt {
+          font-size: 12px;
+          color: var(--text-secondary);
+        }
+        .info-card dd {
+          font-family: var(--font-mono);
+          font-size: 12px;
+          color: var(--text);
+          text-align: right;
+          overflow-wrap: anywhere;
+          word-break: break-all;
+          user-select: text;
+          -webkit-user-select: text;
+          cursor: text;
+        }
+        .dialog-footer {
+          justify-content: space-between;
+        }
+        .footer-hint {
+          font-size: 12px;
+          color: var(--text-muted);
+        }
+      `,
+      body: `<dl class="info-card">${infoRows}</dl>`,
+      footer: `
+        <span class="footer-hint">点击窗口外部或按 Esc 关闭</span>
+        <button type="button" class="btn btn-secondary" data-window-close>关闭</button>
+      `,
+      script: `
+        document.addEventListener('click', (event) => {
+          if (event.target instanceof HTMLButtonElement && event.target.hasAttribute('data-window-close')) {
+            window.close()
+          }
+        })
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            window.close()
+          }
+        })
+      `
+    },
+    isDark
+  )
 
+  // 创建独立无框信息窗，首帧绘制完成后再显示以避免闪白，并保持沙箱权限隔离。
   const infoWindow = new BrowserWindow({
     width: 500,
     height: 460,
+    center: true,
     frame: false,
-    transparent: true,
+    show: false,
+    hasShadow: true,
     alwaysOnTop: true,
     resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
     skipTaskbar: true,
-    hasShadow: false,
+    backgroundColor: resolveSharedSurfaceTokens(isDark).canvas,
     webPreferences: {
+      sandbox: true,
       nodeIntegration: false,
       contextIsolation: true
     }
   })
 
-  infoWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
-
-  infoWindow.webContents.on('did-finish-load', () => {
-    infoWindow.webContents.insertCSS(GLOBAL_SCROLLBAR_CSS)
+  // 随系统切换明暗模式同步窗口原生底色，并阻断页面导航与外部开窗。
+  attachPluginRequestThemeSync(infoWindow)
+  infoWindow.webContents.on('will-navigate', (event) => event.preventDefault())
+  infoWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  infoWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape' && !infoWindow.isDestroyed()) {
+      event.preventDefault()
+      infoWindow.close()
+    }
+  })
+  infoWindow.once('ready-to-show', () => {
+    if (!infoWindow.isDestroyed()) infoWindow.show()
   })
 
+  void infoWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {
+    if (!infoWindow.isDestroyed()) infoWindow.destroy()
+  })
+
+  // 保留点击外部失焦即关的轻量查阅交互。
   infoWindow.on('blur', () => {
     if (!infoWindow.isDestroyed()) {
       infoWindow.close()

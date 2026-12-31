@@ -278,11 +278,12 @@
           @click.capture="guardDragClick"
         >
           <div
-            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-(--z-divider) px-3.5 py-2.5"
+            class="folder-popup-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-[var(--z-divider)] px-4 pt-3 pb-2.5"
           >
             <span
               v-if="!isRenamingFolder"
-              class="folder-popup-title clickable truncate"
+              class="folder-popup-title -ml-1.5 truncate rounded-[7px] px-1.5 py-0.5"
+              title="点击重命名"
               @click="startRenameFolder"
             >
               {{ currentFolder.name }}
@@ -293,7 +294,7 @@
               v-model="folderNameInput"
               size="sm"
               maxlength="20"
-              class="folder-rename-input h-[26px] min-h-[26px] max-w-[160px] flex-1 px-2"
+              class="folder-rename-input max-w-[164px] flex-1 px-2"
               input-class="text-[13px] font-semibold"
               @blur="confirmRenameFolder"
               @keydown="handleRenameKeydown"
@@ -301,17 +302,18 @@
             <ZTooltip content="关闭" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn size-6 rounded-[6px]"
+                size="icon-sm"
+                class="header-menu-btn opacity-75 hover:enabled:opacity-100"
                 aria-label="关闭文件夹"
                 @click="closeFolderPopup"
               >
-                <ZIcon name="close" :size="14" :stroke-width="2.1" />
+                <ZIcon name="close" :size="15" :stroke-width="1.8" />
               </ZButton>
             </ZTooltip>
           </div>
           <div
             :ref="(element) => (folderGrid = element as HTMLElement | null)"
-            class="folder-popup-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] gap-0.5 overflow-y-auto p-2"
+            class="folder-popup-grid grid min-h-0 flex-1 grid-cols-[repeat(3,1fr)] gap-0.5 overflow-y-auto px-2 pt-2 pb-2.5"
           >
             <div
               v-for="(cmd, idx) in currentFolder.items"
@@ -364,17 +366,18 @@
       >
         <div class="flex min-h-0 flex-1 flex-col outline-none" @keydown="handleKeydown">
           <div
-            class="window-match-header flex shrink-0 items-center justify-between border-b border-solid border-(--z-divider) px-3.5 py-2.5"
+            class="window-match-header flex shrink-0 items-center justify-between gap-2 border-b border-solid border-[var(--z-divider)] px-4 pt-3 pb-2.5"
           >
-            <span class="window-match-title">窗口匹配</span>
+            <span class="window-match-title truncate">窗口匹配</span>
             <ZTooltip content="关闭" side="bottom">
               <ZButton
                 variant="icon"
-                class="header-menu-btn size-6 rounded-[6px]"
+                size="icon-sm"
+                class="header-menu-btn opacity-75 hover:enabled:opacity-100"
                 aria-label="关闭窗口匹配"
                 @click="closeWindowMatch"
               >
-                <ZIcon name="close" :size="14" :stroke-width="2.1" />
+                <ZIcon name="close" :size="15" :stroke-width="1.8" />
               </ZButton>
             </ZTooltip>
           </div>
@@ -384,13 +387,13 @@
             :role="windowMatchItemCount > 0 ? 'listbox' : undefined"
             aria-label="窗口匹配结果"
             :aria-activedescendant="windowMatchActiveDescendantId"
-            class="window-match-list flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-1.5 outline-none"
+            class="window-match-list flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2 outline-none"
           >
             <div
               v-if="fileLocationJumpTargets.length > 0"
               role="group"
               aria-labelledby="window-match-section-jump"
-              class="window-match-section flex flex-col gap-px"
+              class="window-match-section flex flex-col gap-0.5"
             >
               <div
                 id="window-match-section-jump"
@@ -405,13 +408,13 @@
                 :key="getFileLocationJumpKey(item, index)"
                 role="option"
                 :aria-selected="index === activeWindowMatchIndex ? 'true' : 'false'"
-                class="list-item file-location-jump-item flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
+                class="list-item file-location-jump-item flex shrink-0 cursor-pointer items-start gap-2.5 rounded-[7px] px-2.5 py-2 [transition:background-color_0.15s]"
                 :class="{ selected: index === activeWindowMatchIndex }"
                 @click="jumpToFileLocationTarget(item)"
                 @mouseenter="windowMatchSelectedIndex = index"
               >
                 <div class="file-location-jump-icon" aria-hidden="true">
-                  <ZIcon name="folder" :size="18" :stroke-width="1.75" />
+                  <ZIcon name="folder" :size="16" :stroke-width="1.75" />
                 </div>
                 <div class="list-info flex min-w-0 flex-1 flex-col gap-0.5">
                   <span class="list-name truncate text-[13px] font-medium text-(--z-fg)">{{
@@ -432,7 +435,7 @@
                 fileLocationJumpTargets.length > 0 ? 'window-match-section-commands' : undefined
               "
               :aria-label="fileLocationJumpTargets.length === 0 ? '窗口命令' : undefined"
-              class="window-match-section flex flex-col gap-px"
+              class="window-match-section flex flex-col gap-0.5"
             >
               <div
                 v-if="fileLocationJumpTargets.length > 0"
@@ -452,7 +455,7 @@
                     ? 'true'
                     : 'false'
                 "
-                class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 [transition:background-color_0.15s]"
+                class="list-item flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[7px] px-2.5 py-2 [transition:background-color_0.15s]"
                 :class="{
                   selected: fileLocationJumpTargets.length + index === activeWindowMatchIndex
                 }"
@@ -2049,8 +2052,9 @@ onUnmounted(() => {
 
 /* ========== 窗口匹配面板 ========== */
 .window-match-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.375;
   color: var(--z-fg);
 }
 
@@ -2061,15 +2065,16 @@ onUnmounted(() => {
 .window-match-section-title {
   padding: 6px 8px 4px;
   font-size: 11px;
+  font-weight: 600;
   color: var(--z-fg-secondary);
 }
 
 .file-location-jump-icon {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--z-accent-border);
-  background: var(--z-accent-soft);
+  border-radius: 7px;
+  border: 1px solid var(--z-control-border);
+  background: var(--z-control);
   color: var(--z-accent);
   display: flex;
   align-items: center;
@@ -2094,7 +2099,8 @@ onUnmounted(() => {
 }
 
 .window-match-empty {
-  min-height: 60px;
+  min-height: 84px;
+  padding: 16px 0;
 }
 
 /* ========== 文件夹图标 ========== */
@@ -2121,17 +2127,20 @@ onUnmounted(() => {
 
 /* ========== 文件夹弹窗标题 ========== */
 .folder-popup-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.375;
   color: var(--z-fg);
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 4px;
-  transition: background 0.15s;
+  transition: background-color 0.15s ease-out;
 }
 
 .folder-popup-title:hover {
   background: var(--z-hover);
+}
+
+.folder-popup-title:active {
+  background: var(--z-active);
 }
 
 /* ========== 窗口匹配图标闪动 ========== */

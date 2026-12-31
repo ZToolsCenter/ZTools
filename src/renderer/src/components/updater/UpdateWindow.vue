@@ -5,54 +5,48 @@
       tabindex="0"
       @keydown="handleKeydown"
     >
-      <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无外框品牌图标与版本胶囊，右侧为贴近顶角的窗口控制按钮 -->
+      <!-- 顶栏：对齐 ZDialog 原生子窗精简风格，可拖拽标题与版本徽标 + 顶角中性窗口控制按钮 -->
       <header
-        class="header flex h-[44px] shrink-0 items-center justify-between gap-2 pl-4 pr-2 [-webkit-app-region:drag]"
+        class="header flex shrink-0 items-center gap-2 px-5 pt-4 pb-2 pr-[84px] text-left [-webkit-app-region:drag]"
       >
-        <div class="flex min-w-0 items-center gap-2">
-          <img
-            :src="logo"
-            alt="ZTools"
-            class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
-            draggable="false"
-          />
-          <h1 class="truncate text-[14px] leading-none font-semibold text-fg">发现新版本</h1>
-          <ZBadge v-if="displayVersion" tone="accent" class="shrink-0 font-semibold tabular-nums">
-            {{ displayVersion }}
-          </ZBadge>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
-          <ZTooltip content="最小化" side="bottom">
-            <ZButton
-              variant="icon"
-              size="icon-sm"
-              class="[-webkit-app-region:no-drag]"
-              aria-label="最小化更新窗口"
-              @click="minimizeWindow"
-            >
-              <Minus :size="14" :stroke-width="1.8" aria-hidden="true" />
-            </ZButton>
-          </ZTooltip>
-          <ZTooltip content="关闭" side="bottom" :wrap-trigger="isBusy">
-            <ZButton
-              variant="icon"
-              size="icon-sm"
-              class="[-webkit-app-region:no-drag] hover:enabled:bg-[var(--z-danger-solid)] hover:enabled:text-white active:enabled:bg-[var(--z-danger-solid-active)] active:enabled:text-white"
-              aria-label="关闭更新窗口"
-              :disabled="isBusy"
-              @click="closeWindow"
-            >
-              <ZIcon name="close" :size="14" :stroke-width="1.8" />
-            </ZButton>
-          </ZTooltip>
-        </div>
+        <h1 class="m-0 truncate text-[16px] leading-snug font-semibold text-fg">发现新版本</h1>
+        <ZBadge v-if="displayVersion" tone="accent" size="sm" class="shrink-0 font-semibold tabular-nums">
+          {{ displayVersion }}
+        </ZBadge>
       </header>
 
+      <div
+        class="absolute top-3 right-3.5 z-[2] flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
+      >
+        <ZTooltip content="最小化" side="bottom">
+          <ZButton
+            variant="icon"
+            size="icon-sm"
+            class="[-webkit-app-region:no-drag] opacity-75 hover:enabled:opacity-100"
+            aria-label="最小化更新窗口"
+            @click="minimizeWindow"
+          >
+            <Minus :size="15" :stroke-width="1.8" aria-hidden="true" />
+          </ZButton>
+        </ZTooltip>
+        <ZTooltip content="关闭" side="bottom" :wrap-trigger="isBusy">
+          <ZButton
+            variant="icon"
+            size="icon-sm"
+            class="[-webkit-app-region:no-drag] opacity-75 hover:enabled:opacity-100"
+            aria-label="关闭更新窗口"
+            :disabled="isBusy"
+            @click="closeWindow"
+          >
+            <ZIcon name="close" :size="16" :stroke-width="1.8" />
+          </ZButton>
+        </ZTooltip>
+      </div>
+
       <!-- 正文：半透明毛玻璃内嵌卡片承载可滚动更新日志 -->
-      <main class="flex min-h-0 flex-1 flex-col px-4 pt-0.5 pb-3">
+      <main class="flex min-h-0 flex-1 flex-col px-5 pt-2.5 pb-4 [-webkit-app-region:no-drag]">
         <div
-          class="content relative flex-1 overflow-y-auto rounded-[10px] border border-solid border-card-border bg-surface shadow-card"
+          class="content relative flex-1 overflow-y-auto rounded-[10px] border border-solid border-card-border bg-surface"
         >
           <!-- eslint-disable vue/no-v-html -->
           <div
@@ -64,7 +58,7 @@
       </main>
 
       <!-- 状态与进度条：仅在下载、就绪、安装或失败时展示 -->
-      <section v-if="status !== 'available'" class="shrink-0 px-4 pb-3">
+      <section v-if="status !== 'available'" class="shrink-0 px-5 pb-4 [-webkit-app-region:no-drag]">
         <ZAlert
           v-if="status === 'error'"
           tone="danger"
@@ -75,7 +69,7 @@
 
         <div
           v-else
-          class="update-status flex flex-col gap-2 rounded-[8px] border border-solid border-card-border bg-surface px-3.5 py-2.5 text-[12px] shadow-card"
+          class="update-status flex flex-col gap-2 rounded-[10px] border border-solid border-card-border bg-surface px-3.5 py-2.5 text-[12px]"
           :class="status"
         >
           <div class="flex items-center justify-between gap-3">
@@ -113,7 +107,7 @@
 
       <!-- 底栏：左辅下载渠道与说明，右主取消与主操作按钮 -->
       <footer
-        class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-4 py-3"
+        class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-5 py-3.5 [-webkit-app-region:no-drag]"
       >
         <div class="source-area flex min-w-0 flex-1 items-center">
           <div v-if="showSourceSelector" class="source-selector flex min-w-0 items-center gap-1.5">
@@ -165,7 +159,7 @@
             :disabled="isBusy || !selectedSource"
             @click="startUpdate"
           >
-            <ZIcon v-if="!isBusy" :name="primaryButtonIcon" :size="13.5" :stroke-width="2" />
+            <ZIcon v-if="!isBusy" :name="primaryButtonIcon" :size="14" :stroke-width="2" />
             <span>{{ primaryButtonText }}</span>
           </ZButton>
         </div>
@@ -189,7 +183,6 @@ import ZSelect, { type ZSelectOption, type ZSelectValue } from '@ui/components/Z
 import ZSpinner from '@ui/components/ZSpinner.vue'
 import ZTooltip from '@ui/components/ZTooltip.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '@shared/assets/icons/ztools-logo.png'
 import { getDefaultUpdateSourceID, isInAppUpdateSource } from '@shared/updateSource'
 
 interface UpdateInfo {
@@ -567,7 +560,6 @@ onBeforeUnmount(() => {
 
 .update-window {
   border: 1px solid var(--z-card-border);
-  box-shadow: var(--z-specular);
 }
 
 .os-windows[data-material='acrylic'] .update-window,
