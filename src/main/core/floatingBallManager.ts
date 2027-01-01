@@ -329,8 +329,12 @@ class FloatingBallManager {
       }
     })
 
-    // macOS 上设置窗口层级为浮动面板（高于普通窗口）
-    this.ballWindow.setAlwaysOnTop(true, 'floating')
+    // macOS 要高于主窗口的 modal-panel + 1；其他平台保留任务栏下方的浮动层级。
+    if (process.platform === 'darwin') {
+      this.ballWindow.setAlwaysOnTop(true, 'modal-panel', 2)
+    } else {
+      this.ballWindow.setAlwaysOnTop(true, 'floating')
+    }
     // 所有工作空间都可见（跳过进程类型变换，避免异步变换隐藏/重排窗口）
     this.ballWindow.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: true,
@@ -381,6 +385,18 @@ class FloatingBallManager {
     })
 
     console.log('[FloatingBall] 悬浮球窗口已创建')
+  }
+
+  /**
+   * 在主窗口显示或激活后，将可见悬浮球移至当前层级顶部。
+   * @returns 无返回值。
+   */
+  public raiseAboveMainWindow(): void {
+    const win = this.ballWindow
+    if (!this.enabled || !win || win.isDestroyed() || !win.isVisible()) return
+
+    // macOS 的独立层级已保证顺序；Windows 和 Linux 在共用层级内无焦点地重排。
+    if (process.platform !== 'darwin') win.moveTop()
   }
 
   /**

@@ -2,12 +2,18 @@ import { EventEmitter } from 'node:events'
 import { ipcMain, screen } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const originalPlatform = process.platform
+
 const mockState = vi.hoisted(() => {
   const createdWindows: Array<{
     webContents: EventEmitter & { send: ReturnType<typeof vi.fn> }
     isDestroyed: ReturnType<typeof vi.fn>
+    isVisible: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
+    focus: ReturnType<typeof vi.fn>
+    moveTop: ReturnType<typeof vi.fn>
     show: ReturnType<typeof vi.fn>
+    setAlwaysOnTop: ReturnType<typeof vi.fn>
     loadFile: ReturnType<typeof vi.fn>
     bounds: Electron.Rectangle
     setBounds: ReturnType<typeof vi.fn>
@@ -31,6 +37,9 @@ vi.mock('electron', async () => {
     })
     private destroyed = false
     isDestroyed = vi.fn(() => this.destroyed)
+    isVisible = vi.fn(() => true)
+    focus = vi.fn()
+    moveTop = vi.fn()
     show = vi.fn()
     setAlwaysOnTop = vi.fn()
     setVisibleOnAllWorkspaces = vi.fn()
@@ -126,7 +135,7 @@ import floatingBallManager from '../../src/main/core/floatingBallManager'
 import windowManager from '../../src/main/managers/windowManager'
 import { getCurrentUserInfo } from '../../src/main/core/account/userProfileStore'
 
-describe('FloatingBallManager 头像同步与配置清理', () => {
+describe('FloatingBallManager', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockState.createdWindows.length = 0
@@ -138,6 +147,42 @@ describe('FloatingBallManager 头像同步与配置清理', () => {
   afterEach(() => {
     floatingBallManager.cleanup()
     ipcMain.removeAllListeners()
+    Object.defineProperty(process, 'platform', { value: originalPlatform })
+  })
+
+  it.each([
+    { platform: 'darwin', level: ['modal-panel', 2], moves: 0 },
+    { platform: 'win32', level: ['floating'], moves: 1 },
+    { platform: 'linux', level: ['floating'], moves: 1 }
+  ])('在 $platform 保持悬浮球层级且不改变焦点或边界', async ({ platform, level, moves }) => {
+    Object.defineProperty(process, 'platform', { value: platform })
+    await floatingBallManager.setEnabled(true)
+    const ball = mockState.createdWindows[0]
+    expect(ball.setAlwaysOnTop).toHaveBeenCalledExactlyOnceWith(true, ...level)
+
+    floatingBallManager.raiseAboveMainWindow()
+    expect(ball.moveTop).toHaveBeenCalledTimes(moves)
+    expect(ball.show).not.toHaveBeenCalled()
+    expect(ball.focus).not.toHaveBeenCalled()
+    expect(ball.setBounds).not.toHaveBeenCalled()
+  })
+
+  it('跳过隐藏、已销毁或已禁用的悬浮球', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    await floatingBallManager.setEnabled(true)
+    const ball = mockState.createdWindows[0]
+
+    ball.isVisible.mockReturnValueOnce(false)
+    floatingBallManager.raiseAboveMainWindow()
+    ball.isDestroyed.mockReturnValueOnce(true)
+    floatingBallManager.raiseAboveMainWindow()
+    await floatingBallManager.setEnabled(false)
+    floatingBallManager.raiseAboveMainWindow()
+
+    expect(ball.moveTop).not.toHaveBeenCalled()
+    expect(ball.show).not.toHaveBeenCalled()
+    expect(ball.focus).not.toHaveBeenCalled()
+    expect(ball.setBounds).not.toHaveBeenCalled()
   })
 
   it.each([

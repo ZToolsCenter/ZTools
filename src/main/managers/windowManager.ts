@@ -88,6 +88,7 @@ interface WindowManagerHost {
   handleGlobalShortcutTrigger(target: string, context: AppShortcutLaunchContext): Promise<void>
   openSuperPanelAtCursor(): void
   isFloatingBallEnabled(): boolean
+  raiseFloatingBallAboveMainWindow(): void
   toggleFloatingBall(): Promise<void>
   updateFloatingBallTheme(data: { primaryColor: string; customColor?: string }): void
   checkUpdate(): Promise<{ hasUpdate: boolean; success?: boolean; error?: string }>
@@ -100,6 +101,11 @@ interface WindowManagerHost {
 class WindowManager {
   private host!: WindowManagerHost
   private mainWindow: BrowserWindow | null = null
+  private pendingFloatingBallRaise?: {
+    window: BrowserWindow
+    repaintPlugin: boolean
+    immediate: NodeJS.Immediate
+  }
   private readonly placement = new WindowPlacement(() => this.mainWindow)
   private readonly blurHide = new BlurHidePolicy()
   private readonly mainWindowSleep = new MainWindowSleepController({
@@ -663,6 +669,11 @@ class WindowManager {
     host.on('hide', onHostHidden)
     host.once('closed', () => {
       stopWatchingLayout()
+      // 休眠或退出销毁宿主后，取消针对旧窗口的重绘与重排。
+      if (this.pendingFloatingBallRaise?.window === host) {
+        clearImmediate(this.pendingFloatingBallRaise.immediate)
+        this.pendingFloatingBallRaise = undefined
+      }
       if (this.windowsHotkeyFocus?.window === host) this.cancelWindowsHotkeyFocus()
       if (this.mainWindow === host) this.cancelSummonBlur()
     })
@@ -817,6 +828,7 @@ class WindowManager {
                 this.isWindowsForeground(host)
               ) {
                 host.focus()
+                this.scheduleFloatingBallRaise(host)
               }
             })
           }
@@ -855,7 +867,11 @@ class WindowManager {
       this.startMouseStateTracking()
     }
 
-    this.mainWindow.on('show', () => {
+    /**
+     * 恢复主窗口输入焦点，并在宿主显示后安排插件重绘与悬浮球重排。
+     * @returns 无返回值。
+     */
+    const restoreFocusOnShow = (): void => {
       // Space 迁移中的透明显示只用于登记窗口归属，避免提前聚焦搜索框或插件。
       if (this.isPreparingMacSpace) return
 
@@ -863,25 +879,19 @@ class WindowManager {
       this.isRestoringFocus = true
       const savedFocusTarget = this.lastFocusTarget
 
-      // 恢复上次的焦点状态
       // 加载中的插件尚无视图可聚焦，先让宿主接收关闭等键盘操作。
-      if (
-        savedFocusTarget === 'mainWindow' ||
-        savedFocusTarget === null ||
-        pluginManager.getCurrentPluginView() === null
-      ) {
-        this.restoreMainWindowInputFocus()
-      } else {
-        // 如果有插件在显示（且上次不是主窗口），聚焦插件
+      const focusPlugin =
+        savedFocusTarget === 'plugin' && pluginManager.getCurrentPluginView() !== null
+      if (focusPlugin) {
         pluginManager.focusPluginView()
-        // 修复部分 Windows 系统窗口隐藏再显示后插件白屏：
-        // 延迟到下一 tick 执行，避免与窗口 show 动画在同一 vsync 合并导致重绘失效
-        setImmediate(() => pluginManager.forceRepaintCurrentView())
+      } else {
+        this.restoreMainWindowInputFocus()
       }
 
-      // 恢复完成，清除标志位
       this.isRestoringFocus = false
-    })
+      this.scheduleFloatingBallRaise(host, focusPlugin)
+    }
+    host.on('show', restoreFocusOnShow)
 
     // 阻止窗口被销毁（Command+W 时隐藏而不是关闭）
     this.mainWindow.on('close', (event) => {
@@ -1047,6 +1057,46 @@ class WindowManager {
   }
 
   /**
+   * 合并同次宿主显示和激活的请求，在原生材质同步与插件重绘后重排悬浮球。
+   * @param window 发出显示或激活请求的主窗口。
+   * @param repaintPlugin 是否需要在显示动画后的下一轮重绘当前插件。
+   * @returns 无返回值。
+   */
+  private scheduleFloatingBallRaise(window: BrowserWindow, repaintPlugin = false): void {
+    const pending = this.pendingFloatingBallRaise
+    if (pending?.window === window) {
+      pending.repaintPlugin ||= repaintPlugin
+      return
+    }
+    if (pending) clearImmediate(pending.immediate)
+
+    /**
+     * 在宿主窗口完成显示和激活后，同步插件画面及悬浮球层级。
+     * @returns 无返回值。
+     */
+    const finishShow = (): void => {
+      const request = this.pendingFloatingBallRaise
+      if (request?.window !== window) return
+      if (this.mainWindow !== window || window.isDestroyed() || !window.isVisible()) {
+        this.pendingFloatingBallRaise = undefined
+        return
+      }
+
+      // 重绘会把视图边界还原排入下一轮，随后再重排悬浮球。
+      if (request.repaintPlugin) {
+        request.repaintPlugin = false
+        pluginManager.forceRepaintCurrentView()
+        if (this.pendingFloatingBallRaise === request) request.immediate = setImmediate(finishShow)
+        return
+      }
+
+      this.pendingFloatingBallRaise = undefined
+      this.host?.raiseFloatingBallAboveMainWindow()
+    }
+    this.pendingFloatingBallRaise = { window, repaintPlugin, immediate: setImmediate(finishShow) }
+  }
+
+  /**
    * 显示并聚焦主窗口，macOS 在每次呼出前登记当前 Space 且不激活应用。
    * @param doubleTap 是否由双击修饰键触发唤出。
    * @returns 无返回值。
@@ -1073,6 +1123,7 @@ class WindowManager {
       }
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.show()
+        this.scheduleFloatingBallRaise(this.mainWindow)
       } else {
         this.isRestoringFocus = false
       }
@@ -1082,10 +1133,12 @@ class WindowManager {
     // Windows 新一轮显示前清除上一次尚未完成的点击。
     if (platform.isWindows) this.cancelSummonBlur()
 
-    // Windows / Linux：显示后重申层级并聚焦。
-    this.mainWindow.show()
-    this.mainWindow.setAlwaysOnTop(true)
-    this.mainWindow.focus()
+    // Windows / Linux：显示后重申层级并聚焦，再安排悬浮球在同级窗口中重排。
+    const window = this.mainWindow
+    window.show()
+    window.setAlwaysOnTop(true)
+    window.focus()
+    this.scheduleFloatingBallRaise(window)
   }
 
   /**
@@ -1157,6 +1210,8 @@ class WindowManager {
       // 原生过程可能派发窗口事件，先确认本次请求和宿主仍有效。
       if (this.windowsHotkeyFocus !== activation || window.isDestroyed() || !window.isVisible())
         return
+      // 原生激活（包括延迟重试）也可能把主窗口移到同级窗口顶部。
+      this.scheduleFloatingBallRaise(window)
       if (!this.isWindowsForeground(window)) {
         if (show) {
           // Windows 可能还在处理显示消息，按同一 HWND 复查并补激活一次。
