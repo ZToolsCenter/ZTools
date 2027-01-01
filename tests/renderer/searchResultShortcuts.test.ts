@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
 import type { Command } from '@shared/commandService'
+import { hasShortcutConflict } from '@shared/shortcut'
 import {
   getVisibleQuickLaunchIndices,
   useListQuickLaunch
@@ -10,6 +11,15 @@ import {
   isAdminLaunchShortcut,
   isLocalSearchResult
 } from '../../src/renderer/src/utils/searchResultShortcuts'
+
+it.each(['Option+Option', 'Option+1'])('Linux 新增和改绑不能覆盖旧快捷键 %s', (shortcut) => {
+  const bindings = [{ id: 'existing', shortcut }]
+  const recorded = shortcut.replaceAll('Option', 'Alt')
+  expect(hasShortcutConflict(bindings, recorded, 'linux')).toBe(true)
+  expect(hasShortcutConflict(bindings, recorded, 'linux', 'other')).toBe(true)
+  expect(hasShortcutConflict(bindings, recorded, 'linux', 'existing')).toBe(false)
+  expect(hasShortcutConflict(bindings, recorded, 'darwin')).toBe(false)
+})
 
 /**
  * 构造与宿主按键处理器兼容的可取消键盘事件。

@@ -10,6 +10,27 @@ export function normalizeShortcutModifiers(shortcut: string, targetPlatform: str
 }
 
 /**
+ * 在同一组快捷键中检查新增或编辑是否会覆盖另一个绑定。
+ * @param bindings 全局或应用快捷键列表。
+ * @param shortcut 本次录制的组合键。
+ * @param platform 当前系统平台。
+ * @param editingId 编辑时排除当前记录。
+ * @returns 存在等价组合键时返回 true。
+ */
+export function hasShortcutConflict(
+  bindings: readonly { id: string; shortcut: string }[],
+  shortcut: string,
+  platform: string,
+  editingId?: string
+): boolean {
+  // 归一化只用于比较，保留旧键名用于注销和失败回滚。
+  const key = normalizeShortcutModifiers(shortcut, platform)
+  return bindings.some(
+    (item) => item.id !== editingId && normalizeShortcutModifiers(item.shortcut, platform) === key
+  )
+}
+
+/**
  * 将 ZTools 内部快捷键表示转换为 Electron 全局快捷键所需的加速键表示。
  * Windows 的 Windows 键在 Electron 中使用 Super 命名，而现有配置统一使用 Command。
  * @param shortcut ZTools 内部格式的快捷键字符串。

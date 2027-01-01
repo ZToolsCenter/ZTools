@@ -33,7 +33,7 @@ import {
 import { COMMAND_ALIASES_KEY, normalizeCommandAliases } from '@shared/commandShared'
 import type { CommandAliasEntry, CommandAliasStore } from '@shared/commandShared'
 import { getPanelItemKey } from '@shared/commandService'
-import { formatShortcutForDisplay, normalizeShortcutModifiers } from '@shared/shortcut'
+import { formatShortcutForDisplay, hasShortcutConflict } from '@shared/shortcut'
 import AliasMappingDialog from './components/AliasMappingDialog.vue'
 import SuperPanelSetting from './components/SuperPanelSetting.vue'
 import SuperPanelPicker from './components/SuperPanelPicker.vue'
@@ -692,6 +692,14 @@ function closeEditor(): void {
   prefillTarget.value = ''
 }
 
+/**
+ * 先在当前快捷键分组内检查冲突，再执行注册和保存。
+ * @param recordedShortcut 本次录制的组合键。
+ * @param targetCommand 绑定的目标。
+ * @param preScreenshotOptimization 是否启用预截图优化。
+ * @returns 保存或提示冲突后结束的 Promise。
+ * @throws 注册失败且恢复旧绑定失败时传递异常。
+ */
 async function handleSave(
   recordedShortcut: string,
   targetCommand: string,
@@ -701,6 +709,23 @@ async function handleSave(
     return
   }
 
+  // 先检查 Linux 旧版 Option 别名，避免注册等价组合时提前注销其他绑定。
+  const bindings = activeTab.value === 'global' ? globalShortcuts.value : appShortcuts.value
+  if (
+    hasShortcutConflict(
+      bindings,
+      recordedShortcut,
+      window.ztools.internal.getPlatform(),
+      editingShortcut.value?.id
+    )
+  ) {
+    warning(
+      editingShortcut.value
+        ? '该快捷键已被其他指令占用，请使用其他快捷键'
+        : '该快捷键已存在，请使用其他快捷键'
+    )
+    return
+  }
   if (activeTab.value === 'global') {
     await handleSaveGlobalShortcut(recordedShortcut, targetCommand, preScreenshotOptimization)
   } else {
@@ -708,20 +733,21 @@ async function handleSave(
   }
 }
 
+/**
+ * 保存已查重的全局快捷键，注册失败时恢复原绑定。
+ * @param recordedShortcut 新快捷键。
+ * @param targetCommand 绑定目标。
+ * @param preScreenshotOptimization 是否启用预截图优化。
+ * @returns 更新操作结束的 Promise。
+ * @throws 恢复旧绑定失败时传递异常。
+ */
 async function handleSaveGlobalShortcut(
   recordedShortcut: string,
   targetCommand: string,
   preScreenshotOptimization: boolean
 ): Promise<void> {
   if (editingShortcut.value) {
-    const exists = globalShortcuts.value.some(
-      (s) => s.id !== editingShortcut.value!.id && s.shortcut === recordedShortcut
-    )
-    if (exists) {
-      warning('该快捷键已被其他指令占用，请使用其他快捷键')
-      return
-    }
-
+    // 保留原始键名，确保旧配置仍能注销。
     const oldShortcut = editingShortcut.value.shortcut
     const oldTarget = editingShortcut.value.target
     const autoCopy = editingShortcut.value.autoCopy ?? false // 保留原有 autoCopy 配置
@@ -780,12 +806,6 @@ async function handleSaveGlobalShortcut(
     return
   }
 
-  const exists = globalShortcuts.value.some((s) => s.shortcut === recordedShortcut)
-  if (exists) {
-    warning('该快捷键已存在，请使用其他快捷键')
-    return
-  }
-
   const newShortcut: GlobalShortcut = {
     id: Date.now().toString(),
     shortcut: recordedShortcut,
@@ -822,7 +842,7 @@ async function handleSaveGlobalShortcut(
 }
 
 /**
- * 检查应用快捷键冲突，保存配置并同步主进程绑定。
+ * 保存已查重的应用快捷键并同步主进程绑定。
  * @param recordedShortcut 编辑器提交的快捷键。
  * @param targetCommand 快捷键对应的目标指令。
  * @returns 保存操作结束的 Promise。
@@ -832,22 +852,6 @@ async function handleSaveAppShortcut(
   recordedShortcut: string,
   targetCommand: string
 ): Promise<void> {
-  // 用主进程注册时的键名查重，防止 Linux 新录制覆盖已有 Option 绑定。
-  const platform = window.ztools.internal.getPlatform()
-  const key = normalizeShortcutModifiers(recordedShortcut, platform)
-  const exists = appShortcuts.value.some(
-    (s) =>
-      s.id !== editingShortcut.value?.id && normalizeShortcutModifiers(s.shortcut, platform) === key
-  )
-  if (exists) {
-    warning(
-      editingShortcut.value
-        ? '该快捷键已被其他指令占用，请使用其他快捷键'
-        : '该快捷键已存在，请使用其他快捷键'
-    )
-    return
-  }
-
   if (editingShortcut.value) {
     // 改绑失败时继续使用原始名称恢复旧绑定。
     const oldShortcut = editingShortcut.value.shortcut
