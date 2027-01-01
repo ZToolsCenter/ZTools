@@ -56,6 +56,7 @@ declare global {
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
       showMainWindow: () => boolean
       // 内置设置独立无框子窗生命周期桥接（仅内置设置 preload 提供，缺省时回退页内模态弹窗）
+      __settingDialogMaterial?: (name: string) => Promise<'acrylic' | 'none' | undefined>
       __settingDialogReady?: (name: string, width: number, height: number) => void
       __settingDialogClose?: (name: string) => void
 

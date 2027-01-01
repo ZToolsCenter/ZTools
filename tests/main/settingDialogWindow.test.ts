@@ -5,6 +5,10 @@ import type { BrowserWindow, HandlerDetails, WebContentsView } from 'electron'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { registerExternalLinkInterceptor } from '../../src/main/core/pluginExternalLinks'
 import {
+  attachHostWindowAppearance,
+  getHostWindowMaterial
+} from '../../src/main/utils/windowMaterial'
+import {
   getSettingDialogEntry,
   SettingDialogWindow,
   type PluginViewHost
@@ -15,6 +19,7 @@ vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
 }))
 vi.mock('../../src/main/utils/windowMaterial', () => ({
   getHostAppearanceWindowOptions: () => ({ transparent: true }),
+  getHostWindowMaterial: vi.fn(() => 'none'),
   attachHostWindowAppearance: vi.fn()
 }))
 vi.mock('electron', async () => {
@@ -43,12 +48,13 @@ const request = { url: 'about:blank', frameName: name, features: 'width=420,heig
 type TestWindow = EventEmitter & {
   contentView: { children: unknown[] }
   webContents: EventEmitter & {
-    ipc: EventEmitter
+    ipc: EventEmitter & { handle: Mock }
     mainFrame: { frames: unknown[] }
     setWindowOpenHandler: Mock
     executeJavaScript: Mock
     send: Mock
     getURL: Mock<() => string>
+    getZoomFactor: Mock<() => number>
     isCrashed: Mock<() => boolean>
     isDestroyed: Mock<() => boolean>
     focus: Mock
@@ -58,6 +64,7 @@ type TestWindow = EventEmitter & {
   isDestroyed: Mock<() => boolean>
   isVisible: Mock<() => boolean>
   isMinimized: Mock<() => boolean>
+  isVisibleOnAllWorkspaces: Mock<() => boolean>
   focus: Mock
   show: Mock<() => void>
   hide: Mock<() => void>
@@ -72,12 +79,13 @@ function makeWindow(): TestWindow {
   const window = Object.assign(new EventEmitter(), {
     contentView: { children: [] as unknown[] },
     webContents: Object.assign(new EventEmitter(), {
-      ipc: new EventEmitter(),
+      ipc: Object.assign(new EventEmitter(), { handle: vi.fn() }),
       mainFrame: { frames: [] as unknown[] },
       setWindowOpenHandler: vi.fn(),
       executeJavaScript: vi.fn().mockResolvedValue(true),
       send: vi.fn(),
       getURL: vi.fn(() => entry + '#/settings'),
+      getZoomFactor: vi.fn(() => 1),
       isCrashed: vi.fn(() => false),
       isDestroyed: vi.fn(() => false),
       focus: vi.fn()
@@ -87,6 +95,7 @@ function makeWindow(): TestWindow {
     isDestroyed: vi.fn(() => false),
     isVisible: vi.fn(() => false),
     isMinimized: vi.fn(() => false),
+    isVisibleOnAllWorkspaces: vi.fn(() => true),
     focus: vi.fn(),
     show: vi.fn(() => {
       window.isVisible.mockReturnValue(true)
@@ -160,6 +169,7 @@ beforeEach(() => {
 
 afterEach(() => {
   app.emit('before-quit', {} as Electron.Event)
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
@@ -247,6 +257,7 @@ it('只接受原视图主框架就绪和关闭，限位后显示，调整尺寸�
 })
 
 it('嵌套确认框跟随宿主隐藏恢复，按栈交还焦点，重载释放保护和显示器监听', () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
   const { open, caller, event, parent, release, dialogs } = setup()
   const form = open()
   expect(dialogs.resolveOverlayAnchor(name)).toBeNull()
@@ -278,6 +289,114 @@ it('嵌套确认框跟随宿主隐藏恢复，按栈交还焦点，重载释放�
   expect(parent.listenerCount('hide')).toBe(0)
   expect(screen.listenerCount('display-added')).toBe(0)
   expect(caller.focus).not.toHaveBeenCalled()
+})
+
+it.each(['hide', 'minimize'])('Linux 宿主 %s 时销毁整个栈并按内到外通知取消', (action) => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }))
+  const { open, caller, event, parent, release, dialogs } = setup()
+  const form = open()
+  caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  const child = open(childName)
+  caller.ipc.emit('setting-dialog:ready', event, childName, 300, 180)
+  parent.emit(action)
+  parent.emit('restore')
+  expect(child.hide).not.toHaveBeenCalled()
+  expect(form.hide).not.toHaveBeenCalled()
+  expect(child.destroy).toHaveBeenCalledOnce()
+  expect(form.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenCalledExactlyOnceWith('setting-dialog:closed', [childName, name])
+  expect(dialogs.isOpen()).toBe(false)
+  expect(caller.focus).not.toHaveBeenCalled()
+  expect(release).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('Linux 子窗就绪时若宿主已经隐藏，即使未收到 hide 也立即取消', () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }))
+  const { open, caller, event, parent, dialogs } = setup()
+  const form = open()
+  parent.isVisible.mockReturnValue(false)
+  caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  expect(form.show).not.toHaveBeenCalled()
+  expect(form.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenCalledExactlyOnceWith('setting-dialog:closed', [name])
+  expect(dialogs.isOpen()).toBe(false)
+})
+
+it('macOS 忽略迁移 Space 时的临时显示，正式恢复和宿主回焦只激活栈顶', () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }))
+  const { open, caller, event, parent, dialogs } = setup()
+  const form = open()
+  caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  const child = open(childName)
+  expect(attachHostWindowAppearance).toHaveBeenLastCalledWith(child, {
+    referenceWindow: form,
+    visibleOnAllWorkspaces: true
+  })
+  caller.ipc.emit('setting-dialog:ready', event, childName, 300, 180)
+  parent.hide()
+  parent.show()
+  parent.hide()
+  vi.runAllTimers()
+  expect(child.show).toHaveBeenCalledOnce()
+  parent.show()
+  parent.emit('focus')
+  vi.runAllTimers()
+  expect(child.show).toHaveBeenCalledTimes(2)
+  expect(child.focus).toHaveBeenCalledTimes(2)
+  expect(child.webContents.focus).toHaveBeenCalledTimes(2)
+  expect(form.focus).toHaveBeenCalledOnce()
+  parent.emit('focus')
+  dialogs.closeAll()
+  vi.runAllTimers()
+  expect(child.focus).toHaveBeenCalledTimes(2)
+  expect(parent.listenerCount('focus')).toBe(0)
+})
+
+it('按原设置页估算初始尺寸，按子窗实际缩放转换 CSS 像素并在工作区内限位', () => {
+  const { open, caller, event, parent } = setup()
+  caller.getZoomFactor.mockReturnValue(1.25)
+  const form = open()
+  expect(WindowConstructor).toHaveBeenCalledWith(
+    expect.objectContaining({ width: 525, height: 375 })
+  )
+  form.webContents.getZoomFactor.mockReturnValue(1.5)
+  caller.ipc.emit('setting-dialog:ready', event, name, 421, 301)
+  expect(form.setBounds).toHaveBeenLastCalledWith({ x: -766, y: 124, width: 632, height: 452 })
+  form.webContents.getZoomFactor.mockReturnValue(2.5)
+  parent.emit('move')
+  expect(form.setBounds).toHaveBeenLastCalledWith({ x: -900, y: 50, width: 900, height: 600 })
+})
+
+it('只向原设置主框架报告指定子窗的实际材质，拒绝旧窗口和未知窗口', () => {
+  const { open, caller, event, dialogs } = setup()
+  const form = open()
+  const [channel, query] = caller.ipc.handle.mock.calls[0]
+  expect(channel).toBe('setting-dialog:material')
+  expect(query({}, name)).toBeUndefined()
+  expect(query(event, childName)).toBeUndefined()
+  expect(getHostWindowMaterial).not.toHaveBeenCalled()
+  expect(query(event, name)).toBe('none')
+  expect(getHostWindowMaterial).toHaveBeenCalledExactlyOnceWith(form)
+  dialogs.closeAll()
+  expect(query(event, name)).toBeUndefined()
+})
+
+it('嵌套子窗显示失败仅取消本层并恢复表单输入', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { open, caller, event, release, dialogs } = setup()
+  const form = open()
+  caller.ipc.emit('setting-dialog:ready', event, name, 420, 300)
+  const child = open(childName)
+  child.show.mockImplementationOnce(() => {
+    throw new Error('show failed')
+  })
+  caller.ipc.emit('setting-dialog:ready', event, childName, 300, 180)
+  expect(child.destroy).toHaveBeenCalledOnce()
+  expect(caller.send).toHaveBeenCalledExactlyOnceWith('setting-dialog:closed', [childName])
+  expect(dialogs.resolveOverlayAnchor(name)).toBe(form.webContents)
+  expect(form.focus).toHaveBeenCalledTimes(2)
+  expect(release).not.toHaveBeenCalled()
 })
 
 it('未就绪超时或视图被移除都能清理，不向已切换的宿主交还焦点', () => {

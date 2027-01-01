@@ -108,11 +108,9 @@ function requestCloseFromWindow(): void {
 /**
  * 独立子窗就绪时定位初始焦点：优先支持调用方自定义聚焦，其次落入正文首个可输入控件，否则聚焦容器本身。
  *
- * @param _childDoc 子窗文档对象。
- * @param childWin 子窗 window 对象。
  * @returns 无返回值。
  */
-function handleWindowInitialFocus(_childDoc: Document, childWin: Window): void {
+function handleWindowInitialFocus(): void {
   const content = windowDialogRef.value
   if (!content) return
 
@@ -121,17 +119,14 @@ function handleWindowInitialFocus(_childDoc: Document, childWin: Window): void {
     const focusEvent = new Event('openAutoFocus', { cancelable: true })
     Object.defineProperty(focusEvent, 'currentTarget', { value: content })
     props.onOpenAutoFocus(focusEvent)
-    if (focusEvent.defaultPrevented) {
-      childWin.focus()
-      return
-    }
+    if (focusEvent.defaultPrevented) return
   }
 
   // 在正文区寻找首个可用输入或组合框控件，否则聚焦弹窗容器以避免右上角关闭按钮出现默认焦点环。
   const bodyInput = content.querySelector<HTMLElement>(
     '.dialog-body input:not([type="hidden"]):not(:disabled):not([tabindex="-1"]):not([aria-hidden="true"]), .dialog-body textarea:not(:disabled), .dialog-body [role="combobox"]:not([aria-disabled="true"])'
   )
-  childWin.focus()
+  // 只设置文档内焦点，由主进程按宿主的实际可见性激活原生栈顶。
   if (bodyInput) {
     bodyInput.focus({ preventScroll: true })
   } else {

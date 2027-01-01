@@ -11,6 +11,8 @@ import {
 import { provideDialogWindowContext } from './useDialogWindowContext'
 
 export interface SettingDialogBridge {
+  /** 查询 Windows 子窗实际启用的材质，旧版桥接缺省时使用实色。 */
+  __settingDialogMaterial?: (name: string) => Promise<'acrylic' | 'none' | undefined>
   /** 通知主进程独立设置弹窗已完成渲染或尺寸发生变化，由主进程居中限位并显示。 */
   __settingDialogReady: (name: string, width: number, height: number) => void
   /** 通知主进程销毁指定的独立设置弹窗窗口。 */
@@ -56,7 +58,7 @@ export interface UseSettingDialogWindowReturn {
   supported: ComputedRef<boolean>
   /** 当前是否应使用独立无框原生子窗模式（支持桥接、满足形态条件且未触发降级回退）。 */
   active: ComputedRef<boolean>
-  /** 独立子窗打开或初始化失败时置为 true，自动回退原页内模态弹窗。 */
+  /** 仅在没有其他原生模态层时允许回退到页内弹窗。 */
   fallbackToModal: ComputedRef<boolean>
   /** Vue Teleport 的目标容器（子窗内 .z-setting-dialog-root）。 */
   mountTarget: ComputedRef<HTMLElement | null>
@@ -68,6 +70,8 @@ export interface UseSettingDialogWindowReturn {
   targetDocument: ComputedRef<Document | null>
   /** 主动请求重测并同步一次子窗尺寸。 */
   scheduleResize: () => void
+  /** 仅允许页内弹窗或已就绪的原生栈顶处理确认操作。 */
+  canConfirm: () => boolean
 }
 
 interface ActiveDialogSession {
@@ -84,6 +88,7 @@ interface ActiveDialogSession {
   readyReported: boolean
   lastWidth: number
   lastHeight: number
+  lastPixelRatio: number
   resizeRafId: number | null
   resizeObserver: ResizeObserver | null
   observedElements: Set<Element>
@@ -261,6 +266,7 @@ export function resolveSettingDialogBridge(): SettingDialogBridge | null {
     return null
   }
   return {
+    __settingDialogMaterial: ztools.__settingDialogMaterial?.bind(ztools),
     __settingDialogReady: ztools.__settingDialogReady.bind(ztools),
     __settingDialogClose: ztools.__settingDialogClose.bind(ztools)
   }
@@ -356,7 +362,7 @@ function syncInlineThemeVariables(
 }
 
 /**
- * 将宿主文档根节点与 body 的主题类名、材质属性及背景/主题色 CSS 变量同步至子窗文档。
+ * 同步宿主主题类名与 CSS 变量，保留子窗自身的原生材质。
  *
  * @param openerDoc 宿主设置页 document。
  * @param childDoc 独立子窗 document。
@@ -367,12 +373,6 @@ function syncDocumentAppearance(openerDoc: Document, childDoc: Document): void {
   const childHtml = childDoc.documentElement
   if (openerHtml && childHtml) {
     childHtml.className = openerHtml.className
-    const material = openerHtml.getAttribute('data-material')
-    if (material !== null) {
-      childHtml.setAttribute('data-material', material)
-    } else {
-      childHtml.removeAttribute('data-material')
-    }
     const lang = openerHtml.getAttribute('lang')
     if (lang !== null) {
       childHtml.setAttribute('lang', lang)
@@ -521,7 +521,7 @@ function waitForOpenerFrame(): Promise<void> {
 /**
  * 管理内置设置弹窗的独立无框原生子窗完整生命周期：
  * 打开 about:blank 子窗、复制并持续同步 Vite dev/生产样式与背景主题、按内容自适应高度上报、
- * 处理原生关闭与分层 ESC、维护嵌套焦点回焦栈，并在失败时无缝回退原页内组件。
+ * 处理原生关闭与分层 ESC、维护嵌套焦点栈，并在初始化失败时选择安全回退或取消。
  *
  * @param options 弹窗状态读取、测量节点、事件处理与聚焦配置。
  * @returns 子窗挂载目标、状态标志与尺寸重测触发器。
@@ -542,6 +542,21 @@ export function useSettingDialogWindow(
   const supported = computed(() => resolveSettingDialogBridge() !== null)
   const active = computed(() => supported.value && options.isEligible() && !fallbackToModal.value)
   const isChildWindow = computed(() => active.value && targetWindow.value !== null)
+
+  /**
+   * 校验确认操作的来源是否仍是可交互的弹窗。
+   * @returns 未被原生模态窗阻塞的页内弹窗，或已就绪且未关闭的栈顶原生会话返回 true。
+   */
+  function canConfirm(): boolean {
+    if (!active.value) return activeDialogStack.length === 0
+    // 直接读取会话和 WindowProxy，避免响应式状态更新前执行迟到的点击。
+    return Boolean(
+      activeSession?.readyReported &&
+      !activeSession.disposed &&
+      !activeSession.window.closed &&
+      activeDialogStack.at(-1) === activeSession
+    )
+  }
 
   /**
    * 注册当前子窗内的浮层 ESC 关闭处理，包括等待焦点交接的原生浮层。
@@ -616,26 +631,25 @@ export function useSettingDialogWindow(
    *
    * @param session 当前活动的独立子窗会话。
    * @param force 是否忽略尺寸去重强制上报（用于首次就绪显示）。
-   * @returns 成功上报或无需上报时返回 true；桥接调用抛错时返回 false。
+   * @returns 成功上报或无需上报时返回 true；首次挂载缺失或桥接失败时返回 false。
    */
   function reportSizeToHost(session: ActiveDialogSession, force = false): boolean {
     if (session.disposed || session !== activeSession || session.window.closed) return true
     const bridge = resolveSettingDialogBridge()
     if (!bridge) return false
 
-    const measured = measureDesiredSize(session)
-    // 首次就绪若测量节点尚未完成布局，仍使用目标宽与初始预估高通知显示，随后由 ResizeObserver 自动矫正。
-    const fallbackSize = {
-      width: options.getTargetWidth(),
-      height: Math.max(MIN_DIALOG_HEIGHT, Math.round(options.initialHeight ?? 320))
-    }
-    const targetSize = measured ?? (force ? fallbackSize : null)
-    if (!targetSize) return true
+    // 首次就绪必须已有可交互的子窗正文，避免空白窗口锁住宿主输入。
+    if (force && !session.mountTarget.contains(session.getDialogElement())) return false
+    const targetSize = measureDesiredSize(session)
+    if (!targetSize) return !force
     const { width, height } = targetSize
 
+    // 页面缩放也会触发 resize，即使 CSS 尺寸没变，主进程仍需按新缩放重新换算。
+    const pixelRatio = session.window.devicePixelRatio
     if (
       !force &&
       session.readyReported &&
+      pixelRatio === session.lastPixelRatio &&
       width === session.lastWidth &&
       height === session.lastHeight
     ) {
@@ -645,11 +659,12 @@ export function useSettingDialogWindow(
     try {
       session.lastWidth = width
       session.lastHeight = height
+      session.lastPixelRatio = pixelRatio
       bridge.__settingDialogReady(session.name, width, height)
       session.readyReported = true
       return true
     } catch (error) {
-      console.warn('[SettingDialogWindow] 上报子窗尺寸失败，回退页内弹窗:', error)
+      console.warn('[SettingDialogWindow] 上报子窗尺寸失败:', error)
       return false
     }
   }
@@ -797,7 +812,7 @@ export function useSettingDialogWindow(
       // 延迟回焦期间可能打开另一个子窗，保留新会话取得的焦点。
       if (focusWin.closed || activeDialogStack.at(-1) !== nextTopSession) return
       try {
-        focusWin.focus()
+        // 原生窗口激活由主进程按宿主可见性处理，渲染层只恢复文档内焦点。
         const target = asFocusableElement(focusEl)
         if (target && target.isConnected) {
           target.focus({ preventScroll: true })
@@ -813,20 +828,27 @@ export function useSettingDialogWindow(
   }
 
   /**
-   * 独立子窗初始化失败时清理残余窗口并切换至原页内模态弹窗回退分支。
+   * 初始化失败时回收残余窗口，仅在没有其他原生模态层时回退到设置页。
    *
    * @param error 可选失败原因。
    * @returns 无返回值。
    */
   function fallbackWithCleanup(error?: unknown): void {
-    if (error) {
-      console.warn('[SettingDialogWindow] 独立子窗打开失败，已回退页内弹窗:', error)
-    }
+    if (error) console.warn('[SettingDialogWindow] 独立子窗打开失败:', error)
     const session = activeSession
-    if (!isComponentUnmounted) {
-      fallbackToModal.value = true
+    // 原设置页在模态栈存在时无法接收输入，嵌套失败必须按取消结算确认请求。
+    const nested =
+      activeDialogStack.some((item) => item !== session) ||
+      (session && session.previousWindow !== window)
+    if (!isComponentUnmounted && options.isOpen()) {
+      if (nested) {
+        if (session) session.disposed = true
+        options.onNativeClose(true)
+      } else {
+        fallbackToModal.value = true
+      }
     }
-    // 若 Teleport 已挂载进子窗，先待 Vue 切回页内分支完成卸载后再 destroy 子窗，避免跨文档卸载竞态。
+    // 等受控关闭或页内回退完成 Teleport 卸载后再销毁子窗。
     if (session && mountTarget.value && !isComponentUnmounted) {
       session.disposed = true
       void nextTick(() => {
@@ -851,51 +873,20 @@ export function useSettingDialogWindow(
     const targetWidth = options.getTargetWidth()
     const initialHeight = Math.max(MIN_DIALOG_HEIGHT, Math.round(options.initialHeight ?? 320))
 
-    let childWin: Window | null = null
     try {
-      childWin = window.open(
+      // 在创建原生窗口前保存焦点，避免模态约束生效后丢失父窗的活动元素。
+      const previousWindow = activeDialogStack.at(-1)?.window ?? window
+      const previousFocusedElement = asFocusableElement(previousWindow.document?.activeElement)
+      const childWin = window.open(
         'about:blank',
         windowName,
         `width=${targetWidth},height=${initialHeight}`
       )
-    } catch (error) {
-      fallbackWithCleanup(error)
-      return
-    }
-
-    if (!childWin || childWin.closed) {
-      // 主进程可能已创建但未暴露引用，兜底通知回收并回退页内弹窗。
-      try {
-        bridge.__settingDialogClose(windowName)
-      } catch {
-        // 忽略回收失败。
-      }
-      fallbackWithCleanup(new Error('window.open 返回空窗口'))
-      return
-    }
-
-    let childDoc: Document
-    try {
-      childDoc = childWin.document
+      if (!childWin || childWin.closed) throw new Error('window.open 返回空窗口')
+      const childDoc = childWin.document
       if (!childDoc || !childDoc.head || !childDoc.body) {
         throw new Error('子窗文档根节点未就绪')
       }
-    } catch (error) {
-      try {
-        bridge.__settingDialogClose(windowName)
-      } catch {
-        // 忽略回收失败。
-      }
-      fallbackWithCleanup(error)
-      return
-    }
-
-    // 记录打开前的活动窗口与焦点节点，供关闭时精准回焦（支持弹窗嵌套确认框）。
-    const parentDialogSession = activeDialogStack[activeDialogStack.length - 1] ?? null
-    const previousWindow = parentDialogSession ? parentDialogSession.window : window
-    const previousFocusedElement = asFocusableElement(previousWindow.document?.activeElement)
-
-    try {
       childDoc.title = options.getTitle() || 'ZTools'
       childDoc.head.innerHTML = ''
       childDoc.body.innerHTML = ''
@@ -917,7 +908,7 @@ export function useSettingDialogWindow(
       hostStyleEl.textContent = CHILD_WINDOW_HOST_CSS
       childDoc.head.appendChild(hostStyleEl)
 
-      // 同步根节点与 body 的主题类、材质属性及窗口背景变量。
+      // 同步宿主主题和背景变量，Windows 子窗在首次排版前单独查询实际材质。
       syncDocumentAppearance(document, childDoc)
 
       // 复制宿主 head 中的全部 <style>（Vite dev）与 <link rel="stylesheet">（生产），并跟踪加载完成态。
@@ -970,6 +961,7 @@ export function useSettingDialogWindow(
         readyReported: false,
         lastWidth: targetWidth,
         lastHeight: initialHeight,
+        lastPixelRatio: childWin.devicePixelRatio,
         resizeRafId: null,
         resizeObserver: null,
         observedElements: new Set<Element>(),
@@ -978,7 +970,7 @@ export function useSettingDialogWindow(
       activeSession = session
       activeDialogStack.push(session)
 
-      // 持续同步宿主 html / body 的主题、材质与背景色变量变更。
+      // 持续同步宿主 html / body 的主题和背景色变量变更。
       if (typeof MutationObserver !== 'undefined') {
         const rootObserver = new MutationObserver(() => {
           if (session.disposed || childWin?.closed) return
@@ -986,7 +978,7 @@ export function useSettingDialogWindow(
         })
         rootObserver.observe(document.documentElement, {
           attributes: true,
-          attributeFilter: ['class', 'style', 'data-material', 'lang']
+          attributeFilter: ['class', 'style', 'lang']
         })
         if (document.body) {
           rootObserver.observe(document.body, {
@@ -1069,10 +1061,20 @@ export function useSettingDialogWindow(
         session.cleanups.push(() => headObserver.disconnect())
       }
 
-      // 子窗持有焦点时，先让等待交接焦点的原生浮层或 Tooltip 消费 ESC。
+      // 缩放变化时复用尺寸去重，设备像素比只用于检测变化，不参与 DIP 换算。
+      childWin.addEventListener('resize', scheduleResize)
+      session.cleanups.push(() => childWin.removeEventListener('resize', scheduleResize))
+
+      /**
+       * 仅在当前栈顶处理退出键，优先让局部浮层消费事件。
+       * @param event 子窗捕获到的键盘事件。
+       * @returns 无返回值。
+       */
       const handleChildKeydown = (event: KeyboardEvent): void => {
+        // 嵌套切换时可能仍有父窗事件排队。
         if (
           session.disposed ||
+          activeDialogStack.at(-1) !== session ||
           event.key !== 'Escape' ||
           event.defaultPrevented ||
           event.isComposing ||
@@ -1172,8 +1174,19 @@ export function useSettingDialogWindow(
       portalContainer.value = portalEl
 
       // 异步等待外部样式加载与首帧排版完成后上报初始尺寸并显示子窗。
-      void finalizeSessionReady(session, linkPromises)
+      void finalizeSessionReady(session, linkPromises).catch((error) => {
+        // 旧会话的异步异常不能取消已重开的新弹窗。
+        if (activeSession === session && !session.disposed) fallbackWithCleanup(error)
+      })
     } catch (error) {
+      // 文档准备阶段失败时还没有会话可供 closeWindow 回收，按本次名称清理原生窗口。
+      if (!activeSession) {
+        try {
+          bridge.__settingDialogClose(windowName)
+        } catch {
+          // 主进程仍有未就绪超时保护，继续结算调用方的取消请求。
+        }
+      }
       fallbackWithCleanup(error)
     }
   }
@@ -1184,11 +1197,21 @@ export function useSettingDialogWindow(
    * @param session 当前正在初始化的独立子窗会话。
    * @param linkPromises 外部 `<link rel="stylesheet">` 的加载 Promise 列表。
    * @returns 初始化与首次尺寸上报完成后结束的 Promise。
+   * @throws 子窗正文未挂载、尺寸上报失败或初始化过程中出现异常时交由调用方清理。
    */
   async function finalizeSessionReady(
     session: ActiveDialogSession,
     linkPromises: Promise<void>[]
   ): Promise<void> {
+    // 每个 Windows 子窗都可能独立降级；旧桥接或查询失败时保留实色底色。
+    const root = session.document.documentElement
+    if (root.classList.contains('os-windows')) {
+      const material = await resolveSettingDialogBridge()
+        ?.__settingDialogMaterial?.(session.name)
+        .catch(() => undefined)
+      if (session.disposed || session !== activeSession || session.window.closed) return
+      root.setAttribute('data-material', material === 'acrylic' ? 'acrylic' : 'none')
+    }
     if (linkPromises.length > 0) {
       await Promise.all(linkPromises)
     }
@@ -1200,10 +1223,9 @@ export function useSettingDialogWindow(
     await waitForOpenerFrame()
     if (session.disposed || session !== activeSession || session.window.closed) return
 
-    // 首次就绪上报真实内容高度，失败则立即降级为页内模态弹窗。
+    // 不显示缺少正文或未能完成尺寸握手的原生窗口。
     if (!reportSizeToHost(session, true)) {
-      fallbackWithCleanup()
-      return
+      throw new Error('子窗正文挂载或尺寸上报失败')
     }
 
     // 启动 ResizeObserver 监听头/正文/底内容尺寸变动，持续同步窗口高度。
@@ -1217,9 +1239,13 @@ export function useSettingDialogWindow(
       syncResizeObserverTargets(session)
     }
 
-    // 设置初始焦点，并在主进程 show/focus 真正激活子窗的首次 focus 时补底一次。
+    /**
+     * 仅向仍处于栈顶的子窗分配文档焦点。
+     * @returns 无返回值。
+     */
     const applyFocus = (): void => {
-      if (session.disposed || session !== activeSession || session.window.closed) return
+      // 下层表单可能晚于嵌套确认框完成排版，不能抢回焦点。
+      if (session.disposed || activeDialogStack.at(-1) !== session || session.window.closed) return
       options.onInitialFocus?.(session.document, session.window)
     }
     applyFocus()
@@ -1312,6 +1338,7 @@ export function useSettingDialogWindow(
     portalContainer: readonlyPortalContainer,
     targetWindow: readonlyTargetWindow,
     targetDocument: readonlyTargetDocument,
-    scheduleResize
+    scheduleResize,
+    canConfirm
   }
 }

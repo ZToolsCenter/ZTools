@@ -473,10 +473,19 @@ window.ztools = {
   ...(isSettingDialogHost
     ? {
         /**
+         * 查询该设置子窗初始化后实际启用的材质。
+         * @param {string} name 当前设置文档创建的窗口名。
+         * @returns {Promise<'acrylic' | 'none' | undefined>} 子窗材质，窗口失效时为 undefined。
+         */
+        __settingDialogMaterial(name) {
+          // 主进程按发送框架和窗口名校验归属。
+          return electron.ipcRenderer.invoke('setting-dialog:material', name)
+        },
+        /**
          * 通知主进程正文就绪，或更新已挂载窗口的尺寸。
          * @param {string} name 原设置页面创建的子窗名称。
-         * @param {number} width 期望宽度，单位为 DIP。
-         * @param {number} height 期望高度，单位为 DIP。
+         * @param {number} width 期望宽度，单位为 CSS 像素。
+         * @param {number} height 期望高度，单位为 CSS 像素。
          * @returns {void} 无返回值。
          */
         __settingDialogReady(name, width, height) {

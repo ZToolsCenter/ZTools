@@ -68,10 +68,13 @@ describe('plugin preload internal api bridge', () => {
     require(preloadPath)
     const api = (globalThis as any).window.ztools
     if (!main || !marked) {
+      expect(api.__settingDialogMaterial).toBeUndefined()
       expect(api.__settingDialogReady).toBeUndefined()
       expect(api.__settingDialogClose).toBeUndefined()
       return
     }
+    api.__settingDialogMaterial('dialog')
+    expect(ipcInvoke).toHaveBeenCalledWith('setting-dialog:material', 'dialog')
     api.__settingDialogReady('dialog', 480, 300)
     api.__settingDialogClose('dialog')
     expect(ipcSend).toHaveBeenCalledWith('setting-dialog:ready', 'dialog', 480, 300)

@@ -105,8 +105,8 @@ function handleOpenChange(next: boolean, forced = false): void {
  * @returns 无返回值。
  */
 function handleConfirm(): void {
-  // 加载态下忽略重复点击，交由父级决定立即关闭或进入 loading。
-  if (props.loading) return
+  // 原生窗口销毁或被嵌套弹窗阻塞时，迟到的点击不得结算为授权。
+  if (!props.open || props.loading || !dialogWindow.canConfirm()) return
   emit('confirm')
 }
 
@@ -149,9 +149,12 @@ const dialogWindow = useSettingDialogWindow({
       handleOpenChange(false, forced)
     }
   },
-  onInitialFocus: (_childDoc, childWin) => {
-    // 将初始焦点落到确认框容器本身，避免取消按钮在鼠标触发时出现默认焦点环。
-    childWin.focus()
+  /**
+   * 保持确认框无默认操作，原生焦点由主进程管理。
+   * @returns 无返回值。
+   */
+  onInitialFocus: () => {
+    // 聚焦容器，避免初始回车触发确认。
     windowDialogRef.value?.focus({ preventScroll: true })
   }
 })

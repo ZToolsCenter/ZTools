@@ -11,7 +11,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { watchDisplayLayout } from '../utils/displayLayout'
 import { getModalWindowOptions, positionModalWindow } from '../utils/modalWindow'
-import { attachHostWindowAppearance } from '../utils/windowMaterial'
+import { attachHostWindowAppearance, getHostWindowMaterial } from '../utils/windowMaterial'
 import floatingOverlayWindowManager from './floatingOverlayWindowManager'
 import { getInternalPluginPath } from './internalPlugins'
 
@@ -61,6 +61,7 @@ export class SettingDialogWindow {
   private parent?: BrowserWindow
   private releaseBlur?: () => void
   private stopWatchingLayout?: () => void
+  private pendingRestore?: ReturnType<typeof setImmediate>
   private trustedDocument = false
 
   /**
@@ -77,6 +78,22 @@ export class SettingDialogWindow {
   ) {
     const caller = view.webContents
     this.caller = caller
+    caller.ipc.handle(
+      'setting-dialog:material',
+      /**
+       * 查询独立初始化的子窗材质。
+       * @param event 原设置页面发起的查询事件。
+       * @param name 子窗的唯一名称。
+       * @returns 实际启用的材质，文档或窗口失效时返回 undefined。
+       */
+      (event, name) => {
+        // 仅允许可信设置主框架查询当前宿主下已登记的窗口。
+        if (event.senderFrame !== caller.mainFrame || this.resolveParent() !== this.parent) return
+        const dialog = this.stack.find((item) => item.name === name)
+        if (dialog && !dialog.window.isDestroyed()) return getHostWindowMaterial(dialog.window)
+        return undefined
+      }
+    )
     // 子窗只承载 DOM，尺寸和关闭请求始终来自原设置页面的顶层框架。
     caller.ipc.on('setting-dialog:ready', (event, name, width, height) => {
       if (event.senderFrame !== caller.mainFrame || this.resolveParent() !== this.parent) return
@@ -95,8 +112,8 @@ export class SettingDialogWindow {
       const first = !!dialog.timer
       clearTimeout(dialog.timer)
       dialog.timer = undefined
-      dialog.width = Math.ceil(width)
-      dialog.height = Math.ceil(height)
+      dialog.width = width
+      dialog.height = height
       if (first) this.show()
       else this.position(dialog)
     })
@@ -199,8 +216,9 @@ export class SettingDialogWindow {
 
     // 原生窗口在正文就绪前也可能分配渲染表面，初始尺寸同样限制在宿主工作区内。
     const { workArea } = screen.getDisplayMatching(parent.getBounds())
-    const width = Math.min(Number(size[1]), workArea.width)
-    const height = Math.min(Number(size[2]), workArea.height)
+    const zoom = this.caller.getZoomFactor()
+    const width = Math.min(Math.ceil(Number(size[1]) * zoom), workArea.width)
+    const height = Math.min(Math.ceil(Number(size[2]) * zoom), workArea.height)
     const owner = this.stack.at(-1)?.window ?? parent
     return {
       action: 'allow',
@@ -227,7 +245,12 @@ export class SettingDialogWindow {
           if (!this.parent) this.bindParent(parent)
           window = new BrowserWindow(options)
           this.bindDialog({ name: frameName, window, width: 0, height: 0 })
-          attachHostWindowAppearance(window, { referenceWindow: parent })
+          // 普通分离窗保持本桌面归属，跨 Space 主窗的模态栈需能进入全屏桌面。
+          attachHostWindowAppearance(window, {
+            referenceWindow: owner,
+            visibleOnAllWorkspaces:
+              process.platform === 'darwin' && parent.isVisibleOnAllWorkspaces()
+          })
           return window.webContents
         } catch (error) {
           // 构造失败也必须归还失焦保护，嵌套失败时保留已打开的父级表单。
@@ -251,8 +274,9 @@ export class SettingDialogWindow {
     parent.on('move', this.layout)
     parent.on('hide', this.hide)
     parent.on('minimize', this.hide)
-    parent.on('show', this.show)
-    parent.on('restore', this.show)
+    parent.on('show', this.restore)
+    parent.on('restore', this.restore)
+    parent.on('focus', this.deferRestore)
     parent.on('closed', this.closeAll)
     app.on('before-quit', this.closeAll)
   }
@@ -293,13 +317,39 @@ export class SettingDialogWindow {
   }
 
   /**
-   * 宿主临时隐藏时保留登录轮询、表单和窗口引用。
+   * 宿主隐藏时取消待执行的回焦，Linux 按栈销毁无法可靠隐藏的原生模态窗。
    * @returns 无返回值。
    */
   private hide = (): void => {
+    clearImmediate(this.pendingRestore)
+    this.pendingRestore = undefined
+    // Linux 窗口管理器可能忽略模态窗的 hide，统一销毁并向原设置页发送取消通知。
+    if (process.platform === 'linux') return this.closeAll()
     for (const { window } of [...this.stack].reverse()) {
       if (!window.isDestroyed()) window.hide()
     }
+  }
+
+  /**
+   * macOS 主面板可能为迁移 Space 短暂显示，等迁移结束再恢复子窗。
+   * @returns 无返回值。
+   */
+  private restore = (): void => {
+    if (process.platform === 'darwin') this.deferRestore()
+    else this.show()
+  }
+
+  /**
+   * 合并宿主恢复与重新激活事件，在宿主处理完自己的焦点后再检查当前栈顶。
+   * @returns 无返回值。
+   */
+  private deferRestore = (): void => {
+    if (this.pendingRestore) return
+    this.pendingRestore = setImmediate(() => {
+      this.pendingRestore = undefined
+      // 宿主失效时不再恢复旧视图，隐藏与销毁会提前撤销本次任务。
+      this.show()
+    })
   }
 
   /**
@@ -309,15 +359,25 @@ export class SettingDialogWindow {
   private show = (): void => {
     const parent = this.resolveParent()
     if (!parent || parent !== this.parent) return this.closeAll()
-    if (!parent.isVisible() || parent.isMinimized()) return
-    let top: BrowserWindow | undefined
+    // 处理异步就绪与宿主隐藏交错的情况，即使错过 hide 也沿用平台清理规则。
+    if (!parent.isVisible() || parent.isMinimized()) return this.hide()
     for (const dialog of this.stack) {
-      if (dialog.timer || dialog.window.isDestroyed()) break
-      this.position(dialog)
-      if (!dialog.window.isVisible()) dialog.window.show()
-      top = dialog.window
+      // 嵌套子窗尚未就绪时，禁止把焦点移到已被原生模态约束的父级。
+      if (dialog.timer || dialog.window.isDestroyed()) return
+      try {
+        this.position(dialog)
+        if (!dialog.window.isVisible()) dialog.window.show()
+        // 宿主恢复时可能先聚焦原设置视图，同时恢复原生栈顶和对应的网页输入。
+        if (dialog === this.stack.at(-1) && !dialog.window.isDestroyed()) {
+          dialog.window.focus()
+          dialog.window.webContents.focus()
+        }
+      } catch (error) {
+        // 原生显示失败时按取消清理该层及其后代，保留仍可操作的父窗。
+        console.warn('[SettingDialogWindow] 显示子窗失败:', error)
+        return this.closeFrom(dialog)
+      }
     }
-    top?.focus()
   }
 
   /**
@@ -329,14 +389,20 @@ export class SettingDialogWindow {
   }
 
   /**
-   * 按宿主所在显示器安放已挂载正文的窗口。
+   * 按子页实际缩放将 CSS 像素换算成 DIP，在宿主所在显示器内限位。
    * @param dialog 需要限位的模态窗口。
    * @returns 无返回值。
    */
   private position(dialog: Dialog): void {
-    if (!dialog.timer && this.parent) {
-      positionModalWindow(dialog.window, this.parent, dialog.width, dialog.height)
-    }
+    if (dialog.timer || !this.parent || dialog.window.isDestroyed()) return
+    // 工作区已经使用 DIP，不再叠加显示器的设备缩放。
+    const zoom = dialog.window.webContents.getZoomFactor()
+    positionModalWindow(
+      dialog.window,
+      this.parent,
+      Math.ceil(dialog.width * zoom),
+      Math.ceil(dialog.height * zoom)
+    )
   }
 
   /**
@@ -395,8 +461,11 @@ export class SettingDialogWindow {
         parent.off('move', this.layout)
         parent.off('hide', this.hide)
         parent.off('minimize', this.hide)
-        parent.off('show', this.show)
-        parent.off('restore', this.show)
+        clearImmediate(this.pendingRestore)
+        this.pendingRestore = undefined
+        parent.off('show', this.restore)
+        parent.off('restore', this.restore)
+        parent.off('focus', this.deferRestore)
         parent.off('closed', this.closeAll)
         app.off('before-quit', this.closeAll)
         this.stopWatchingLayout?.()
