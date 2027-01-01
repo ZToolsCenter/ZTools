@@ -108,6 +108,9 @@ describe('internal plugin API facade', () => {
       'internal:providers-get-all',
       'internal:register-global-shortcut',
       'internal:get-window-background',
+      'internal:floating-popover-open',
+      'internal:floating-popover-sync',
+      'internal:floating-popover-close',
       'internal:get-scheduled-tasks',
       'internal:http-server-status',
       'internal:get-super-panel-state'
