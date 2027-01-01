@@ -476,18 +476,28 @@ watch(currentView, (newView) => {
 })
 
 /**
- * 分发快捷键、Tab 导航和分步退出；退格仅在按键前输入已为空时进入退出流程。
+ * 将弹窗内的按键留给弹窗，避免宿主提前分发数字快捷键等搜索操作。
  * @param event 键盘事件对象。
- * @returns 操作完成后的 Promise。
+ * @returns 无返回值。
  */
-async function handleKeydown(event: KeyboardEvent): Promise<void> {
-  // 独立弹窗打开期间，宿主不处理可能残留的搜索快捷键。
+function handleHostKeydown(event: KeyboardEvent): void {
+  // 独立弹窗和页内回退弹窗均应隔离宿主按键。
   if (
     appearanceOpen.value ||
     (event.target instanceof Element && event.target.closest('[role="dialog"]'))
   ) {
     return
   }
+  void handleKeydown(event)
+}
+
+/**
+ * 分发快捷键、Tab 导航和分步退出；退格仅在按键前输入已为空时进入退出流程。
+ * @param event 键盘事件对象。
+ * @returns 操作完成后的 Promise。
+ */
+async function handleKeydown(event: KeyboardEvent): Promise<void> {
+  // 如果正在输入法组合中,忽略所有键盘事件
   if (isComposing.value) {
     return
   }
@@ -1066,7 +1076,7 @@ onMounted(async () => {
   windowStore.checkUpdateStatus()
 
   // 全局键盘事件监听
-  window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('keydown', handleHostKeydown)
   window.addEventListener('keyup', handleKeyup)
   // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
   window.addEventListener('blur', modifierForwarder.clear)
@@ -1110,7 +1120,7 @@ onUnmounted(() => {
   removeCompactMainWindowHeaderListener = null
   removeHideMainWindowOnPluginEscListener?.()
   removeHideMainWindowOnPluginEscListener = null
-  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keydown', handleHostKeydown)
   window.removeEventListener('keyup', handleKeyup)
   window.removeEventListener('blur', modifierForwarder.clear)
   window.removeEventListener('focusout', handleSubInputFocusout)
