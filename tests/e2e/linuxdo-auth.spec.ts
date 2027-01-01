@@ -21,6 +21,8 @@ test('LINUX DO 登录先隐藏主窗口，打开失败可重试，绑定账号�
  * @returns 测试和临时实例清理完成的 Promise。
  */
 async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
+  // 独立运行时设置页首次编译可能超过默认断言时限，登录交互仍沿用默认限时。
+  test.setTimeout(60_000)
   const isGitHub = provider === 'GitHub'
   const loginAccount = isGitHub ? 'gh_810' : 'ld_810'
   const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
@@ -145,11 +147,13 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     await host.locator('.search-input').fill('通用设置')
     await host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
     await expect
-      .poll(() =>
-        host
-          .context()
-          .pages()
-          .some((page) => page.url().startsWith(settingsUrl))
+      .poll(
+        () =>
+          host
+            .context()
+            .pages()
+            .some((page) => page.url().startsWith(settingsUrl)),
+        { timeout: 30_000 }
       )
       .toBe(true)
     const settings = host
