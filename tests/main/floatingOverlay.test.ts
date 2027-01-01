@@ -937,9 +937,9 @@ describe('浮层原生开合', () => {
       dialog.emit('move')
       await vi.advanceTimersByTimeAsync(0)
       const root = BrowserWindow.getAllWindows()[0]
-      const { sessionId, payload }: FloatingPopoverWindowOpen = vi
-        .mocked(root.webContents.send)
-        .mock.calls.at(-1)?.[1]
+      const opened = vi.mocked(root.webContents.send).mock.calls.at(-1)
+      if (!opened) throw new Error('浮层未收到打开请求')
+      const { sessionId, payload }: FloatingPopoverWindowOpen = opened[1]
       expect(payload).toMatchObject({ minWidth: 90, maxWidth: 540 })
       const measuredSize = { width: 90, height: 80 }
       ipcMain.emit(
