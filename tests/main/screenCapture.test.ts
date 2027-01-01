@@ -1,14 +1,17 @@
-import type { BrowserWindow } from 'electron'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PluginScreenAPI } from '../../src/main/api/plugin/screen'
+import * as screenCaptureModule from '../../src/main/core/screenCapture'
 import {
   primeScreenCaptureFrame,
-  recordMacWindowHide,
   recordWindowHide,
   recordWindowShow,
   screenCapture
 } from '../../src/main/core/screenCapture'
 
 const mocks = vi.hoisted(() => ({
+  handle: vi.fn<(channel: string, listener: (event: IpcMainInvokeEvent) => unknown) => void>(),
+  fromWebContents: vi.fn<(sender: Electron.WebContents) => BrowserWindow | null>(),
   hideForCapture: vi.fn<(handle: Buffer, hide: () => void) => boolean>(),
   prime: vi.fn<() => boolean>(),
   start: vi.fn<(_options: unknown, callback: (result: { success: boolean }) => void) => void>(),
@@ -16,7 +19,11 @@ const mocks = vi.hoisted(() => ({
   showWindow: vi.fn()
 }))
 
-vi.mock('electron', () => ({ clipboard: {} }))
+vi.mock('electron', () => ({
+  BrowserWindow: { fromWebContents: mocks.fromWebContents },
+  clipboard: {},
+  ipcMain: { handle: mocks.handle, on: vi.fn() }
+}))
 vi.mock('node:timers/promises', () => ({ setTimeout: mocks.wait }))
 vi.mock('../../src/main/core/native', () => ({
   ScreenCapture: { start: mocks.start, prime: mocks.prime },
@@ -68,6 +75,7 @@ describe('截图前的主窗口隐藏', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     Object.defineProperty(process, 'platform', platform)
   })
@@ -108,14 +116,18 @@ describe('截图前的主窗口隐藏', () => {
       expect(mocks.start).not.toHaveBeenCalled()
     })
 
-    it('宿主刚隐藏时立即取新帧，稳定隐藏后保留预抓帧优化', async () => {
+    it('宿主刚隐藏时等待合成后取新帧，稳定隐藏后保留预抓帧优化', async () => {
       vi.useFakeTimers()
       const window = createWindow(false) as BrowserWindow
-      recordMacWindowHide(window)
+      recordWindowHide(window)
+      mocks.wait.mockImplementation(async (ms) => {
+        vi.advanceTimersByTime(ms)
+      })
       expect(primeScreenCaptureFrame(window)).toBe(false)
       await screenCapture(window)
       expect(window.hide).not.toHaveBeenCalled()
-      expect(mocks.wait).not.toHaveBeenCalled()
+      expect(mocks.wait).toHaveBeenCalledExactlyOnceWith(250)
+      expect(mocks.wait).toHaveBeenCalledBefore(mocks.start)
       expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
 
       vi.advanceTimersByTime(300)
@@ -178,6 +190,108 @@ describe('截图前的主窗口隐藏', () => {
     expect(mocks.wait).not.toHaveBeenCalled()
     expect(mocks.start).toHaveBeenCalledWith({}, expect.any(Function))
     expect(mocks.showWindow).not.toHaveBeenCalled()
+  })
+
+  it('Windows 主窗口刚被插件隐藏时等待关闭动画和 DWM 同步，再抓取新帧', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false) as BrowserWindow
+    recordWindowHide(main)
+    vi.advanceTimersByTime(40)
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      hide()
+      return true
+    })
+
+    await screenCapture(main, { usePrimedFrame: true })
+
+    expect(mocks.wait).toHaveBeenCalledExactlyOnceWith(210)
+    expect(mocks.wait).toHaveBeenCalledBefore(mocks.hideForCapture)
+    expect(mocks.hideForCapture).toHaveBeenCalledBefore(mocks.start)
+    expect(main.hide).not.toHaveBeenCalled()
+    expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+  })
+
+  it('Windows 主窗口稳定隐藏后仍可复用干净的预抓帧', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false) as BrowserWindow
+    recordWindowShow(main)
+    recordWindowHide(main)
+    vi.advanceTimersByTime(300)
+    mocks.prime.mockReturnValue(true)
+    expect(primeScreenCaptureFrame(main)).toBe(true)
+
+    await screenCapture(main)
+
+    expect(mocks.wait).not.toHaveBeenCalled()
+    expect(mocks.hideForCapture).not.toHaveBeenCalled()
+    expect(mocks.start).toHaveBeenCalledWith({}, expect.any(Function))
+  })
+
+  it('Windows 主窗口在等待期间被重新唤起时，抓帧前再次隐藏主窗口', async () => {
+    vi.useFakeTimers()
+    const main = createWindow(false) as BrowserWindow
+    const panel = createWindow(false) as BrowserWindow
+    recordWindowHide(panel)
+    mocks.wait.mockImplementationOnce(async () => {
+      vi.mocked(main.isVisible).mockReturnValueOnce(true).mockReturnValueOnce(true)
+    })
+    mocks.hideForCapture.mockImplementation((_handle, hide) => {
+      hide()
+      return true
+    })
+
+    await screenCapture(main, { hostWindows: [panel] })
+
+    expect(main.hide).toHaveBeenCalledExactlyOnceWith()
+    expect(main.hide).toHaveBeenCalledBefore(mocks.start)
+    expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+  })
+
+  describe('PluginScreenAPI 截图 IPC', () => {
+    it.each(['分离插件窗口', '插件子窗口'])('隐藏并同步主窗口和调用方%s', async () => {
+      const main = createWindow(true) as BrowserWindow
+      const caller = createWindow(true) as BrowserWindow
+      const event = { sender: {} } as IpcMainInvokeEvent
+      const capture = vi.spyOn(screenCaptureModule, 'screenCapture')
+      mocks.fromWebContents.mockReturnValue(caller)
+      mocks.hideForCapture.mockImplementation((_handle, hide) => {
+        hide()
+        expect(mocks.start).not.toHaveBeenCalled()
+        return true
+      })
+      new PluginScreenAPI().init(main)
+      const handler = mocks.handle.mock.calls.find(([channel]) => channel === 'screen-capture')![1]
+
+      await expect(handler(event)).resolves.toEqual({ image: '', bounds: undefined })
+
+      expect(mocks.fromWebContents).toHaveBeenCalledExactlyOnceWith(event.sender)
+      expect(capture).toHaveBeenCalledExactlyOnceWith(main, { hostWindows: [caller] })
+      expect(main.hide).toHaveBeenCalledOnce()
+      expect(caller.hide).toHaveBeenCalledOnce()
+      expect(mocks.hideForCapture).toHaveBeenCalledTimes(2)
+      expect(main.isVisible()).toBe(false)
+      expect(caller.isVisible()).toBe(false)
+      expect(mocks.start).toHaveBeenCalledWith({ usePrimedFrame: false }, expect.any(Function))
+    })
+
+    it('主窗口调用截图时不重复传入主窗口', async () => {
+      const main = createWindow(true) as BrowserWindow
+      const event = { sender: {} } as IpcMainInvokeEvent
+      const capture = vi.spyOn(screenCaptureModule, 'screenCapture')
+      mocks.fromWebContents.mockReturnValue(main)
+      mocks.hideForCapture.mockImplementation((_handle, hide) => {
+        hide()
+        return true
+      })
+      new PluginScreenAPI().init(main)
+      const handler = mocks.handle.mock.calls.find(([channel]) => channel === 'screen-capture')![1]
+
+      await handler(event)
+
+      expect(capture).toHaveBeenCalledExactlyOnceWith(main, { hostWindows: [] })
+      expect(main.hide).toHaveBeenCalledOnce()
+      expect(mocks.hideForCapture).toHaveBeenCalledOnce()
+    })
   })
 
   it('额外宿主窗口（超级面板）可见时与主窗口一并隐藏并强制取新帧', async () => {

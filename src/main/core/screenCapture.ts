@@ -186,9 +186,6 @@ export function recordWindowHide(window: BrowserWindow): void {
   windowHideSettledAt.delete(window)
 }
 
-/** 兼容旧调用名：记录主窗口隐藏时刻，供取帧判断使用。 */
-export const recordMacWindowHide = recordWindowHide
-
 /**
  * 记录窗口首次显示的时刻，用于判断预抓帧是否早于该窗口出现。
  * @param window 本次显示的宿主窗口。
@@ -323,7 +320,7 @@ async function waitForHiddenHostsSettle(windows: BrowserWindow[]): Promise<void>
 /**
  * 在 Windows 上同步隐藏可见宿主，并等待前置隐藏的宿主完成关闭动画与 DWM 合成。
  * @param visibleWindows 进入截图流程时仍可见、需要关闭过渡隐藏的宿主窗口。
- * @param hiddenHostsNeedingSettle 已普通 hide() 但尚未完成隐藏稳定同步的额外宿主窗口。
+ * @param hiddenHostsNeedingSettle 已普通 hide() 但尚未完成隐藏稳定同步的宿主窗口。
  * @returns 所有宿主完成隐藏同步后结束的 Promise。
  * @throws 隐藏窗口操作抛出异常时拒绝 Promise。
  */
@@ -369,7 +366,7 @@ async function settleWindowsHostsForCapture(
 
 /**
  * 隐藏主窗口及额外宿主窗口并完成平台所需的合成同步后启动截图，结束后保持隐藏。
- * @param mainWindow 截图前需要隐藏的主窗口，macOS 刚隐藏时也要重新取帧。
+ * @param mainWindow 截图前需要隐藏并参与合成同步的主窗口。
  * @param options 原生截图选项（如 autoConfirm）以及需要一并隐藏的宿主窗口。
  * @returns 截图完成后的图像与选区，取消时图像为空串。
  * @throws 隐藏窗口或启动原生截图失败时拒绝 Promise。
@@ -379,66 +376,76 @@ export async function screenCapture(
   options?: ScreenCaptureHostOptions
 ): Promise<{ image: string; bounds?: { x: number; y: number; width: number; height: number } }> {
   const { hostWindows, ...captureOptions } = options ?? {}
-  const mainHost = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
-  // 额外宿主窗口（如超级面板）需要额外参与前置隐藏后的合成等待。
-  const extraHosts = Array.from(
+  // 主窗口与插件调用方等额外宿主统一参与可见性判断与隐藏。
+  const hosts = Array.from(
     new Set(
-      (hostWindows || []).filter(
-        (window): window is BrowserWindow =>
-          !!window && !window.isDestroyed() && window !== mainHost
+      [mainWindow, ...(hostWindows || [])].filter(
+        (window): window is BrowserWindow => !!window && !window.isDestroyed()
       )
     )
-  )
-  // 主窗口与额外宿主去重后统一参与可见性判断与隐藏。
-  const hosts = Array.from(
-    new Set([mainHost, ...extraHosts].filter((window): window is BrowserWindow => !!window))
   )
   const visibleWindows = hosts.filter((window) => window.isVisible())
   const isWindows = process.platform === 'win32'
   const isMac = process.platform === 'darwin'
-  // 调用方明确禁用预抓帧时，已隐藏的额外宿主一律等待隐藏完成后再取新帧。
+  // 允许复用干净预抓帧时，可跳过该帧已覆盖的宿主的合成等待。
   const allowPrimedHostFrame = captureOptions.usePrimedFrame !== false
-  // 额外宿主可能在启动截图前已被 hide()，只要未完成平台合成同步都需等待。
-  const hiddenHostsNeedingSettle = extraHosts.filter(
+  const hiddenHostsNeedingSettle = hosts.filter(
     (window) =>
       !window.isVisible() &&
       wasWindowHiddenUnsettled(window) &&
       !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window))
   )
-  const needsFreshFrame =
+  let needsFreshFrame =
     visibleWindows.length > 0 ||
     hiddenHostsNeedingSettle.length > 0 ||
     // 主窗口沿用原有规则；额外宿主近期隐藏时，干净预抓帧仍可复用。
     hosts.some(
       (window) =>
         wasWindowRecentlyHidden(window) &&
-        (window === mainHost || !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window)))
+        (window === mainWindow || !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window)))
     )
 
-  // macOS 在隐藏每个宿主前清空内容和阴影；前置隐藏的额外宿主按剩余稳定时长等待后再抓帧。
+  // macOS 在隐藏每个宿主前清空内容和阴影，并等待前置隐藏的宿主稳定。
   if (isMac) {
     for (const window of visibleWindows) {
       hideMacPanelImmediately(window)
     }
     await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
-    // 等待期间若面板被再次唤起，抓帧前重新清除并隐藏，避免面板重新出现在新帧里。
-    for (const window of extraHosts) {
-      if (!window.isDestroyed() && window.isVisible()) hideMacPanelImmediately(window)
+    // 等待期间若宿主被再次唤起，抓帧前重新清除并隐藏。
+    for (const window of hosts) {
+      if (window.isDestroyed() || !window.isVisible()) continue
+      hideMacPanelImmediately(window)
+      needsFreshFrame = true
     }
     markWindowsHideSettled(hiddenHostsNeedingSettle)
   } else if (isWindows) {
-    // Windows 同步隐藏可见宿主，并让前置隐藏的额外宿主等满关闭动画窗口期且完成 DWM 同步后再取帧。
+    // Windows 同步隐藏可见宿主，并等待前置隐藏的宿主完成关闭动画和 DWM 合成。
     if (visibleWindows.length > 0 || hiddenHostsNeedingSettle.length > 0) {
       await settleWindowsHostsForCapture(visibleWindows, hiddenHostsNeedingSettle)
+      // 合成等待期间可能有宿主重新显示，包括本来可以跳过合成等待的窗口。
+      let reshownHosts = hosts.filter((window) => !window.isDestroyed() && window.isVisible())
+      while (reshownHosts.length > 0) {
+        await settleWindowsHostsForCapture(reshownHosts, [])
+        reshownHosts = hosts.filter((window) => !window.isDestroyed() && window.isVisible())
+      }
     }
   } else {
     // Linux 没有原生合成同步，直接隐藏所有可见宿主并等待隐藏稳定后调用系统截图工具。
-    const hadVisibleExtraHost = visibleWindows.some((window) => window !== mainHost)
+    const hadVisibleExtraHost = visibleWindows.some((window) => window !== mainWindow)
     for (const window of visibleWindows) {
       if (!window.isDestroyed() && window.isVisible()) window.hide()
     }
     if (hadVisibleExtraHost) await delay(HIDDEN_HOST_SETTLE_MS)
     await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
+    // Linux 也要隐藏等待期间重新显示的宿主，并留出关闭动画的时间。
+    let reshownHosts = hosts.filter((window) => !window.isDestroyed() && window.isVisible())
+    while (reshownHosts.length > 0) {
+      for (const window of reshownHosts) {
+        if (!window.isDestroyed() && window.isVisible()) window.hide()
+      }
+      await delay(HIDDEN_HOST_SETTLE_MS)
+      reshownHosts = hosts.filter((window) => !window.isDestroyed() && window.isVisible())
+    }
     markWindowsHideSettled(hiddenHostsNeedingSettle)
   }
 

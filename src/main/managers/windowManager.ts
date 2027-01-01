@@ -7,7 +7,7 @@ import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 
 import globalInputManager from '../core/globalInputManager.js'
 import { WindowManager as NativeWindowManager } from '../core/native/index.js'
-import { recordMacWindowHide } from '../core/screenCapture'
+import { recordWindowHide, recordWindowShow } from '../core/screenCapture'
 import clipboardManager from './clipboardManager'
 
 import { watchDisplayLayout } from '../utils/displayLayout'
@@ -643,7 +643,7 @@ class WindowManager {
       host.on('move', onHostMoved)
     }
     /**
-     * 主窗口隐藏时释放拖动尺寸锁、关闭浮层、清理焦点并安排后台资源回收。
+     * 记录主窗口隐藏时刻，释放拖动尺寸锁、关闭浮层、清理焦点并安排后台资源回收。
      * @returns 无返回值。
      */
     const onHostHidden = (): void => {
@@ -652,7 +652,7 @@ class WindowManager {
       // 宿主已隐藏，立即取消该宿主的浮层会话。
       floatingOverlayWindowManager.closeForHiddenHost(host)
       // 插件可能先自行隐藏宿主，再发起截图。保留这次隐藏的时刻供取帧判断。
-      if (platform.isMacOS) recordMacWindowHide(host)
+      recordWindowHide(host)
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       this.cancelWindowsHotkeyFocus()
       this.cancelSummonBlur()
@@ -671,6 +671,8 @@ class WindowManager {
      * @returns 无返回值。
      */
     host.on('show', () => {
+      // 记录原生显示事件，供截图判断已有预抓帧是否覆盖该宿主。
+      recordWindowShow(host)
       if (this.isPreparingMacSpace || this.mainWindow !== host) return
       pluginManager.onMainWindowVisibilityChanged(true)
       this.mainWindowSleep.onShown()
