@@ -9,6 +9,8 @@ import providerManager from '../../core/provider/providerManager'
 import { invalidatePluginManifest } from '../../core/pluginManifestCache'
 import { toDevPluginName } from '../../../shared/pluginRuntimeNamespace'
 import { packZpx } from '../../utils/zpxArchive.js'
+import { pluginOperations } from '../../utils/pluginOperations'
+import { cancelPendingPluginPartitionCleanup } from '../../utils/pluginSessionStorage'
 import databaseAPI from '../shared/database'
 import {
   DEV_PROJECT_REGISTRY_DB_KEY,
@@ -511,6 +513,10 @@ export class PluginDevProjectsAPI {
 
       const registryEntry = registry.projects[projectName]
       const devEffectiveName = toDevPluginName(projectName)
+      // 注册和实体状态须等同名的正式卸载操作结束再变更。
+      if (pluginOperations.has(devEffectiveName)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
       const plugins = this.deps.readInstalledPlugins()
       const installedDevPlugin = plugins.find(
         (p) => p?.isDevelopment && p?.name === devEffectiveName
@@ -568,6 +574,10 @@ export class PluginDevProjectsAPI {
       const pluginConfig = validated.pluginConfig
       const plugins = this.deps.readInstalledPlugins()
       const devEffectiveName = toDevPluginName(projectName)
+      // 异步校验结束后，再确认卸载未持有此开发插件的注册记录。
+      if (pluginOperations.has(devEffectiveName)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
       const validation = this.deps.validatePluginConfig(
         pluginConfig,
         plugins.filter((p) => p?.name !== projectName && p?.name !== devEffectiveName)
@@ -578,6 +588,7 @@ export class PluginDevProjectsAPI {
       const installedPlugin = buildInstalledDevelopmentPlugin(projectPath, pluginConfig)
       installedPlugin.logo = this.deps.resolvePluginLogo(projectPath, pluginConfig.logo)
 
+      cancelPendingPluginPartitionCleanup(devEffectiveName)
       const existingIndex = plugins.findIndex(
         (p) => p?.isDevelopment && p?.name === installedPlugin.name
       )
@@ -610,6 +621,10 @@ export class PluginDevProjectsAPI {
       if (!registry.projects[projectName]) return { success: true }
 
       const devEffectiveName = toDevPluginName(projectName)
+      // 如果已有同名操作，保留注册记录给正在进行的操作处理。
+      if (pluginOperations.has(devEffectiveName)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
       const pluginInfo = plugins.find((p) => p?.isDevelopment && p?.name === devEffectiveName)
       if (!pluginInfo?.isDevelopment) return { success: true }
 

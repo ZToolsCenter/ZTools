@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
 
 const mockDbGet = vi.hoisted(() => vi.fn())
 const mockDbPut = vi.hoisted(() => vi.fn())
+const mockReadPluginRegistry = vi.hoisted(() => vi.fn())
 const mockClearPluginData = vi.hoisted(() => vi.fn())
 const mockCleanupForPlugin = vi.hoisted(() => vi.fn())
 
@@ -21,6 +23,8 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/api/shared/database', () => ({
   default: {
     dbGet: mockDbGet,
+    dbGetStrict: mockDbGet,
+    readPluginRegistryStrict: mockReadPluginRegistry,
     dbPut: mockDbPut,
     clearPluginData: mockClearPluginData
   }
@@ -61,6 +65,15 @@ vi.mock('../../src/main/api/renderer/pluginMarket', () => ({
   PluginMarketAPI: class {}
 }))
 
+vi.mock('../../src/main/api/plugin/internalApiRequestDialog', () => ({
+  default: { init: vi.fn(), removePlugin: vi.fn(), sync: vi.fn() }
+}))
+
+vi.mock('../../src/main/api/plugin/internal', () => ({
+  PermissionDeniedError: Error,
+  requireInternalPlugin: vi.fn()
+}))
+
 vi.mock('../../src/main/core/provider/providerManager', () => ({
   default: {
     cleanupForPlugin: mockCleanupForPlugin
@@ -75,6 +88,12 @@ import { PluginDevProjectsAPI } from '../../src/main/api/renderer/pluginDevProje
 import { PluginsAPI } from '../../src/main/api/renderer/plugins'
 import { physicalFs } from '../../src/main/utils/physicalFs'
 import { ENABLED_MAIN_PUSH_PLUGINS_KEY } from '../../src/shared/pluginSettings'
+import pluginInternalApiPermissions from '../../src/main/api/plugin/internalApiPermissions'
+import internalApiRequestDialog from '../../src/main/api/plugin/internalApiRequestDialog'
+import {
+  pluginOperations,
+  waitForPluginContentsDestroyed
+} from '../../src/main/utils/pluginOperations'
 
 describe('plugin removal cleanup', () => {
   let mockFsRm: MockInstance<typeof physicalFs.promises.rm>
@@ -88,6 +107,7 @@ describe('plugin removal cleanup', () => {
       return []
     })
     mockClearPluginData.mockResolvedValue({ success: true })
+    mockReadPluginRegistry.mockImplementation(() => mockDbGet('plugins'))
     mockFsRm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValue(undefined)
   })
 
@@ -240,6 +260,48 @@ describe('plugin removal cleanup', () => {
     expect(await api.deletePlugin('/plugins/demo')).toEqual({ success: true })
   })
 
+  it('rejects uninstall during install and aborts before deletion when the registry becomes unreadable', async () => {
+    const record = { name: 'demo', path: '/plugins/demo' }
+    const api = new PluginsAPI()
+    const stopPluginForUninstall = vi.fn()
+    api.init(null, { stopPluginForUninstall } as any)
+    mockReadPluginRegistry.mockReturnValue([record])
+    pluginOperations.add('demo')
+    try {
+      expect(await api.deletePlugin(record.path)).toMatchObject({ success: false })
+      expect(stopPluginForUninstall).not.toHaveBeenCalled()
+    } finally {
+      pluginOperations.delete('demo')
+    }
+    mockReadPluginRegistry.mockReturnValueOnce([record]).mockImplementationOnce(() => {
+      throw new Error('registry unavailable')
+    })
+    expect(await api.deletePlugin(record.path)).toEqual({
+      success: false,
+      error: 'registry unavailable'
+    })
+    expect(mockFsRm).not.toHaveBeenCalled()
+    expect(mockDbPut).not.toHaveBeenCalled()
+  })
+
+  it('waits for destruction events and rejects when the window never closes', async () => {
+    const beforeTimeout = new EventEmitter()
+    Object.assign(beforeTimeout, { isDestroyed: () => false })
+    const close = vi.fn()
+    const closed = waitForPluginContentsDestroyed(new Set([beforeTimeout as any]), close, 100)
+    expect(close).toHaveBeenCalledOnce()
+    expect(beforeTimeout.listenerCount('destroyed')).toBe(1)
+    beforeTimeout.emit('destroyed')
+    await closed
+
+    const stuck = new EventEmitter()
+    Object.assign(stuck, { isDestroyed: () => false })
+    await expect(waitForPluginContentsDestroyed(new Set([stuck as any]), close, 1)).rejects.toThrow(
+      '插件窗口未能及时关闭'
+    )
+    expect(stuck.listenerCount('destroyed')).toBe(0)
+  })
+
   it('can uninstall a plugin while preserving plugin data', async () => {
     const settings: Record<string, unknown> = {
       'auto-start-plugin': ['demo'],
@@ -283,7 +345,11 @@ describe('plugin removal cleanup', () => {
     const devAlias = { 'demo__dev:foo:bar:text': ['dev-alias'] }
     const settings: Record<string, unknown> = {
       'detached-window-sizes': { demo: { width: 400 }, demo__dev: { width: 500 } },
-      'super-panel-pinned': [targetCommand, { isFolder: true, items: [targetCommand, devCommand] }],
+      'super-panel-pinned': [
+        targetCommand,
+        { isFolder: true, items: [targetCommand, devCommand] },
+        { isFolder: true, items: [targetCommand] }
+      ],
       'command-aliases': { 'demo:foo:bar:text': ['alias'], ...devAlias },
       'settings-general': {
         customInternalApiPermissions: { demo: ['internal:db-get'], demo__dev: ['internal:db-get'] },
@@ -314,8 +380,9 @@ describe('plugin removal cleanup', () => {
     })
 
     const api = new PluginsAPI()
-    api.init(null, { stopPluginForUninstall: vi.fn() } as any)
-
+    api.init(null, { stopPluginForUninstall: vi.fn() } as any, (name) =>
+      pluginInternalApiPermissions.clearPluginPermissions(name)
+    )
     const result = await api.deletePlugin('D:\\plugins\\demo', { deleteData: true })
 
     expect(result).toEqual({ success: true })
@@ -337,6 +404,44 @@ describe('plugin removal cleanup', () => {
       theme: 'dark'
     })
     expect(mockDbPut).not.toHaveBeenCalledWith('market-install-history', expect.anything())
+    expect(internalApiRequestDialog.removePlugin).toHaveBeenCalledWith('demo')
+  })
+
+  it('preserves direct aliases and ambiguous command IDs while clearing a direct-named plugin', async () => {
+    const unrelated = {
+      'direct:app:C:/Example.exe': ['app'],
+      'direct:system-setting:["display","title"]': ['setting'],
+      'direct:local-shortcut:/shortcut': ['shortcut'],
+      'direct:extra:feature:name:text': ['ambiguous']
+    }
+    mockDbGet.mockImplementation((key: string) => {
+      if (key === 'plugins') return [{ name: 'direct', path: '/plugins/direct' }]
+      if (key === 'command-aliases') return { ...unrelated, 'direct:feature:name:text': ['plugin'] }
+      return []
+    })
+    const api = new PluginsAPI()
+    api.init(null, { stopPluginForUninstall: vi.fn() } as any)
+    expect(await api.deletePlugin('/plugins/direct')).toMatchObject({ success: true })
+    expect(mockDbPut).toHaveBeenCalledWith('command-aliases', unrelated)
+  })
+
+  it('rejects a stale dialog approval after permission cleanup', () => {
+    let settings = {
+      internalApiPendingRequests: {
+        demo: { apis: ['internal:db-get'], reason: '', requestedAt: Date.now() }
+      }
+    }
+    mockDbGet.mockImplementation((key: string) => (key === 'settings-general' ? settings : []))
+    mockDbPut.mockImplementation((key: string, value: typeof settings) => {
+      if (key === 'settings-general') settings = value
+    })
+    pluginInternalApiPermissions.init(null, { broadcastToPluginWebContents: vi.fn() } as any)
+    const handlers = vi.mocked(internalApiRequestDialog.init).mock.calls[0][0]
+    pluginInternalApiPermissions.clearPluginPermissions('demo')
+    expect(settings.internalApiPendingRequests).toEqual({})
+    expect(handlers.isPending('demo')).toBe(false)
+    expect(() => handlers.onApprove('demo', ['internal:db-get'])).toThrow('未找到该插件的授权申请')
+    expect(mockDbPut).toHaveBeenCalledTimes(1)
   })
 
   it('updates mainPush availability by plugin name and notifies command reload', async () => {

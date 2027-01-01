@@ -5,13 +5,7 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { removePluginArtifact } from '../../utils/pluginStorage.js'
 import { normalizeIconPath } from '../../common/iconUtils'
-import {
-  CUSTOM_INTERNAL_API_DISABLED_KEY,
-  CUSTOM_INTERNAL_API_PERMISSIONS_KEY,
-  CUSTOM_INTERNAL_API_PLUGIN_NAMES_KEY,
-  INTERNAL_API_REQUESTS_KEY,
-  isBundledInternalPlugin
-} from '../../core/internalPlugins'
+import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import providerManager from '../../core/provider/providerManager'
 import { invalidatePluginManifest } from '../../core/pluginManifestCache'
@@ -23,6 +17,7 @@ import {
 import { storageManager } from '../../core/storage/storageManager'
 import windowManager from '../../managers/windowManager'
 import { pluginFeatureAPI } from '../plugin/feature'
+import { pluginOperations } from '../../utils/pluginOperations'
 import databaseAPI from '../shared/database'
 import { PluginDevProjectsAPI } from './pluginDevProjects'
 import { PluginInstallerAPI } from './pluginInstaller'
@@ -33,7 +28,7 @@ import {
   getPluginDataPrefix,
   isDevelopmentPluginName
 } from '../../../shared/pluginRuntimeNamespace'
-import { COMMAND_ALIASES_KEY } from '../../../shared/commandShared'
+import { COMMAND_ALIASES_KEY, isPluginCommandId } from '../../../shared/commandShared'
 import {
   ENABLED_MAIN_PUSH_PLUGINS_KEY,
   normalizeConfigList,
@@ -79,10 +74,10 @@ export interface PluginUpdateCheckResult {
  * 插件管理API - 主程序专用
  */
 export class PluginsAPI extends MainWindowClient {
-  private readonly uninstallingPluginPaths = new Set<string>()
   private pluginManager: PluginManager | null = null
   private disabledPluginPathSet: Set<string> | null = null
   private commandsCacheInvalidator: (() => void) | null = null
+  private clearPluginPermissions?: (pluginName: string) => void
   public devProjects!: PluginDevProjectsAPI
   public installer!: PluginInstallerAPI
   public market!: PluginMarketAPI
@@ -91,11 +86,17 @@ export class PluginsAPI extends MainWindowClient {
    * 初始化插件 API 及其依赖，并注册 IPC 处理器。
    * @param mainWindow 主窗口实例或当前宿主提供器。
    * @param pluginManager 插件运行管理器
+   * @param clearPluginPermissions 卸载时清理插件授权与弹窗的处理函数
    * @returns 无返回值
    */
-  public init(mainWindow: MainWindowSource, pluginManager: PluginManager): void {
+  public init(
+    mainWindow: MainWindowSource,
+    pluginManager: PluginManager,
+    clearPluginPermissions?: (pluginName: string) => void
+  ): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
+    this.clearPluginPermissions = clearPluginPermissions
     /**
      * 在依赖实际需要窗口时解析当前宿主。
      * @returns 当前窗口实例，休眠时为 null。
@@ -127,7 +128,7 @@ export class PluginsAPI extends MainWindowClient {
         return pluginsAPI.devProjects
       },
       getPlugins: () => this.getPlugins(),
-      readInstalledPlugins: () => this.readInstalledPlugins(),
+      readInstalledPlugins: () => databaseAPI.readPluginRegistryStrict(true),
       writeInstalledPlugins: (plugins) => this.writeInstalledPlugins(plugins),
       notifyPluginsChanged: () => this.notifyPluginsChanged(),
       replacePluginPathReferences: (name, oldPath, newPath) =>
@@ -977,12 +978,10 @@ export class PluginsAPI extends MainWindowClient {
    * @returns 删除结果
    */
   public async deletePlugin(pluginPath: string, options: DeletePluginOptions = {}): Promise<any> {
-    if (this.uninstallingPluginPaths.has(pluginPath)) {
-      return { success: false, error: '插件正在卸载' }
-    }
-    this.uninstallingPluginPaths.add(pluginPath)
+    let lockedName: string | undefined
     try {
-      const pluginInfo = this.readInstalledPlugins().find((plugin) => plugin.path === pluginPath)
+      const registered = databaseAPI.readPluginRegistryStrict()
+      const pluginInfo = registered.find((plugin) => plugin.path === pluginPath)
       if (!pluginInfo) return { success: false, error: '插件不存在' }
 
       // 内置插件不允许通过正式插件卸载入口删除。
@@ -993,14 +992,27 @@ export class PluginsAPI extends MainWindowClient {
         }
       }
 
+      // 与安装和升级共用插件名互斥，直到配置和会话清理全部完成。
+      if (pluginOperations.has(pluginInfo.name)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
+      lockedName = pluginInfo.name
+      pluginOperations.add(lockedName)
       // 先等待退出通知与窗口关闭。若实体仍被占用，保留注册记录供用户重试。
       await this.pluginManager?.stopPluginForUninstall(pluginPath)
+      if (
+        !databaseAPI
+          .readPluginRegistryStrict()
+          .some((plugin) => plugin.path === pluginPath && plugin.name === lockedName)
+      )
+        throw new Error('插件注册记录已变更，请重试')
       await removePluginArtifact(pluginInfo)
 
       // 在移除注册记录前将禁用标识解析为路径，写回时从最新的注册表排除目标。
+      const latest = databaseAPI.readPluginRegistryStrict()
       const disabledPlugins = this.getDisabledPluginSet()
       this.writeInstalledPlugins(
-        this.readInstalledPlugins().filter((plugin) => plugin.path !== pluginPath)
+        latest.filter((plugin) => plugin.path !== pluginPath || plugin.name !== lockedName)
       )
       const wasDisabled = disabledPlugins.delete(pluginPath)
       const hadLegacyIdentifier = disabledPlugins.delete(pluginInfo.name)
@@ -1032,7 +1044,7 @@ export class PluginsAPI extends MainWindowClient {
       console.error('[Plugins] 删除插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
     } finally {
-      this.uninstallingPluginPaths.delete(pluginPath)
+      if (lockedName) pluginOperations.delete(lockedName)
     }
   }
 
@@ -1054,7 +1066,7 @@ export class PluginsAPI extends MainWindowClient {
       databaseAPI.dbPut('detached-window-sizes', nextSizes)
     }
     const aliases = Object.entries(databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {})
-    const nextAliases = aliases.filter(([key]) => !key.startsWith(`${pluginName}:`))
+    const nextAliases = aliases.filter(([key]) => !isPluginCommandId(key, pluginName))
     if (nextAliases.length !== aliases.length) {
       databaseAPI.dbPut(COMMAND_ALIASES_KEY, Object.fromEntries(nextAliases))
       this.mainWindow?.webContents.send('command-aliases-changed')
@@ -1078,6 +1090,7 @@ export class PluginsAPI extends MainWindowClient {
           const next = filterPanelItems(item.items)
           return next === item.items ? item : { ...item, items: next }
         })
+        .filter((item) => !item?.isFolder || !Array.isArray(item.items) || item.items.length > 0)
       return nextItems.length === items.length && nextItems.every((item, i) => item === items[i])
         ? items
         : nextItems
@@ -1091,26 +1104,7 @@ export class PluginsAPI extends MainWindowClient {
       }
     }
 
-    // 同一份 settings-general 文档保存完全授权、按 API 授权和待处理申请。
-    const settings = databaseAPI.dbGet('settings-general')
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return
-    const nextSettings = { ...settings }
-    let changed = false
-    for (const key of [CUSTOM_INTERNAL_API_PERMISSIONS_KEY, INTERNAL_API_REQUESTS_KEY]) {
-      const value = settings[key]
-      if (!value || !Object.hasOwn(value, pluginName)) continue
-      const next = { ...value }
-      delete next[pluginName]
-      nextSettings[key] = next
-      changed = true
-    }
-    for (const key of [CUSTOM_INTERNAL_API_PLUGIN_NAMES_KEY, CUSTOM_INTERNAL_API_DISABLED_KEY]) {
-      const list = settings[key]
-      if (!Array.isArray(list) || !list.includes(pluginName)) continue
-      nextSettings[key] = list.filter((name) => name !== pluginName)
-      changed = true
-    }
-    if (changed) databaseAPI.dbPut('settings-general', nextSettings)
+    this.clearPluginPermissions?.(pluginName)
   }
 
   /**

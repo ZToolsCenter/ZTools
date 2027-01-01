@@ -48,19 +48,18 @@ describe('plugin storage', () => {
     const rm = vi
       .spyOn(physicalFs.promises, 'rm')
       .mockResolvedValue(undefined)
-      .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }))
       .mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EPERM' }))
     const archive = '/plugins/demo.asar'
 
     await removePluginArtifact({ path: archive, storageKind: 'asar' })
 
-    expect(rm).toHaveBeenNthCalledWith(1, `${archive}.unpacked`, {
+    expect(rm).toHaveBeenNthCalledWith(4, `${archive}.unpacked`, {
       recursive: true,
       force: true,
       maxRetries: 5,
       retryDelay: 100
     })
-    expect(rm.mock.calls.slice(1)).toEqual(Array(3).fill([archive, { force: true }]))
+    expect(rm.mock.calls.slice(0, 3)).toEqual(Array(3).fill([archive, { force: true }]))
   })
 })

@@ -436,18 +436,67 @@ export class DatabaseAPI {
     }
   }
 
+  /**
+   * 为兼容普通读取，数据库出错时返回 null。
+   * @param key 宿主文档键
+   * @returns 文档内容，未找到或读取失败时返回 null
+   */
   public dbGet(key: string): any {
     try {
-      const docId = `ZTOOLS/${key}`
-      const doc = lmdbInstance.get(docId)
-
-      if (!doc) {
-        return null
-      }
-
-      return doc.data
+      return this.dbGetStrict(key)
     } catch (error) {
       console.error('[Database] dbGet 失败:', key, error)
+      return null
+    }
+  }
+
+  /**
+   * 读取宿主文档，区分缺失文档与底层读取失败。
+   * @param key 宿主文档键
+   * @returns 文档内容，未找到时返回 null
+   * @throws 数据库读取失败时透传错误
+   */
+  public dbGetStrict(key: string): any {
+    return lmdbInstance.get(`ZTOOLS/${key}`)?.data ?? null
+  }
+
+  /**
+   * 读取有效插件注册记录以保护破坏性操作。
+   * @param allowMissing 是否允许在首次安装时将尚不存在的文档视为空注册表
+   * @returns 含有效名称和路径的完整注册表
+   * @throws 注册表缺失、不可读或含无效记录时抛出错误
+   */
+  public readPluginRegistryStrict(allowMissing = false): Array<{
+    name: string
+    path: string
+    isDevelopment?: boolean
+    storageKind?: unknown
+  }> {
+    const document = lmdbInstance.get('ZTOOLS/plugins')
+    if (!document && allowMissing) return []
+    const plugins = document?.data
+    if (
+      !Array.isArray(plugins) ||
+      plugins.some(
+        (plugin) =>
+          typeof plugin?.name !== 'string' ||
+          !plugin.name ||
+          typeof plugin?.path !== 'string' ||
+          !plugin.path
+      )
+    )
+      throw new Error('插件注册表不可用')
+    return plugins
+  }
+
+  /**
+   * 为分区清理获取可靠的所有权列表。
+   * @returns 有效插件名，注册表不可用时返回 null
+   */
+  public readPartitionOwners(): string[] | null {
+    try {
+      return this.readPluginRegistryStrict().map((plugin) => plugin.name)
+    } catch {
       return null
     }
   }
@@ -777,13 +826,7 @@ export class DatabaseAPI {
       }
 
       // 4. 分区名按 Electron 规则折叠大小写，保留其他已注册插件仍在使用的分区。
-      const installedPlugins = this.dbGet('plugins')
-      const otherPluginNames = Array.isArray(installedPlugins)
-        ? installedPlugins
-            .map((plugin) => plugin?.name)
-            .filter((name): name is string => typeof name === 'string' && name !== pluginName)
-        : []
-      await clearPluginSessionStorage(pluginName, otherPluginNames)
+      await clearPluginSessionStorage(pluginName, this.readPartitionOwners())
 
       return { success: true, deletedCount }
     } catch (error: unknown) {

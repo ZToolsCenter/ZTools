@@ -84,19 +84,20 @@ export async function removePluginArtifact(plugin: {
   const retryDelay = 100
   const options = { recursive: true, force: true, maxRetries, retryDelay }
   if (resolvePluginStorageKind(plugin) === 'asar') {
-    // ASAR 与 sidecar 是同一个安装实体，必须一起清理。
-    await fs.rm(`${plugin.path}.unpacked`, options)
     // ASAR 按文件删除。Node 仅为递归 rm 重试，文件锁需要单独处理。
     for (let attempt = 0; ; attempt++) {
       try {
         await fs.rm(plugin.path, { force: true })
-        return
+        break
       } catch (error) {
         const code = (error as NodeJS.ErrnoException)?.code
         if (attempt >= maxRetries || (code !== 'EBUSY' && code !== 'EPERM')) throw error
         await setTimeout(retryDelay * (attempt + 1))
       }
     }
+    // 归档可删除后才清理 sidecar，避免失败时仍登记的插件缺少依赖。
+    await fs.rm(`${plugin.path}.unpacked`, options)
+    return
   }
   await fs.rm(plugin.path, options)
 }

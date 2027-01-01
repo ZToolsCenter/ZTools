@@ -1,4 +1,4 @@
-import { session, WebContentsView } from 'electron'
+import { WebContentsView } from 'electron'
 import mainPreload from '../../../../resources/preload.js?asset'
 import { getPluginSessionPartition } from '../../../shared/pluginRuntimeNamespace'
 import databaseAPI from '../../api/shared/database'
@@ -9,6 +9,7 @@ import { registerExternalLinkInterceptor } from '../../core/pluginExternalLinks'
 import { ensurePluginSessionPreload } from '../../core/pluginSessionPreload'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from '../../core/pluginTheme'
 import devToolsShortcut from '../../utils/devToolsShortcut'
+import { openPluginSession } from '../../utils/pluginSessionStorage'
 import proxyManager from '../proxyManager'
 
 console.log('[Plugin] mainPreload', mainPreload)
@@ -37,7 +38,7 @@ export async function setupPluginSession(
 ): Promise<Electron.Session> {
   const partition = getPluginSessionPartition(pluginName)
   console.log('[Plugin] 设置插件 Session:', { pluginName, pluginPath, partition })
-  const sess = session.fromPartition(partition)
+  const sess = openPluginSession(pluginName)
   // 主视图重建和独立窗口共享会话，宿主 preload 只注册一次。
   ensurePluginSessionPreload(sess, mainPreload)
   // 代理配置先于页面就绪计时，单独限制等待时间以便插件继续启动。

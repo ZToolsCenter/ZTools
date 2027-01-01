@@ -1,9 +1,4 @@
-import {
-  BrowserWindow,
-  session,
-  type BrowserWindowConstructorOptions,
-  type WebFrameMain
-} from 'electron'
+import { BrowserWindow, type BrowserWindowConstructorOptions, type WebFrameMain } from 'electron'
 import path from 'path'
 import mainPreload from '../../../resources/preload.js?asset'
 import proxyManager from '../managers/proxyManager'
@@ -11,6 +6,7 @@ import { GLOBAL_SCROLLBAR_CSS } from './globalStyles'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from './pluginTheme'
 import { resolvePluginWindowUrl } from '../utils/pluginUrl'
 import { ensurePluginSessionPreload } from './pluginSessionPreload'
+import { openPluginSession } from '../utils/pluginSessionStorage'
 
 /**
  * 插件可用的 BrowserWindow / WebContents 方法白名单
@@ -241,7 +237,7 @@ class PluginWindowManager {
     }
 
     // 使用插件名称创建 session，确保和插件主视图共享同一个 session
-    const sess = session.fromPartition(sessionPartition)
+    const sess = openPluginSession(pluginName)
     ensurePluginSessionPreload(sess, mainPreload)
 
     // 应用代理配置到插件 session
@@ -421,6 +417,17 @@ class PluginWindowManager {
     console.log(
       `[pluginWindow:destroy] 已关闭插件 ${pluginPath} 的 ${windowIdsToClose.length} 个窗口`
     )
+  }
+
+  /**
+   * 获取卸载前仍由插件拥有的子窗口页面。
+   * @param pluginPath 插件实体路径
+   * @returns 当前存活的子窗口页面
+   */
+  public getContentsByPlugin(pluginPath: string): Electron.WebContents[] {
+    return [...this.windowInfoMap.values()]
+      .filter((info) => info.pluginPath === pluginPath && !info.window.isDestroyed())
+      .map((info) => info.window.webContents)
   }
 
   /**

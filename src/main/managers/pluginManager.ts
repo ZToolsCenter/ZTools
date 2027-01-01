@@ -11,6 +11,7 @@ import detachedWindowManager, {
 } from '../core/detachedWindowManager'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import pluginWindowManager from '../core/pluginWindowManager'
+import { waitForPluginContentsDestroyed } from '../utils/pluginOperations'
 import databaseAPI from '../api/shared/database'
 import type { PluginEnterPayload, PluginMainWindowLaunchState } from '../../shared/pluginLaunch'
 import type { ScheduledTaskTrigger } from '../../shared/scheduledTasks'
@@ -207,6 +208,7 @@ export class PluginManager extends MainWindowClient {
   private requestedPluginHeight = 0
   private currentPluginPath: string | null = null
   private pluginViews: Array<PluginViewInfo> = []
+  private closingPluginContents = new Map<string, Set<WebContents>>()
   private activeLaunch: PluginLaunchRequest | null = null
   private mainWindowExitVersion = 0
   private onMainWindowReleased?: () => void
@@ -1116,16 +1118,30 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 终止卸载目标，并等到退出通知的宽限期结束后再删除插件文件。
+   * 终止卸载目标并等待其页面销毁。
    * @param pluginPath 待卸载的插件路径
-   * @returns 已执行延迟关闭后结束的 Promise
+   * @returns 插件页面全部销毁后结束的 Promise
+   * @throws 等待窗口销毁超时后抛出错误
    */
   public async stopPluginForUninstall(pluginPath: string): Promise<void> {
-    // 即使插件已从缓存移除，先前的 killPlugin 也可能还在等待关闭视图。
-    this.killPlugin(pluginPath)
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, PLUGIN_OUT_GRACE_MS + 20)
-    })
+    // 已排队关闭且移出缓存的主视图也可能持有文件句柄。
+    const contents = new Set(this.closingPluginContents.get(pluginPath))
+    const views = this.pluginViews.filter((view) => view.path === pluginPath)
+    const detached = detachedWindowManager
+      .getAllWindows()
+      .filter((win) => win.pluginPath === pluginPath)
+    for (const item of [...views, ...detached]) contents.add(item.view.webContents)
+    for (const child of pluginWindowManager.getContentsByPlugin(pluginPath)) contents.add(child)
+    await waitForPluginContentsDestroyed(
+      contents,
+      () => {
+        // 主视图和独立窗口同时存在时，第一次 kill 只处理主视图。
+        this.killPlugin(pluginPath)
+        if (views.length && detached.length) this.killPlugin(pluginPath)
+        pluginWindowManager.closeByPlugin(pluginPath)
+      },
+      PLUGIN_OUT_GRACE_MS + 1800
+    )
   }
 
   /**
@@ -1149,7 +1165,7 @@ export class PluginManager extends MainWindowClient {
         this.cancelPluginClose(plugin)
 
         // 发送插件退出事件（isKill=true 表示进程结束），并给 renderer 一个短暂处理窗口。
-        this.dispatchPluginOutBeforeClose(view, true)
+        this.dispatchPluginOutBeforeClose(view, true, pluginPath)
 
         // 如果是当前显示的插件，先隐藏
         if (this.currentPluginPath === pluginPath && this.mainWindow) {
@@ -1232,7 +1248,7 @@ export class PluginManager extends MainWindowClient {
       this.cancelPluginClose(plugin)
       try {
         // 发送插件退出事件（isKill=true 表示进程结束）
-        this.dispatchPluginOutBeforeClose(view, true)
+        this.dispatchPluginOutBeforeClose(view, true, path)
         // 关闭该插件创建的所有窗口
         pluginWindowManager.closeByPlugin(path)
         console.log('[Plugin] 插件已终止:', path)
@@ -1268,12 +1284,25 @@ export class PluginManager extends MainWindowClient {
    * 关闭插件浮层，通知插件退出并在宽限时间后关闭实例。
    * @param view 待关闭的插件视图
    * @param isKill 是否终止插件
+   * @param pluginPath 插件实体路径，用于跟踪延迟关闭中的页面
    * @returns 无返回值
    */
-  private dispatchPluginOutBeforeClose(view: WebContentsView, isKill: boolean): void {
+  private dispatchPluginOutBeforeClose(
+    view: WebContentsView,
+    isKill: boolean,
+    pluginPath: string
+  ): void {
     const webContents = view.webContents
     if (webContents.isDestroyed()) return
 
+    // 视图移出插件缓存后仍跟踪到实际销毁，便于卸载等待之前发起的退出。
+    const pending = this.closingPluginContents.get(pluginPath) ?? new Set<WebContents>()
+    pending.add(webContents)
+    this.closingPluginContents.set(pluginPath, pending)
+    webContents.once('destroyed', () => {
+      pending.delete(webContents)
+      if (pending.size === 0) this.closingPluginContents.delete(pluginPath)
+    })
     // 插件视图即将被移除，退出事件处理期间不再保留旧浮层。
     floatingOverlayWindowManager.closeForWebContents(webContents)
     sendPluginLifecycle(view, 'PluginOut', isKill)

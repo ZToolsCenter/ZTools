@@ -7,6 +7,8 @@ import api from './api/index'
 import updaterAPI from './api/updater'
 import appsAPI from './api/renderer/commands'
 import pluginsAPI from './api/renderer/plugins'
+import databaseAPI from './api/shared/database'
+import { cleanupPendingPluginPartitions } from './utils/pluginSessionStorage'
 import appWatcher from './appWatcher'
 import activityHeartbeatService from './core/activity/heartbeatService'
 import { OFFICIAL_ACCOUNT_DOCUMENT_ID } from './core/account/officialAccountService'
@@ -227,6 +229,9 @@ app.whenReady().then(async () => {
 
   // 处理首次运行时的旧数据导入（如果存在旧数据）
   await handleFirstRunStorageImport()
+
+  // Chromium 尚未打开插件会话，先处理上一次进程留下的分区目录。
+  await cleanupPendingPluginPartitions(databaseAPI.readPartitionOwners())
 
   // 注册自定义图标协议到默认 session (ztools-icon://)
   registerIconProtocolForSession(session.defaultSession)

@@ -52,7 +52,12 @@ vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
 import { DatabaseAPI } from '../../src/main/api/shared/database'
 import { getPluginDataPath } from '../../src/main/core/appData/appDataPaths'
 import { physicalFs } from '../../src/main/utils/physicalFs'
-import { makePartitionDirName } from '../../src/main/utils/pluginSessionStorage'
+import {
+  cancelPendingPluginPartitionCleanup,
+  cleanupPendingPluginPartitions,
+  makePartitionDirName,
+  openPluginSession
+} from '../../src/main/utils/pluginSessionStorage'
 
 describe('database plugin isolation', () => {
   let testRoot: string
@@ -63,7 +68,9 @@ describe('database plugin isolation', () => {
     vi.stubEnv('ZTOOLS_DATA_ROOT', path.join(testRoot, 'data'))
     getPath.mockReturnValue(path.join(testRoot, 'electron'))
     mockLmdb.allDocs.mockReturnValue([])
-    mockLmdb.get.mockReturnValue(null)
+    mockLmdb.get.mockImplementation((key: string) =>
+      key === 'ZTOOLS/plugins' ? { data: [] } : null
+    )
     mockLmdb.remove.mockReturnValue({ ok: true })
     mockLmdb.removeAndResolve.mockReturnValue({ ok: true })
     mockAttachmentDb.getRange.mockReturnValue([])
@@ -280,7 +287,7 @@ describe('database plugin isolation', () => {
     expect(() => makePartitionDirName('')).toThrow()
   })
 
-  it('clears runtime session data and removes only the selected persistent partition', async () => {
+  it('removes unopened persistent data without opening a session or touching a sibling', async () => {
     const root = path.join(testRoot, 'electron', 'Partitions')
     const installed = path.join(root, 'demo')
     const development = path.join(root, 'demo__dev')
@@ -292,21 +299,42 @@ describe('database plugin isolation', () => {
     const result = await new DatabaseAPI().clearPluginData('Demo')
 
     expect(result.success).toBe(true)
-    expect(fromPartition).toHaveBeenCalledExactlyOnceWith('persist:Demo')
+    expect(fromPartition).not.toHaveBeenCalled()
+    await expect(fs.access(installed)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(path.join(development, 'Cookies'), 'utf8')).resolves.toBe('dev')
+  })
+
+  it('clears an opened runtime session and cancels its queued removal on reinstall or reopening', async () => {
+    const target = path.join(testRoot, 'electron', 'Partitions', 'live')
+    const queued = path.join(testRoot, 'electron', 'pending-partition-cleanup.json')
+    await fs.mkdir(target, { recursive: true })
+    openPluginSession('live')
+    const database = new DatabaseAPI()
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    pluginSession.clearCache.mockRejectedValueOnce(new Error('cache busy'))
+
+    await database.clearPluginData('live')
+    expect(fromPartition).toHaveBeenCalledExactlyOnceWith('persist:live')
     expect(pluginSession.clearStorageData).toHaveBeenCalledExactlyOnceWith()
     expect(pluginSession.clearCache).toHaveBeenCalledExactlyOnceWith()
     expect(pluginSession.clearCodeCaches).toHaveBeenCalledExactlyOnceWith({})
     expect(pluginSession.clearAuthCache).toHaveBeenCalledExactlyOnceWith()
     expect(pluginSession.flushStorageData).toHaveBeenCalledExactlyOnceWith()
     expect(pluginSession.flushStorageData).toHaveBeenCalledAfter(pluginSession.clearAuthCache)
-    await expect(fs.access(installed)).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(fs.readFile(path.join(development, 'Cookies'), 'utf8')).resolves.toBe('dev')
+    expect(warning).toHaveBeenCalledWith('[PluginSession] clearCache 失败:', expect.any(Error))
+    await expect(fs.readFile(queued, 'utf8')).resolves.toBe('[["live","live"]]')
+    await expect(fs.access(target)).resolves.toBeUndefined()
+    cancelPendingPluginPartitionCleanup('LIVE')
+    await expect(fs.readFile(queued, 'utf8')).resolves.toBe('[]')
+    await database.clearPluginData('live')
+    openPluginSession('live')
+    await expect(fs.readFile(queued, 'utf8')).resolves.toBe('[]')
   })
 
   it('preserves a partition used by another registered plugin with different case', async () => {
     const target = path.join(testRoot, 'electron', 'Partitions', 'demo')
     await fs.mkdir(target, { recursive: true })
-    mockLmdb.get.mockReturnValue({ data: [{ name: 'DEMO' }] })
+    mockLmdb.get.mockReturnValue({ data: [{ name: 'DEMO', path: '/plugins/demo' }] })
 
     expect(await new DatabaseAPI().clearPluginData('Demo')).toMatchObject({ success: true })
     expect(fromPartition).not.toHaveBeenCalled()
@@ -329,25 +357,43 @@ describe('database plugin isolation', () => {
     await expect(fs.access(path.join(outside, 'demo'))).resolves.toBeUndefined()
   })
 
-  it('continues runtime cleanup when a session API fails and tolerates a locked partition on disk', async () => {
-    const target = path.join(testRoot, 'electron', 'Partitions', 'demo')
+  it('queues an unopened locked partition and removes it at startup only with known ownership', async () => {
+    const target = path.join(testRoot, 'electron', 'Partitions', 'locked')
     await fs.mkdir(target, { recursive: true })
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const locked = Object.assign(new Error('locked'), { code: 'EPERM' })
-    pluginSession.clearCache.mockRejectedValueOnce(locked)
     const rm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValueOnce(undefined)
     rm.mockRejectedValueOnce(locked)
 
-    expect(await new DatabaseAPI().clearPluginData('demo')).toMatchObject({ success: true })
-    expect(pluginSession.clearCodeCaches).toHaveBeenCalledWith({})
-    expect(pluginSession.flushStorageData).toHaveBeenCalled()
+    expect(await new DatabaseAPI().clearPluginData('locked')).toMatchObject({ success: true })
+    expect(fromPartition).not.toHaveBeenCalled()
     expect(rm).toHaveBeenCalledWith(target, {
       recursive: true,
       force: true,
       maxRetries: 5,
       retryDelay: 100
     })
-    expect(warning).toHaveBeenCalledTimes(2)
+    expect(warning).not.toHaveBeenCalled()
+    rm.mockRestore()
+    await cleanupPendingPluginPartitions(null)
+    await expect(fs.access(target)).resolves.toBeUndefined()
+    await cleanupPendingPluginPartitions(['LOCKED'])
+    await expect(fs.access(target)).resolves.toBeUndefined()
+    await cleanupPendingPluginPartitions([])
+    await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(
+      fs.readFile(path.join(testRoot, 'electron', 'pending-partition-cleanup.json'), 'utf8')
+    ).resolves.toBe('[]')
+  })
+
+  it('leaves partition files alone when the registry cannot be read', async () => {
+    const target = path.join(testRoot, 'electron', 'Partitions', 'unknown')
+    await fs.mkdir(target, { recursive: true })
+    mockLmdb.get.mockImplementation(() => {
+      throw new Error('unreadable registry')
+    })
+    expect(await new DatabaseAPI().clearPluginData('unknown')).toMatchObject({ success: true })
+    await expect(fs.access(target)).resolves.toBeUndefined()
   })
 
   it('derives plugin prefix from child window session partition when webContents is not a main view', () => {

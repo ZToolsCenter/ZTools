@@ -111,6 +111,17 @@ class InternalApiRequestDialogManager {
   }
 
   /**
+   * 移除已卸载插件的待展示申请并关闭当前弹窗。
+   * @param pluginName 插件有效名称
+   * @returns 无返回值
+   */
+  public removePlugin(pluginName: string): void {
+    // 先移除排队项，关闭当前窗口时控制器将自动展示下一条。
+    this.queue = this.queue.filter((item) => item.pluginName !== pluginName)
+    if (this.currentPluginName === pluginName) this.closeCurrentDialog()
+  }
+
+  /**
    * 处理弹窗页面回传的用户动作。
    * @param payload 弹窗动作（批准所选 / 拒绝 / 稍后处理）
    * @returns 处理完成后结束的 Promise
