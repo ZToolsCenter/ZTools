@@ -52,6 +52,11 @@ vi.mock('../../src/main/api/renderer/pluginMarketConfig', () => ({
   requestPluginMarket: vi.fn()
 }))
 
+const cancelPendingCleanupMock = vi.hoisted(() => vi.fn())
+vi.mock('../../src/main/utils/pluginSessionStorage', () => ({
+  cancelPendingPluginPartitionCleanup: cancelPendingCleanupMock
+}))
+
 import {
   PluginInstallerAPI,
   type PluginInstallerDeps
@@ -147,6 +152,47 @@ describe('PluginInstallerAPI npm installation', () => {
 
     expect(result.success).toBe(true)
     expect(result.plugin.name).toBe('npm-demo')
+    expect(cancelPendingCleanupMock).toHaveBeenCalledWith('npm-demo')
+    await expect(
+      fs.access(path.join(state.root, 'plugins', 'npm-demo', 'plugin.json'))
+    ).resolves.toBeUndefined()
+  })
+
+  it('persistPlugin 严格读取失败时回滚已发布目录、保留延迟清理并在重试时成功', async () => {
+    state.tarballPath = await createNpmTarball('npm-demo')
+    let plugins: any[] = []
+    let readCount = 0
+    const installer = new PluginInstallerAPI({
+      mainWindow: null,
+      pluginManager: { killPluginByName: vi.fn() } as any,
+      devProjects: {} as any,
+      getPlugins: async () => plugins,
+      readInstalledPlugins: () => {
+        readCount += 1
+        // 首次查重成功，提交注册时的二次严格读取模拟瞬时失败。
+        if (readCount === 2) throw new Error('registry read failed')
+        return plugins
+      },
+      writeInstalledPlugins: (next) => {
+        plugins = next
+      },
+      notifyPluginsChanged: vi.fn(),
+      replacePluginPathReferences: vi.fn(),
+      validatePluginConfig: vi.fn(() => ({ valid: true }))
+    })
+
+    const failed = await installer.installPluginFromNpm('demo-package')
+
+    expect(failed).toMatchObject({ success: false, error: 'registry read failed' })
+    expect(cancelPendingCleanupMock).not.toHaveBeenCalled()
+    await expect(fs.access(path.join(state.root, 'plugins', 'npm-demo'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+
+    const retried = await installer.installPluginFromNpm('demo-package')
+
+    expect(retried.success).toBe(true)
+    expect(cancelPendingCleanupMock).toHaveBeenCalledExactlyOnceWith('npm-demo')
     await expect(
       fs.access(path.join(state.root, 'plugins', 'npm-demo', 'plugin.json'))
     ).resolves.toBeUndefined()
