@@ -41,8 +41,67 @@ export function useSearchBoxMenusAndWindow(
   let dragSequence = 0
   let offsetX = 0
   let offsetY = 0
+  let dragRafId: number | null = null
+  let pendingDragPosition: { x: number; y: number } | null = null
+  let lastSentDragPosition: { x: number; y: number } | null = null
   let cleanupContextMenuListener: (() => void) | undefined
   let cleanupAiStatusListener: (() => void) | undefined
+
+  /**
+   * 取消尚未执行的拖动帧回调并清理坐标节流缓存。
+   * @returns 无返回值。
+   */
+  function clearDragThrottle(): void {
+    if (dragRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(dragRafId)
+    }
+    dragRafId = null
+    pendingDragPosition = null
+    lastSentDragPosition = null
+  }
+
+  /**
+   * 发送拖动坐标并在高回报率鼠标下按显示帧率合并中间移动，减少 Windows 亚克力拖动卡顿。
+   * @param x 目标窗口横坐标。
+   * @param y 目标窗口纵坐标。
+   * @returns 无返回值。
+   */
+  function scheduleWindowDragPosition(x: number, y: number): void {
+    const roundedX = Math.round(x)
+    const roundedY = Math.round(y)
+
+    // 当前没有挂起的帧节流窗口时立即发送，兼顾首帧跟手与同步测试语义。
+    if (dragRafId === null) {
+      if (
+        !lastSentDragPosition ||
+        lastSentDragPosition.x !== roundedX ||
+        lastSentDragPosition.y !== roundedY
+      ) {
+        lastSentDragPosition = { x: roundedX, y: roundedY }
+        window.ztools.setWindowPosition(roundedX, roundedY)
+      }
+      if (typeof requestAnimationFrame !== 'function') return
+
+      dragRafId = requestAnimationFrame(() => {
+        dragRafId = null
+        if (!isDragging || !pendingDragPosition) return
+        const next = pendingDragPosition
+        pendingDragPosition = null
+        if (
+          !lastSentDragPosition ||
+          lastSentDragPosition.x !== next.x ||
+          lastSentDragPosition.y !== next.y
+        ) {
+          lastSentDragPosition = next
+          window.ztools.setWindowPosition(next.x, next.y)
+        }
+      })
+      return
+    }
+
+    // 同一渲染帧内后续鼠标事件只保留最新位置，待下一帧统一提交。
+    pendingDragPosition = { x: roundedX, y: roundedY }
+  }
 
   /**
    * 生成主程序更新提示按钮的悬停说明文案。
@@ -69,7 +128,7 @@ export function useSearchBoxMenusAndWindow(
       return
     }
     if (!isDragging) return
-    window.ztools.setWindowPosition(event.screenX - offsetX, event.screenY - offsetY)
+    scheduleWindowDragPosition(event.screenX - offsetX, event.screenY - offsetY)
   }
 
   /**
@@ -102,10 +161,11 @@ export function useSearchBoxMenusAndWindow(
    */
   function cancelDrag(): void {
     const wasDragging = isDragging
-    // 让尚未返回的窗口坐标查询失效。
+    // 让尚未返回的窗口坐标查询失效，并清理拖动节流帧。
     isDragging = false
     dragReady = false
     dragSequence++
+    clearDragThrottle()
     document.removeEventListener('mousemove', onDragMove)
     document.removeEventListener('mouseup', onDragEnd)
     document.removeEventListener('pointercancel', cancelDrag)
