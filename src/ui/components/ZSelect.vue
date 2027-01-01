@@ -82,9 +82,9 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
   // 捕获打开瞬间的不可变选项快照，避免展开期间 options 异步变化导致按索引错选。
   const snapshot = props.options.map((opt) => ({ value: opt.value, disabled: opt.disabled }))
 
-  // 仅向 IPC 传递纯数据条目与触发器几何信息，确保跨窗口宽度与勾选态准确。
+  // 保留触发器的 CSS 尺寸精度，主进程会与锚点一起换算为 DIP。
   const rect = trigger.getBoundingClientRect()
-  const triggerWidth = Math.round(rect.width)
+  const triggerWidth = rect.width
   const items: GlassContextMenuItem[] = props.options.map((opt, index) => ({
     id: String(index),
     label: opt.label,

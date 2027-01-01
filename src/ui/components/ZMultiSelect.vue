@@ -143,9 +143,9 @@ function readAnchorRect(): FloatingPopoverAnchor | undefined {
 function buildPopoverPayload(
   anchor?: FloatingPopoverAnchor
 ): Extract<FloatingPopoverPayload, { kind: 'multi-select' }> {
-  // 优先复用本次测量的锚点，确保面板宽度与定位依据一致。
+  // 复用本次锚点的 CSS 尺寸，主进程会在发送给浮层窗口时换算宽度。
   const rect = anchor ?? readAnchorRect()
-  const width = rect ? Math.round(rect.right - rect.left) : 0
+  const width = rect ? rect.right - rect.left : 0
   return {
     kind: 'multi-select',
     values: [...selectedValues.value],

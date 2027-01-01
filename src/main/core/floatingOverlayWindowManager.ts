@@ -52,6 +52,7 @@ import {
   getFloatingOverlayAppearance,
   hideFloatingOverlayWindow,
   loadFloatingOverlayWindow,
+  resolveOverlayWidth,
   resolveScreenAnchor,
   setFloatingOverlayBounds,
   WINDOW_RESET_DELAY_MS,
@@ -112,6 +113,7 @@ interface PopoverSession {
   caller: WebContents
   anchorContents: WebContents
   host: BrowserWindow
+  /** 保存调用方原始载荷，每次发送到浮层窗口时再换算宽度。 */
   payload: FloatingPopoverPayload
   anchor: FloatingPopoverAnchor
   viewportAnchor: FloatingPopoverAnchor
@@ -157,6 +159,27 @@ function isPopoverSelection(values: unknown): values is FloatingPopoverPrimitive
  */
 function isOptionalPopoverSize(value: unknown): boolean {
   return value === undefined || (typeof value === 'number' && Number.isFinite(value) && value > 0)
+}
+
+/**
+ * 为浮层窗口准备载荷，将多选菜单宽度换算为 DIP。
+ * @param payload 已通过校验的调用方载荷，尺寸仍使用调用方的单位。
+ * @param anchorContents 提供锚点页面缩放倍率的 WebContents。
+ * @returns 可发送给浮层窗口的载荷。
+ */
+function getPopoverWindowPayload(
+  payload: FloatingPopoverPayload,
+  anchorContents: WebContents
+): FloatingPopoverPayload {
+  if (payload.kind !== 'multi-select') return payload
+
+  // 保留会话中的原始宽度，宿主反复移动时仍以调用方 CSS 像素为基准。
+  const zoom = anchorContents.isDestroyed() ? 1 : anchorContents.getZoomFactor()
+  return {
+    ...payload,
+    minWidth: resolveOverlayWidth(payload.minWidth, zoom),
+    maxWidth: resolveOverlayWidth(payload.maxWidth, zoom)
+  }
 }
 
 /**
@@ -656,7 +679,7 @@ class FloatingOverlayWindowManager {
    * 请求打开独立菜单，等待用户选择或关闭。
    * @param senderWebContents 调用菜单的渲染进程，从托盘打开时为 null。
    * @param items 可跨 IPC 序列化的菜单项。
-   * @param options 可选的调用方请求序号、定位参数、宽度限制和根菜单角色。
+   * @param options 可选的请求序号、定位参数、宽度限制和根菜单角色。宽度使用锚点页面 CSS 像素，无页面时使用 DIP。
    * @param materialReferenceWindow 主进程指定的材质参考窗口。null 使用平台默认材质，省略时使用宿主或主窗口。
    * @param anchorContents 受信的坐标与焦点宿主页面，缺省使用原调用方。
    * @returns 选中的条目 ID，取消或失败时为 null。
@@ -691,8 +714,8 @@ class FloatingOverlayWindowManager {
         : screen.getCursorScreenPoint()
     const displayPoint = anchor ? getAnchorCenter(anchor) : cursor
     const workArea = screen.getDisplayNearestPoint(displayPoint).workArea
-    // 宽度只接受正有限值，角色默认采用普通菜单。
-    const { minWidth, maxWidth } = options ?? {}
+    // 根菜单宽度与锚点使用同一页面倍率，托盘菜单尺寸直接使用 DIP。
+    const zoom = anchorContents?.getZoomFactor() ?? 1
     this.beginOverlay()
     // 在复用根窗口前解析材质来源，并保留显式传入的平台默认材质。
     const referenceWindow =
@@ -733,14 +756,8 @@ class FloatingOverlayWindowManager {
           typeof options?.sideOffset === 'number' && Number.isFinite(options.sideOffset)
             ? options.sideOffset
             : 4,
-        minWidth:
-          typeof minWidth === 'number' && Number.isFinite(minWidth) && minWidth > 0
-            ? minWidth
-            : undefined,
-        maxWidth:
-          typeof maxWidth === 'number' && Number.isFinite(maxWidth) && maxWidth > 0
-            ? maxWidth
-            : undefined,
+        minWidth: resolveOverlayWidth(options?.minWidth, zoom),
+        maxWidth: resolveOverlayWidth(options?.maxWidth, zoom),
         workArea,
         resolve,
         onCallerDestroyed: cancel,
@@ -867,8 +884,9 @@ class FloatingOverlayWindowManager {
     host.once('hide', session.onHostHidden)
     host.once('close', session.onHostClosed)
     host.once('closed', session.onHostClosed)
-    host.once('move', session.onHostMoved)
-    host.once('resize', session.onHostMoved)
+    // 设置子窗在会话存活期间持续跟随宿主，结束会话时统一解绑。
+    host.on('move', session.onHostMoved)
+    host.on('resize', session.onHostMoved)
     caller.once('destroyed', session.onHostClosed)
     caller.once('render-process-gone', session.onHostClosed)
     if (host.isFocusable()) host.once('blur', session.onHostBlurBeforeReady)
@@ -924,7 +942,10 @@ class FloatingOverlayWindowManager {
     // 已挂载的页面收到更新，仍在加载的页面将从打开载荷取得最新状态。
     session.payload = payload
     if (session.windowId === this.renderedSessionId && win && !win.isDestroyed()) {
-      const sync: FloatingPopoverWindowSync = { sessionId: session.windowId, payload }
+      const sync: FloatingPopoverWindowSync = {
+        sessionId: session.windowId,
+        payload: getPopoverWindowPayload(payload, session.anchorContents)
+      }
       if (workArea) sync.workArea = workArea
       win.webContents.send('floating-popover:window-sync', sync)
     }
@@ -1046,7 +1067,7 @@ class FloatingOverlayWindowManager {
       const { width, height } = session.workArea
       const data: FloatingPopoverWindowOpen = {
         sessionId: session.windowId,
-        payload: session.payload,
+        payload: getPopoverWindowPayload(session.payload, session.anchorContents),
         workArea: { width, height },
         ...this.getWindowAppearance(win)
       }
