@@ -276,7 +276,10 @@ describe('windowManager macOS activation', () => {
         typeof windowManager.setHost
       >[0])
       windowManager.createWindow()
-      const handlers = mocks.latestWindow.current.webContents.on.mock.calls as [string, MockHandler][]
+      const handlers = mocks.latestWindow.current.webContents.on.mock.calls as [
+        string,
+        MockHandler
+      ][]
       const dispatch = handlers.find(([name]) => name === 'before-input-event')![1]
       const input = { type: 'keyDown', key: '1', code: 'Digit1', alt: true }
 
