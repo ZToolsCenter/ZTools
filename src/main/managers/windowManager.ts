@@ -88,6 +88,11 @@ interface WindowManagerHost {
   handleGlobalShortcutTrigger(target: string, context: AppShortcutLaunchContext): Promise<void>
   openSuperPanelAtCursor(): void
   isFloatingBallEnabled(): boolean
+  /**
+   * 将悬浮球保持在目标主窗口上方，避免主窗口显示或重新聚焦后遮挡悬浮球。
+   * @param window 需要作为相对参考的主窗口实例。
+   * @returns 无返回值。
+   */
   raiseFloatingBallAboveMainWindow(window: BrowserWindow): void
   toggleFloatingBall(): Promise<void>
   updateFloatingBallTheme(data: { primaryColor: string; customColor?: string }): void
