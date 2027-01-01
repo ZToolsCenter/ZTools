@@ -698,6 +698,158 @@ test('插件及主搜索页面的 ESC 先清空纯空白，再执行退出或隐
   }
 })
 
+test.describe('Windows 连续分离插件', () => {
+  test('菜单和快捷键分离均收起主窗口，调整大小后各窗口仍显示原正文和输入状态', async () => {
+    test.skip(process.platform !== 'win32', '仅验证 Windows 的视图迁移和桌面合成')
+    test.setTimeout(60000)
+    const host = await createSearchHost()
+    try {
+      const { app, page } = host
+      const main = await app.browserWindow(page)
+      const first = await host.addPlugin('detached-first')
+      const second = await host.addPlugin('detached-second')
+      const third = await host.addPlugin('detached-third')
+      const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+      // 模拟紧凑标题栏和各插件不同的历史尺寸，不触碰用户设置。
+      await page.evaluate(async () => {
+        await window.ztools.dbPut('settings-general', {
+          ...(await window.ztools.dbGet('settings-general')),
+          compactMainWindowHeader: true
+        })
+        await window.ztools.dbPut('detached-window-sizes', {
+          'detached-first': { width: 800, height: 541 },
+          'detached-second': { width: 800, height: 525 }
+        })
+      })
+
+      /**
+       * 通过真实分离入口迁移正文，检查标题栏和插件仍对应分离前的实例。
+       * @param plugin 已注册的测试插件。
+       * @param index 分离顺序，决定插件颜色和桌面露出位置。
+       * @returns 新宿主窗口标识。
+       */
+      async function detach(plugin: SearchPlugin, index: number): Promise<number> {
+        if (index > 0) {
+          await app.evaluate(({ app }) => app.emit('second-instance', {}, [], '', {}))
+          await expect.poll(() => main.evaluate((win) => win.isVisible())).toBe(true)
+        }
+        await enterSearchPlugin(host, plugin)
+        const input = page.locator('.search-input')
+        await input.fill('apple')
+        await expect.poll(() => readSearchState(host, plugin)).toMatchObject({ body: 'apple' })
+        const contentsId = await main.evaluate(async (win, color) => {
+          const view = win.contentView.children[0] as Electron.WebContentsView
+          // 只在迁移前绘制静态标记，避免检查阶段的 DOM 写入掩盖空白。
+          await view.webContents.insertCSS(`html, body { background: ${color} !important; }`)
+          return view.webContents.id
+        }, ['#ff00ff', '#00ff00', '#00ffff'][index])
+        // E2E 默认抑制失焦隐藏，稳定覆盖菜单保护吞掉 blur 的情况。不能由测试代替产品隐藏主窗。
+        let menu: Page | undefined
+        if (index === 0) {
+          const opened = app.waitForEvent('window')
+          await page.locator('.avatar-wrapper').click()
+          menu = await opened
+        }
+        const next = app.waitForEvent('window')
+        if (menu) {
+          await menu.getByText('分离到独立窗口', { exact: true }).click()
+        } else if (index === 1) {
+          await input.press('Control+d')
+        } else {
+          expect(await page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
+            success: true
+          })
+        }
+        const titlebar = await next
+        await expect.poll(() => main.evaluate((win) => win.isVisible())).toBe(false)
+        await expect(titlebar.locator('.search-input')).toHaveValue('apple')
+        const detached = await app.browserWindow(titlebar)
+        await expect
+          .poll(() =>
+            detached.evaluate((win) => {
+              const view = win.contentView.children[0] as Electron.WebContentsView | undefined
+              return { id: view?.webContents.id, throttled: view?.webContents.backgroundThrottling }
+            })
+          )
+          .toEqual({ id: contentsId, throttled: false })
+        // 每个窗口只定位一次，后续分离不得靠移动旧窗口或修改尺寸来恢复正文。
+        return detached.evaluate(
+          (win, point) => {
+            win.setPosition(point.x, point.y)
+            win.setAlwaysOnTop(true)
+            return win.id
+          },
+          { x: area.x + index * Math.floor(area.width / 3), y: area.y + 10 }
+        )
+      }
+
+      const left = await detach(first, 0)
+      const before = await readSearchState(host, first)
+      const middle = await detach(second, 1)
+      const right = await detach(third, 2)
+      /**
+       * 只返回三个窗口各自露出的正文像素是否匹配，不保存桌面或通过 capturePage 触发重绘。
+       * @returns 各窗口正文颜色均匹配后结束的 Promise。
+       */
+      async function expectBodies(): Promise<void> {
+        await expect
+          .poll(() =>
+            app.evaluate(
+              async ({ BrowserWindow, desktopCapturer, screen }, ids) => {
+                const display = screen.getPrimaryDisplay()
+                const sources = await desktopCapturer.getSources({
+                  types: ['screen'],
+                  thumbnailSize: display.size
+                })
+                const image = sources.find(
+                  (source) => source.display_id === String(display.id)
+                )?.thumbnail
+                if (!image || image.isEmpty()) return []
+                const { width, height } = image.getSize()
+                const pixels = image.toBitmap()
+                return ids.map((id, index) => {
+                  const win = BrowserWindow.fromId(id)!
+                  const area = win.getContentBounds()
+                  const body = win.contentView.children[0].getBounds()
+                  const x = Math.round(
+                    ((area.x + 100 - display.bounds.x) * width) / display.size.width
+                  )
+                  const y = Math.round(
+                    ((area.y + body.y + 120 - display.bounds.y) * height) / display.size.height
+                  )
+                  const offset = (y * width + x) * 4
+                  // Windows 原生位图使用 BGRA，容许合成或 DPI 缩放造成的轻微色差。
+                  const expected = [
+                    [255, 0, 255],
+                    [0, 255, 0],
+                    [255, 255, 0]
+                  ][index]
+                  return expected.every(
+                    (value, channel) => Math.abs(pixels[offset + channel] - value) < 40
+                  )
+                })
+              },
+              [left, middle, right]
+            )
+          )
+          .toEqual([true, true, true])
+      }
+      await expectBodies()
+      // 调整最上层窗口的高度，不应再挤掉其它窗口的插件画面。
+      await app.evaluate(({ BrowserWindow }, id) => {
+        const win = BrowserWindow.fromId(id)!
+        const { width, height } = win.getContentBounds()
+        win.setContentSize(width, height + 15)
+      }, right)
+      await expectBodies()
+      expect(await readSearchState(host, first)).toEqual(before)
+    } finally {
+      // 分离窗口和插件随隔离实例一起销毁。
+      await host.close()
+    }
+  })
+})
+
 test('分离窗口的 ESC 清空纯空白并通知插件，空输入再次 ESC 保持窗口', async () => {
   const host = await createSearchHost()
   try {

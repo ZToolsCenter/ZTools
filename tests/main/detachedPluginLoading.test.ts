@@ -16,9 +16,11 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
     notifyPluginLoadError: vi.fn()
   }
 }))
-vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
+  default: { closeForWebContents: vi.fn() }
+}))
 vi.mock('../../src/main/core/pluginWindowManager', () => ({ default: {} }))
-vi.mock('../../src/main/core/aiRequestStatusTracker', () => ({ default: {} }))
+vi.mock('../../src/main/core/aiRequestStatusTracker', () => ({ default: { get: vi.fn() } }))
 vi.mock('../../src/main/core/pluginLifecycle', () => ({ sendPluginLifecycle: vi.fn() }))
 vi.mock('../../src/main/utils/devToolsShortcut', () => ({}))
 vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({
@@ -77,6 +79,44 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
+
+it.each([
+  { platform: 'win32', success: true, visible: true, shouldHide: true },
+  { platform: 'win32', success: true, visible: false, shouldHide: false },
+  { platform: 'win32', success: false, visible: true, shouldHide: false },
+  { platform: 'darwin', success: true, visible: true, shouldHide: false },
+  { platform: 'linux', success: true, visible: true, shouldHide: false }
+])(
+  '$platform 手动分离：成功=$success，主窗口可见=$visible，补充隐藏=$shouldHide',
+  async ({ platform, success, visible, shouldHide }) => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { ...original, value: platform })
+    try {
+      const manager = new PluginManager()
+      const hideWindow = vi.fn()
+      const view = { webContents: { id: 42, isDestroyed: () => false, sendInputEvent: vi.fn() } }
+      manager.init({
+        isVisible: () => visible,
+        contentView: { removeChildView: vi.fn() },
+        webContents: { isFocused: () => true, executeJavaScript: async () => false, send: vi.fn() }
+      } as unknown as Electron.BrowserWindow)
+      Object.assign(manager, {
+        host: { mainWindow: { notifyBackToSearch: vi.fn(), hideWindow } },
+        currentPluginPath: pluginPath,
+        pluginView: view,
+        pluginViews: [{ path: pluginPath, name: 'demo', view }]
+      })
+      if (!success) vi.mocked(detachedWindowManager.createDetachedWindow).mockReturnValueOnce(null)
+
+      // 失焦可能被菜单保护吞掉，也可能已正常收起；不能重复隐藏或抢回新窗口焦点。
+      await expect(manager.detachCurrentPlugin()).resolves.toMatchObject({ success })
+      if (shouldHide) expect(hideWindow).toHaveBeenCalledExactlyOnceWith(false)
+      else expect(hideWindow).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(process, 'platform', original)
+    }
+  }
+)
 
 it('忽略子框架与取消导航，只对主框架错误重试并在成功后派发进入事件', async () => {
   const first = Promise.withResolvers<void>()

@@ -16,6 +16,7 @@ import type { PluginEnterPayload, PluginMainWindowLaunchState } from '../../shar
 import type { ScheduledTaskTrigger } from '../../shared/scheduledTasks'
 import { sendPluginLifecycle } from '../core/pluginLifecycle'
 import { createPluginViewReadiness, waitForPluginViewReady } from '../core/pluginViewReadiness'
+import { activateWindowsPluginView } from '../core/pluginViewVisibility'
 import { getDevToolsMode } from '../utils/devToolsShortcut'
 import { clearWebContentsHover } from '../utils/windowHover'
 import aiRequestStatusTracker from '../core/aiRequestStatusTracker'
@@ -70,7 +71,7 @@ interface PluginManagerHost {
     getMainWindowHeaderHeight(): number
     notifyBackToSearch(): void
     updateFocusTarget(target: 'plugin'): void
-    hideWindow(): void
+    hideWindow(restoreFocus?: boolean): void
   }
   getLaunchParam(pluginPath: string): any
   launchPlugin(options: PluginLaunchOptions): Promise<{ success: boolean; error?: string }>
@@ -135,6 +136,7 @@ export class PluginManager extends MainWindowClient {
    * @param view 插件视图
    * @param pluginPath 插件路径（用于读取缓存中的 backgroundRunning 配置）
    * @param hidden true=视图处于后台/隐藏态；false=视图处于前台展示态
+   * @returns 无返回值。
    */
   private applyBackgroundThrottlingByPolicy(
     view: WebContentsView,
@@ -1582,6 +1584,8 @@ export class PluginManager extends MainWindowClient {
       this.setExpendHeight(0, false)
     } else {
       this.setExpendHeight(plugin.height || this.pluginDefaultHeight, true)
+      // 必须在正文已有尺寸、插件尚未获取焦点时同步；零高度的后台功能不参与。
+      if (this.mainWindow) activateWindowsPluginView(this.mainWindow, view)
     }
 
     if (mode === 'none') {
@@ -2177,6 +2181,11 @@ export class PluginManager extends MainWindowClient {
       this.pluginView = null
       this.currentPluginPath = null
       this.releaseMainWindowLaunch()
+
+      // Windows 菜单的失焦保护可能吞掉新窗口获焦时的 blur。分离成功后补收主窗，不抢回焦点。
+      if (process.platform === 'win32' && this.mainWindow.isVisible()) {
+        this.host.mainWindow.hideWindow(false)
+      }
 
       console.log('[Plugin] 插件已分离到独立窗口:', {
         pluginName: cached.name

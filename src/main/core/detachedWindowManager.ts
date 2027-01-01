@@ -11,6 +11,7 @@ import {
   MACOS_HOST_WINDOW_OPTIONS
 } from '../utils/windowMaterial'
 import { getCurrentPluginThemeState } from './pluginTheme'
+import { activateWindowsPluginView } from './pluginViewVisibility'
 import { GLOBAL_SCROLLBAR_CSS } from './globalStyles.js'
 import devToolsShortcut, { getDevToolsMode } from '../utils/devToolsShortcut'
 import { WINDOW_WIDTH } from '../common/constants'
@@ -101,9 +102,11 @@ class DetachedWindowManager {
     const { window, view } = info
     if (window.isDestroyed() || view.webContents.isDestroyed()) return
 
-    // Electron 挂载时会从旧宿主移除视图；重载标题栏时只需同步已挂载视图的边界。
-    if (!window.contentView.children.includes(view)) window.contentView.addChildView(view)
+    // 标题栏重载只同步边界，不重新切换已经显示的插件的可见性。
+    const firstAttach = !window.contentView.children.includes(view)
+    if (firstAttach) window.contentView.addChildView(view)
     this.syncPluginViewBounds(windowId, false)
+    if (firstAttach) activateWindowsPluginView(window, view)
   }
 
   /**
