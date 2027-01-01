@@ -33,7 +33,7 @@ import {
 import { COMMAND_ALIASES_KEY, normalizeCommandAliases } from '@shared/commandShared'
 import type { CommandAliasEntry, CommandAliasStore } from '@shared/commandShared'
 import { getPanelItemKey } from '@shared/commandService'
-import { formatShortcutForDisplay } from '@shared/shortcut'
+import { formatShortcutForDisplay, normalizeShortcutModifiers } from '@shared/shortcut'
 import AliasMappingDialog from './components/AliasMappingDialog.vue'
 import SuperPanelSetting from './components/SuperPanelSetting.vue'
 import SuperPanelPicker from './components/SuperPanelPicker.vue'
@@ -821,19 +821,35 @@ async function handleSaveGlobalShortcut(
   }
 }
 
+/**
+ * 检查应用快捷键冲突，保存配置并同步主进程绑定。
+ * @param recordedShortcut 编辑器提交的快捷键。
+ * @param targetCommand 快捷键对应的目标指令。
+ * @returns 保存操作结束的 Promise。
+ * @throws 写入配置或恢复原绑定失败时抛出相应错误。
+ */
 async function handleSaveAppShortcut(
   recordedShortcut: string,
   targetCommand: string
 ): Promise<void> {
-  if (editingShortcut.value) {
-    const exists = appShortcuts.value.some(
-      (s) => s.id !== editingShortcut.value!.id && s.shortcut === recordedShortcut
+  // 用主进程注册时的键名查重，防止 Linux 新录制覆盖已有 Option 绑定。
+  const platform = window.ztools.internal.getPlatform()
+  const key = normalizeShortcutModifiers(recordedShortcut, platform)
+  const exists = appShortcuts.value.some(
+    (s) =>
+      s.id !== editingShortcut.value?.id && normalizeShortcutModifiers(s.shortcut, platform) === key
+  )
+  if (exists) {
+    warning(
+      editingShortcut.value
+        ? '该快捷键已被其他指令占用，请使用其他快捷键'
+        : '该快捷键已存在，请使用其他快捷键'
     )
-    if (exists) {
-      warning('该快捷键已被其他指令占用，请使用其他快捷键')
-      return
-    }
+    return
+  }
 
+  if (editingShortcut.value) {
+    // 改绑失败时继续使用原始名称恢复旧绑定。
     const oldShortcut = editingShortcut.value.shortcut
 
     try {
@@ -875,12 +891,7 @@ async function handleSaveAppShortcut(
     return
   }
 
-  const exists = appShortcuts.value.some((s) => s.shortcut === recordedShortcut)
-  if (exists) {
-    warning('该快捷键已存在，请使用其他快捷键')
-    return
-  }
-
+  // 新增时保留编辑器提交的键名。
   const newShortcut: GlobalShortcut = {
     id: Date.now().toString(),
     shortcut: recordedShortcut,

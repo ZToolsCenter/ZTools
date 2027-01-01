@@ -91,9 +91,12 @@ test('快捷键和别名添加页共享紧凑布局，支持选择目标和窄�
           const recorder = editor.locator('.hotkey-input')
           await recorder.click()
           await expect(recorder).toHaveClass(/recording/)
+          // 应用快捷键使用物理数字键，只有 macOS 将 Alt 录为 Option。
+          const isApp = tab === '应用快捷键'
+          const altDigit = process.platform === 'darwin' ? 'Option+1' : 'Alt+1'
           await expect(async () => {
-            await settings.keyboard.press('Control+Shift+K')
-            await expect(recorder).toContainText('K', { timeout: 500 })
+            await settings.keyboard.press(isApp ? 'Alt+Digit1' : 'Control+Shift+K')
+            await expect(recorder).toContainText(isApp ? altDigit : 'K', { timeout: 500 })
           }).toPass({ timeout: 5000 })
         }
         await group.click()

@@ -28,7 +28,7 @@ import {
   normalizeCompactMainWindowHeader,
   resolveMainWindowHeaderHeight
 } from '../../shared/mainWindowLayout'
-import { MODIFIER_NAMES } from '../../shared/shortcut'
+import { MODIFIER_NAMES, normalizeShortcutModifiers } from '../../shared/shortcut'
 import type { ReservedQuickLaunchDigits } from '../../shared/searchPreferences'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
@@ -1699,7 +1699,7 @@ class WindowManager {
   }
 
   /**
-   * 读取当前正在使用的主窗口呼出快捷键。
+   * 读取界面显示的主窗口呼出快捷键。
    * @returns 内部格式的快捷键。
    */
   public getCurrentShortcut(): string {
@@ -2119,7 +2119,7 @@ class WindowManager {
     const digits: ReservedQuickLaunchDigits = { ctrl: [], alt: [], meta: [] }
     // 同一组合可能同时存在于多个注册表，注销其中一个时仍需保留其余绑定。
     const shortcuts = new Set([
-      this.getCurrentShortcut(),
+      this.shortcut.getRegisteredShortcut(),
       ...this.appShortcuts.keys(),
       ...globalShortcuts
     ])
@@ -2133,11 +2133,15 @@ class WindowManager {
   }
 
   /**
-   * 注册应用快捷键
+   * 注册应用快捷键。
+   * @param shortcut 内部格式的快捷键。
+   * @param target 快捷键对应的目标指令。
+   * @returns 是否成功写入应用快捷键映射表。
    */
   public registerAppShortcut(shortcut: string, target: string): boolean {
     try {
-      this.appShortcuts.set(shortcut, target)
+      // 旧配置和新录制共用按键事件生成的查找键。
+      this.appShortcuts.set(normalizeShortcutModifiers(shortcut, process.platform), target)
       console.log(`成功注册应用快捷键: ${shortcut} -> ${target}`)
       return true
     } catch (error) {
@@ -2147,10 +2151,13 @@ class WindowManager {
   }
 
   /**
-   * 注销应用快捷键
+   * 注销应用快捷键。
+   * @param shortcut 新录制或已保存的快捷键。
+   * @returns 无返回值。
    */
   public unregisterAppShortcut(shortcut: string): void {
-    this.appShortcuts.delete(shortcut)
+    // 设置页可能仍传入旧配置中的 Option 名称。
+    this.appShortcuts.delete(normalizeShortcutModifiers(shortcut, process.platform))
     console.log(`成功注销应用快捷键: ${shortcut}`)
   }
 

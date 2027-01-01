@@ -1,4 +1,15 @@
 /**
+ * 将 Linux 旧录制中的 Option 修饰键统一为按键事件使用的 Alt。
+ * @param shortcut 新录制或已保存的内部快捷键。
+ * @param targetPlatform 目标运行平台。
+ * @returns 可用于匹配和比较的快捷键，不改写其他平台的键名。
+ */
+export function normalizeShortcutModifiers(shortcut: string, targetPlatform: string): string {
+  // 仅替换完整键名，同时兼容多修饰键和双击 Option。
+  return targetPlatform === 'linux' ? shortcut.replace(/(^|\+)Option(?=\+|$)/g, '$1Alt') : shortcut
+}
+
+/**
  * 将 ZTools 内部快捷键表示转换为 Electron 全局快捷键所需的加速键表示。
  * Windows 的 Windows 键在 Electron 中使用 Super 命名，而现有配置统一使用 Command。
  * @param shortcut ZTools 内部格式的快捷键字符串。

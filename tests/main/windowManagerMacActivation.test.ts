@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { platform } from '@electron-toolkit/utils'
 import { globalShortcut, screen } from 'electron'
 
 type MockHandler = (...args: any[]) => void
@@ -260,6 +261,47 @@ describe('windowManager macOS activation', () => {
     windowManager.unregisterAppShortcut('Ctrl+1')
     expect(windowManager.getReservedQuickLaunchDigits(['Ctrl+1']).ctrl).toEqual([1])
     expect(windowManager.getReservedQuickLaunchDigits([]).ctrl).toEqual([])
+  })
+
+  it('Linux 旧版 Option 与新版 Alt 应用快捷键都能触发并用对方的键名注销', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    const originalFlags = { ...platform }
+    try {
+      // 注册使用 Node 平台名，按键分发使用 Electron Toolkit 的平台标志。
+      Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'linux' })
+      Object.assign(platform, { isMacOS: false, isLinux: true })
+      const trigger = vi.fn().mockResolvedValue(undefined)
+      windowManager.setHost({ handleGlobalShortcutTrigger: trigger } as unknown as Parameters<
+        typeof windowManager.setHost
+      >[0])
+      windowManager.createWindow()
+      const handlers = mocks.latestWindow.current.webContents.on.mock.calls as [string, MockHandler][]
+      const dispatch = handlers.find(([name]) => name === 'before-input-event')![1]
+      const input = { type: 'keyDown', key: '1', code: 'Digit1', alt: true }
+
+      // 两种键名都要优先分发给应用指令，注销后再交回搜索页。
+      for (const [saved, removed] of [
+        ['Option+1', 'Alt+1'],
+        ['Alt+1', 'Option+1']
+      ]) {
+        const event = { preventDefault: vi.fn() }
+        trigger.mockClear()
+        windowManager.registerAppShortcut(saved, '应用指令')
+        expect(windowManager.getReservedQuickLaunchDigits([]).alt).toEqual([1])
+        dispatch(event, input)
+        expect(trigger).toHaveBeenCalledExactlyOnceWith('应用指令', expect.any(Object))
+        windowManager.unregisterAppShortcut(removed)
+        expect(windowManager.getReservedQuickLaunchDigits([]).alt).toEqual([])
+        dispatch(event, input)
+        expect(trigger).toHaveBeenCalledOnce()
+        expect(event.preventDefault).toHaveBeenCalledOnce()
+      }
+    } finally {
+      // 恢复平台，避免影响后续 macOS 窗口用例。
+      Object.assign(platform, originalFlags)
+      Object.defineProperty(process, 'platform', originalPlatform)
+    }
   })
 
   it('搜索页物理数字键避开缩放拦截，优先触发应用快捷键，插件保留原分发', async () => {
@@ -722,6 +764,25 @@ describe('快捷键注册失败原因的平台隔离', () => {
     delete process.env.ZTOOLS_NATIVE_WAYLAND
     delete process.env.XDG_SESSION_TYPE
   })
+
+  it.each(['darwin', 'win32'])(
+    '%s 改绑与回滚均失败后保留显示值，但释放旧数字键',
+    async (platformName) => {
+      setPlatform(platformName)
+      const { default: windowManager } = await import('../../src/main/managers/windowManager')
+      expect(windowManager.registerShortcut('Ctrl+7')).toBe(true)
+      expect(windowManager.getReservedQuickLaunchDigits([]).ctrl).toEqual([7])
+
+      // 回滚成功仍占用旧键，连续失败时新旧键都不再占用。
+      vi.mocked(globalShortcut.register).mockReturnValueOnce(false).mockReturnValueOnce(true)
+      expect(windowManager.registerShortcut('Ctrl+8')).toBe(false)
+      expect(windowManager.getReservedQuickLaunchDigits([]).ctrl).toEqual([7])
+      vi.mocked(globalShortcut.register).mockReturnValue(false)
+      expect(windowManager.registerShortcut('Ctrl+8')).toBe(false)
+      expect(windowManager.getCurrentShortcut()).toBe('Ctrl+7')
+      expect(windowManager.getReservedQuickLaunchDigits([]).ctrl).toEqual([])
+    }
+  )
 
   it.each(['darwin', 'win32'])('%s 下不设置失败原因（保持原有提示）', async (platformName) => {
     setPlatform(platformName)
