@@ -371,6 +371,23 @@ test('高级 API 权限：设置页审批、实体采纳与授权管理', async 
     const gapAbove = Math.abs(triggerTop - overlayBounds.y - overlayBounds.height - 4)
     expect(Math.min(gapBelow, gapAbove)).toBeLessThanOrEqual(2)
 
+    // Windows 允许直接移动无框模态窗。连续移动再归位，验证监听未在首次移动后失效。
+    if (process.platform === 'win32') {
+      const [x, y] = await manualWindow.evaluate((win) => win.getPosition())
+      for (const offset of [16, -16, 0]) {
+        await manualWindow.evaluate((win, point) => win.setPosition(point.x, point.y), {
+          x: x + offset,
+          y
+        })
+        await expect
+          .poll(async () => {
+            const bounds = await overlayWindow.evaluate((win) => win.getBounds())
+            return Math.abs(bounds.x - (overlayBounds.x + offset))
+          })
+          .toBeLessThanOrEqual(2)
+      }
+    }
+
     // 验证首项焦点与等宽字体，真实点击后多选列表保持打开并回写到表单。
     const option = overlay.getByRole('option', { name: 'internal:db-get', exact: true })
     await expect(option).toBeVisible()
