@@ -439,13 +439,27 @@ class PluginWindowManager {
   }
 
   /**
-   * 检查指定插件是否有打开的窗口
+   * 关闭由指定插件页面创建的子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 无返回值。
    */
-  public hasWindowsByPlugin(pluginPath: string): boolean {
-    for (const windowInfo of this.windowInfoMap.values()) {
-      if (windowInfo.pluginPath === pluginPath && !windowInfo.window.isDestroyed()) {
-        return true
-      }
+  public closeByParentWebContents(parent: Electron.WebContents): void {
+    // 销毁窗口可能同步触发 closed 事件，先移除记录，再释放原生窗口。
+    for (const [id, info] of [...this.windowInfoMap]) {
+      if (info.parentWebContents !== parent) continue
+      this.windowInfoMap.delete(id)
+      if (!info.window.isDestroyed()) info.window.destroy()
+    }
+  }
+
+  /**
+   * 检查指定插件实例是否还持有活动子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 存在由该实例创建的活动子窗口时返回 true。
+   */
+  public hasWindowsByParentWebContents(parent: Electron.WebContents): boolean {
+    for (const info of this.windowInfoMap.values()) {
+      if (info.parentWebContents === parent && !info.window.isDestroyed()) return true
     }
     return false
   }

@@ -7,7 +7,8 @@ import { WINDOW_DEFAULT_HEIGHT, WINDOW_WIDTH } from '../common/constants'
 import type { PluginLaunchOptions } from '../common/pluginLaunch'
 import { STANDARD_MAIN_WINDOW_HEADER_HEIGHT } from '../../shared/mainWindowLayout'
 import detachedWindowManager, {
-  type DetachedPluginUpgradeSnapshot
+  type DetachedPluginUpgradeSnapshot,
+  type DetachedWindowInfo
 } from '../core/detachedWindowManager'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import pluginWindowManager from '../core/pluginWindowManager'
@@ -220,7 +221,7 @@ export class PluginManager extends MainWindowClient {
   // 插件默认高度（可配置）
   private pluginDefaultHeight: number = WINDOW_DEFAULT_HEIGHT - STANDARD_MAIN_WINDOW_HEADER_HEIGHT
   // 跟踪每个插件上次进入的状态（用于单例重入判断）
-  private pluginLastEnterState: Map<string, PluginLastEnterState> = new Map()
+  private pluginLastEnterState = new WeakMap<WebContentsView, PluginLastEnterState>()
   private preloadTasks = new Map<string, Promise<void>>()
   private activeScheduledCalls = new Set<string>()
   private activePluginCalls = new WeakMap<WebContents, number>()
@@ -241,23 +242,22 @@ export class PluginManager extends MainWindowClient {
 
   /**
    * 判断本次搜索是否只需聚焦相同输入的文本功能。
-   * @param pluginPath 插件路径
+   * @param view 本次复用的插件视图
    * @param featureCode 功能代码
-   * @param input 本次启动快照
+   * @param snapshot 本次启动快照
    * @param launchSource 本次指令的启动来源
    * @returns 是否跳过重入
    */
   private shouldSkipReEnter(
-    pluginPath: string,
+    view: WebContentsView,
     featureCode: string,
-    input?: PluginEnterPayload,
+    snapshot: PluginEnterPayload | undefined,
     launchSource?: PluginLaunchSource
   ): boolean {
     // 显式入口每次都触发指令，只有搜索结果可以仅聚焦。
     if (launchSource !== undefined && launchSource !== 'search') return false
-    const lastState = this.pluginLastEnterState.get(pluginPath)
+    const lastState = this.pluginLastEnterState.get(view)
     if (!lastState) return false
-    const snapshot = input ?? this.host.getLaunchParam(pluginPath)
     // 插件触发的指令和携带选项的结果即使文本相同也需要进入回调。
     if (snapshot?.from !== undefined || snapshot?.option !== undefined) return false
     const currentCmdType = snapshot?.type || 'text'
@@ -293,7 +293,12 @@ export class PluginManager extends MainWindowClient {
       cached?.view === this.pluginView &&
       cached?.loading.isReady &&
       !cached.view.webContents.isDestroyed() &&
-      this.shouldSkipReEnter(pluginPath, featureCode, enterParam, launchSource)
+      this.shouldSkipReEnter(
+        cached.view,
+        featureCode,
+        enterParam ?? this.host.getLaunchParam(pluginPath),
+        launchSource
+      )
     ) {
       // 用插件缓存恢复搜索词，覆盖其它尚未提交的启动请求留下的顶部栏占位。
       return { mode: 'focus', subInputValue: cached.subInputValue ?? '' }
@@ -303,13 +308,13 @@ export class PluginManager extends MainWindowClient {
 
   /**
    * 记录本次进入的功能、指令类型和文本，避免异步加载读取后续启动的参数。
-   * @param pluginPath 插件路径
+   * @param view 完成本次进入的插件视图
    * @param featureCode 功能代码
    * @param snapshot 当前进入快照
    * @returns 无返回值
    */
   private recordEnterState(
-    pluginPath: string,
+    view: WebContentsView,
     featureCode: string,
     snapshot: PluginEnterPayload
   ): void {
@@ -321,7 +326,7 @@ export class PluginManager extends MainWindowClient {
           ? snapshot.payload
           : ''
         : undefined
-    this.pluginLastEnterState.set(pluginPath, { featureCode, cmdType, payload })
+    this.pluginLastEnterState.set(view, { featureCode, cmdType, payload })
   }
 
   /**
@@ -363,7 +368,7 @@ export class PluginManager extends MainWindowClient {
 
     if (
       !wasVisible ||
-      !this.shouldSkipReEnter(pluginPath, featureCode, launchSnapshot, launchSource)
+      !this.shouldSkipReEnter(detachedView, featureCode, launchSnapshot, launchSource)
     ) {
       console.log('[Plugin] 分离窗口单例重入，触发 onPluginEnter:', {
         pluginPath,
@@ -371,7 +376,7 @@ export class PluginManager extends MainWindowClient {
         source
       })
       sendPluginLifecycle(detachedView, 'PluginEnter', launchSnapshot)
-      this.recordEnterState(pluginPath, featureCode, launchSnapshot)
+      this.recordEnterState(detachedView, featureCode, launchSnapshot)
     } else {
       console.log('[Plugin] 分离窗口单例同文本指令重入，仅聚焦:', {
         pluginPath,
@@ -573,6 +578,8 @@ export class PluginManager extends MainWindowClient {
     this.pluginView = view
     this.currentPluginPath = plugin.path
     plugin.cmdName = cmdName || ''
+    // 新进入已提交，之后的仅聚焦请求只能恢复这次进入设置的子输入。
+    plugin.subInputValue = ''
     this.applyBackgroundThrottlingByPolicy(view, plugin.path, false)
     // 提交后到事件发送之间没有异步让步，避免其它请求插入共享状态修改。
     this.processPluginMode(plugin, request, mode)
@@ -595,17 +602,17 @@ export class PluginManager extends MainWindowClient {
     if (index !== -1) {
       this.cancelPluginClose(this.pluginViews[index])
       this.pluginViews.splice(index, 1)
-      this.pluginLastEnterState.delete(pluginPath)
+      this.pluginLastEnterState.delete(view)
       console.log('[Plugin] 已从缓存中移除崩溃的插件:', pluginPath)
+
+      if (this.pluginView === view || this.activeLaunch?.pluginPath === pluginPath) {
+        this.hidePluginView()
+        this.host.mainWindow.notifyBackToSearch()
+        console.log('[Plugin] 插件崩溃，已返回搜索页面')
+      }
     }
 
-    if (this.pluginView === view || this.activeLaunch?.pluginPath === pluginPath) {
-      this.hidePluginView()
-      this.host.mainWindow.notifyBackToSearch()
-      console.log('[Plugin] 插件崩溃，已返回搜索页面')
-    }
-
-    pluginWindowManager.closeByPlugin(pluginPath)
+    pluginWindowManager.closeByParentWebContents(view.webContents)
   }
 
   // 发送消息到插件
@@ -658,34 +665,67 @@ export class PluginManager extends MainWindowClient {
     // 子窗口按创建它的页面定位所属实例，避免同路径的分离实例误退前台。
     const owner = pluginWindowManager.getParentWebContents(sender) ?? sender
     const cached = this.pluginViews.find(({ view }) => view.webContents === owner)
-    const detached = cached
-      ? undefined
-      : detachedWindowManager.getAllWindows().find(({ view }) => view.webContents === owner)
-    const pluginPath = cached?.path ?? detached?.pluginPath
-    if (!pluginPath) return false
+    if (!cached) {
+      const detached = detachedWindowManager
+        .getAllWindows()
+        .find(({ view }) => view.webContents === owner)
+      return detached ? this.outDetachedPlugin(detached, isKill) : false
+    }
 
-    // 终止沿用按插件路径清理的入口，由它发送唯一的终止通知。
-    const returnsToSearch = isKill
-      ? this.currentPluginPath === pluginPath
-      : cached !== undefined && cached.view === this.pluginView
-    if (isKill) {
-      if (!this.killPlugin(pluginPath)) return false
-    } else if (returnsToSearch) {
+    // 已接受的启动即使还没挂载，也拥有顶部栏占位，退出时必须取消。
+    const isCurrent = cached.view === this.pluginView
+    const isPending = this.activeLaunch?.pluginPath === cached.path
+    const returnsToSearch = isCurrent || isPending
+    if (isCurrent && !isKill) {
       this.hidePluginView()
-    } else if (detached) {
-      // 保留分离插件页面，下一次唤醒时会重新交付进入参数。
-      if (!detachedWindowManager.hideByPluginWebContents(owner.id)) return false
-      floatingOverlayWindowManager.closeForWebContents(owner)
-      sendPluginLifecycle(detached.view, 'PluginOut', false)
-    } else if (cached) {
-      // 缓存插件仍可接收自己的退出通知，前台视图与焦点保持原位。
-      sendPluginLifecycle(cached.view, 'PluginOut', false)
+    } else {
+      if (returnsToSearch) {
+        this.invalidateLaunchPrechecks()
+        this.releaseMainWindowLaunch()
+      }
+      if (isKill || this.shouldTerminateOnExit(cached.name, owner)) {
+        this.terminateMainPlugin(cached)
+      } else {
+        // 后台页面只收到自身的退出通知，并继续按缓存策略回收。
+        sendPluginLifecycle(cached.view, 'PluginOut', false)
+        this.startPluginClose(cached)
+      }
+      if (returnsToSearch) this.mainWindow?.webContents.send('plugin-closed')
     }
 
     if (returnsToSearch) {
       this.host.mainWindow.notifyBackToSearch()
       this.mainWindow?.webContents.focus()
     }
+    return true
+  }
+
+  /**
+   * 按退出策略隐藏或终止指定的分离插件实例。
+   * @param plugin 调用方所属的分离实例。
+   * @param isKill 调用方是否请求终止。
+   * @returns 成功受理退出时返回 true。
+   */
+  private outDetachedPlugin(plugin: DetachedWindowInfo, isKill: boolean): boolean {
+    const { view } = plugin
+    const contents = view.webContents
+    // 多开页面无法从单例入口找回。退出即终止时也只保留仍有自己子窗口的实例。
+    if (
+      isKill ||
+      plugin.single === false ||
+      this.shouldTerminateOnExit(plugin.pluginName, contents)
+    ) {
+      return this.terminateDetachedPlugin(view)
+    }
+
+    // 可复用的单例进入闲置，续用时由分离窗口管理器撤销计时。
+    if (!detachedWindowManager.hideByPluginWebContents(contents.id)) return false
+    floatingOverlayWindowManager.closeForWebContents(contents)
+    sendPluginLifecycle(view, 'PluginOut', false)
+    plugin.idleClose ??= { since: Date.now() }
+    this.schedulePluginClose(plugin, this.getPluginCloseDelayMs(), () =>
+      this.closeIdleDetachedPlugin(plugin)
+    )
     return true
   }
 
@@ -698,6 +738,14 @@ export class PluginManager extends MainWindowClient {
       const currentPath = this.currentPluginPath
       const pluginView = this.pluginView
       console.log('[Plugin] 隐藏插件视图:', { currentPath })
+      const cached = this.pluginViews.find((v) => v.view === pluginView)
+
+      // 先确定是否立刻终止，避免一次退出同时发布普通和终止通知。
+      if (cached && this.shouldTerminateOnExit(cached.name, pluginView.webContents)) {
+        this.terminateMainPlugin(cached)
+        this.mainWindow.webContents.send('plugin-closed')
+        return
+      }
 
       // 插件将进入缓存，先关闭依赖当前宿主的浮层。
       floatingOverlayWindowManager.closeForWebContents(pluginView.webContents)
@@ -706,8 +754,6 @@ export class PluginManager extends MainWindowClient {
       if (!pluginView.webContents.isDestroyed()) {
         sendPluginLifecycle(pluginView, 'PluginOut', false)
       }
-
-      const cached = this.pluginViews.find((v) => v.view === pluginView)
 
       // 先清除悬停，再移除并缓存视图，防止重新挂载后出现旧高亮。
       clearWebContentsHover(pluginView.webContents)
@@ -723,30 +769,29 @@ export class PluginManager extends MainWindowClient {
       // 通知渲染进程插件已关闭
       this.mainWindow.webContents.send('plugin-closed')
 
-      if (cached) this.handlePluginViewExit(cached)
+      if (cached) this.startPluginClose(cached)
     }
   }
 
   /**
-   * 优先应用该插件的退出即终止设置，否则安排延时关闭。
-   * @param plugin 已退出主窗口的视图实例。
-   * @returns 无返回值。
+   * 判断插件退出时是否应按设置立即终止。
+   * @param name 插件运行时名称。
+   * @param contents 实例正文页面。
+   * @returns 配置了退出即终止且本实例没有活动子窗口时返回 true。
    */
-  private handlePluginViewExit(plugin: PluginViewInfo): void {
+  private shouldTerminateOnExit(name: string, contents: WebContents): boolean {
     try {
+      // 用户配置按插件名称启用，子窗口保护则仅适用于创建它的实例。
       const data = databaseAPI.dbGet('out-kill-plugin')
-      if (
+      return (
         Array.isArray(data) &&
-        data.includes(plugin.name) &&
-        !pluginWindowManager.hasWindowsByPlugin(plugin.path)
-      ) {
-        this.killPlugin(plugin.path)
-        return
-      }
+        data.includes(name) &&
+        !pluginWindowManager.hasWindowsByParentWebContents(contents)
+      )
     } catch (error) {
       console.log('[Plugin] 读取 outKillPlugin 配置失败:', error)
     }
-    this.startPluginClose(plugin)
+    return false
   }
 
   /**
@@ -768,7 +813,13 @@ export class PluginManager extends MainWindowClient {
    */
   public refreshPluginCloseTimers(): void {
     const delay = this.getPluginCloseDelayMs()
-    for (const plugin of this.pluginViews) this.schedulePluginClose(plugin, delay)
+    // 设置改变后沿用两类视图各自开始闲置的时间。
+    for (const plugin of this.pluginViews) {
+      this.schedulePluginClose(plugin, delay, () => this.closeIdlePlugin(plugin))
+    }
+    for (const plugin of detachedWindowManager.getAllWindows()) {
+      this.schedulePluginClose(plugin, delay, () => this.closeIdleDetachedPlugin(plugin))
+    }
   }
 
   /**
@@ -789,33 +840,41 @@ export class PluginManager extends MainWindowClient {
     // 隐藏后触发自动返回搜索时，沿用第一次隐藏的时间。
     if (plugin.idleClose || plugin.view.webContents.isDestroyed()) return
     plugin.idleClose = { since: Date.now() }
-    this.schedulePluginClose(plugin, this.getPluginCloseDelayMs())
+    this.schedulePluginClose(plugin, this.getPluginCloseDelayMs(), () =>
+      this.closeIdlePlugin(plugin)
+    )
   }
 
   /**
    * 设置或更新一个闲置实例的关闭期限。
    * @param plugin 插件实例。
    * @param delay 当前配置的延时毫秒数。
+   * @param close 到期时处理该实例的回调。
    * @returns 无返回值。
    */
-  private schedulePluginClose(plugin: PluginViewInfo, delay: number): void {
+  private schedulePluginClose(
+    plugin: Pick<PluginViewInfo, 'idleClose'>,
+    delay: number,
+    close: () => void
+  ): void {
     const idle = plugin.idleClose
     if (!idle) return
     clearTimeout(idle.timer)
     idle.timer = undefined
     if (!delay) return
 
+    // 延时从第一次离开开始计算，重新配置时不会重置已累计的等待。
     const remaining = Math.max(0, idle.since + delay - Date.now())
-    idle.timer = setTimeout(() => this.closeIdlePlugin(plugin), remaining)
+    idle.timer = setTimeout(close, remaining)
     idle.timer.unref()
   }
 
   /**
    * 清理不再闲置或已离开缓存的插件实例的关闭计时。
-   * @param plugin 插件实例。
+   * @param plugin 持有闲置计时的实例。
    * @returns 无返回值。
    */
-  private cancelPluginClose(plugin: PluginViewInfo): void {
+  private cancelPluginClose(plugin: Pick<PluginViewInfo, 'idleClose'>): void {
     clearTimeout(plugin.idleClose?.timer)
     plugin.idleClose = undefined
   }
@@ -836,14 +895,41 @@ export class PluginManager extends MainWindowClient {
     if (
       (!isCurrent && this.activeLaunch?.pluginPath === plugin.path) ||
       this.activePluginCalls.has(plugin.view.webContents) ||
-      pluginWindowManager.hasWindowsByPlugin(plugin.path)
+      pluginWindowManager.hasWindowsByParentWebContents(plugin.view.webContents)
     ) {
       // 已经开始的打开请求、后台调用和子窗口继续使用原实例，空闲后再检查。
       idle.timer = setTimeout(() => this.closeIdlePlugin(plugin), IDLE_CLOSE_RETRY_MS)
       idle.timer.unref()
       return
     }
-    if (this.killPlugin(plugin.path) && isCurrent) this.host.mainWindow.notifyBackToSearch()
+    this.terminateMainPlugin(plugin)
+    if (isCurrent) this.host.mainWindow.notifyBackToSearch()
+  }
+
+  /**
+   * 回收达到闲置期限的分离插件实例。
+   * @param plugin 本次计时对应的分离窗口。
+   * @returns 无返回值。
+   */
+  private closeIdleDetachedPlugin(plugin: DetachedWindowInfo): void {
+    const { idleClose, view, window } = plugin
+    if (!idleClose) return
+    if (plugin.isClosing || window.isDestroyed() || window.isVisible()) {
+      this.cancelPluginClose(plugin)
+      return
+    }
+
+    // 活动调用和属于此实例的子窗口延后回收。
+    const contents = view.webContents
+    if (
+      this.activePluginCalls.has(contents) ||
+      pluginWindowManager.hasWindowsByParentWebContents(contents)
+    ) {
+      idleClose.timer = setTimeout(() => this.closeIdleDetachedPlugin(plugin), IDLE_CLOSE_RETRY_MS)
+      idleClose.timer.unref()
+      return
+    }
+    this.terminateDetachedPlugin(view)
   }
 
   /**
@@ -896,7 +982,10 @@ export class PluginManager extends MainWindowClient {
       ? detachedWindowManager.collapsePluginForUpgrade(pluginName, pluginPath, webContents)
       : null
     if (detachedSnapshot) {
-      const lastEnterState = this.pluginLastEnterState.get(pluginPath)
+      const detached = detachedWindowManager
+        .getAllWindows()
+        .find(({ window }) => window.webContents === webContents)
+      const lastEnterState = detached && this.pluginLastEnterState.get(detached.view)
       return {
         surface: 'detached',
         pluginName,
@@ -917,7 +1006,7 @@ export class PluginManager extends MainWindowClient {
 
     // 在安装器销毁旧视图前保存原指令和高度，避免升级完成后丢失进入状态。
     const cached = this.pluginViews.find((plugin) => plugin.path === pluginPath)
-    const lastEnterState = this.pluginLastEnterState.get(pluginPath)
+    const lastEnterState = this.pluginLastEnterState.get(this.pluginView)
     const height =
       this.requestedPluginHeight > 0
         ? this.requestedPluginHeight
@@ -1006,7 +1095,7 @@ export class PluginManager extends MainWindowClient {
       return
     }
 
-    const lastState = this.pluginLastEnterState.get(this.currentPluginPath)
+    const lastState = this.pluginLastEnterState.get(this.pluginView)
     if (!lastState) return
 
     if (!isFeatureMainHide(this.currentPluginPath, lastState.featureCode)) {
@@ -1210,66 +1299,57 @@ export class PluginManager extends MainWindowClient {
       console.log('[Plugin] killPlugin 开始:', { pluginPath })
       const wasPreparing = this.preloadTasks.delete(pluginPath)
       if (this.activeLaunch?.pluginPath === pluginPath) this.releaseMainWindowLaunch()
-      const index = this.pluginViews.findIndex((v) => v.path === pluginPath)
-
-      if (index !== -1) {
-        // 插件在主窗口中运行
-        const plugin = this.pluginViews[index]
-        const { view } = plugin
-        this.cancelPluginClose(plugin)
-
-        // 发送插件退出事件（isKill=true 表示进程结束），并给 renderer 一个短暂处理窗口。
-        this.dispatchPluginOutBeforeClose(view, true)
-
-        // 如果是当前显示的插件，先隐藏
-        if (this.currentPluginPath === pluginPath && this.mainWindow) {
-          this.mainWindow.contentView.removeChildView(view)
-          this.pluginView = null
-          this.currentPluginPath = null
-        }
-
-        // 关闭该插件创建的所有窗口
-        pluginWindowManager.closeByPlugin(pluginPath)
-
-        // 从缓存中移除
-        this.pluginViews.splice(index, 1)
-        this.pluginLastEnterState.delete(pluginPath)
-
-        console.log('[Plugin] 插件已终止:', pluginPath)
-        console.log('[Plugin] killPlugin 完成:', {
-          pluginPath,
-          remainingPlugins: this.pluginViews.length
-        })
-        return true
-      }
-
-      // 插件可能在分离窗口中运行
-      const detachedWindows = detachedWindowManager.getAllWindows()
-      const isDetached = detachedWindows.some((w) => w.pluginPath === pluginPath)
-      if (isDetached) {
-        const detachedView = detachedWindowManager.getViewByPlugin(pluginPath)
-        if (detachedView && !detachedView.webContents.isDestroyed()) {
-          // 独立窗口在退出宽限期结束前仍然存在，先关闭插件浮层。
-          floatingOverlayWindowManager.closeForWebContents(detachedView.webContents)
-          sendPluginLifecycle(detachedView, 'PluginOut', true)
-        }
-        // 关闭该插件创建的所有独立窗口
-        pluginWindowManager.closeByPlugin(pluginPath)
-        // 关闭分离窗口（内部会销毁 webContents）
-        setTimeout(() => {
-          detachedWindowManager.closeByPlugin(pluginPath)
-        }, PLUGIN_OUT_GRACE_MS)
-        this.pluginLastEnterState.delete(pluginPath)
-        console.log('[Plugin] 分离窗口插件已终止:', pluginPath)
-        return true
-      }
-
-      console.log('[Plugin] 插件未运行:', pluginPath)
-      return wasPreparing
+      // 路径级终止处理当时存在的所有实例，新创建的窗口不受旧计时器影响。
+      const cached = this.pluginViews.filter((plugin) => plugin.path === pluginPath)
+      const detached = detachedWindowManager
+        .getAllWindows()
+        .filter((plugin) => plugin.pluginPath === pluginPath)
+      for (const plugin of cached) this.terminateMainPlugin(plugin)
+      for (const { view } of detached) this.terminateDetachedPlugin(view)
+      pluginWindowManager.closeByPlugin(pluginPath)
+      return wasPreparing || cached.length > 0 || detached.length > 0
     } catch (error) {
       console.error('[Plugin] 终止插件失败:', error)
       return false
     }
+  }
+
+  /**
+   * 终止主窗口侧的一个插件实例并释放其子窗口和缓存。
+   * @param plugin 要终止的主窗口侧插件缓存记录。
+   * @returns 无返回值。
+   */
+  private terminateMainPlugin(plugin: PluginViewInfo): void {
+    const { view, path } = plugin
+    invalidatePluginManifest(path)
+    this.cancelPluginClose(plugin)
+    if (this.activeLaunch?.pluginPath === path) this.releaseMainWindowLaunch()
+
+    // 先解除缓存与宿主的引用，宽限期内不再复用旧页面。
+    this.pluginViews = this.pluginViews.filter((entry) => entry !== plugin)
+    this.pluginLastEnterState.delete(view)
+    if (this.pluginView === view) {
+      this.mainWindow?.contentView.removeChildView(view)
+      this.pluginView = null
+      this.currentPluginPath = null
+    }
+    this.dispatchPluginOutBeforeClose(view, true)
+    pluginWindowManager.closeByParentWebContents(view.webContents)
+  }
+
+  /**
+   * 给一个分离实例发送终止通知并安排销毁。
+   * @param view 待终止的分离插件视图。
+   * @returns 成功将该实例标为终止时返回 true。
+   */
+  private terminateDetachedPlugin(view: WebContentsView): boolean {
+    const contents = view.webContents
+    // 先锁定这一实例的终止状态，避免通知后仍能被重入预检选中。
+    if (!detachedWindowManager.terminatePluginInstance(contents, PLUGIN_OUT_GRACE_MS)) return false
+    this.pluginLastEnterState.delete(view)
+    floatingOverlayWindowManager.closeForWebContents(contents)
+    sendPluginLifecycle(view, 'PluginOut', true)
+    return true
   }
 
   // 通过插件名称终止插件
@@ -1318,18 +1398,10 @@ export class PluginManager extends MainWindowClient {
     this.pluginViews = []
     this.pluginView = null
     this.currentPluginPath = null
-    this.pluginLastEnterState.clear()
+    this.pluginLastEnterState = new WeakMap()
 
     // 关闭所有分离窗口中的插件
-    for (const detachedWindow of detachedWindowManager.getAllWindows()) {
-      if (!detachedWindow.view.webContents.isDestroyed()) {
-        floatingOverlayWindowManager.closeForWebContents(detachedWindow.view.webContents)
-        sendPluginLifecycle(detachedWindow.view, 'PluginOut', true)
-      }
-    }
-    setTimeout(() => {
-      detachedWindowManager.closeAll()
-    }, PLUGIN_OUT_GRACE_MS)
+    for (const { view } of detachedWindowManager.getAllWindows()) this.terminateDetachedPlugin(view)
 
     console.log('[Plugin] killAllPlugins 完成')
   }
@@ -1680,7 +1752,7 @@ export class PluginManager extends MainWindowClient {
       view.webContents.focus()
       sendPluginLifecycle(view, 'PluginEnter', payload)
     }
-    this.recordEnterState(pluginPath, featureCode, payload)
+    this.recordEnterState(view, featureCode, payload)
   }
 
   /**
@@ -1999,6 +2071,7 @@ export class PluginManager extends MainWindowClient {
           height: viewHeight,
           title: pluginConfig.title || pluginConfig.name,
           logo: logoUrl,
+          single: pluginConfig.pluginSetting?.single,
           searchQuery: '',
           searchPlaceholder: '搜索...',
           toggleDevTools: (webContents, currentPluginPath) =>
@@ -2022,7 +2095,7 @@ export class PluginManager extends MainWindowClient {
         applyPluginViewStyles(pluginView)
         // 升级重开时优先使用快照，避免其他启动动作覆盖插件原进入参数。
         sendPluginLifecycle(pluginView, 'PluginEnter', launchSnapshot)
-        this.recordEnterState(pluginPath, featureCode, launchSnapshot)
+        this.recordEnterState(pluginView, featureCode, launchSnapshot)
       }
       this.loadDetachedPlugin(pluginView.webContents, pluginPath, pluginUrl, onLoaded)
 
@@ -2230,6 +2303,7 @@ export class PluginManager extends MainWindowClient {
           height: viewHeight,
           title: pluginConfig.title || pluginConfig.name,
           logo: cached.logo,
+          single: cached.single,
           searchQuery: cached.subInputValue || '',
           searchPlaceholder: cached.subInputPlaceholder || '搜索...',
           subInputVisible: cached.subInputVisible !== undefined ? cached.subInputVisible : true,

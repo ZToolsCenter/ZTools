@@ -41,11 +41,12 @@ type DetachedFocusRequest = 'plugin' | 'focus-sub-input' | 'select-sub-input'
 /**
  * 分离窗口信息
  */
-interface DetachedWindowInfo {
+export interface DetachedWindowInfo {
   window: BrowserWindow
   view: WebContentsView
   pluginPath: string
   pluginName: string
+  single?: boolean
   pluginLogo?: string
   toggleDevTools?: (
     webContents: Electron.WebContents,
@@ -59,6 +60,8 @@ interface DetachedWindowInfo {
   pendingFocus?: DetachedFocusRequest
   isClosing: boolean
   closeTimer?: NodeJS.Timeout
+  terminationTimer?: NodeJS.Timeout
+  idleClose?: { since: number; timer?: NodeJS.Timeout }
   lastFocusTarget: 'titlebar' | 'plugin' // 记录最后一次焦点位置，用于窗口恢复
   savedFocusTarget: 'titlebar' | 'plugin' // 窗口失焦时快照的焦点状态
 }
@@ -366,6 +369,7 @@ class DetachedWindowManager {
       searchPlaceholder?: string // 搜索框占位符
       subInputVisible?: boolean // 子输入框是否可见
       autoFocusSubInput?: boolean // 是否自动聚焦子输入框
+      single?: boolean // 是否可作为单例重新唤醒
       aiRequestStatus?: AiRequestStatus // 分离前该插件已有的 AI 请求状态
       toggleDevTools?: (
         webContents: Electron.WebContents,
@@ -555,6 +559,7 @@ class DetachedWindowManager {
         view: pluginView,
         pluginPath,
         pluginName,
+        single: options.single,
         pluginLogo: options.logo,
         toggleDevTools: options.toggleDevTools,
         isAlwaysOnTop: false,
@@ -581,8 +586,10 @@ class DetachedWindowManager {
           clearTimeout(viewSyncTimer.timer)
           this.viewBoundsSyncTimers.delete(windowId)
         }
-        // 关闭该插件通过 createBrowserWindow 创建的所有独立窗口
-        pluginWindowManager.closeByPlugin(pluginPath)
+        // 同路径的其他实例可能仍在运行，只清理当前页面持有的窗口和计时器。
+        clearTimeout(windowInfo.terminationTimer)
+        clearTimeout(windowInfo.idleClose?.timer)
+        pluginWindowManager.closeByParentWebContents(pluginView.webContents)
         // 销毁插件视图的 webContents
         if (!pluginView.webContents.isDestroyed()) {
           pluginView.webContents.close()
@@ -652,7 +659,7 @@ class DetachedWindowManager {
       const showWindow = (): void => {
         if (win.isDestroyed()) return
         // 仍在等首帧时也可能收到插件的退出请求，标题栏就绪不能覆盖退出意图。
-        if (!windowInfo.hideOnFirstPaint && !win.isVisible()) {
+        if (!windowInfo.isClosing && !windowInfo.hideOnFirstPaint && !win.isVisible()) {
           win.show()
           this.updateDockVisibility()
         }
@@ -847,6 +854,9 @@ class DetachedWindowManager {
           windowInfo.isClosing = false
         }
         if (windowInfo.isClosing) continue
+        // 唤醒开始后，旧的闲置截止时间不再有效。
+        clearTimeout(windowInfo.idleClose?.timer)
+        windowInfo.idleClose = undefined
         windowInfo.hideOnFirstPaint = false
         if (windowInfo.waitingForFirstPaint) return true
         // Windows 和 Linux 的隐藏窗口也必须先显示，macOS 则保留 show() 的前置行为。
@@ -958,28 +968,28 @@ class DetachedWindowManager {
   }
 
   /**
-   * 关闭指定插件的所有分离窗口
+   * 将指定分离插件标为终止中，并在退出事件的宽限期后销毁该实例。
+   * @param contents 分离插件的正文页面。
+   * @param graceMs 允许插件处理退出事件的毫秒数。
+   * @returns 成功开始终止时返回 true。
    */
-  public closeByPlugin(pluginPath: string): void {
-    const windowIdsToClose: string[] = []
-
-    for (const [windowId, windowInfo] of this.detachedWindowMap.entries()) {
-      if (windowInfo.pluginPath === pluginPath) {
-        windowIdsToClose.push(windowId)
-      }
+  public terminatePluginInstance(contents: Electron.WebContents, graceMs: number): boolean {
+    const info = this.getInfoByPluginWebContents(contents.id)
+    if (!info || info.window.isDestroyed() || (info.isClosing && !info.closeTimer)) {
+      return false
     }
 
-    for (const windowId of windowIdsToClose) {
-      const windowInfo = this.detachedWindowMap.get(windowId)
-      if (windowInfo && !windowInfo.window.isDestroyed()) {
-        windowInfo.window.destroy()
-      }
-      this.detachedWindowMap.delete(windowId)
-    }
-
-    console.log(
-      `[DetachedWindow] 已关闭插件 ${pluginPath} 的 ${windowIdsToClose.length} 个分离窗口`
-    )
+    // 终止不能像普通 macOS 退场一样被唤醒撤销，宽限期内应跳过旧实例。
+    clearTimeout(info.closeTimer)
+    info.closeTimer = undefined
+    clearTimeout(info.idleClose?.timer)
+    info.idleClose = undefined
+    info.isClosing = true
+    info.terminationTimer = setTimeout(() => {
+      pluginWindowManager.closeByParentWebContents(contents)
+      if (!info.window.isDestroyed()) info.window.destroy()
+    }, graceMs)
+    return true
   }
 
   /**

@@ -7,7 +7,10 @@ import { PluginManager } from '../../src/main/managers/pluginManager'
 import type { PluginEnterPayload, PluginLaunchSource } from '../../src/shared/pluginLaunch'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
-vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: () => null } }))
+const { settings } = vi.hoisted(() => ({ settings: new Map<string, unknown>() }))
+vi.mock('../../src/main/api/shared/database', () => ({
+  default: { dbGet: (key: string) => settings.get(key) }
+}))
 vi.mock('../../src/main/core/native/index.js', () => ({ WindowManager: {} }))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
   default: { closeForWebContents: vi.fn() }
@@ -26,6 +29,8 @@ const featureCode = 'record'
 const snapshot: PluginEnterPayload = { code: featureCode, type: 'text', payload: '原文本' }
 const changed: PluginEnterPayload = { ...snapshot, payload: '新文本' }
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+const detachedWindows = new Map<string, unknown>()
+const childWindows = new Map<number, unknown>()
 
 interface PluginFixture {
   path: string
@@ -34,6 +39,7 @@ interface PluginFixture {
     webContents: {
       id: number
       isDestroyed: () => boolean
+      isLoading: () => boolean
       send: Mock
       sendInputEvent: Mock
       focus: Mock
@@ -49,7 +55,10 @@ interface HostFixture {
   manager: PluginManager
   foreground: PluginFixture
   background: PluginFixture
-  main: { contentView: { removeChildView: Mock }; webContents: { focus: Mock } }
+  main: {
+    contentView: { addChildView: Mock; removeChildView: Mock }
+    webContents: { focus: Mock; send: Mock }
+  }
   notifyBackToSearch: Mock
   out: (sender: unknown, kill?: boolean) => boolean
 }
@@ -124,6 +133,7 @@ function createPlugin(path: string, id: number): PluginFixture {
       webContents: {
         id,
         isDestroyed: () => false,
+        isLoading: () => true,
         send: vi.fn(),
         sendInputEvent: vi.fn(),
         focus: vi.fn(),
@@ -154,10 +164,12 @@ async function openForeground(host: HostFixture): Promise<void> {
 /**
  * 在真实分离窗口管理器中登记一扇可模拟隐藏与最小化的窗口。
  * @param path 分离插件的路径。
+ * @param id 分离插件的页面 ID。
+ * @param single 是否允许单例重用。
  * @returns 分离插件和窗口替身，以及可修改的可见状态。
  */
-function createDetached(path = '/plugins/detached'): DetachedFixture {
-  const plugin = createPlugin(path, 10)
+function createDetached(path = '/plugins/detached', id = 10, single?: boolean): DetachedFixture {
+  const plugin = createPlugin(path, id)
   const state = { visible: true, minimized: false }
   const window = {
     isDestroyed: () => false,
@@ -173,32 +185,45 @@ function createDetached(path = '/plugins/detached'): DetachedFixture {
       state.minimized = false
     }),
     focus: vi.fn(),
-    destroy: vi.fn()
+    destroy: vi.fn(() => {
+      detachedWindows.delete(String(id))
+    })
   }
-  const info = { window, view: plugin.view, pluginPath: path, isClosing: false }
-  Object.assign(detachedWindowManager, { detachedWindowMap: new Map([['detached', info]]) })
+  detachedWindows.set(String(id), {
+    window,
+    view: plugin.view,
+    pluginPath: path,
+    pluginName: plugin.name,
+    single,
+    isClosing: false
+  })
   return { plugin, state, window }
 }
 
 /**
  * 在真实子窗口管理器中登记由指定页面创建的子窗口。
  * @param parentWebContents 创建子窗口的插件页面。
+ * @param id 子窗口的页面 ID。
  * @returns 子窗口的 WebContents 替身。
  */
-function createChild(parentWebContents: unknown): { id: number; send: Mock } {
-  const contents = { id: 20, send: vi.fn() }
-  const window = { webContents: contents, isDestroyed: () => false, destroy: vi.fn() }
-  Object.assign(pluginWindowManager, {
-    windowInfoMap: new Map([[20, { window, parentWebContents }]])
-  })
+function createChild(
+  parentWebContents: unknown,
+  id = 20
+): { id: number; send: Mock; destroy: Mock } {
+  const contents = { id, send: vi.fn(), destroy: vi.fn() }
+  const window = { webContents: contents, isDestroyed: () => false, destroy: contents.destroy }
+  childWindows.set(id, { window, parentWebContents })
   return contents
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
-  Object.assign(detachedWindowManager, { detachedWindowMap: new Map() })
-  Object.assign(pluginWindowManager, { windowInfoMap: new Map() })
+  settings.clear()
+  detachedWindows.clear()
+  childWindows.clear()
+  Object.assign(detachedWindowManager, { detachedWindowMap: detachedWindows })
+  Object.assign(pluginWindowManager, { windowInfoMap: childWindows })
 })
 
 afterEach(() => {
@@ -238,10 +263,11 @@ describe('前台插件重入', () => {
     )
   })
 
-  it('输入文本变化时进入插件并交付新文本', async () => {
+  it('输入文本变化时重新进入，重复选择新文本只恢复新进入的子输入', async () => {
     const host = createHost()
     await openForeground(host)
     const { manager, foreground } = host
+    manager.setSubInputValue('apple')
     expect(
       manager.getMainWindowLaunchState(foreground.path, featureCode, changed, 'search')
     ).toEqual({
@@ -263,6 +289,14 @@ describe('前台插件重入', () => {
         changed
       )
     })
+    expect(
+      manager.getMainWindowLaunchState(foreground.path, featureCode, changed, 'search')
+    ).toEqual({
+      mode: 'focus',
+      subInputValue: ''
+    })
+    await manager.createPluginView(foreground.path, featureCode, undefined, changed)
+    expect(foreground.view.webContents.send).toHaveBeenCalledTimes(2)
   })
 
   it('同一文本经全局快捷键、面板、定时任务或带来源与选项的指令重入', async () => {
@@ -351,6 +385,44 @@ describe.each(['win32', 'linux'] as const)('分离单例窗口重入 (%s)', (pla
 })
 
 describe('out-plugin IPC', () => {
+  it('配置退出即终止的前台插件普通退出时只发终止通知', async () => {
+    const host = createHost()
+    await openForeground(host)
+    const { foreground, main, manager, notifyBackToSearch, out } = host
+    settings.set('out-kill-plugin', [foreground.name])
+    const contents = foreground.view.webContents
+    contents.send.mockClear()
+
+    expect(out(contents, false)).toBe(true)
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+    expect(main.contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(foreground.view)
+    expect(manager.getCurrentPluginView()).toBeNull()
+    expect(notifyBackToSearch).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(contents.close).toHaveBeenCalledOnce()
+  })
+
+  it.each([false, true])('待挂载插件退出 (%s) 清除占位且不允许后续就绪回复挂载', async (kill) => {
+    const { background, main, manager, notifyBackToSearch, out } = createHost()
+    const readiness = Promise.withResolvers<boolean>()
+    background.loading = { isReady: false, ready: readiness.promise }
+    const contents = background.view.webContents
+    await manager.createPluginView(background.path, featureCode, undefined, snapshot)
+    expect(manager.getCurrentPluginPath()).toBe(background.path)
+    expect(manager.getCurrentPluginView()).toBeNull()
+
+    expect(out(contents, kill)).toBe(true)
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', kill)
+    expect(main.webContents.send).toHaveBeenCalledWith('plugin-closed')
+    expect(notifyBackToSearch).toHaveBeenCalledOnce()
+    expect(manager.getCurrentPluginPath()).toBeNull()
+    readiness.resolve(true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(main.contentView.addChildView).not.toHaveBeenCalled()
+    expect(contents.send).toHaveBeenCalledTimes(1)
+    expect(contents.close).toHaveBeenCalledTimes(kill ? 1 : 0)
+  })
+
   it.each([false, true])('前台退出只发一次 plugin-out(%s)，并返回搜索', async (kill) => {
     const host = createHost()
     await openForeground(host)
@@ -394,6 +466,110 @@ describe('out-plugin IPC', () => {
     expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', false)
     expect(child.send).not.toHaveBeenCalled()
     expect(notifyBackToSearch).toHaveBeenCalledOnce()
+  })
+
+  it('终止分离实例时保留同路径的主窗口、分离实例和它们的子窗口', async () => {
+    const host = createHost()
+    await openForeground(host)
+    const { foreground, manager, notifyBackToSearch, out } = host
+    const target = createDetached(foreground.path, 10)
+    const sibling = createDetached(foreground.path, 11)
+    const targetChild = createChild(target.plugin.view.webContents, 20)
+    const siblingChild = createChild(sibling.plugin.view.webContents, 21)
+    const mainChild = createChild(foreground.view.webContents, 22)
+
+    expect(out(targetChild, true)).toBe(true)
+    expect(target.plugin.view.webContents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+    expect(out(targetChild, true)).toBe(false)
+    expect(target.window.destroy).not.toHaveBeenCalled()
+    expect(detachedWindowManager.getViewByPlugin(foreground.path)).toBe(sibling.plugin.view)
+    expect(
+      manager.reuseDetachedSingletonIfExists(
+        foreground.path,
+        featureCode,
+        'launch-precheck',
+        snapshot,
+        'search'
+      )
+    ).toBe(true)
+    expect(target.window.focus).not.toHaveBeenCalled()
+    expect(sibling.window.focus).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(199)
+    expect(target.window.destroy).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(target.window.destroy).toHaveBeenCalledOnce()
+    expect(targetChild.destroy).toHaveBeenCalledOnce()
+    expect(sibling.window.destroy).not.toHaveBeenCalled()
+    expect(siblingChild.destroy).not.toHaveBeenCalled()
+    expect(mainChild.destroy).not.toHaveBeenCalled()
+    expect(foreground.view.webContents.send).toHaveBeenCalledExactlyOnceWith(
+      'on-plugin-enter',
+      snapshot
+    )
+    expect(manager.getCurrentPluginView()).toBe(foreground.view)
+    expect(notifyBackToSearch).not.toHaveBeenCalled()
+  })
+
+  it.each(['退出即终止', '允许多开'])('分离插件普通退出时按 %s 策略直接终止', async (policy) => {
+    const { manager, notifyBackToSearch, out } = createHost()
+    const { plugin, window } = createDetached(
+      '/plugins/detached',
+      10,
+      policy === '允许多开' ? false : undefined
+    )
+    if (policy === '退出即终止') settings.set('out-kill-plugin', [plugin.name])
+    const contents = plugin.view.webContents
+
+    expect(out(contents, false)).toBe(true)
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+    expect(
+      manager.reuseDetachedSingletonIfExists(
+        plugin.path,
+        featureCode,
+        'launch-precheck',
+        snapshot,
+        'search'
+      )
+    ).toBe(false)
+    expect(notifyBackToSearch).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(window.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('分离单例持有子窗口时普通退出保留实例，唤醒取消回收并从下次退出重新计时', async () => {
+    const { manager, out } = createHost()
+    const { plugin, window } = createDetached()
+    const contents = plugin.view.webContents
+    const child = createChild(contents)
+    settings.set('out-kill-plugin', [plugin.name])
+    settings.set('settings-general', { pluginCloseDelay: { value: 1, unit: 'seconds' } })
+
+    expect(out(contents)).toBe(true)
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(window.destroy).not.toHaveBeenCalled()
+    expect(child.destroy).not.toHaveBeenCalled()
+    expect(
+      manager.reuseDetachedSingletonIfExists(
+        plugin.path,
+        featureCode,
+        'launch-precheck',
+        snapshot,
+        'search'
+      )
+    ).toBe(true)
+    childWindows.delete(child.id)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(window.destroy).not.toHaveBeenCalled()
+
+    settings.delete('out-kill-plugin')
+    expect(out(contents)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1199)
+    expect(window.destroy).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(contents.send).toHaveBeenLastCalledWith('plugin-out', true)
+    expect(window.destroy).toHaveBeenCalledOnce()
   })
 
   it.each([false, true])(

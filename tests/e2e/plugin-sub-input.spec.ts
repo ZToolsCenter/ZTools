@@ -162,20 +162,25 @@ refresh()
 }
 
 /**
- * 通过全局快捷键共用的指令执行入口启动插件，避免依赖系统按键权限。
+ * 通过宿主指令入口以指定来源启动插件，避免依赖系统按键权限。
  * @param host 当前隔离宿主。
  * @param plugin 目标插件。
+ * @param source 本次模拟的启动来源。
  * @returns 宿主接受启动请求后的 Promise。
  */
-async function launchShortcut(host: SearchHost, plugin: SearchPlugin): Promise<void> {
+async function launchPlugin(
+  host: SearchHost,
+  plugin: SearchPlugin,
+  source: 'global-shortcut' | 'search' = 'global-shortcut'
+): Promise<void> {
   const result = await host.page.evaluate(
-    (target) =>
+    ({ target, source }) =>
       window.ztools.commands.execute({
         target,
-        source: 'global-shortcut',
+        source,
         context: { searchQuery: '' }
       }),
-    plugin.name
+    { target: plugin.name, source }
   )
   expect(result).toMatchObject({ success: true })
 }
@@ -227,7 +232,7 @@ async function hideHost(host: SearchHost): Promise<void> {
  */
 async function enterSearchPlugin(host: SearchHost, plugin: SearchPlugin): Promise<void> {
   const previous = await readSearchState(host, plugin)
-  await launchShortcut(host, plugin)
+  await launchPlugin(host, plugin)
   await expect
     .poll(() => readSearchState(host, plugin))
     .toMatchObject({
@@ -315,7 +320,7 @@ test('快捷键从隐藏状态重入时同步清空搜索并刷新列表，保�
   try {
     const plugin = await host.addPlugin('search-reentry')
     const input = host.page.locator('.search-input')
-    await launchShortcut(host, plugin)
+    await launchPlugin(host, plugin)
     await expect
       .poll(() => readSearchState(host, plugin))
       .toMatchObject({
@@ -336,7 +341,7 @@ test('快捷键从隐藏状态重入时同步清空搜索并刷新列表，保�
           body: keyword === 'apple' ? 'apple' : '没有匹配记录'
         })
       await hideHost(host)
-      await launchShortcut(host, plugin)
+      await launchPlugin(host, plugin)
       await expect(input).toHaveValue('')
       await expect(input).toBeFocused()
       await expect
@@ -387,13 +392,13 @@ test('首次进入插件时可从空搜索框的占位文字处拖动主窗口',
   }
 })
 
-test('前台重复快捷键保留搜索状态，切换插件不向旧插件发送空搜索', async () => {
+test('前台重复选择同一搜索结果保留状态，切换插件不向旧插件发送空搜索', async () => {
   const host = await createSearchHost()
   try {
     const first = await host.addPlugin('search-first')
     const second = await host.addPlugin('search-second')
     const input = host.page.locator('.search-input')
-    await launchShortcut(host, first)
+    await launchPlugin(host, first, 'search')
     await expect
       .poll(() => readSearchState(host, first))
       .toMatchObject({
@@ -410,12 +415,12 @@ test('前台重复快捷键保留搜索状态，切换插件不向旧插件发�
     const before = await readSearchState(host, first)
 
     // 前台重复启动保持宿主搜索词、插件状态和实例，不能重复进入或重置过滤条件。
-    await launchShortcut(host, first)
+    await launchPlugin(host, first, 'search')
     await expect(input).toHaveValue('apple')
     expect(await readSearchState(host, first)).toEqual(before)
 
     // 切换到另一个插件时，清空宿主输入不能被广播给仍持有搜索词的旧插件。
-    await launchShortcut(host, second)
+    await launchPlugin(host, second, 'search')
     await expect
       .poll(() => readSearchState(host, second))
       .toMatchObject({
@@ -427,13 +432,43 @@ test('前台重复快捷键保留搜索状态，切换插件不向旧插件发�
     await expect.poll(() => readSearchState(host, first)).toEqual({ ...before, outCount: 1 })
 
     // 真正切换回缓存插件仍需进入，不能因文本功能相同误当成前台聚焦。
-    await launchShortcut(host, first)
+    await launchPlugin(host, first, 'search')
     await expect(input).toHaveValue('')
     await expect
       .poll(() => readSearchState(host, first))
       .toMatchObject({
         instance: before!.instance,
         enterCount: 2,
+        query: '',
+        body: 'apple, banana'
+      })
+  } finally {
+    await host.close()
+  }
+})
+
+test('前台重复快捷键重新进入同一插件实例并清空子输入', async () => {
+  const host = await createSearchHost()
+  try {
+    const plugin = await host.addPlugin('search-active-shortcut')
+    const input = host.page.locator('.search-input')
+    await launchPlugin(host, plugin, 'global-shortcut')
+    await expect.poll(() => readSearchState(host, plugin)).toMatchObject({ enterCount: 1 })
+    await input.fill('apple')
+    await expect
+      .poll(() => readSearchState(host, plugin))
+      .toMatchObject({ query: 'apple', body: 'apple' })
+    const before = await readSearchState(host, plugin)
+
+    // 窗口保持在前台，再次执行同一快捷键仍需交付进入事件并刷新结果。
+    await launchPlugin(host, plugin, 'global-shortcut')
+    await expect(input).toHaveValue('')
+    await expect
+      .poll(() => readSearchState(host, plugin))
+      .toMatchObject({
+        instance: before!.instance,
+        enterCount: 2,
+        outCount: before!.outCount,
         query: '',
         body: 'apple, banana'
       })
