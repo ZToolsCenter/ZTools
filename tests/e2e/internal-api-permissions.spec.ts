@@ -21,6 +21,8 @@ const POPUP_URL_MARKER = 'ztools-internal-api-request-dialog'
 test('高级 API 权限：设置页审批、实体采纳与授权管理', async ({
   browserName: _browserName
 }, testInfo) => {
+  // 首次加载设置开发页面后还要完成多轮授权、弹窗移动和账户清理。
+  test.setTimeout(60_000)
   const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-internal-api-perms-'))
   const legacyRoot = path.join(dataRoot, 'legacy')
   // 预置一个待采纳的插件实体，验证 adoptPluginEntity 登记链路
@@ -977,7 +979,7 @@ async function openSettingsPlugin(electronApp: ElectronApplication): Promise<voi
   const result = page.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first()
   await expect(result).toBeVisible()
   await result.click()
-  await waitForSettingsText(electronApp, '开机自动启动')
+  await waitForSettingsText(electronApp, '开机自动启动', 30_000)
 }
 
 /**
@@ -1088,11 +1090,13 @@ async function waitForPluginContents(
  * 等待设置插件正文出现稳定文本。
  * @param electronApp 当前 Electron 测试应用。
  * @param expected 预期出现的正文文本。
+ * @param timeout 首次编译设置页面时允许额外等待，后续交互沿用原限时。
  * @returns 文本出现后的 Promise。
  */
 async function waitForSettingsText(
   electronApp: ElectronApplication,
-  expected: string
+  expected: string,
+  timeout = 15_000
 ): Promise<void> {
   await expect
     .poll(
@@ -1104,7 +1108,7 @@ async function waitForSettingsText(
           if (!pluginContents || pluginContents.isLoading()) return ''
           return pluginContents.executeJavaScript('document.body.innerText')
         }),
-      { timeout: 15_000 }
+      { timeout }
     )
     .toContain(expected)
 }
