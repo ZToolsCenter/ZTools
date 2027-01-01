@@ -1,9 +1,11 @@
+import { EventEmitter } from 'node:events'
 import { ipcMain } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { PluginLifecycleAPI } from '../../src/main/api/plugin/lifecycle'
 import detachedWindowManager from '../../src/main/core/detachedWindowManager'
 import pluginWindowManager from '../../src/main/core/pluginWindowManager'
 import { PluginManager } from '../../src/main/managers/pluginManager'
+import { createPluginWebContentsView } from '../../src/main/managers/plugin/pluginViewFactory'
 import type { PluginEnterPayload, PluginLaunchSource } from '../../src/shared/pluginLaunch'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
@@ -17,12 +19,20 @@ vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
 }))
 vi.mock('../../src/main/core/aiRequestStatusTracker', () => ({ default: {} }))
 vi.mock('../../src/main/utils/devToolsShortcut', () => ({ default: {}, getDevToolsMode: vi.fn() }))
-vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({}))
+vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({
+  applyPluginViewStyles: vi.fn(),
+  createPluginWebContentsView: vi.fn(),
+  setupPluginSession: vi.fn().mockResolvedValue({})
+}))
 vi.mock('../../src/main/managers/plugin/pluginConfigAndPermissions', () => ({
   buildPluginLogoUrl: vi.fn(),
   fetchPluginInfoFromDB: vi.fn(),
   isFeatureMainHide: () => false,
-  readPluginConfig: () => ({ name: 'demo' })
+  readPluginConfig: () => ({ name: 'demo' }),
+  resolvePluginUrl: () => ({
+    pluginUrl: 'file:///plugins/demo/index.html',
+    isConfigHeadless: false
+  })
 }))
 
 const featureCode = 'record'
@@ -40,6 +50,7 @@ interface PluginFixture {
       id: number
       isDestroyed: () => boolean
       isLoading: () => boolean
+      isLoadingMainFrame: () => boolean
       send: Mock
       sendInputEvent: Mock
       focus: Mock
@@ -134,6 +145,7 @@ function createPlugin(path: string, id: number): PluginFixture {
         id,
         isDestroyed: () => false,
         isLoading: () => true,
+        isLoadingMainFrame: () => false,
         send: vi.fn(),
         sendInputEvent: vi.fn(),
         focus: vi.fn(),
@@ -166,11 +178,18 @@ async function openForeground(host: HostFixture): Promise<void> {
  * @param path 分离插件的路径。
  * @param id 分离插件的页面 ID。
  * @param single 是否允许单例重用。
+ * @param loadingView 已创建且仍在等待首帧的插件视图。
  * @returns 分离插件和窗口替身，以及可修改的可见状态。
  */
-function createDetached(path = '/plugins/detached', id = 10, single?: boolean): DetachedFixture {
+function createDetached(
+  path = '/plugins/detached',
+  id = 10,
+  single?: boolean,
+  loadingView?: PluginFixture['view']
+): DetachedFixture {
   const plugin = createPlugin(path, id)
-  const state = { visible: true, minimized: false }
+  if (loadingView) plugin.view = loadingView
+  const state = { visible: !loadingView, minimized: false }
   const window = {
     isDestroyed: () => false,
     isVisible: () => state.visible,
@@ -195,6 +214,7 @@ function createDetached(path = '/plugins/detached', id = 10, single?: boolean): 
     pluginPath: path,
     pluginName: plugin.name,
     single,
+    waitingForFirstPaint: loadingView !== undefined,
     isClosing: false
   })
   return { plugin, state, window }
@@ -385,6 +405,101 @@ describe.each(['win32', 'linux'] as const)('分离单例窗口重入 (%s)', (pla
 })
 
 describe('out-plugin IPC', () => {
+  it('主窗口快捷键仅终止当前实例，路径级终止仍可结束同路径分离实例', async () => {
+    const host = createHost()
+    const { foreground, manager, notifyBackToSearch } = host
+    Object.assign(foreground, { single: false })
+    await openForeground(host)
+    const { plugin, window } = createDetached(foreground.path, 10, false)
+    const mainContents = foreground.view.webContents
+    const detachedContents = plugin.view.webContents
+    const mainChild = createChild(mainContents, 20)
+    const detachedChild = createChild(detachedContents, 21)
+    mainContents.send.mockClear()
+
+    manager.killCurrentPlugin()
+    expect(notifyBackToSearch).toHaveBeenCalledOnce()
+    expect(mainContents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+    expect(mainChild.destroy).toHaveBeenCalledOnce()
+    expect(detachedContents.send).not.toHaveBeenCalled()
+    expect(detachedChild.destroy).not.toHaveBeenCalled()
+    expect(manager.getPluginWebContentsByPath(foreground.path)).toBe(detachedContents)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mainContents.close).toHaveBeenCalledOnce()
+    expect(window.destroy).not.toHaveBeenCalled()
+
+    expect(manager.killPlugin(foreground.path)).toBe(true)
+    expect(detachedContents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(window.destroy).toHaveBeenCalledOnce()
+    expect(detachedChild.destroy).toHaveBeenCalledOnce()
+  })
+
+  it.each([false, true])(
+    '分离插件等待首帧时退出 (%s)，首载及后续导航都不补发进入',
+    async (kill) => {
+      const { manager, out } = createHost()
+      const { path, view } = createPlugin('/plugins/loading', 10)
+      const load = Promise.withResolvers<void>()
+      const contents = Object.assign(new EventEmitter(), view.webContents, {
+        loadURL: vi.fn(() => load.promise)
+      })
+      const loadingView = { ...view, webContents: contents }
+      vi.mocked(createPluginWebContentsView).mockReturnValueOnce(
+        loadingView as unknown as Electron.WebContentsView
+      )
+      vi.spyOn(detachedWindowManager, 'createDetachedWindow').mockImplementationOnce(() => {
+        const detached = createDetached(path, contents.id, undefined, loadingView)
+        return detached.window as unknown as Electron.BrowserWindow
+      })
+      await expect(
+        manager.createPluginInDetachedWindow(path, featureCode, snapshot)
+      ).resolves.toEqual({ success: true })
+      expect(contents.loadURL).toHaveBeenCalledOnce()
+
+      // 此时原生窗口已经登记，但正文的首次导航仍未完成。
+      expect(out(contents, kill)).toBe(true)
+      load.resolve()
+      await load.promise
+      contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+      contents.emit('did-finish-load')
+      expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', kill)
+    }
+  )
+
+  it('终止宽限期内按路径查找和定时任务都跳过已退出的分离实例', async () => {
+    const { manager, out } = createHost()
+    const { plugin, window } = createDetached()
+    const contents = plugin.view.webContents
+    const trigger = { code: 'task', title: '定时执行', scheduledAt: 1 }
+    const invoke = vi.spyOn(manager as any, 'invokePluginCallback').mockResolvedValue(undefined)
+    const preload = vi.spyOn(manager, 'preloadPlugin').mockResolvedValue(undefined)
+
+    expect(manager.getPluginWebContentsByPath(plugin.path)).toBe(contents)
+    expect(out(contents, true)).toBe(true)
+    expect(window.destroy).not.toHaveBeenCalled()
+    expect(manager.getPluginWebContentsByPath(plugin.path)).toBeNull()
+    await expect(
+      manager.runScheduledTask(plugin.path, 'task-1', trigger, () => true)
+    ).rejects.toThrow('插件后台页面未就绪')
+    expect(preload).toHaveBeenCalledExactlyOnceWith(plugin.path)
+    expect(invoke).not.toHaveBeenCalled()
+
+    // 同路径的另一分离实例已有可用正文时直接把后台请求交给它。
+    const next = createDetached(plugin.path, 11).plugin.view.webContents
+    expect(manager.getPluginWebContentsByPath(plugin.path)).toBe(next)
+    await expect(
+      manager.runScheduledTask(plugin.path, 'task-2', trigger, () => true)
+    ).resolves.toBe(true)
+    expect(invoke).toHaveBeenCalledExactlyOnceWith(
+      next,
+      'plugin:scheduled-tasks:run',
+      { trigger },
+      'task-2'
+    )
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith('plugin-out', true)
+  })
+
   it('配置退出即终止的前台插件普通退出时只发终止通知', async () => {
     const host = createHost()
     await openForeground(host)

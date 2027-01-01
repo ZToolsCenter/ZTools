@@ -1315,6 +1315,30 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
+   * 终止主窗口当前显示或正在加载的插件实例。
+   * @param pluginPath 主窗口当前插件的路径。
+   * @returns 成功终止实例或取消加载时返回 true。
+   */
+  public killMainWindowPlugin(pluginPath: string): boolean {
+    if (this.getCurrentPluginPath() !== pluginPath) return false
+
+    try {
+      // 取消尚未完成的准备任务，避免返回搜索后才登记旧视图。
+      this.invalidateLaunchPrechecks()
+      this.preloadTasks.delete(pluginPath)
+      if (this.activeLaunch?.pluginPath === pluginPath) this.releaseMainWindowLaunch()
+
+      const cached = this.pluginViews.find(({ path }) => path === pluginPath)
+      if (cached) this.terminateMainPlugin(cached)
+      this.mainWindow?.webContents.send('plugin-closed')
+      return true
+    } catch (error) {
+      console.error('[Plugin] 终止主窗口插件失败:', error)
+      return false
+    }
+  }
+
+  /**
    * 终止主窗口侧的一个插件实例并释放其子窗口和缓存。
    * @param plugin 要终止的主窗口侧插件缓存记录。
    * @returns 无返回值。
@@ -1438,7 +1462,7 @@ export class PluginManager extends MainWindowClient {
     }
 
     // 页面尚未就绪时也终止其准备任务，防止快捷键返回后重新出现。
-    const success = this.killPlugin(pluginPath)
+    const success = this.killMainWindowPlugin(pluginPath)
 
     if (success && this.mainWindow) {
       this.host.mainWindow.notifyBackToSearch()
@@ -1789,13 +1813,8 @@ export class PluginManager extends MainWindowClient {
     if (this.activeScheduledCalls.has(taskId)) return false
     // 优先复用现有文档，冷启动时等待后台页面及 preload 就绪。
     const detached = detachedWindowManager
-      .getAllWindows()
-      .find(
-        (item) =>
-          item.pluginPath === pluginPath &&
-          !item.view.webContents.isDestroyed() &&
-          !item.view.webContents.isLoadingMainFrame()
-      )
+      .getAvailableWindows()
+      .find((item) => item.pluginPath === pluginPath && !item.view.webContents.isLoadingMainFrame())
     if (!detached) await this.preloadPlugin(pluginPath)
     const plugin = detached ? undefined : this.pluginViews.find((item) => item.path === pluginPath)
     const contents = detached?.view.webContents ?? plugin?.view.webContents
@@ -2093,6 +2112,8 @@ export class PluginManager extends MainWindowClient {
       const onLoaded = (): void => {
         // 独立插件窗口加载完成后注入与主视图一致的主题色变量。
         applyPluginViewStyles(pluginView)
+        // 首次载入和后续导航共用此检查，退出后的旧文档不能补发进入事件。
+        if (!detachedWindowManager.canDispatchPluginEnter(pluginView.webContents)) return
         // 升级重开时优先使用快照，避免其他启动动作覆盖插件原进入参数。
         sendPluginLifecycle(pluginView, 'PluginEnter', launchSnapshot)
         this.recordEnterState(pluginView, featureCode, launchSnapshot)
@@ -2461,15 +2482,19 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 根据插件路径获取运行中的 WebContents。
-   * 同时覆盖主窗口中的插件视图和分离窗口中的插件实例。
+   * 根据插件路径获取可处理后台请求的插件页面。
+   * @param pluginPath 插件物理路径。
+   * @returns 主窗口或分离窗口的可用页面，找不到时返回 null。
    */
   public getPluginWebContentsByPath(pluginPath: string): WebContents | null {
-    const plugin = this.pluginViews.find((v) => v.path === pluginPath)
+    const plugin = this.pluginViews.find(
+      ({ path, view }) => path === pluginPath && !view.webContents.isDestroyed()
+    )
     if (plugin) return plugin.view.webContents
 
+    // 终止宽限期内页面仍存在，但收到退出事件后已不能再接收后台任务。
     const detachedWindow = detachedWindowManager
-      .getAllWindows()
+      .getAvailableWindows()
       .find((windowInfo) => windowInfo.pluginPath === pluginPath)
     return detachedWindow?.view.webContents ?? null
   }

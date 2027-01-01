@@ -54,7 +54,7 @@ export interface DetachedWindowInfo {
   ) => { success: boolean; error?: string }
   isAlwaysOnTop: boolean
   waitingForFirstPaint: boolean
-  hideOnFirstPaint?: boolean
+  hiddenByPlugin?: boolean
   titlebarReady: boolean
   pendingPluginLoadError?: string
   pendingFocus?: DetachedFocusRequest
@@ -659,12 +659,12 @@ class DetachedWindowManager {
       const showWindow = (): void => {
         if (win.isDestroyed()) return
         // 仍在等首帧时也可能收到插件的退出请求，标题栏就绪不能覆盖退出意图。
-        if (!windowInfo.isClosing && !windowInfo.hideOnFirstPaint && !win.isVisible()) {
+        if (!windowInfo.isClosing && !windowInfo.hiddenByPlugin && !win.isVisible()) {
           win.show()
           this.updateDockVisibility()
         }
         windowInfo.waitingForFirstPaint = false
-        if (!windowInfo.hideOnFirstPaint) this.applyPendingFocus(windowInfo)
+        if (!windowInfo.hiddenByPlugin) this.applyPendingFocus(windowInfo)
       }
 
       // macOS 先挂载正文，再等待标题栏首帧。这样原生进场从一开始就能处理插件表面。
@@ -857,7 +857,7 @@ class DetachedWindowManager {
         // 唤醒开始后，旧的闲置截止时间不再有效。
         clearTimeout(windowInfo.idleClose?.timer)
         windowInfo.idleClose = undefined
-        windowInfo.hideOnFirstPaint = false
+        windowInfo.hiddenByPlugin = false
         if (windowInfo.waitingForFirstPaint) return true
         // Windows 和 Linux 的隐藏窗口也必须先显示，macOS 则保留 show() 的前置行为。
         if (window.isMinimized()) window.restore()
@@ -1014,6 +1014,39 @@ class DetachedWindowManager {
   }
 
   /**
+   * 获取仍可处理后台请求的分离插件实例。
+   * @returns 未关闭且正文仍有效的插件实例，包括可以后台运行的隐藏实例。
+   */
+  public getAvailableWindows(): DetachedWindowInfo[] {
+    return this.getAllWindows().filter((info) => this.isInstanceAvailable(info))
+  }
+
+  /**
+   * 检查分离插件的正文加载完成后是否仍可接收进入事件。
+   * @param contents 完成加载的正文页面。
+   * @returns 实例仍在启动或显示且尚未退出时返回 true。
+   */
+  public canDispatchPluginEnter(contents: Electron.WebContents): boolean {
+    const info = this.getInfoByPluginWebContents(contents.id)
+    // 首次加载允许早于原生首帧完成，插件主动退出的隐藏状态不受首帧时序影响。
+    return (
+      info !== null &&
+      this.isInstanceAvailable(info) &&
+      !info.hiddenByPlugin &&
+      (info.waitingForFirstPaint || info.window.isVisible())
+    )
+  }
+
+  /**
+   * 判断分离实例能否接收新的宿主请求。
+   * @param info 待检查的分离实例。
+   * @returns 窗口和正文有效且未进入关闭流程时返回 true。
+   */
+  private isInstanceAvailable(info: DetachedWindowInfo): boolean {
+    return !info.isClosing && !info.window.isDestroyed() && !info.view.webContents.isDestroyed()
+  }
+
+  /**
    * 检查是否有分离窗口
    */
   public hasDetachedWindows(): boolean {
@@ -1039,7 +1072,7 @@ class DetachedWindowManager {
     if (!info || info.isClosing || info.window.isDestroyed()) return false
 
     // 首帧就绪后也应继续隐藏，直到下一次启动明确唤醒窗口。
-    info.hideOnFirstPaint = info.waitingForFirstPaint
+    info.hiddenByPlugin = true
     info.window.hide()
     return true
   }

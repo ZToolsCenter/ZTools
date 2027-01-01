@@ -1123,7 +1123,7 @@ export class PluginsAPI extends MainWindowClient {
   }
 
   /**
-   * 终止插件实例并通知窗口返回搜索页面。
+   * 终止当前主窗口实例并返回搜索，兼容调用方按路径终止已分离的插件。
    * @param pluginPath 插件物理路径
    * @returns 终止结果
    */
@@ -1131,7 +1131,11 @@ export class PluginsAPI extends MainWindowClient {
     try {
       console.log('[Plugins] 终止插件并返回搜索页面:', pluginPath)
       if (this.pluginManager) {
-        const result = this.pluginManager.killPlugin(pluginPath)
+        // 主窗口只终止当前实例，已分离的目标继续使用既有路径调用语义。
+        const result =
+          this.pluginManager.getCurrentPluginPath() === pluginPath
+            ? this.pluginManager.killMainWindowPlugin(pluginPath)
+            : this.pluginManager.killPlugin(pluginPath)
         if (result) {
           windowManager.notifyBackToSearch()
           this.mainWindow?.webContents.focus()
