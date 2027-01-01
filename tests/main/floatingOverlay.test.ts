@@ -953,6 +953,7 @@ describe('浮层原生开合', () => {
       expect(root.getBounds()).toEqual({ x: 132, y: 252, ...measuredSize })
 
       // 每类宿主事件连续触发两次，浮层始终跟随且复用相同的 DIP 尺寸。
+      vi.mocked(root.webContents.send).mockClear()
       for (const [event, x, y] of [
         ['move', 20, 10],
         ['resize', 40, 20],
@@ -962,11 +963,15 @@ describe('浮层原生开合', () => {
         vi.mocked(dialog.getContentBounds).mockReturnValue({ ...contentBounds, x, y })
         dialog.emit(event)
         expect(root.getBounds()).toEqual({ x: 120 + x, y: 244 + y, ...measuredSize })
-        expect(root.webContents.send).toHaveBeenLastCalledWith('floating-popover:window-sync', {
-          sessionId,
-          payload
-        })
+        expect(root.webContents.send).not.toHaveBeenCalled()
       }
+      // 页面倍率变化仍需按原始宽度更新，不能被纯位移优化吞掉。
+      vi.mocked(viewport.getZoomFactor).mockReturnValue(1)
+      dialog.emit('resize')
+      expect(root.webContents.send).toHaveBeenLastCalledWith('floating-popover:window-sync', {
+        sessionId,
+        payload: { ...payload, minWidth: 60, maxWidth: 360 }
+      })
       expect(root.show).toHaveBeenCalledOnce()
       expect(root.focus).toHaveBeenCalledOnce()
       expect(dialog.listenerCount('move')).toBe(1)

@@ -115,6 +115,7 @@ interface PopoverSession {
   host: BrowserWindow
   /** 保存调用方原始载荷，每次发送到浮层窗口时再换算宽度。 */
   payload: FloatingPopoverPayload
+  anchorZoom: number
   anchor: FloatingPopoverAnchor
   viewportAnchor: FloatingPopoverAnchor
   align?: FloatingPopoverAlign
@@ -835,7 +836,7 @@ class FloatingOverlayWindowManager {
       if (this.session !== session) return
       // 只有已验证的设置子窗允许浮层跟随自身布局调整。
       if (anchorContents === caller) return onAnchorInvalidated()
-      this.syncPopover(caller, session.callerId, session.payload, session.viewportAnchor)
+      this.updatePopover(session, session.viewportAnchor)
     }
 
     // 窗口会话 ID 由主进程分配，隔离不同调用方传入的同名会话。
@@ -848,6 +849,7 @@ class FloatingOverlayWindowManager {
       payload,
       anchor,
       viewportAnchor: request.anchor,
+      anchorZoom: anchorContents.getZoomFactor(),
       align: request.align,
       sideOffset:
         typeof request.sideOffset === 'number' && Number.isFinite(request.sideOffset)
@@ -916,7 +918,22 @@ class FloatingOverlayWindowManager {
     const session = this.getCallerSession(caller, sessionId)
     const payload = parsePayload(data)
     if (!session || !payload || payload.kind !== session.payload.kind) return false
+    this.updatePopover(session, anchor, payload)
+    return true
+  }
 
+  /**
+   * 更新活动浮层的位置，仅在数据或可用尺寸变化时重新发送选项。
+   * @param session 当前受信任的浮层会话。
+   * @param anchor 调用方视口中的锚点，省略时仅同步数据。
+   * @param payload 已校验的新数据，宿主移动时不传入。
+   * @returns 无返回值。
+   */
+  private updatePopover(
+    session: PopoverSession,
+    anchor?: FloatingPopoverAnchor,
+    payload?: FloatingPopoverPayload
+  ): void {
     // 重新选择锚点所在的显示器，并直接移动已显示的窗口以保留焦点。
     const win = this.windows[0]
     const nextAnchor =
@@ -939,17 +956,19 @@ class FloatingOverlayWindowManager {
       }
     }
 
-    // 已挂载的页面收到更新，仍在加载的页面将从打开载荷取得最新状态。
-    session.payload = payload
+    // 同一工作区内的连续拖动只更新原生边界，避免每帧复制整个列表。
+    const zoom = session.anchorContents.isDestroyed() ? 1 : session.anchorContents.getZoomFactor()
+    if (!payload && !workArea && zoom === session.anchorZoom) return
+    session.anchorZoom = zoom
+    if (payload) session.payload = payload
     if (session.windowId === this.renderedSessionId && win && !win.isDestroyed()) {
       const sync: FloatingPopoverWindowSync = {
         sessionId: session.windowId,
-        payload: getPopoverWindowPayload(payload, session.anchorContents)
+        payload: getPopoverWindowPayload(session.payload, session.anchorContents)
       }
       if (workArea) sync.workArea = workArea
       win.webContents.send('floating-popover:window-sync', sync)
     }
-    return true
   }
 
   /**
