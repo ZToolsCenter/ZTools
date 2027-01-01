@@ -8,6 +8,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   createWindow: vi.fn(),
+  nativePrompt: vi.fn(),
   getFocusedContents: vi.fn(),
   load: vi.fn(async () => {}),
   stopWatching: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   app: { isReady: () => true },
+  dialog: { showMessageBox: mocks.nativePrompt },
   BrowserWindow: mocks.createWindow,
   webContents: { getFocusedWebContents: mocks.getFocusedContents },
   screen: {
@@ -240,6 +242,22 @@ describe('应用消息框', () => {
     const result = showApplicationMessageBox({ ...options, cancelId: undefined }, null)
     dialog.destroy()
     await expect(result).resolves.toEqual({ response: -1 })
+  })
+
+  it('迁移提示首次加载失败才使用系统兜底，正常取消不二次弹窗', async () => {
+    const prompt = { ...options, fallbackToSystem: true }
+    mocks.nativePrompt.mockResolvedValueOnce({ response: 0 })
+    mocks.load.mockRejectedValueOnce(new Error('加载失败'))
+    await expect(showApplicationMessageBox(prompt)).resolves.toEqual({ response: 0 })
+    expect(dialog.isDestroyed()).toBe(true)
+    expect(mocks.nativePrompt).toHaveBeenCalledWith(parent, options)
+    const cancelled = showApplicationMessageBox(prompt)
+    await Promise.resolve()
+    dialog.send(ready, 200)
+    dialog.send('floating-dialog:cancel')
+    await expect(cancelled).resolves.toEqual({ response: 1 })
+    expect(mocks.nativePrompt).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenCalledTimes(2)
   })
 
   it('加载失败、渲染进程退出和就绪超时均释放模态并返回取消', async () => {

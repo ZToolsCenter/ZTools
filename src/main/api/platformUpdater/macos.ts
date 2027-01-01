@@ -56,6 +56,7 @@ class MacPlatformUpdater implements PlatformUpdaterService {
 
     // 在应用确认窗中保留下载与稍后的原始按钮索引。
     const result = await showApplicationMessageBox({
+      fallbackToSystem: true,
       type: 'info',
       title: '需要更新',
       message: '请安装一次最新完整版本',

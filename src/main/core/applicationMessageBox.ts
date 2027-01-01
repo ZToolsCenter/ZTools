@@ -1,4 +1,11 @@
-import { app, BrowserWindow, webContents, type IpcMainEvent, type WebFrameMain } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  webContents,
+  type IpcMainEvent,
+  type WebFrameMain
+} from 'electron'
 import type { FloatingDialogAppearance, FloatingMessageBoxPayload } from '@shared/floatingDialog'
 import { getPreloadPath } from '../utils/appBundlePath'
 import { watchDisplayLayout } from '../utils/displayLayout'
@@ -15,7 +22,7 @@ const NO_SELECTION = -1
 type MessageBoxOptions = Pick<
   Electron.MessageBoxOptions,
   'type' | 'title' | 'message' | 'detail' | 'defaultId' | 'cancelId'
-> & { readonly buttons: readonly string[] }
+> & { readonly buttons: readonly string[]; fallbackToSystem?: boolean }
 
 interface MessageBoxHost {
   getMainWindow: () => BrowserWindow | null
@@ -88,6 +95,27 @@ export async function showApplicationMessageBox(
   if (!app.isReady() || !buttons.length) return { response: cancelId }
 
   const parent = isUsableParent(preferredParent) ? preferredParent : undefined
+  /**
+   * 仅在首次显示失败时为显式允许的迁移提示提供系统兜底。
+   * @returns 系统提示的原始按钮索引，宿主失效或系统提示失败时按取消处理。
+   */
+  const recover = async (): Promise<{ response: number }> => {
+    const { fallbackToSystem, ...nativeOptions } = options
+    // 不能把关闭窗口、切换宿主或缺少取消选项解释成同意操作。
+    if (!fallbackToSystem || cancelId < 0 || (parent && !isUsableParent(parent))) {
+      return { response: cancelId }
+    }
+    try {
+      const snapshot = { ...nativeOptions, buttons, cancelId }
+      const { response } = parent
+        ? await dialog.showMessageBox(parent, snapshot)
+        : await dialog.showMessageBox(snapshot)
+      return { response: isButtonIndex(response, buttons.length) ? response : cancelId }
+    } catch (error) {
+      console.warn('[ApplicationMessageBox] 系统提示失败', error)
+      return { response: cancelId }
+    }
+  }
   const parentContents = parent?.webContents
   const parentWasFocused = parent?.isFocused()
   const previousFocus = parentWasFocused ? webContents.getFocusedWebContents() : null
@@ -111,8 +139,7 @@ export async function showApplicationMessageBox(
     })
   } catch (error) {
     console.warn('[ApplicationMessageBox] 创建窗口失败', error)
-    releaseBlurProtection?.()
-    return { response: cancelId }
+    return recover().finally(() => releaseBlurProtection?.())
   }
 
   return new Promise((resolve) => {
@@ -120,6 +147,7 @@ export async function showApplicationMessageBox(
     let frame: WebFrameMain | undefined
     let height = INITIAL_HEIGHT
     let shown = false
+    let failedBeforeShow = false
     let closing = false
     let response = cancelId
     let restoreFocus = false
@@ -137,12 +165,13 @@ export async function showApplicationMessageBox(
     }
 
     /**
-     * 记录渲染或显示失败，并按取消结束。
+     * 记录首次显示失败，待原生模态解除后再决定是否兜底。
      * @param error 加载或显示失败的原因。
      * @returns 无返回值。
      */
     const fail = (error: unknown): void => {
-      if (closing) return
+      if (closing || window.isDestroyed()) return
+      failedBeforeShow = !shown
       console.warn('[ApplicationMessageBox] 显示窗口失败', error)
       close()
     }
@@ -203,8 +232,12 @@ export async function showApplicationMessageBox(
       } catch (error) {
         console.warn('[ApplicationMessageBox] 恢复焦点失败', error)
       } finally {
-        resolve({ response })
-        releaseBlurProtection?.()
+        if (failedBeforeShow) {
+          resolve(recover().finally(() => releaseBlurProtection?.()))
+        } else {
+          resolve({ response })
+          releaseBlurProtection?.()
+        }
       }
     })
 
@@ -226,8 +259,8 @@ export async function showApplicationMessageBox(
       contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
         if (frame && !inPlace && mainFrame) close()
       })
-      contents.once('render-process-gone', close)
-      window.once('unresponsive', close)
+      contents.once('render-process-gone', () => fail('渲染进程退出'))
+      window.once('unresponsive', () => fail('窗口未响应'))
       window.once('hide', close)
       window.on('close', () => {
         closing = true
@@ -262,8 +295,8 @@ export async function showApplicationMessageBox(
           position()
           stopWatchingLayout = watchDisplayLayout(position)
           window.show()
-          window.focus()
           shown = true
+          window.focus()
           clearTimeout(readyTimer)
         } catch (error) {
           fail(error)
