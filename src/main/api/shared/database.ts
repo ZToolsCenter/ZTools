@@ -2,6 +2,7 @@ import { ipcMain, IpcMainEvent, IpcMainInvokeEvent, type WebContents } from 'ele
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import { getPluginDataPath } from '../../core/appData/appDataPaths'
 import { physicalFs } from '../../utils/physicalFs'
+import { clearPluginSessionStorage } from '../../utils/pluginSessionStorage'
 import {
   getPluginDataPrefix,
   isDevelopmentPluginName,
@@ -716,7 +717,9 @@ export class DatabaseAPI {
   }
 
   /**
-   * 清空指定插件的所有数据（供内部调用）
+   * 清空指定插件命名空间下的文档、附件、本地文件和会话数据。
+   * @param pluginName 插件有效名称
+   * @returns 清理结果和已删除的文档及附件数量
    */
   private async _clearPluginData(
     pluginName: string
@@ -730,12 +733,14 @@ export class DatabaseAPI {
         return { success: false, error: '主程序数据不支持通过该接口清空' }
       }
 
+      // 在删除文档前校验名称，避免路径分隔符侵入其他插件的 LMDB 前缀。
+      const pluginDataPath = getPluginDataPath(pluginName)
       const prefix = target.prefix
       const allDocs = lmdbInstance.allDocs(prefix)
 
       let deletedCount = 0
 
-      // 1. 删除主数据库文档。清空插件数据是用户明确操作，删除 revision 需要收敛其他 leaf。
+      // 1. 删除主数据库文档（含 dynamic-features），并收敛其他 revision leaf。
       for (const doc of allDocs) {
         const result = lmdbInstance.removeAndResolve(doc._id)
         if (result.ok) {
@@ -763,13 +768,22 @@ export class DatabaseAPI {
       // 3. 清理插件专属文件系统数据目录（ztools.getPath('pluginData')），与「清除数据」语义保持一致。
       // 失败不阻断清空，避免残留目录导致本次操作整体失败。
       try {
-        await physicalFs.promises.rm(getPluginDataPath(pluginName), {
+        await physicalFs.promises.rm(pluginDataPath, {
           recursive: true,
           force: true
         })
       } catch (error) {
         console.error('[Database] 删除插件数据目录失败:', error)
       }
+
+      // 4. 分区名按 Electron 规则折叠大小写，保留其他已注册插件仍在使用的分区。
+      const installedPlugins = this.dbGet('plugins')
+      const otherPluginNames = Array.isArray(installedPlugins)
+        ? installedPlugins
+            .map((plugin) => plugin?.name)
+            .filter((name): name is string => typeof name === 'string' && name !== pluginName)
+        : []
+      await clearPluginSessionStorage(pluginName, otherPluginNames)
 
       return { success: true, deletedCount }
     } catch (error: unknown) {

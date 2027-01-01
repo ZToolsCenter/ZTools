@@ -1,5 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ipcMain } from 'electron'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const { getPath, fromPartition, pluginSession } = vi.hoisted(() => {
+  const pluginSession = {
+    clearStorageData: vi.fn(),
+    clearCache: vi.fn(),
+    clearCodeCaches: vi.fn(),
+    clearAuthCache: vi.fn(),
+    flushStorageData: vi.fn()
+  }
+  return { getPath: vi.fn(), fromPartition: vi.fn(() => pluginSession), pluginSession }
+})
 
 const mockAttachmentDb = vi.hoisted(() => ({
   getRange: vi.fn(),
@@ -23,6 +37,8 @@ const mockLmdb = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
+  app: { getPath },
+  session: { fromPartition },
   ipcMain: {
     on: vi.fn(),
     handle: vi.fn()
@@ -36,10 +52,16 @@ vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
 import { DatabaseAPI } from '../../src/main/api/shared/database'
 import { getPluginDataPath } from '../../src/main/core/appData/appDataPaths'
 import { physicalFs } from '../../src/main/utils/physicalFs'
+import { makePartitionDirName } from '../../src/main/utils/pluginSessionStorage'
 
 describe('database plugin isolation', () => {
-  beforeEach(() => {
+  let testRoot: string
+
+  beforeEach(async () => {
     vi.clearAllMocks()
+    testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-plugin-data-'))
+    vi.stubEnv('ZTOOLS_DATA_ROOT', path.join(testRoot, 'data'))
+    getPath.mockReturnValue(path.join(testRoot, 'electron'))
     mockLmdb.allDocs.mockReturnValue([])
     mockLmdb.get.mockReturnValue(null)
     mockLmdb.remove.mockReturnValue({ ok: true })
@@ -47,6 +69,12 @@ describe('database plugin isolation', () => {
     mockAttachmentDb.getRange.mockReturnValue([])
     mockAttachmentDb.get.mockReturnValue(null)
     mockMetaDb.getRange.mockReturnValue([])
+  })
+
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    await fs.rm(testRoot, { recursive: true, force: true })
   })
 
   it('resolves a child window namespace through the bound host before falling back to its session', () => {
@@ -173,7 +201,7 @@ describe('database plugin isolation', () => {
   it('clears only the selected development namespace data', async () => {
     mockLmdb.allDocs.mockImplementation((prefix: string) => {
       if (prefix === 'PLUGIN/demo__dev/') {
-        return [{ _id: 'PLUGIN/demo__dev/settings' }]
+        return [{ _id: 'PLUGIN/demo__dev/settings' }, { _id: 'PLUGIN/demo__dev/dynamic-features' }]
       }
       return []
     })
@@ -201,11 +229,13 @@ describe('database plugin isolation', () => {
 
     expect(mockLmdb.allDocs).toHaveBeenCalledWith('PLUGIN/demo__dev/')
     expect(mockLmdb.removeAndResolve).toHaveBeenCalledWith('PLUGIN/demo__dev/settings')
+    expect(mockLmdb.removeAndResolve).toHaveBeenCalledWith('PLUGIN/demo__dev/dynamic-features')
+    expect(mockLmdb.removeAndResolve).not.toHaveBeenCalledWith('PLUGIN/demo/dynamic-features')
     expect(mockMetaDb.removeSync).not.toHaveBeenCalled()
     expect(mockLmdb.removeAttachmentSilent).toHaveBeenCalledWith('PLUGIN/demo__dev/logo')
     expect(result).toEqual({
       success: true,
-      deletedCount: 2
+      deletedCount: 3
     })
   })
 
@@ -233,7 +263,91 @@ describe('database plugin isolation', () => {
 
     expect(result).toEqual({ success: false, error: '主程序数据不支持通过该接口清空' })
     expect(fsRm).not.toHaveBeenCalled()
+    expect(fromPartition).not.toHaveBeenCalled()
     fsRm.mockRestore()
+  })
+
+  it('uses Chromium EscapePath with ASCII-only lowercase', () => {
+    expect(makePartitionDirName('DEMO')).toBe('demo')
+    expect(makePartitionDirName('Demo__Dev')).toBe('demo__dev')
+    expect(makePartitionDirName('Ä中文 #[]%:<>?^`{|}&+!')).toBe(
+      '%C3%84%E4%B8%AD%E6%96%87%20%23%5B%5D%25%3A%3C%3E%3F%5E%60%7B%7C%7D&+!'
+    )
+    expect(makePartitionDirName('demo%2f')).toBe('demo%252f')
+    expect(() => makePartitionDirName('../demo')).toThrow()
+    expect(() => makePartitionDirName('..\\demo')).toThrow()
+    expect(() => makePartitionDirName('..')).toThrow()
+    expect(() => makePartitionDirName('')).toThrow()
+  })
+
+  it('clears runtime session data and removes only the selected persistent partition', async () => {
+    const root = path.join(testRoot, 'electron', 'Partitions')
+    const installed = path.join(root, 'demo')
+    const development = path.join(root, 'demo__dev')
+    await fs.mkdir(installed, { recursive: true })
+    await fs.writeFile(path.join(installed, 'Cookies'), 'test')
+    await fs.mkdir(development)
+    await fs.writeFile(path.join(development, 'Cookies'), 'dev')
+
+    const result = await new DatabaseAPI().clearPluginData('Demo')
+
+    expect(result.success).toBe(true)
+    expect(fromPartition).toHaveBeenCalledExactlyOnceWith('persist:Demo')
+    expect(pluginSession.clearStorageData).toHaveBeenCalledExactlyOnceWith()
+    expect(pluginSession.clearCache).toHaveBeenCalledExactlyOnceWith()
+    expect(pluginSession.clearCodeCaches).toHaveBeenCalledExactlyOnceWith({})
+    expect(pluginSession.clearAuthCache).toHaveBeenCalledExactlyOnceWith()
+    expect(pluginSession.flushStorageData).toHaveBeenCalledExactlyOnceWith()
+    expect(pluginSession.flushStorageData).toHaveBeenCalledAfter(pluginSession.clearAuthCache)
+    await expect(fs.access(installed)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(path.join(development, 'Cookies'), 'utf8')).resolves.toBe('dev')
+  })
+
+  it('preserves a partition used by another registered plugin with different case', async () => {
+    const target = path.join(testRoot, 'electron', 'Partitions', 'demo')
+    await fs.mkdir(target, { recursive: true })
+    mockLmdb.get.mockReturnValue({ data: [{ name: 'DEMO' }] })
+
+    expect(await new DatabaseAPI().clearPluginData('Demo')).toMatchObject({ success: true })
+    expect(fromPartition).not.toHaveBeenCalled()
+    await expect(fs.access(target)).resolves.toBeUndefined()
+  })
+
+  it('skips an aliased Partitions root and rejects path traversal before opening a session', async () => {
+    const userData = path.join(testRoot, 'electron')
+    const outside = path.join(testRoot, 'outside')
+    await fs.mkdir(path.join(outside, 'demo'), { recursive: true })
+    await fs.mkdir(userData)
+    await fs.symlink(outside, path.join(userData, 'Partitions'), 'junction')
+    const database = new DatabaseAPI()
+
+    await database.clearPluginData('demo')
+    expect(await database.clearPluginData('../outside')).toMatchObject({ success: false })
+
+    expect(fromPartition).not.toHaveBeenCalled()
+    expect(mockLmdb.allDocs).not.toHaveBeenCalledWith('PLUGIN/../outside/')
+    await expect(fs.access(path.join(outside, 'demo'))).resolves.toBeUndefined()
+  })
+
+  it('continues runtime cleanup when a session API fails and tolerates a locked partition on disk', async () => {
+    const target = path.join(testRoot, 'electron', 'Partitions', 'demo')
+    await fs.mkdir(target, { recursive: true })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const locked = Object.assign(new Error('locked'), { code: 'EPERM' })
+    pluginSession.clearCache.mockRejectedValueOnce(locked)
+    const rm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValueOnce(undefined)
+    rm.mockRejectedValueOnce(locked)
+
+    expect(await new DatabaseAPI().clearPluginData('demo')).toMatchObject({ success: true })
+    expect(pluginSession.clearCodeCaches).toHaveBeenCalledWith({})
+    expect(pluginSession.flushStorageData).toHaveBeenCalled()
+    expect(rm).toHaveBeenCalledWith(target, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100
+    })
+    expect(warning).toHaveBeenCalledTimes(2)
   })
 
   it('derives plugin prefix from child window session partition when webContents is not a main view', () => {

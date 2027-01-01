@@ -232,13 +232,21 @@ export class PluginDevProjectsAPI {
   // ---- Usage data cleanup ----
 
   /**
-   * 清理与指定插件名关联的历史、固定、自启动等持久化数据。
-   * 包括：command-history、pinned-commands、autoStartPlugin、outKillPlugin、autoDetachPlugin。
+   * 清理与指定插件名关联的命令历史、普通置顶和可选的生命周期设置。
    * @param effectiveName - 插件的实际名称（含 __dev 后缀）
+   * @param removeLifecycleSettings 是否同时清理自启动、退出即关闭和自动分离设置
+   * @returns 无返回值
    */
-  public removePluginUsageData(effectiveName: string): void {
+  public removePluginUsageData(effectiveName: string, removeLifecycleSettings = true): void {
     const mainWindow = this.deps.mainWindow
 
+    /**
+     * 更新有匹配项的列表，并通知订阅该列表的主窗口。
+     * @param key 数据库键
+     * @param pred 保留项目的条件
+     * @param event 主窗口刷新事件
+     * @returns 无返回值
+     */
     const filterDbArray = (key: string, pred: (item: any) => boolean, event?: string): void => {
       const arr: any[] = databaseAPI.dbGet(key) || []
       const filtered = arr.filter(pred)
@@ -248,15 +256,18 @@ export class PluginDevProjectsAPI {
       }
     }
 
+    // 卸载始终移除命令使用记录，生命周期设置按调用方的数据保留选项处理。
     filterDbArray(
       'command-history',
       (item) => item?.pluginName !== effectiveName,
       'history-changed'
     )
     filterDbArray('pinned-commands', (item) => item?.pluginName !== effectiveName, 'pinned-changed')
-    filterDbArray('auto-start-plugin', (n) => n !== effectiveName)
-    filterDbArray('out-kill-plugin', (n) => n !== effectiveName)
-    filterDbArray('auto-detach-plugin', (n) => n !== effectiveName)
+    if (removeLifecycleSettings) {
+      filterDbArray('auto-start-plugin', (n) => n !== effectiveName)
+      filterDbArray('out-kill-plugin', (n) => n !== effectiveName)
+      filterDbArray('auto-detach-plugin', (n) => n !== effectiveName)
+    }
   }
 
   // ---- Public API ----

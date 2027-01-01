@@ -1116,6 +1116,19 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
+   * 终止卸载目标，并等到退出通知的宽限期结束后再删除插件文件。
+   * @param pluginPath 待卸载的插件路径
+   * @returns 已执行延迟关闭后结束的 Promise
+   */
+  public async stopPluginForUninstall(pluginPath: string): Promise<void> {
+    // 即使插件已从缓存移除，先前的 killPlugin 也可能还在等待关闭视图。
+    this.killPlugin(pluginPath)
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, PLUGIN_OUT_GRACE_MS + 20)
+    })
+  }
+
+  /**
    * 终止指定插件及尚未完成的实例创建，保留退出通知的处理时间。
    * @param pluginPath 插件路径
    * @returns 是否找到并终止运行中或准备中的插件

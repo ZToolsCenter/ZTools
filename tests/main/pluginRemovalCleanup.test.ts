@@ -1,9 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 const mockDbGet = vi.hoisted(() => vi.fn())
 const mockDbPut = vi.hoisted(() => vi.fn())
 const mockClearPluginData = vi.hoisted(() => vi.fn())
-const mockFsRm = vi.hoisted(() => vi.fn())
 const mockCleanupForPlugin = vi.hoisted(() => vi.fn())
 
 vi.mock('electron', () => ({
@@ -19,27 +18,12 @@ vi.mock('electron', () => ({
   }
 }))
 
-vi.mock('fs', () => ({
-  promises: {
-    rm: mockFsRm,
-    readFile: vi.fn(),
-    writeFile: vi.fn(),
-    access: vi.fn(),
-    cp: vi.fn(),
-    stat: vi.fn()
-  }
-}))
-
 vi.mock('../../src/main/api/shared/database', () => ({
   default: {
     dbGet: mockDbGet,
     dbPut: mockDbPut,
     clearPluginData: mockClearPluginData
   }
-}))
-
-vi.mock('../../src/main/core/internalPlugins', () => ({
-  isBundledInternalPlugin: vi.fn(() => false)
 }))
 
 vi.mock('../../src/main/utils/zpxArchive.js', () => ({
@@ -89,9 +73,12 @@ import {
 } from '../../src/main/api/renderer/pluginDevelopmentRegistry'
 import { PluginDevProjectsAPI } from '../../src/main/api/renderer/pluginDevProjects'
 import { PluginsAPI } from '../../src/main/api/renderer/plugins'
+import { physicalFs } from '../../src/main/utils/physicalFs'
 import { ENABLED_MAIN_PUSH_PLUGINS_KEY } from '../../src/shared/pluginSettings'
 
 describe('plugin removal cleanup', () => {
+  let mockFsRm: MockInstance<typeof physicalFs.promises.rm>
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockDbGet.mockImplementation((key: string) => {
@@ -101,7 +88,11 @@ describe('plugin removal cleanup', () => {
       return []
     })
     mockClearPluginData.mockResolvedValue({ success: true })
-    mockFsRm.mockResolvedValue(undefined)
+    mockFsRm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
   it('removes all matching development entries when deleting a dev project', async () => {
     const registry: DevProjectRegistry = {
@@ -198,7 +189,7 @@ describe('plugin removal cleanup', () => {
     expect(killPlugin).toHaveBeenCalledWith('D:\\workspace\\demo')
   })
 
-  it('deletes the plugin even when killPlugin reports not running', async () => {
+  it('waits for plugin teardown before clearing data and deleting files', async () => {
     mockDbGet.mockImplementation((key: string) => {
       if (key === 'plugins') {
         return [{ name: 'demo', path: 'D:\\plugins\\demo', isDevelopment: false }]
@@ -207,52 +198,102 @@ describe('plugin removal cleanup', () => {
     })
 
     const api = new PluginsAPI()
-    const killPlugin = vi.fn(() => false)
+    const teardown = Promise.withResolvers<void>()
+    const stopPluginForUninstall = vi.fn(() => teardown.promise)
     const removePluginUsageData = vi.fn()
 
-    ;(api as any).pluginManager = { killPlugin }
+    ;(api as any).pluginManager = { stopPluginForUninstall }
     ;(api as any).devProjects = { removePluginUsageData }
     ;(api as any).mainWindow = { webContents: { send: vi.fn() } }
     ;(api as any).disabledPluginPathSet = new Set<string>()
 
-    const result = await api.deletePlugin('D:\\plugins\\demo')
+    const uninstall = api.deletePlugin('D:\\plugins\\demo')
+    expect(stopPluginForUninstall).toHaveBeenCalledWith('D:\\plugins\\demo')
+    expect(mockFsRm).not.toHaveBeenCalled()
+    expect(mockClearPluginData).not.toHaveBeenCalled()
+    teardown.resolve()
+    const result = await uninstall
 
     expect(result).toEqual({ success: true })
-    expect(killPlugin).toHaveBeenCalledWith('D:\\plugins\\demo')
-    expect(removePluginUsageData).toHaveBeenCalledWith('demo')
+    expect(removePluginUsageData).toHaveBeenCalledWith('demo', false)
     expect(mockClearPluginData).toHaveBeenCalledWith('demo')
     expect(mockDbPut).toHaveBeenCalledWith('plugins', [])
-    expect(mockFsRm).toHaveBeenCalledWith('D:\\plugins\\demo', { recursive: true, force: true })
+    expect(mockFsRm).toHaveBeenCalledWith('D:\\plugins\\demo', {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100
+    })
+  })
+
+  it('reports a persistent file lock and leaves the plugin registered for retry', async () => {
+    mockDbGet.mockImplementation((key: string) =>
+      key === 'plugins' ? [{ name: 'demo', path: '/plugins/demo' }] : []
+    )
+    const api = new PluginsAPI()
+    api.init(null, { stopPluginForUninstall: vi.fn() } as any)
+    mockFsRm.mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'EBUSY' }))
+
+    expect(await api.deletePlugin('/plugins/demo')).toEqual({ success: false, error: 'locked' })
+    expect(mockDbPut).not.toHaveBeenCalled()
+    expect(mockClearPluginData).not.toHaveBeenCalled()
+    expect(await api.deletePlugin('/plugins/demo')).toEqual({ success: true })
   })
 
   it('can uninstall a plugin while preserving plugin data', async () => {
+    const settings: Record<string, unknown> = {
+      'auto-start-plugin': ['demo'],
+      'auto-detach-plugin': ['demo'],
+      'out-kill-plugin': ['demo'],
+      'command-aliases': { 'demo:foo:bar:text': ['alias'] },
+      'detached-window-sizes': { demo: { width: 400 } },
+      'settings-general': { customInternalApiPermissions: { demo: ['internal:db-get'] } },
+      'super-panel-pinned': [{ pluginName: 'demo' }],
+      'market-install-history': { demo: {} }
+    }
     mockDbGet.mockImplementation((key: string) => {
       if (key === 'plugins') {
         return [{ name: 'demo', path: 'D:\\plugins\\demo', isDevelopment: false }]
       }
-      return []
+      if (key === 'disabled-plugins') return ['demo']
+      if (key === 'command-history' || key === 'pinned-commands') return [{ pluginName: 'demo' }]
+      return settings[key] ?? []
     })
 
     const api = new PluginsAPI()
-    const killPlugin = vi.fn()
-    const removePluginUsageData = vi.fn()
-
-    ;(api as any).pluginManager = { killPlugin }
-    ;(api as any).devProjects = { removePluginUsageData }
-    ;(api as any).mainWindow = { webContents: { send: vi.fn() } }
-    ;(api as any).disabledPluginPathSet = new Set<string>()
+    api.init(null, { stopPluginForUninstall: vi.fn() } as any)
 
     const result = await api.deletePlugin('D:\\plugins\\demo', { deleteData: false })
 
     expect(result).toEqual({ success: true })
-    expect(killPlugin).toHaveBeenCalledWith('D:\\plugins\\demo')
-    expect(removePluginUsageData).toHaveBeenCalledWith('demo')
     expect(mockClearPluginData).not.toHaveBeenCalled()
     expect(mockDbPut).toHaveBeenCalledWith('plugins', [])
-    expect(mockFsRm).toHaveBeenCalledWith('D:\\plugins\\demo', { recursive: true, force: true })
+    expect(mockDbPut).toHaveBeenCalledWith('disabled-plugins', [])
+    expect(mockDbPut).toHaveBeenCalledWith('command-history', [])
+    expect(mockDbPut).toHaveBeenCalledWith('pinned-commands', [])
+    expect(mockCleanupForPlugin).toHaveBeenCalledWith('demo')
+    for (const key of Object.keys(settings)) {
+      expect(mockDbPut).not.toHaveBeenCalledWith(key, expect.anything())
+    }
   })
 
   it('cleans plugin settings when uninstalling and clearing plugin data', async () => {
+    const devCommand = { type: 'plugin', pluginName: 'demo__dev' }
+    const targetCommand = { type: 'plugin', pluginName: 'demo' }
+    const devAlias = { 'demo__dev:foo:bar:text': ['dev-alias'] }
+    const settings: Record<string, unknown> = {
+      'detached-window-sizes': { demo: { width: 400 }, demo__dev: { width: 500 } },
+      'super-panel-pinned': [targetCommand, { isFolder: true, items: [targetCommand, devCommand] }],
+      'command-aliases': { 'demo:foo:bar:text': ['alias'], ...devAlias },
+      'settings-general': {
+        customInternalApiPermissions: { demo: ['internal:db-get'], demo__dev: ['internal:db-get'] },
+        customInternalApiPluginNames: ['demo', 'demo__dev'],
+        customInternalApiDisabledPlugins: ['demo'],
+        internalApiPendingRequests: { demo: { apis: ['internal:db-put'] } },
+        theme: 'dark'
+      },
+      'market-install-history': { demo: {} }
+    }
     mockDbGet.mockImplementation((key: string) => {
       if (key === 'plugins') {
         return [{ name: 'demo', path: 'D:\\plugins\\demo', isDevelopment: false }]
@@ -269,17 +310,11 @@ describe('plugin removal cleanup', () => {
       if (key === ENABLED_MAIN_PUSH_PLUGINS_KEY) {
         return ['demo', 'other']
       }
-      return []
+      return settings[key] ?? []
     })
 
     const api = new PluginsAPI()
-    const killPlugin = vi.fn()
-    const removePluginUsageData = vi.fn()
-
-    ;(api as any).pluginManager = { killPlugin }
-    ;(api as any).devProjects = { removePluginUsageData }
-    ;(api as any).mainWindow = { webContents: { send: vi.fn() } }
-    ;(api as any).disabledPluginPathSet = new Set<string>()
+    api.init(null, { stopPluginForUninstall: vi.fn() } as any)
 
     const result = await api.deletePlugin('D:\\plugins\\demo', { deleteData: true })
 
@@ -288,6 +323,20 @@ describe('plugin removal cleanup', () => {
     expect(mockDbPut).toHaveBeenCalledWith('auto-detach-plugin', [])
     expect(mockDbPut).toHaveBeenCalledWith('auto-start-plugin', ['other'])
     expect(mockDbPut).toHaveBeenCalledWith(ENABLED_MAIN_PUSH_PLUGINS_KEY, ['other'])
+    expect(mockClearPluginData).toHaveBeenCalledWith('demo')
+    expect(mockDbPut).toHaveBeenCalledWith('detached-window-sizes', { demo__dev: { width: 500 } })
+    expect(mockDbPut).toHaveBeenCalledWith('super-panel-pinned', [
+      { isFolder: true, items: [devCommand] }
+    ])
+    expect(mockDbPut).toHaveBeenCalledWith('command-aliases', devAlias)
+    expect(mockDbPut).toHaveBeenCalledWith('settings-general', {
+      customInternalApiPermissions: { demo__dev: ['internal:db-get'] },
+      customInternalApiPluginNames: ['demo__dev'],
+      customInternalApiDisabledPlugins: [],
+      internalApiPendingRequests: {},
+      theme: 'dark'
+    })
+    expect(mockDbPut).not.toHaveBeenCalledWith('market-install-history', expect.anything())
   })
 
   it('updates mainPush availability by plugin name and notifies command reload', async () => {
@@ -335,10 +384,10 @@ describe('plugin removal cleanup', () => {
     })
 
     const api = new PluginsAPI()
-    const killPlugin = vi.fn(() => false)
+    const stopPluginForUninstall = vi.fn()
     const removePluginUsageData = vi.fn()
 
-    ;(api as any).pluginManager = { killPlugin }
+    ;(api as any).pluginManager = { stopPluginForUninstall }
     ;(api as any).devProjects = { removePluginUsageData }
     ;(api as any).mainWindow = { webContents: { send: vi.fn() } }
     ;(api as any).disabledPluginPathSet = new Set<string>()
