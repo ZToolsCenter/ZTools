@@ -15,7 +15,11 @@ const close = vi.fn()
  * @param mounted 子窗是否包含弹窗节点。
  * @returns 可观察材质和关闭状态的窗口替身。
  */
-function makeWindow(mounted = true) {
+function makeWindow(mounted = true): EventTarget & {
+  closed: boolean
+  devicePixelRatio: number
+  document: { documentElement: { setAttribute: ReturnType<typeof vi.fn> } }
+} {
   // 宿主使用亚克力，子窗通过桥接单独报告实色降级。
   const documentElement = {
     className: 'os-windows',
@@ -44,7 +48,10 @@ function makeWindow(mounted = true) {
  * 使用真实 Vue 生命周期创建一层弹窗，并等待异步测量和失败清理。
  * @returns 当前弹窗状态和强制关闭回调。
  */
-async function mountDialog() {
+async function mountDialog(): Promise<{
+  dialog: UseSettingDialogWindowReturn
+  onNativeClose: ReturnType<typeof vi.fn>
+}> {
   const onNativeClose = vi.fn()
   let dialog!: UseSettingDialogWindowReturn
   const element = { getBoundingClientRect: () => ({ height: 120 }) } as HTMLElement
