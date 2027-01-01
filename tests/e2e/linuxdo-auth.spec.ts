@@ -173,8 +173,15 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
       expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
     }
 
-    const loginWindow = await waitForSettingDialog(app, 'dialog', '注册/登录')
-    const login = loginWindow.getByRole('button', { name: `使用 ${provider} 登录` })
+    // Linux 在设置页内保留登录状态，其余平台仍需定位到独立原生子窗。
+    const loginPage =
+      process.platform === 'linux'
+        ? settings
+        : await waitForSettingDialog(app, 'dialog', '注册/登录')
+    const dialog = loginPage.getByRole('dialog', { name: 'ZTools 账号注册/登录' })
+    const username = dialog.getByRole('textbox', { name: '用户名', exact: true })
+    await username.fill('oauth-retry')
+    const login = dialog.getByRole('button', { name: `使用 ${provider} 登录` })
     if (!isGitHub) {
       const linuxDOIcon = login.locator('svg')
       await expect(linuxDOIcon).toBeVisible()
@@ -194,15 +201,16 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     // 首次浏览器启动失败，主窗口恢复后可以直接重试。
     await login.click()
     const error = isGitHub ? '模拟浏览器启动失败' : 'LINUX DO 登录暂时不可用，请稍后重试'
-    await expect(loginWindow.getByText(error)).toBeVisible()
+    await expect(dialog.getByText(error)).toBeVisible()
     await expect.poll(() => mainWindow.evaluate((win) => win.isVisible())).toBe(true)
+    await expect(username).toHaveValue('oauth-retry')
     expect(await launches.jsonValue()).toEqual(hiddenLaunch)
     if (displayName) expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
 
     // 重试成功后，隐藏的窗口仍应完成轮询并保存会话。
     await login.click()
     const pending = isGitHub ? '等待 GitHub 授权完成...' : '请在浏览器中完成 LINUX DO 授权…'
-    await expect(loginWindow.getByText(pending)).toBeVisible()
+    await expect(dialog.getByText(pending)).toBeVisible()
     await expect(account).toContainText(loginAccount)
     expect(polls).toBe(2)
     expect(await launches.jsonValue()).toEqual([...hiddenLaunch, ...hiddenLaunch])

@@ -24,6 +24,8 @@ const props = withDefaults(
     width?: string
     /** 渲染形态：modal 为页内模态浮层，window 为铺满独立无框原生子窗的透明表单容器。 */
     variant?: 'modal' | 'window'
+    /** 保持页内模态，不自动提升为设置插件的原生子窗。 */
+    forceInPage?: boolean
     placement?: 'center' | 'bottom'
     showHeader?: boolean
     showClose?: boolean
@@ -134,10 +136,14 @@ function handleWindowInitialFocus(): void {
   }
 }
 
-// 内置设置环境提供子窗桥接时，居中模态弹窗自动走独立无框原生子窗；底部抽屉与外置 window 变体保持原样。
+// 仅自动提升允许使用原生子窗的居中模态弹窗，保留显式页内模式和底部抽屉。
 const dialogWindow = useSettingDialogWindow({
   isOpen: () => props.open,
-  isEligible: () => !isWindowVariant.value && props.placement !== 'bottom',
+  /**
+   * 判断当前弹窗是否允许由原生子窗承载。
+   * @returns 仅未指定页内模式的居中模态弹窗返回 true。
+   */
+  isEligible: () => !props.forceInPage && !isWindowVariant.value && props.placement !== 'bottom',
   getTargetWidth: () => parseSettingDialogWidth(props.width, props.compact),
   initialHeight: props.compact ? 260 : 320,
   getTitle: () => props.title || 'ZTools',
