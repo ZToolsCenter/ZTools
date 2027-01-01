@@ -1,6 +1,6 @@
 import {
-  BrowserWindow,
   session,
+  type BrowserWindow,
   type BrowserWindowConstructorOptions,
   type WebFrameMain
 } from 'electron'
@@ -11,6 +11,7 @@ import { GLOBAL_SCROLLBAR_CSS } from './globalStyles'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from './pluginTheme'
 import { resolvePluginWindowUrl } from '../utils/pluginUrl'
 import { ensurePluginSessionPreload } from './pluginSessionPreload'
+import { createPluginBrowserWindow } from './pluginWindowOpacity'
 
 /**
  * 插件可用的 BrowserWindow / WebContents 方法白名单
@@ -254,7 +255,7 @@ class PluginWindowManager {
         )
       })
 
-    const win = new BrowserWindow({
+    const win = createPluginBrowserWindow({
       ...options,
       webPreferences: {
         ...options?.webPreferences,
