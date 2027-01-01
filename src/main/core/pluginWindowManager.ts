@@ -387,6 +387,21 @@ class PluginWindowManager {
   }
 
   /**
+   * 查找创建指定子窗口的插件页面，用于实例级生命周期操作。
+   * @param contents 发起请求的窗口页面。
+   * @returns 创建该子窗口的页面，找不到时返回 null。
+   */
+  public getParentWebContents(contents: Electron.WebContents): Electron.WebContents | null {
+    // 比较原生页面对象，区分同一插件路径下创建子窗口的不同实例。
+    for (const info of this.windowInfoMap.values()) {
+      if (!info.window.isDestroyed() && info.window.webContents === contents) {
+        return info.parentWebContents
+      }
+    }
+    return null
+  }
+
+  /**
    * 根据 webContentsId 获取插件名称
    */
   public getPluginNameByWebContentsId(webContentsId: number): string | null {

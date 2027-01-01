@@ -29,4 +29,5 @@ export interface PluginLaunchRequest {
 export interface PluginLastEnterState {
   featureCode: string
   cmdType: string
+  payload: string | undefined
 }

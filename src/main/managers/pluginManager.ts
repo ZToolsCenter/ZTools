@@ -12,7 +12,11 @@ import detachedWindowManager, {
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import pluginWindowManager from '../core/pluginWindowManager'
 import databaseAPI from '../api/shared/database'
-import type { PluginEnterPayload, PluginMainWindowLaunchState } from '../../shared/pluginLaunch'
+import type {
+  PluginEnterPayload,
+  PluginLaunchSource,
+  PluginMainWindowLaunchState
+} from '../../shared/pluginLaunch'
 import type { ScheduledTaskTrigger } from '../../shared/scheduledTasks'
 import { sendPluginLifecycle } from '../core/pluginLifecycle'
 import { createPluginViewReadiness, waitForPluginViewReady } from '../core/pluginViewReadiness'
@@ -236,51 +240,60 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 判断是否跳过相同文本功能的单例重入。
+   * 判断本次搜索是否只需聚焦相同输入的文本功能。
    * @param pluginPath 插件路径
    * @param featureCode 功能代码
    * @param input 本次启动快照
+   * @param launchSource 本次指令的启动来源
    * @returns 是否跳过重入
    */
   private shouldSkipReEnter(
     pluginPath: string,
     featureCode: string,
-    input?: PluginEnterPayload
+    input?: PluginEnterPayload,
+    launchSource?: PluginLaunchSource
   ): boolean {
+    // 显式入口每次都触发指令，只有搜索结果可以仅聚焦。
+    if (launchSource !== undefined && launchSource !== 'search') return false
     const lastState = this.pluginLastEnterState.get(pluginPath)
     if (!lastState) return false
-    const snapshot = input || this.host.getLaunchParam(pluginPath)
-    // 动态结果携带新的输入或选项，即使功能相同也必须触发进入事件。
-    if (snapshot?.from === 'main' || snapshot?.option !== undefined) return false
+    const snapshot = input ?? this.host.getLaunchParam(pluginPath)
+    // 插件触发的指令和携带选项的结果即使文本相同也需要进入回调。
+    if (snapshot?.from !== undefined || snapshot?.option !== undefined) return false
     const currentCmdType = snapshot?.type || 'text'
+    const payload = typeof snapshot?.payload === 'string' ? snapshot.payload : ''
     return (
       lastState.cmdType === 'text' &&
       currentCmdType === 'text' &&
-      lastState.featureCode === featureCode
+      lastState.featureCode === featureCode &&
+      lastState.payload === payload
     )
   }
 
   /**
-   * 在唤起窗口前确定本次进入行为，只有前台同功能复用才保留搜索状态。
+   * 在唤起窗口前确定进入行为，只有前台同文本复用才保留搜索状态。
    * @param pluginPath 目标插件路径
    * @param featureCode 本次功能代码
    * @param enterParam 本次进入参数
+   * @param launchSource 本次指令的启动来源
    * @returns 本次启动行为及宿主应显示的搜索词
    */
   public getMainWindowLaunchState(
     pluginPath: string,
     featureCode: string,
-    enterParam?: PluginEnterPayload
+    enterParam?: PluginEnterPayload,
+    launchSource?: PluginLaunchSource
   ): PluginMainWindowLaunchState {
     const cached = this.pluginViews.find((plugin) => plugin.path === pluginPath)
     // 隐藏后的再次启动需要进入回调；不能在 showWindow 后重新判断可见性。
     if (
       this.mainWindow?.isVisible() &&
+      !this.mainWindow.isMinimized() &&
       this.currentPluginPath === pluginPath &&
       cached?.view === this.pluginView &&
       cached?.loading.isReady &&
       !cached.view.webContents.isDestroyed() &&
-      this.shouldSkipReEnter(pluginPath, featureCode, enterParam)
+      this.shouldSkipReEnter(pluginPath, featureCode, enterParam, launchSource)
     ) {
       // 用插件缓存恢复搜索词，覆盖其它尚未提交的启动请求留下的顶部栏占位。
       return { mode: 'focus', subInputValue: cached.subInputValue ?? '' }
@@ -289,15 +302,26 @@ export class PluginManager extends MainWindowClient {
   }
 
   /**
-   * 记录本次实例进入类型，避免异步加载读取后续启动的参数。
+   * 记录本次进入的功能、指令类型和文本，避免异步加载读取后续启动的参数。
    * @param pluginPath 插件路径
    * @param featureCode 功能代码
-   * @param inputType 当前进入快照类型
+   * @param snapshot 当前进入快照
    * @returns 无返回值
    */
-  private recordEnterState(pluginPath: string, featureCode: string, inputType?: string): void {
-    const cmdType = inputType || 'text'
-    this.pluginLastEnterState.set(pluginPath, { featureCode, cmdType })
+  private recordEnterState(
+    pluginPath: string,
+    featureCode: string,
+    snapshot: PluginEnterPayload
+  ): void {
+    // 非文本指令只记录类型，后续重入仍须交付完整参数。
+    const cmdType = snapshot.type || 'text'
+    const payload =
+      cmdType === 'text'
+        ? typeof snapshot.payload === 'string'
+          ? snapshot.payload
+          : ''
+        : undefined
+    this.pluginLastEnterState.set(pluginPath, { featureCode, cmdType, payload })
   }
 
   /**
@@ -305,15 +329,17 @@ export class PluginManager extends MainWindowClient {
    * 必须在主窗口切换/隐藏当前插件之前调用，避免“只是聚焦已有分离窗口”却误退主窗口当前插件。
    * @param pluginPath 插件路径
    * @param featureCode 功能代码
-   * @param source 启动入口
+   * @param source 调用此预检查的流程，用于日志
    * @param enterParam 本次进入快照
+   * @param launchSource 本次指令的启动来源
    * @returns 是否已复用现有实例
    */
   public reuseDetachedSingletonIfExists(
     pluginPath: string,
     featureCode: string,
     source: 'main-window' | 'detached-window' | 'launch-precheck',
-    enterParam?: PluginEnterPayload
+    enterParam?: PluginEnterPayload,
+    launchSource?: PluginLaunchSource
   ): boolean {
     const launchSnapshot = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
     if (this.isPluginMultiOpenAllowed(pluginPath)) {
@@ -330,16 +356,22 @@ export class PluginManager extends MainWindowClient {
       featureCode,
       source
     })
-    detachedWindowManager.focusByPlugin(pluginPath)
+    // 聚焦会显示或还原窗口，必须先保存进入前的可见状态。
+    const window = detachedWindowManager.getWindowByPluginWebContents(detachedView.webContents.id)
+    const wasVisible = window?.isVisible() && !window.isMinimized()
+    if (!detachedWindowManager.focusByPlugin(pluginPath)) return false
 
-    if (!this.shouldSkipReEnter(pluginPath, featureCode, launchSnapshot)) {
+    if (
+      !wasVisible ||
+      !this.shouldSkipReEnter(pluginPath, featureCode, launchSnapshot, launchSource)
+    ) {
       console.log('[Plugin] 分离窗口单例重入，触发 onPluginEnter:', {
         pluginPath,
         featureCode,
         source
       })
       sendPluginLifecycle(detachedView, 'PluginEnter', launchSnapshot)
-      this.recordEnterState(pluginPath, featureCode, launchSnapshot.type)
+      this.recordEnterState(pluginPath, featureCode, launchSnapshot)
     } else {
       console.log('[Plugin] 分离窗口单例同文本指令重入，仅聚焦:', {
         pluginPath,
@@ -380,6 +412,7 @@ export class PluginManager extends MainWindowClient {
    * @param cmdName 显示名称
    * @param enterParam 本次进入参数
    * @param launchMode 唤起主窗口前确定的启动行为；省略时按当前状态判断
+   * @param launchSource 本次指令的启动来源
    * @returns 视图创建准备完成的 Promise；插件就绪后由当前请求提交显示
    */
   public async createPluginView(
@@ -387,16 +420,25 @@ export class PluginManager extends MainWindowClient {
     featureCode: string,
     cmdName?: string,
     enterParam?: PluginEnterPayload,
-    launchMode?: PluginMainWindowLaunchState['mode']
+    launchMode?: PluginMainWindowLaunchState['mode'],
+    launchSource?: PluginLaunchSource
   ): Promise<void> {
     if (!this.mainWindow) return
     const payload = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
-    const mode = launchMode ?? this.getMainWindowLaunchState(pluginPath, featureCode, payload).mode
+    const mode =
+      launchMode ??
+      this.getMainWindowLaunchState(pluginPath, featureCode, payload, launchSource).mode
 
     // 聚焦已有独立窗口不改变主窗口的视图或待完成请求。
     if (
       this.currentPluginPath !== pluginPath &&
-      this.reuseDetachedSingletonIfExists(pluginPath, featureCode, 'main-window', payload)
+      this.reuseDetachedSingletonIfExists(
+        pluginPath,
+        featureCode,
+        'main-window',
+        payload,
+        launchSource
+      )
     )
       return
     // 每次主窗口选择都替换旧请求，包括无需再次触发进入回调的同功能选择。
@@ -604,6 +646,47 @@ export class PluginManager extends MainWindowClient {
       return
     }
     this.hideCurrentPluginView()
+  }
+
+  /**
+   * 根据调用页面退出所属插件，并在退出主窗口当前插件时恢复搜索。
+   * @param sender 调用退出接口的插件页面或子窗口页面。
+   * @param isKill 是否终止插件及其窗口。
+   * @returns 找到调用方所属插件并成功处理退出时返回 true。
+   */
+  public outPlugin(sender: WebContents, isKill: boolean): boolean {
+    // 子窗口按创建它的页面定位所属实例，避免同路径的分离实例误退前台。
+    const owner = pluginWindowManager.getParentWebContents(sender) ?? sender
+    const cached = this.pluginViews.find(({ view }) => view.webContents === owner)
+    const detached = cached
+      ? undefined
+      : detachedWindowManager.getAllWindows().find(({ view }) => view.webContents === owner)
+    const pluginPath = cached?.path ?? detached?.pluginPath
+    if (!pluginPath) return false
+
+    // 终止沿用按插件路径清理的入口，由它发送唯一的终止通知。
+    const returnsToSearch = isKill
+      ? this.currentPluginPath === pluginPath
+      : cached !== undefined && cached.view === this.pluginView
+    if (isKill) {
+      if (!this.killPlugin(pluginPath)) return false
+    } else if (returnsToSearch) {
+      this.hidePluginView()
+    } else if (detached) {
+      // 保留分离插件页面，下一次唤醒时会重新交付进入参数。
+      if (!detachedWindowManager.hideByPluginWebContents(owner.id)) return false
+      floatingOverlayWindowManager.closeForWebContents(owner)
+      sendPluginLifecycle(detached.view, 'PluginOut', false)
+    } else if (cached) {
+      // 缓存插件仍可接收自己的退出通知，前台视图与焦点保持原位。
+      sendPluginLifecycle(cached.view, 'PluginOut', false)
+    }
+
+    if (returnsToSearch) {
+      this.host.mainWindow.notifyBackToSearch()
+      this.mainWindow?.webContents.focus()
+    }
+    return true
   }
 
   /**
@@ -1597,7 +1680,7 @@ export class PluginManager extends MainWindowClient {
       view.webContents.focus()
       sendPluginLifecycle(view, 'PluginEnter', payload)
     }
-    this.recordEnterState(pluginPath, featureCode, payload.type)
+    this.recordEnterState(pluginPath, featureCode, payload)
   }
 
   /**
@@ -1856,12 +1939,14 @@ export class PluginManager extends MainWindowClient {
    * @param pluginPath 插件路径
    * @param featureCode 功能代码
    * @param enterParam 插件进入参数；省略时捕获目标插件的启动快照
+   * @param launchSource 本次指令的启动来源
    * @returns 创建结果
    */
   public async createPluginInDetachedWindow(
     pluginPath: string,
     featureCode: string,
-    enterParam?: PluginEnterPayload
+    enterParam?: PluginEnterPayload,
+    launchSource?: PluginLaunchSource
   ): Promise<{ success: boolean; error?: string }> {
     const launchSnapshot = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
     try {
@@ -1872,7 +1957,8 @@ export class PluginManager extends MainWindowClient {
           pluginPath,
           featureCode,
           'detached-window',
-          launchSnapshot
+          launchSnapshot,
+          launchSource
         )
       ) {
         return { success: true }
@@ -1936,7 +2022,7 @@ export class PluginManager extends MainWindowClient {
         applyPluginViewStyles(pluginView)
         // 升级重开时优先使用快照，避免其他启动动作覆盖插件原进入参数。
         sendPluginLifecycle(pluginView, 'PluginEnter', launchSnapshot)
-        this.recordEnterState(pluginPath, featureCode, launchSnapshot.type)
+        this.recordEnterState(pluginPath, featureCode, launchSnapshot)
       }
       this.loadDetachedPlugin(pluginView.webContents, pluginPath, pluginUrl, onLoaded)
 

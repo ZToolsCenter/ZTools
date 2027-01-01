@@ -132,7 +132,8 @@ export class LaunchController {
       appPath,
       featureCode,
       'launch-precheck',
-      param
+      param,
+      launchSource
     )
 
     if (reusedDetached) {
@@ -147,7 +148,8 @@ export class LaunchController {
       const result = await this.pluginManager.createPluginInDetachedWindow(
         appPath,
         featureCode,
-        param
+        param,
+        launchSource
       )
 
       if (result.success) {
@@ -166,7 +168,12 @@ export class LaunchController {
     if (exitVersion !== this.pluginManager.getMainWindowExitVersion())
       return { success: false, error: '主窗口已返回搜索' }
     // 在 show() 改变可见性前固定进入行为，并先切换宿主模式，避免 focus-search 重置插件。
-    const launchState = this.pluginManager.getMainWindowLaunchState(appPath, featureCode, param)
+    const launchState = this.pluginManager.getMainWindowLaunchState(
+      appPath,
+      featureCode,
+      param,
+      launchSource
+    )
     this.notifyRenderer('show-plugin-placeholder', launchState)
 
     // 全局快捷键和超级面板触发 mainHide 功能时保留原来的后台启动语义。
@@ -180,7 +187,14 @@ export class LaunchController {
       else this.getMainWindow()?.show()
     }
 
-    await this.pluginManager.createPluginView(appPath, featureCode, name, param, launchState.mode)
+    await this.pluginManager.createPluginView(
+      appPath,
+      featureCode,
+      name,
+      param,
+      launchState.mode,
+      launchSource
+    )
     return { success: true }
   }
 

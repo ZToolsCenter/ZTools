@@ -53,6 +53,7 @@ interface DetachedWindowInfo {
   ) => { success: boolean; error?: string }
   isAlwaysOnTop: boolean
   waitingForFirstPaint: boolean
+  hideOnFirstPaint?: boolean
   titlebarReady: boolean
   pendingPluginLoadError?: string
   pendingFocus?: DetachedFocusRequest
@@ -650,12 +651,13 @@ class DetachedWindowManager {
        */
       const showWindow = (): void => {
         if (win.isDestroyed()) return
-        if (!win.isVisible()) {
+        // 仍在等首帧时也可能收到插件的退出请求，标题栏就绪不能覆盖退出意图。
+        if (!windowInfo.hideOnFirstPaint && !win.isVisible()) {
           win.show()
           this.updateDockVisibility()
         }
         windowInfo.waitingForFirstPaint = false
-        this.applyPendingFocus(windowInfo)
+        if (!windowInfo.hideOnFirstPaint) this.applyPendingFocus(windowInfo)
       }
 
       // macOS 先挂载正文，再等待标题栏首帧。这样原生进场从一开始就能处理插件表面。
@@ -845,11 +847,11 @@ class DetachedWindowManager {
           windowInfo.isClosing = false
         }
         if (windowInfo.isClosing) continue
+        windowInfo.hideOnFirstPaint = false
         if (windowInfo.waitingForFirstPaint) return true
+        // Windows 和 Linux 的隐藏窗口也必须先显示，macOS 则保留 show() 的前置行为。
         if (window.isMinimized()) window.restore()
-        // fix: macOS 上分离窗口即使已经是显示状态，也可能被其他 App/window 完全盖住，
-        // 单独 focus() 不一定能提升窗口层级，所以先 show() 再 focus()，确保重入插件时窗口前置。
-        if (process.platform === 'darwin') window.show()
+        if (!window.isVisible() || process.platform === 'darwin') window.show()
         window.focus()
         return true
       }
@@ -1015,6 +1017,21 @@ class DetachedWindowManager {
    */
   public getWindowByPluginWebContents(webContentsId: number): BrowserWindow | null {
     return this.getInfoByPluginWebContents(webContentsId)?.window ?? null
+  }
+
+  /**
+   * 隐藏指定插件实例的分离窗口，保留页面供下次启动复用。
+   * @param webContentsId 插件正文的 WebContents ID。
+   * @returns 窗口仍可复用并已受理隐藏请求时返回 true。
+   */
+  public hideByPluginWebContents(webContentsId: number): boolean {
+    const info = this.getInfoByPluginWebContents(webContentsId)
+    if (!info || info.isClosing || info.window.isDestroyed()) return false
+
+    // 首帧就绪后也应继续隐藏，直到下一次启动明确唤醒窗口。
+    info.hideOnFirstPaint = info.waitingForFirstPaint
+    info.window.hide()
+    return true
   }
 
   /**
