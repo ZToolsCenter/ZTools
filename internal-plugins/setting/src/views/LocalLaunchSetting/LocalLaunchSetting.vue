@@ -31,11 +31,19 @@ interface LocalShortcut {
   name: string
   alias?: string
   path: string
-  type: 'file' | 'folder' | 'app'
+  type: 'file' | 'folder' | 'app' | 'scan'
   icon?: string
   pinyin?: string
   pinyinAbbr?: string
   addedAt: number
+  /** 实际收录到指令目录的一级子项数量 */
+  scanCount?: number
+  /** 目录中可读的一级子项总数 */
+  scanTotal?: number
+  /** 读取状态，failed 表示暂时不可读 */
+  scanStatus?: 'ok' | 'failed'
+  /** 是否因上限被截断 */
+  scanTruncated?: boolean
 }
 
 const shortcuts = ref<LocalShortcut[]>([])
@@ -43,6 +51,8 @@ const loading = ref(true)
 const isAdding = ref(false)
 const isDeleting = ref(false)
 const isDragging = ref(false)
+// 正在重新扫描的扫描范围条目标识
+const rescanningId = ref<string | null>(null)
 // 防止并发消费待添加路径
 const isConsumingPending = ref(false)
 
@@ -73,7 +83,7 @@ async function loadShortcuts(): Promise<void> {
 }
 
 // 添加项目
-async function handleAdd(type: 'file' | 'folder'): Promise<void> {
+async function handleAdd(type: 'file' | 'folder' | 'scan'): Promise<void> {
   if (isAdding.value) return
 
   isAdding.value = true
@@ -284,7 +294,14 @@ async function handleInvalidItemDelete(): Promise<void> {
   try {
     const result = await window.ztools.internal.localShortcuts.deleteWhenNotExist()
     if (result.success) {
-      success('删除成功')
+      const removed = result.removed ?? 0
+      const unreadable = result.unreadable ?? 0
+      // 扫描范围暂时不可读时保留条目，只在提示中说明，不提示为删除失败。
+      success(
+        unreadable > 0
+          ? `已删除 ${removed} 项，${unreadable} 项暂时不可读已保留`
+          : `已删除 ${removed} 项`
+      )
     } else {
       error(result.error || '删除失败')
     }
@@ -297,6 +314,56 @@ async function handleInvalidItemDelete(): Promise<void> {
   }
 }
 
+/**
+ * 计算扫描范围的数量文案。
+ * @param shortcut 扫描范围条目。
+ * @returns 可读时为“包含 N 项”或“共 X 项，已收录 N 项”，不可读时为占位符。
+ */
+function getScanCountLabel(shortcut: LocalShortcut): string {
+  if (shortcut.scanStatus === 'failed') return '—'
+  const included = shortcut.scanCount ?? 0
+  const total = shortcut.scanTotal ?? included
+  return total > included ? `共 ${total} 项，已收录 ${included} 项` : `包含 ${included} 项`
+}
+
+/**
+ * 组装数量徽标的悬浮提示，说明读取状态与截断规则。
+ * @param shortcut 扫描范围条目。
+ * @returns 提示文案。
+ */
+function getScanCountTooltip(shortcut: LocalShortcut): string {
+  if (shortcut.scanStatus === 'failed') return '目录暂时不可读，已保留上次收录结果'
+  if (shortcut.scanTruncated) return '按名称排序取前 500 项，超出的条目不会收录'
+  return '扫描范围：收录该文件夹下的一级文件和目录'
+}
+
+/**
+ * 手动重新扫描单个扫描范围。
+ * @param shortcut 扫描范围条目。
+ * @returns 重新扫描并刷新列表后结束的 Promise。
+ */
+async function handleRescan(shortcut: LocalShortcut): Promise<void> {
+  if (rescanningId.value) return
+  rescanningId.value = shortcut.id
+  try {
+    // 主进程会重新读取目录并强制失效一次指令目录。
+    const result = await window.ztools.internal.localShortcuts.rescan(shortcut.id)
+    if (!result.success) {
+      error(result.error || '重新扫描失败')
+    } else if (result.scanStatus === 'failed') {
+      error('目录暂时不可读，已保留上次收录结果')
+    } else {
+      success('重新扫描完成')
+    }
+  } catch (err) {
+    console.error('重新扫描失败:', err)
+    error('重新扫描失败')
+  } finally {
+    rescanningId.value = null
+    await loadShortcuts()
+  }
+}
+
 // 获取类型标签
 function getTypeLabel(type: string): string {
   switch (type) {
@@ -306,6 +373,8 @@ function getTypeLabel(type: string): string {
       return '文件夹'
     case 'app':
       return '应用'
+    case 'scan':
+      return '扫描范围'
     default:
       return '未知'
   }
@@ -331,6 +400,12 @@ useJumpFunction<LocalLaunchSettingJumpFunction>((state) => {
 // 组件挂载时加载数据
 onMounted(() => {
   loadShortcuts()
+  // 订阅已有的本地启动项变化通道，后台重建后同步刷新数量
+  window.ztools.internal.onLocalShortcutsChanged?.(() => {
+    void loadShortcuts()
+  })
+  // 进入本地启动页时后台校验扫描范围，不阻塞页面渲染
+  void window.ztools.internal.localShortcuts.verifyScanScopes?.()
 })
 </script>
 <template>
@@ -358,6 +433,10 @@ onMounted(() => {
         <ZButton size="sm" :disabled="isAdding" @click="handleAdd('folder')">
           <ZIcon name="folder" :size="14" />
           <span>{{ isAdding ? '添加中...' : '添加文件夹' }}</span>
+        </ZButton>
+        <ZButton size="sm" :disabled="isAdding" @click="handleAdd('scan')">
+          <ZIcon name="scan-scope" :size="14" />
+          <span>{{ isAdding ? '添加中...' : '添加扫描范围' }}</span>
         </ZButton>
         <ZButton
           variant="danger"
@@ -402,7 +481,17 @@ onMounted(() => {
       <div v-else class="flex flex-col gap-2">
         <ZTooltip v-for="shortcut in filteredShortcuts" :key="shortcut.id" :content="shortcut.path">
           <ZCard padding="none" class="flex items-center gap-3 px-4 py-3">
+            <!-- 扫描范围使用统一的扫描标识，并提示收录规则 -->
+            <ZTooltip
+              v-if="shortcut.type === 'scan'"
+              content="扫描范围：收录该文件夹下的一级文件和目录"
+            >
+              <ZIconBox size="md" class="scan-scope-icon">
+                <ZIcon name="scan-scope" :size="18" />
+              </ZIconBox>
+            </ZTooltip>
             <ZAppIcon
+              v-else
               :src="shortcut.icon"
               :name="shortcut.alias || shortcut.name"
               :size="36"
@@ -439,6 +528,16 @@ onMounted(() => {
                 <ZBadge :tone="getTypeTone(shortcut.type)">{{
                   getTypeLabel(shortcut.type)
                 }}</ZBadge>
+                <!-- 扫描范围在类型标签右侧显示收录数量，不可读时显示占位符 -->
+                <ZTooltip
+                  v-if="shortcut.type === 'scan'"
+                  :content="getScanCountTooltip(shortcut)"
+                  class="shrink-0"
+                >
+                  <ZBadge tone="neutral" class="shrink-0 scan-scope-count">
+                    {{ getScanCountLabel(shortcut) }}
+                  </ZBadge>
+                </ZTooltip>
               </div>
               <div class="mt-0.5 truncate font-mono text-[11.5px] text-[var(--z-fg-secondary)]">
                 {{ shortcut.path }}
@@ -453,6 +552,17 @@ onMounted(() => {
                   @click.stop="startEdit(shortcut)"
                 >
                   <Pencil class="size-3.5" :stroke-width="1.75" />
+                </ZButton>
+              </ZTooltip>
+              <ZTooltip v-if="shortcut.type === 'scan'" content="重新扫描">
+                <ZButton
+                  variant="icon"
+                  aria-label="重新扫描"
+                  class="scan-scope-rescan"
+                  :disabled="rescanningId === shortcut.id"
+                  @click.stop="handleRescan(shortcut)"
+                >
+                  <ZIcon name="reset" :size="14" />
                 </ZButton>
               </ZTooltip>
               <ZTooltip content="打开">

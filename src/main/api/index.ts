@@ -101,6 +101,8 @@ class APIManager {
   public bindRecreatedMainWindow(window: BrowserWindow): void {
     registerCommandHost(window.webContents)
     windowAPI.setupWindowEvents()
+    // 休眠回收后重建的窗口要重新挂上扫描范围校验钩子，否则目录变化会静默失效。
+    localShortcutsAPI.bindHostWindow()
   }
 
   /**
@@ -208,7 +210,8 @@ class APIManager {
       // 插件和系统设置来自现有注册表快照，索引构建由 Worker 单独处理。
       settings: systemSettingsAPI.getSystemSettings(),
       localAppSearchEnabled: databaseAPI.dbGet('settings-general')?.localAppSearch !== false,
-      localShortcuts: databaseAPI.dbGet('local-shortcuts') || [],
+      // 扫描范围在采集阶段展开为一级子项，目录重建后新文件即可被搜索。
+      localShortcuts: await localShortcutsAPI.getCatalogShortcuts(),
       aliases: databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {},
       disabledPlugins: normalizeConfigList(databaseAPI.dbGet('disabled-plugins')),
       disabledCommands: normalizeConfigList(databaseAPI.dbGet('disable-commands')),

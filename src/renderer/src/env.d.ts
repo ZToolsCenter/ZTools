@@ -372,19 +372,41 @@ declare global {
             name: string
             alias?: string
             path: string
-            type: 'file' | 'folder' | 'app'
+            type: 'file' | 'folder' | 'app' | 'scan'
             icon?: string
             keywords?: string[]
             pinyin?: string
             pinyinAbbr?: string
             addedAt: number
+            /** 扫描范围包含的启动项数量，由主进程实时扫描目录得出 */
+            scanCount?: number
+            /** 扫描范围目录内的条目总数，仅在目录可读时返回 */
+            scanTotal?: number
+            /** 扫描范围最近一次读取状态，failed 表示目录暂时不可读 */
+            scanStatus?: 'ok' | 'failed'
+            /** 扫描范围是否因单范围上限或全局预算发生截断 */
+            scanTruncated?: boolean
           }>
         >
-        add: (type: 'file' | 'folder') => Promise<{ success: boolean; error?: string }>
+        add: (type: 'file' | 'folder' | 'scan') => Promise<{ success: boolean; error?: string }>
         delete: (id: string) => Promise<{ success: boolean; error?: string }>
-        deleteWhenNotExist: () => Promise<{ success: boolean; error?: string }>
+        /** 删除失效项时区分「已移除」与「暂时不可读被保留」 */
+        deleteWhenNotExist: () => Promise<{
+          success: boolean
+          removed?: number
+          unreadable?: number
+          error?: string
+        }>
         open: (path: string) => Promise<{ success: boolean; error?: string }>
         updateAlias: (id: string, alias: string) => Promise<{ success: boolean; error?: string }>
+        /** 手动重新扫描单个扫描范围，成功时返回本次读取状态 */
+        rescan: (id: string) => Promise<{
+          success: boolean
+          scanStatus?: 'ok' | 'failed'
+          error?: string
+        }>
+        /** 请求主进程后台校验扫描范围签名，不返回校验结果 */
+        verifyScanScopes: () => Promise<{ success: boolean }>
       }
       // 文件系统检查（异步，通过主进程）
       checkFilePaths: (
