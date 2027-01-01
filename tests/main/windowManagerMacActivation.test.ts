@@ -246,6 +246,57 @@ describe('windowManager macOS activation', () => {
     vi.useRealTimers()
   })
 
+  it('按已注册的快捷键保留数字，注销应用绑定不释放同名全局键', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    windowManager.registerShortcut('Command+3')
+    windowManager.registerAppShortcut('Ctrl+1', '自定义')
+    windowManager.registerAppShortcut('Option+2', '选项')
+    windowManager.registerAppShortcut('Ctrl+Shift+4', '多个修饰键')
+    expect(windowManager.getReservedQuickLaunchDigits(['Ctrl+1', 'Alt+5'])).toEqual({
+      ctrl: [1],
+      alt: [2, 5],
+      meta: [3]
+    })
+    windowManager.unregisterAppShortcut('Ctrl+1')
+    expect(windowManager.getReservedQuickLaunchDigits(['Ctrl+1']).ctrl).toEqual([1])
+    expect(windowManager.getReservedQuickLaunchDigits([]).ctrl).toEqual([])
+  })
+
+  it('搜索页物理数字键避开缩放拦截，优先触发应用快捷键，插件保留原分发', async () => {
+    const { default: windowManager } = await import('../../src/main/managers/windowManager')
+    const { default: pluginManager } = await import('../../src/main/managers/pluginManager')
+    const trigger = vi.fn().mockResolvedValue(undefined)
+    windowManager.setHost({ handleGlobalShortcutTrigger: trigger } as unknown as Parameters<
+      typeof windowManager.setHost
+    >[0])
+    windowManager.createWindow()
+    const handlers = mocks.latestWindow.current.webContents.on.mock.calls as [string, MockHandler][]
+    const dispatch = handlers.find(([name]) => name === 'before-input-event')![1]
+    const event = { preventDefault: vi.fn() }
+    const input = { type: 'keyDown', key: '-', code: 'Digit6', control: true }
+    dispatch(event, input)
+    dispatch(event, { ...input, type: 'keyUp' })
+    expect(event.preventDefault).not.toHaveBeenCalled()
+
+    // 即使键盘布局生成的字符不同，录制和匹配仍使用同一数字。
+    windowManager.registerAppShortcut('Ctrl+6', '优先指令')
+    dispatch(event, input)
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(trigger).toHaveBeenCalledExactlyOnceWith('优先指令', expect.any(Object))
+
+    // 原生缩放、插件和输入法均不应误走物理数字键分发。
+    dispatch(event, { ...input, code: 'Minus' })
+    dispatch(event, { ...input, code: 'Digit0', key: '0' })
+    vi.mocked(pluginManager.getCurrentPluginPath).mockReturnValueOnce('plugin')
+    dispatch(event, input)
+    expect(event.preventDefault).toHaveBeenCalledTimes(4)
+    dispatch(event, { ...input, key: '6', isComposing: true })
+    dispatch(event, { ...input, key: 'AltGraph' })
+    dispatch(event, { ...input, key: '&', alt: true })
+    expect(event.preventDefault).toHaveBeenCalledTimes(4)
+    expect(trigger).toHaveBeenCalledOnce()
+  })
+
   it('shows the main panel without activating the app on macOS', async () => {
     const { default: windowManager } = await import('../../src/main/managers/windowManager')
 

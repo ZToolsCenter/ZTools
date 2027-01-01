@@ -48,6 +48,7 @@
         ref="verticalListRef"
         :apps="allListModeResults"
         :show-quick-launch-numbers="listQuickLaunchActive"
+        :reserved-digits="reservedDigits"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
         :scroll-element="scrollContainerRef"
@@ -62,6 +63,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { normalizeConfigList } from '@shared/pluginSettings'
+import type { ReservedQuickLaunchDigits } from '@shared/searchPreferences'
 import type { GlassContextMenuBridge, GlassContextMenuItem, ScreenPoint } from '@shared/contextMenu'
 import {
   useMainPushResults,
@@ -190,9 +192,30 @@ const hasSearchContent = computed(() => {
   )
 })
 
+// 搜索页从插件返回时重新获取注册状态，初始快照到达前停用数字键。
+const reservedShortcuts = ref<ReservedQuickLaunchDigits>()
+
+/**
+ * 替换占用快照，让角标与键盘分发同时响应注册和注销。
+ * @param digits 主进程按修饰键汇总的占用数字。
+ * @returns 无返回值。
+ */
+function updateReservedShortcuts(digits: ReservedQuickLaunchDigits): void {
+  reservedShortcuts.value = digits
+}
+
+onUnmounted(window.ztools.onReservedQuickLaunchDigits(updateReservedShortcuts))
+const reservedDigits = computed(() => {
+  const modifier = windowStore.listQuickLaunchModifier
+  return modifier === 'off' ? [] : reservedShortcuts.value?.[modifier]
+})
+
 // 仅在列表有内容时跟踪修饰键，并以列表角标的视口映射处理数字键。
 const quickLaunchModifier = computed(() =>
-  searchMode.value === 'list' && hasSearchContent.value && allListModeResults.value.length > 0
+  reservedShortcuts.value &&
+  searchMode.value === 'list' &&
+  hasSearchContent.value &&
+  allListModeResults.value.length > 0
     ? windowStore.listQuickLaunchModifier
     : 'off'
 )

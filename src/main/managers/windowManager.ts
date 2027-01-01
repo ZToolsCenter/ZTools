@@ -29,6 +29,7 @@ import {
   resolveMainWindowHeaderHeight
 } from '../../shared/mainWindowLayout'
 import { MODIFIER_NAMES } from '../../shared/shortcut'
+import type { ReservedQuickLaunchDigits } from '../../shared/searchPreferences'
 
 import type { SleepingSearch } from '../../shared/mainWindowSleep'
 import type { MainSearchInput } from '../../shared/mainSearch'
@@ -695,18 +696,22 @@ class WindowManager {
      * @returns 无返回值。
      */
     this.mainWindow.webContents.on('before-input-event', (event, input) => {
-      // 拦截缩放快捷键
-      if (input.control || input.meta) {
-        if (
-          input.key === '=' ||
-          input.key === '+' ||
-          input.key === '-' ||
-          input.key === '_' ||
-          input.key === '0'
-        ) {
-          event.preventDefault()
-          return
-        }
+      // 法语键盘的 Digit6 会产生减号，搜索页按录制时的物理键分发，插件仍沿用原行为。
+      const hasActivePlugin = pluginManager.getCurrentPluginPath() !== null
+      const physicalDigit = hasActivePlugin ? undefined : /^Digit([1-9])$/.exec(input.code)?.[1]
+      if (physicalDigit && (input.isComposing || input.key === 'AltGraph')) return
+      const digit =
+        !input.shift && [input.control, input.alt, input.meta].filter(Boolean).length === 1
+          ? physicalDigit
+          : undefined
+      // 保留真正的缩放快捷键拦截，包括 Ctrl+0 和小键盘减号。
+      if (
+        (input.control || input.meta) &&
+        !digit &&
+        ['=', '+', '-', '_', '0'].includes(input.key)
+      ) {
+        event.preventDefault()
+        return
       }
 
       // 快捷键只在按下时触发。
@@ -726,8 +731,7 @@ class WindowManager {
         }
 
         // 搜索页优先分发已配置的应用快捷键，插件运行期间仅处理内置快捷键。
-        const hasActivePlugin = pluginManager.getCurrentPluginPath() !== null
-        const shortcut = this.buildShortcutString(input)
+        const shortcut = this.buildShortcutString(digit ? { ...input, key: digit } : input)
         const target = hasActivePlugin ? undefined : this.appShortcuts.get(shortcut)
         if (target) {
           console.log(`应用快捷键触发: ${shortcut} -> ${target}`)
@@ -2102,6 +2106,30 @@ class WindowManager {
     } catch {
       return true
     }
+  }
+
+  /**
+   * 汇总已被应用、全局和主窗口唤起快捷键占用的列表数字键。
+   * @param globalShortcuts 已完成注册的全局快捷键名称。
+   * @returns 按修饰键分组的数字，不包含快捷键绑定的目标指令。
+   */
+  public getReservedQuickLaunchDigits(
+    globalShortcuts: Iterable<string>
+  ): ReservedQuickLaunchDigits {
+    const digits: ReservedQuickLaunchDigits = { ctrl: [], alt: [], meta: [] }
+    // 同一组合可能同时存在于多个注册表，注销其中一个时仍需保留其余绑定。
+    const shortcuts = new Set([
+      this.getCurrentShortcut(),
+      ...this.appShortcuts.keys(),
+      ...globalShortcuts
+    ])
+    for (const shortcut of shortcuts) {
+      const match = /^(Ctrl|Alt|Option|Command)\+([1-9])$/.exec(shortcut)
+      if (!match) continue
+      const modifier = match[1] === 'Ctrl' ? 'ctrl' : match[1] === 'Command' ? 'meta' : 'alt'
+      digits[modifier].push(Number(match[2]))
+    }
+    return digits
   }
 
   /**

@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({
   unregisterShortcut: vi.fn(),
   stopListener: vi.fn(),
   dbGet: vi.fn(),
+  getReservedQuickLaunchDigits: vi.fn(),
   registerAppShortcut: vi.fn(),
+  unregisterAppShortcut: vi.fn(),
   updateAutoBackToSearch: vi.fn(),
   prepareGlobalShortcut: vi.fn(),
   captureCurrentActiveWindow: vi.fn(),
@@ -58,7 +60,9 @@ vi.mock('../../src/main/managers/proxyManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/managers/windowManager.js', () => ({
   default: {
     captureCurrentActiveWindow: mocks.captureCurrentActiveWindow,
+    getReservedQuickLaunchDigits: mocks.getReservedQuickLaunchDigits,
     registerAppShortcut: mocks.registerAppShortcut,
+    unregisterAppShortcut: mocks.unregisterAppShortcut,
     updateAutoBackToSearch: mocks.updateAutoBackToSearch,
     setTrayIconVisible: vi.fn(),
     setCompactMainWindowHeader: vi.fn()
@@ -145,6 +149,43 @@ describe('SettingsAPI optimized shortcut fallback', () => {
       )
     }
   )
+
+  it('仅向宿主发送数字键占用快照，跟随注册、注销和失败清理刷新', async () => {
+    const contents = { send: vi.fn(), isDestroyed: () => false }
+    mocks.getReservedQuickLaunchDigits.mockImplementation((shortcuts: Iterable<string>) => ({
+      ctrl: Array.from(shortcuts).includes('Ctrl+1') ? [1] : [],
+      alt: [],
+      meta: []
+    }))
+    settings.init(
+      { webContents: contents } as unknown as Electron.BrowserWindow,
+      { refreshMainWindowHeaderLayout: vi.fn() } as Parameters<typeof settings.init>[1]
+    )
+    const request = vi
+      .mocked(ipcMain.on)
+      .mock.calls.find(([name]) => name === 'request-reserved-quick-launch-digits')![1]
+    const channel = 'reserved-quick-launch-digits'
+    const empty = { ctrl: [], alt: [], meta: [] }
+    contents.send.mockClear()
+    request({ sender: {} } as Electron.IpcMainEvent)
+    expect(contents.send).not.toHaveBeenCalled()
+    request({ sender: contents } as unknown as Electron.IpcMainEvent)
+    expect(contents.send).toHaveBeenLastCalledWith(channel, empty)
+    await settings.registerGlobalShortcut('Ctrl+1', 'demo/action')
+    expect(contents.send).toHaveBeenLastCalledWith(channel, { ...empty, ctrl: [1] })
+    settings.unregisterGlobalShortcut('Ctrl+1')
+    expect(contents.send).toHaveBeenLastCalledWith(channel, empty)
+    mocks.electronRegister.mockReturnValueOnce(false)
+    await settings.registerGlobalShortcut('Ctrl+1', 'demo/action')
+    expect(contents.send).toHaveBeenLastCalledWith(channel, empty)
+
+    // 应用快捷键由窗口管理器持有，变更时也必须重新获取合并后的占用状态。
+    contents.send.mockClear()
+    mocks.registerAppShortcut.mockReturnValue(true)
+    settings.registerAppShortcut('Alt+2', 'demo/action')
+    settings.unregisterAppShortcut('Alt+2')
+    expect(contents.send).toHaveBeenCalledTimes(2)
+  })
 
   it('native listener startup failure falls back to Electron globalShortcut', async () => {
     // 优化注册后端只在 Windows 启用，模拟平台后可在 macOS 验证回退。

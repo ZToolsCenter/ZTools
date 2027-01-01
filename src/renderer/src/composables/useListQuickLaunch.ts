@@ -12,18 +12,21 @@ import {
  * 将至少露出半行的虚拟行按显示顺序映射到数字键 1 至 9。
  * @param rows 按显示顺序排列的虚拟行，包含视口外的预渲染行。
  * @param viewport 与虚拟行使用相同坐标系的视口边界。
- * @returns 数字键槽位对应的列表下标。
+ * @param reservedDigits 当前修饰键已被其他快捷键占用的数字。
+ * @returns 数字键槽位对应的列表下标，已占用的槽位留空。
  */
 export function getVisibleQuickLaunchIndices(
   rows: ReadonlyArray<{ index: number; start: number; end: number }>,
-  viewport: { top: number; bottom: number }
-): number[] {
-  const indices: number[] = []
+  viewport: { top: number; bottom: number },
+  reservedDigits: readonly number[] = []
+): (number | undefined)[] {
+  const indices: (number | undefined)[] = []
   for (const row of rows) {
     // 两端都以实际相交高度为准，行间距和视口外的预渲染区域不参与编号。
     const visibleHeight = Math.min(row.end, viewport.bottom) - Math.max(row.start, viewport.top)
     if (visibleHeight < (row.end - row.start) / 2) continue
-    indices.push(row.index)
+    // 角标和按键查询共享空槽，保留后续可见行原本的数字。
+    indices.push(reservedDigits.includes(indices.length + 1) ? undefined : row.index)
     if (indices.length === 9) break
   }
   return indices
@@ -41,7 +44,7 @@ export function getVisibleQuickLaunchIndices(
 export function useListQuickLaunch(
   modifier: Readonly<Ref<ListQuickLaunchModifier>>,
   apps: Readonly<Ref<Command[]>>,
-  visibleIndices: Readonly<Ref<readonly number[]>>,
+  visibleIndices: Readonly<Ref<readonly (number | undefined)[]>>,
   active: Ref<boolean>,
   launch: (app: Command) => Promise<void>
 ): {

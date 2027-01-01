@@ -7,7 +7,8 @@ import {
 } from '../../src/renderer/src/composables/useListQuickLaunch'
 import {
   getAdminLaunchCommand,
-  isAdminLaunchShortcut
+  isAdminLaunchShortcut,
+  isLocalSearchResult
 } from '../../src/renderer/src/utils/searchResultShortcuts'
 
 /**
@@ -44,6 +45,38 @@ describe('列表快速启动', () => {
       4, 5, 6, 7, 8, 9, 10, 11, 12
     ])
     expect(getVisibleQuickLaunchIndices(rows, { top: 0, bottom: 57 })).toEqual([])
+  })
+
+  it('自定义快捷键占用的角标留空，其他编号不前移，注销后原位恢复', () => {
+    const rows = [
+      { index: 1, start: 50, end: 100 },
+      { index: 2, start: 100, end: 150 }
+    ]
+    const viewport = { top: 50, bottom: 150 }
+    const indices = ref(getVisibleQuickLaunchIndices(rows, viewport, [1]))
+    expect(indices.value).toEqual([undefined, 2])
+    const items = ref<Command[]>([
+      { path: 'a', name: '屏外', type: 'direct' },
+      { path: 'b', name: '首行', type: 'direct' },
+      { path: 'c', name: '次行', type: 'direct' }
+    ])
+    const scope = effectScope()
+    const launch = vi.fn().mockResolvedValue(undefined)
+    const shortcuts = scope.run(() =>
+      useListQuickLaunch(ref<'ctrl'>('ctrl'), items, indices, ref(false), launch)
+    )!
+    try {
+      shortcuts.handleKeydown(keyEvent('Control', { ctrlKey: true }))
+      const first = keyEvent('&', { code: 'Digit1', ctrlKey: true })
+      expect(shortcuts.handleKeydown(first)).toBe(false)
+      expect(first.defaultPrevented).toBe(false)
+      expect(shortcuts.handleKeydown(keyEvent('2', { code: 'Digit2', ctrlKey: true }))).toBe(true)
+      indices.value = getVisibleQuickLaunchIndices(rows, viewport)
+      expect(shortcuts.handleKeydown(first)).toBe(true)
+      expect(launch.mock.calls).toEqual([[items.value[2]], [items.value[1]]])
+    } finally {
+      scope.stop()
+    }
   })
 
   it('使用最新的视口编号，支持 Option 改写的数字字符，且不会重复启动', () => {
@@ -168,6 +201,27 @@ describe('列表快速启动', () => {
 })
 
 describe('管理员启动快捷键', () => {
+  it('右键与 Shift+Enter 排除带参数的系统设置，保留独立工具和带空格的应用路径', () => {
+    const setting = { type: 'direct', subType: 'system-setting' }
+    for (const path of [
+      'control.exe keyboard',
+      'rundll32.exe shell32.dll,#61',
+      'msdt.exe -id PCWDiagnostic',
+      'ms-settings:display'
+    ]) {
+      expect(isLocalSearchResult({ ...setting, path })).toBe(false)
+      expect(getAdminLaunchCommand({ ...setting, path }, 'win32')).toBeNull()
+    }
+    for (const target of [
+      { ...setting, path: 'cmd.exe' },
+      { ...setting, path: 'services.msc' },
+      { ...setting, path: 'main.cpl' },
+      { type: 'direct', subType: 'app', path: 'C:\\Program Files\\App.exe' }
+    ]) {
+      expect(getAdminLaunchCommand(target, 'win32')).toContain('launch-as-admin:')
+    }
+  })
+
   it('使用 Windows 右键已有命令及原始路径和名称', () => {
     const target = { path: 'C:\\Apps\\工具.lnk', name: '工具', type: 'direct' }
     expect(getAdminLaunchCommand(target, 'win32')).toBe(

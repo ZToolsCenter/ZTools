@@ -4,6 +4,7 @@ import { readModifiers } from './convertKeyboardEvent'
 interface SearchResultTarget {
   path: string
   type: string
+  subType?: string
   name?: string
 }
 
@@ -64,8 +65,13 @@ export function getListQuickLaunchIndex(event: KeyboardEvent): number {
  * @returns 本地目标具有文件位置和对应的管理员菜单选项。
  */
 export function isLocalSearchResult(target: SearchResultTarget): boolean {
-  // 保留右键使用的 Windows 路径和协议链接判定，包括可运行的旧版系统工具。
+  // 旧数据可能直接用 type 标识系统设置。
   if (!target.path || target.type === 'system-setting' || target.type === 'plugin') return false
+  // 系统设置可包含命令行参数，不能将整条命令作为提权文件路径。仅保留独立的系统工具。
+  if (target.subType === 'system-setting') {
+    return /^[\w.-]+\.(?:exe|msc|cpl)$/i.test(target.path)
+  }
+  // 普通应用和本地启动项的路径可以包含空格。
   const isProtocolLink =
     /^[a-zA-Z][a-zA-Z0-9+\-.]*:/.test(target.path) && !target.path.includes('\\')
   return !isProtocolLink

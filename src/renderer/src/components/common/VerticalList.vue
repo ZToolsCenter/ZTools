@@ -83,6 +83,7 @@ interface Props {
   searchQuery?: string // 搜索查询（用于高亮）
   scrollElement?: HTMLElement | null
   showQuickLaunchNumbers?: boolean
+  reservedDigits?: number[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -165,7 +166,7 @@ const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const totalListHeight = computed(() => rowVirtualizer.value.getTotalSize())
 const quickLaunchIndices = computed(() =>
   props.showQuickLaunchNumbers && viewport.value
-    ? getVisibleQuickLaunchIndices(virtualRows.value, viewport.value)
+    ? getVisibleQuickLaunchIndices(virtualRows.value, viewport.value, props.reservedDigits)
     : []
 )
 

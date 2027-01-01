@@ -1,4 +1,5 @@
 export type ListQuickLaunchModifier = 'off' | 'alt' | 'ctrl' | 'meta'
+export type ReservedQuickLaunchDigits = Record<Exclude<ListQuickLaunchModifier, 'off'>, number[]>
 
 export interface SearchPreferences {
   listQuickLaunchModifier: ListQuickLaunchModifier
