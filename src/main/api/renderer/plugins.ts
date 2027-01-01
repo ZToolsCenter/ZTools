@@ -1032,7 +1032,9 @@ export class PluginsAPI extends MainWindowClient {
       if (options.deleteData !== false) {
         // 先同步释放名称关联配置，等待会话清理后刷新插件列表。
         this.removePluginSettings(pluginInfo.name, pluginPath)
-        const result = await databaseAPI.clearPluginData(pluginInfo.name)
+        const result = await databaseAPI.clearPluginData(pluginInfo.name, {
+          allowDeferredDirectoryRemoval: true
+        })
         this.notifyPluginsChanged()
         if (!result.success) return { success: false, error: result.error || '清理插件数据失败' }
       } else {
@@ -1053,6 +1055,7 @@ export class PluginsAPI extends MainWindowClient {
    * @param pluginName 插件有效名称
    * @param pluginPath 插件实体路径，用于识别缺少 pluginName 的旧面板条目
    * @returns 无返回值
+   * @throws 设置写入、通知或授权清理失败时抛出异常
    */
   private removePluginSettings(pluginName: string, pluginPath: string): void {
     this.removePluginNameConfigs(PLUGIN_NAME_SETTING_KEYS, pluginName)

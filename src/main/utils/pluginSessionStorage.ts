@@ -8,6 +8,7 @@ import { assertSafePluginArtifactPart } from './pluginStorage'
 // 同一个磁盘目录可能对应多个大小写不同的 Electron 会话。
 const opened = new Map<string, Set<Electron.Session>>()
 const removing = new Set<string>()
+const CLEANUP_QUEUE_FILE = 'pending-partition-cleanup.json'
 
 /**
  * 按 Electron 的 MakePartitionName 规则编码插件会话分区名。
@@ -43,18 +44,40 @@ function getUserData(): string | undefined {
  * 读取当前设备的分区清理队列。
  * @param userData Electron 用户数据目录
  * @returns 分区目录名和原插件名的映射
- * @throws 队列不可读或格式无效时抛出异常
+ * @throws 队列文件因权限或其他存储错误而无法读取时抛出异常
  */
 function readQueue(userData: string): Map<string, string> {
+  const file = path.join(userData, CLEANUP_QUEUE_FILE)
+  let contents: string
   try {
-    return new Map(
-      JSON.parse(
-        physicalFs.readFileSync(path.join(userData, 'pending-partition-cleanup.json'), 'utf8')
-      )
-    )
+    contents = physicalFs.readFileSync(file, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return new Map()
     throw error
+  }
+  try {
+    const entries = JSON.parse(contents)
+    if (
+      !Array.isArray(entries) ||
+      !entries.every(
+        (entry) =>
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          entry.every((value) => typeof value === 'string')
+      )
+    ) {
+      throw new Error('插件分区清理队列格式无效')
+    }
+    return new Map(entries)
+  } catch (error) {
+    // 整份队列都视为不可信，保留损坏内容供检查并以空队列继续。
+    console.warn('[PluginSession] 忽略损坏的分区清理队列:', error)
+    try {
+      physicalFs.renameSync(file, `${file}.${Date.now()}.corrupt`)
+    } catch (renameError) {
+      console.warn('[PluginSession] 隔离损坏队列失败:', renameError)
+    }
+    return new Map()
   }
 }
 
@@ -66,7 +89,7 @@ function readQueue(userData: string): Map<string, string> {
  * @throws 队列无法持久化时抛出异常
  */
 function writeQueue(userData: string, queue: Map<string, string>): void {
-  const file = path.join(userData, 'pending-partition-cleanup.json')
+  const file = path.join(userData, CLEANUP_QUEUE_FILE)
   // 先写同目录临时文件，避免中断时截断上一份队列。
   physicalFs.writeFileSync(`${file}.tmp`, JSON.stringify([...queue]))
   physicalFs.renameSync(`${file}.tmp`, file)
@@ -109,25 +132,27 @@ export function openPluginSession(pluginName: string): Electron.Session {
 /**
  * 检查目标分区是否可以在磁盘上单独清理。
  * @param directory 已编码的分区目录
- * @param pluginName 分区原插件名
  * @param owners 严格读取的已安装插件名，失败时为 null
- * @returns 是否可独占清理
+ * @param pluginName 会话清理时允许匹配当前插件；启动时不可忽略任何注册记录
+ * @returns 是否可独占清理，归属不明时返回 null
  */
-function ownsPartition(directory: string, pluginName: string, owners: string[] | null): boolean {
-  return (
-    owners !== null &&
-    owners.every((name) => {
-      try {
-        const other = makePartitionDirName(name)
-        return (
-          name === pluginName ||
-          (process.platform === 'win32' ? other.replace(/\.+$/, '') : other) !== directory
-        )
-      } catch {
-        return false
-      }
+function ownsPartition(
+  directory: string,
+  owners: string[] | null,
+  pluginName?: string
+): boolean | null {
+  if (!owners) return null
+  try {
+    return owners.every((name) => {
+      const other = makePartitionDirName(name)
+      return (
+        name === pluginName ||
+        (process.platform === 'win32' ? other.replace(/\.+$/, '') : other) !== directory
+      )
     })
-  )
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -183,13 +208,11 @@ export async function cleanupPendingPluginPartitions(owners: string[] | null): P
     for (const [directory, pluginName] of queue) {
       try {
         // 校验原插件名与队列目录匹配，再重新确认当前注册表中的所有权。
-        if (
-          makePartitionDirName(pluginName) !== directory ||
-          !ownsPartition(directory, pluginName, owners) ||
-          opened.has(directory)
-        )
-          continue
-        await removePartition(userData, directory)
+        if (makePartitionDirName(pluginName) !== directory || opened.has(directory)) continue
+        const unclaimed = ownsPartition(directory, owners)
+        if (unclaimed === null) continue
+        // 已注册的分区处于使用中，撤销过期标记，避免以后误删用户选择保留的数据。
+        if (unclaimed) await removePartition(userData, directory)
         cancelPendingPluginPartitionCleanup(pluginName)
       } catch (error) {
         console.warn('[PluginSession] 清理待删除分区失败:', error)
@@ -201,20 +224,23 @@ export async function cleanupPendingPluginPartitions(owners: string[] | null): P
 }
 
 /**
- * 清除插件的会话数据，已打开的分区目录延后到下次进程启动删除。
+ * 清除插件的会话数据，卸载时将占用中的分区目录留到下次启动删除。
  * @param pluginName 插件有效名称
  * @param owners 严格读取的当前注册插件名，失败时为 null
+ * @param allowDeferredDirectoryRemoval 是否为卸载操作并允许延迟删除
  * @returns 清理尝试结束的 Promise
  */
 export async function clearPluginSessionStorage(
   pluginName: string,
-  owners: string[] | null
+  owners: string[] | null,
+  allowDeferredDirectoryRemoval = false
 ): Promise<void> {
   try {
     const userData = getUserData()
     if (!userData) return
     const directory = makePartitionDirName(pluginName)
-    if (!ownsPartition(directory, pluginName, owners) || removing.has(directory)) return
+    const currentOwner = allowDeferredDirectoryRemoval ? undefined : pluginName
+    if (!ownsPartition(directory, owners, currentOwner) || removing.has(directory)) return
     const sessions = opened.get(directory)
     if (!sessions) {
       try {
@@ -223,14 +249,22 @@ export async function clearPluginSessionStorage(
         return
       } catch (error) {
         const code = (error as NodeJS.ErrnoException)?.code
-        if (code !== 'EPERM' && code !== 'EBUSY') throw error
+        if (!allowDeferredDirectoryRemoval || (code !== 'EPERM' && code !== 'EBUSY')) throw error
       }
     }
 
-    // 先持久化标记，避免重启前仍残留 Chromium 正占用的数据库文件。
-    const queue = readQueue(userData)
-    queue.set(directory, pluginName)
-    writeQueue(userData, queue)
+    try {
+      if (allowDeferredDirectoryRemoval) {
+        // 只登记已卸载的分区。普通清除数据后插件仍可能继续写入。
+        const queue = readQueue(userData)
+        queue.set(directory, pluginName)
+        writeQueue(userData, queue)
+      } else {
+        cancelPendingPluginPartitionCleanup(pluginName)
+      }
+    } catch (error) {
+      console.warn('[PluginSession] 更新分区清理队列失败:', error)
+    }
     for (const pluginSession of sessions ?? []) {
       const tasks = [
         'clearStorageData',

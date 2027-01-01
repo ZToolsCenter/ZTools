@@ -70,7 +70,7 @@ export function createAsarArtifactPath(
  * 删除插件物理实体；ASAR 会同时删除同名 unpack 目录。
  * @param plugin 待删除插件的路径、存储类型和开发状态
  * @returns 删除完成后结束的 Promise
- * @throws 无法访问插件实体或重试后仍无法删除时抛出异常
+ * @throws 重试后仍无法删除插件归档或目录实体时抛出异常
  */
 export async function removePluginArtifact(plugin: {
   path: string
@@ -96,7 +96,12 @@ export async function removePluginArtifact(plugin: {
       }
     }
     // 归档可删除后才清理 sidecar，避免失败时仍登记的插件缺少依赖。
-    await fs.rm(`${plugin.path}.unpacked`, options)
+    try {
+      await fs.rm(`${plugin.path}.unpacked`, options)
+    } catch (error) {
+      // 归档已经移除，保留注册记录也无法运行插件；仅记录 sidecar 清理失败。
+      console.warn('[PluginStorage] 未能清理已删除归档的 unpacked 目录:', plugin.path, error)
+    }
     return
   }
   await fs.rm(plugin.path, options)

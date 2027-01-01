@@ -818,6 +818,7 @@ export class PluginInstallerAPI {
    * @param pluginPath 插件目录路径
    * @param extra 安装来源等附加字段
    * @returns 已写入注册表的插件记录
+   * @throws 分区状态更新或注册表读取、写入失败时抛出异常
    */
   private persistPlugin(config: any, pluginPath: string, extra?: Record<string, any>): any {
     const pluginInfo = this.buildPluginInfo(config, pluginPath, 'directory', extra)

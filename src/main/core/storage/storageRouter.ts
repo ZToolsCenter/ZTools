@@ -74,6 +74,16 @@ export class StorageRouter extends EventEmitter {
     return this.selectByKey(id).get(id)
   }
 
+  /**
+   * 按文档归属路由严格读取。
+   * @param id 文档 ID
+   * @returns 文档，键不存在时返回 null
+   * @throws 底层存储读取或解析失败时抛出异常
+   */
+  getStrict(id: string): DbDoc | null {
+    return this.selectByKey(id).getStrict(id)
+  }
+
   remove(docOrId: DbDoc | string): DbResult {
     return this.selectByDocOrId(docOrId).remove(docOrId)
   }

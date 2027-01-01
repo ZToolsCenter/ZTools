@@ -220,6 +220,7 @@ export class PluginManager extends MainWindowClient {
   // 跟踪每个插件上次进入的状态（用于单例重入判断）
   private pluginLastEnterState: Map<string, PluginLastEnterState> = new Map()
   private preloadTasks = new Map<string, Promise<void>>()
+  private detachedLaunches = new Map<string, Set<symbol>>()
   private activeScheduledCalls = new Set<string>()
   private activePluginCalls = new WeakMap<WebContents, number>()
 
@@ -1155,6 +1156,8 @@ export class PluginManager extends MainWindowClient {
       invalidatePluginManifest(pluginPath)
       console.log('[Plugin] killPlugin 开始:', { pluginPath })
       const wasPreparing = this.preloadTasks.delete(pluginPath)
+      // 分离窗口可能还在等待 Session 配置，此时还没有视图可关闭。
+      const wasLaunchingDetached = this.detachedLaunches.delete(pluginPath)
       if (this.activeLaunch?.pluginPath === pluginPath) this.releaseMainWindowLaunch()
       const index = this.pluginViews.findIndex((v) => v.path === pluginPath)
 
@@ -1211,7 +1214,7 @@ export class PluginManager extends MainWindowClient {
       }
 
       console.log('[Plugin] 插件未运行:', pluginPath)
-      return wasPreparing
+      return wasPreparing || wasLaunchingDetached
     } catch (error) {
       console.error('[Plugin] 终止插件失败:', error)
       return false
@@ -1242,6 +1245,7 @@ export class PluginManager extends MainWindowClient {
   public killAllPlugins(): void {
     this.releaseMainWindowLaunch()
     this.preloadTasks.clear()
+    this.detachedLaunches.clear()
     console.log('[Plugin] killAllPlugins 开始:', { total: this.pluginViews.length })
     for (const plugin of this.pluginViews) {
       const { view, path } = plugin
@@ -1906,19 +1910,24 @@ export class PluginManager extends MainWindowClient {
     enterParam?: PluginEnterPayload
   ): Promise<{ success: boolean; error?: string }> {
     const launchSnapshot = structuredClone(enterParam ?? this.host.getLaunchParam(pluginPath))
+    // 先登记启动任务，使 killPlugin 能取消任何仍在等待的分离窗口创建。
+    const launch = Symbol()
+    const pending = this.detachedLaunches.get(pluginPath) ?? new Set<symbol>()
+    pending.add(launch)
+    this.detachedLaunches.set(pluginPath, pending)
     try {
       console.log('[Plugin] 直接在独立窗口中创建插件:', { pluginPath, featureCode })
 
-      if (
-        await this.reuseDetachedSingletonIfExists(
-          pluginPath,
-          featureCode,
-          'detached-window',
-          launchSnapshot
-        )
-      ) {
-        return { success: true }
+      const reused = await this.reuseDetachedSingletonIfExists(
+        pluginPath,
+        featureCode,
+        'detached-window',
+        launchSnapshot
+      )
+      if (!this.detachedLaunches.get(pluginPath)?.has(launch)) {
+        return { success: false, error: '插件启动已取消' }
       }
+      if (reused) return { success: true }
 
       const pluginInfoFromDB = fetchPluginInfoFromDB(pluginPath)
       const pluginConfig = readPluginConfig(pluginPath)
@@ -1939,6 +1948,10 @@ export class PluginManager extends MainWindowClient {
         : undefined
 
       const sess = await setupPluginSession(effectiveName, pluginPath)
+      // 会话就绪期间可能已卸载；取消的任务不能再创建持有旧文件的视图。
+      if (!this.detachedLaunches.get(pluginPath)?.has(launch)) {
+        return { success: false, error: '插件启动已取消' }
+      }
       const pluginView = createPluginWebContentsView(sess, preloadPath)
 
       const storedSize = getStoredDetachedSize(effectiveName)
@@ -1992,6 +2005,11 @@ export class PluginManager extends MainWindowClient {
       return {
         success: false,
         error: error instanceof Error ? error.message : '未知错误'
+      }
+    } finally {
+      pending.delete(launch)
+      if (!pending.size && this.detachedLaunches.get(pluginPath) === pending) {
+        this.detachedLaunches.delete(pluginPath)
       }
     }
   }

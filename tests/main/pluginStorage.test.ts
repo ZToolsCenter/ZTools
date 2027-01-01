@@ -62,4 +62,16 @@ describe('plugin storage', () => {
     })
     expect(rm.mock.calls.slice(0, 3)).toEqual(Array(3).fill([archive, { force: true }]))
   })
+
+  it('reports unpacked cleanup as best effort when the archive has already been deleted', async () => {
+    const rm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValueOnce(undefined)
+    const error = Object.assign(new Error('locked sidecar'), { code: 'EBUSY' })
+    rm.mockRejectedValueOnce(error)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const archive = '/plugins/demo.asar'
+
+    await expect(removePluginArtifact({ path: archive })).resolves.toBeUndefined()
+    expect(rm).toHaveBeenNthCalledWith(1, archive, { force: true })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unpacked'), archive, error)
+  })
 })

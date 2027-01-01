@@ -46,7 +46,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({
-  default: mockLmdb
+  default: { ...mockLmdb, getStrict: mockLmdb.get }
 }))
 
 import { DatabaseAPI } from '../../src/main/api/shared/database'
@@ -313,7 +313,7 @@ describe('database plugin isolation', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     pluginSession.clearCache.mockRejectedValueOnce(new Error('cache busy'))
 
-    await database.clearPluginData('live')
+    await database.clearPluginData('live', { allowDeferredDirectoryRemoval: true })
     expect(fromPartition).toHaveBeenCalledExactlyOnceWith('persist:live')
     expect(pluginSession.clearStorageData).toHaveBeenCalledExactlyOnceWith()
     expect(pluginSession.clearCache).toHaveBeenCalledExactlyOnceWith()
@@ -326,9 +326,53 @@ describe('database plugin isolation', () => {
     await expect(fs.access(target)).resolves.toBeUndefined()
     cancelPendingPluginPartitionCleanup('LIVE')
     await expect(fs.readFile(queued, 'utf8')).resolves.toBe('[]')
-    await database.clearPluginData('live')
+    await database.clearPluginData('live', { allowDeferredDirectoryRemoval: true })
     openPluginSession('live')
     await expect(fs.readFile(queued, 'utf8')).resolves.toBe('[]')
+  })
+
+  it('clears a running installed session without queueing deletion on restart', async () => {
+    const userData = path.join(testRoot, 'electron')
+    const target = path.join(userData, 'Partitions', 'installed')
+    const queue = path.join(userData, 'pending-partition-cleanup.json')
+    await fs.mkdir(target, { recursive: true })
+    mockLmdb.get.mockReturnValue({ data: [{ name: 'installed', path: '/plugins/installed' }] })
+    openPluginSession('installed')
+
+    await new DatabaseAPI().clearPluginData('installed')
+
+    expect(pluginSession.clearStorageData).toHaveBeenCalledOnce()
+    await expect(fs.access(target)).resolves.toBeUndefined()
+    await expect(fs.access(queue)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('quarantines malformed cleanup queues without blocking launches or deleting their targets', async () => {
+    const userData = path.join(testRoot, 'electron')
+    const target = path.join(userData, 'Partitions', 'corrupt')
+    const filename = 'pending-partition-cleanup.json'
+    const queue = path.join(userData, filename)
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await fs.mkdir(target, { recursive: true })
+    await fs.writeFile(queue, '[["corrupt","corrupt"],')
+
+    expect(openPluginSession('other')).toBe(pluginSession)
+    await fs.writeFile(
+      queue,
+      JSON.stringify([
+        ['corrupt', 'corrupt'],
+        ['invalid', 42]
+      ])
+    )
+    await cleanupPendingPluginPartitions([])
+
+    expect(warning).toHaveBeenCalledWith(
+      '[PluginSession] 忽略损坏的分区清理队列:',
+      expect.any(Error)
+    )
+    await expect(fs.access(queue)).rejects.toMatchObject({ code: 'ENOENT' })
+    const files = await fs.readdir(userData)
+    expect(files.some((file) => file.startsWith(filename) && file.endsWith('.corrupt'))).toBe(true)
+    await expect(fs.access(target)).resolves.toBeUndefined()
   })
 
   it('preserves a partition used by another registered plugin with different case', async () => {
@@ -365,7 +409,9 @@ describe('database plugin isolation', () => {
     const rm = vi.spyOn(physicalFs.promises, 'rm').mockResolvedValueOnce(undefined)
     rm.mockRejectedValueOnce(locked)
 
-    expect(await new DatabaseAPI().clearPluginData('locked')).toMatchObject({ success: true })
+    expect(
+      await new DatabaseAPI().clearPluginData('locked', { allowDeferredDirectoryRemoval: true })
+    ).toMatchObject({ success: true })
     expect(fromPartition).not.toHaveBeenCalled()
     expect(rm).toHaveBeenCalledWith(target, {
       recursive: true,
@@ -377,13 +423,28 @@ describe('database plugin isolation', () => {
     rm.mockRestore()
     await cleanupPendingPluginPartitions(null)
     await expect(fs.access(target)).resolves.toBeUndefined()
-    await cleanupPendingPluginPartitions(['LOCKED'])
+    const queue = path.join(testRoot, 'electron', 'pending-partition-cleanup.json')
+    await cleanupPendingPluginPartitions(['locked'])
     await expect(fs.access(target)).resolves.toBeUndefined()
+    await expect(fs.readFile(queue, 'utf8')).resolves.toBe('[]')
+    await fs.writeFile(queue, '[["locked","locked"]]')
     await cleanupPendingPluginPartitions([])
     await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(
       fs.readFile(path.join(testRoot, 'electron', 'pending-partition-cleanup.json'), 'utf8')
     ).resolves.toBe('[]')
+  })
+
+  it('only allows a missing registry for a first installation, not storage failures', () => {
+    const database = new DatabaseAPI()
+    mockLmdb.get.mockReturnValueOnce(null)
+    expect(database.readPluginRegistryStrict(true)).toEqual([])
+    mockLmdb.get.mockImplementationOnce(() => {
+      throw new Error('storage unavailable')
+    })
+    expect(() => database.readPluginRegistryStrict(true)).toThrow('storage unavailable')
+    mockLmdb.get.mockReturnValueOnce({ data: null })
+    expect(() => database.readPluginRegistryStrict(true)).toThrow('插件注册表不可用')
   })
 
   it('leaves partition files alone when the registry cannot be read', async () => {

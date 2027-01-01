@@ -443,7 +443,7 @@ export class DatabaseAPI {
    */
   public dbGet(key: string): any {
     try {
-      return this.dbGetStrict(key)
+      return lmdbInstance.get(`ZTOOLS/${key}`)?.data ?? null
     } catch (error) {
       console.error('[Database] dbGet 失败:', key, error)
       return null
@@ -457,7 +457,7 @@ export class DatabaseAPI {
    * @throws 数据库读取失败时透传错误
    */
   public dbGetStrict(key: string): any {
-    return lmdbInstance.get(`ZTOOLS/${key}`)?.data ?? null
+    return lmdbInstance.getStrict(`ZTOOLS/${key}`)?.data ?? null
   }
 
   /**
@@ -472,7 +472,7 @@ export class DatabaseAPI {
     isDevelopment?: boolean
     storageKind?: unknown
   }> {
-    const document = lmdbInstance.get('ZTOOLS/plugins')
+    const document = lmdbInstance.getStrict('ZTOOLS/plugins')
     if (!document && allowMissing) return []
     const plugins = document?.data
     if (
@@ -768,10 +768,12 @@ export class DatabaseAPI {
   /**
    * 清空指定插件命名空间下的文档、附件、本地文件和会话数据。
    * @param pluginName 插件有效名称
+   * @param allowDeferredDirectoryRemoval 是否在卸载后允许延迟删除被占用的分区
    * @returns 清理结果和已删除的文档及附件数量
    */
   private async _clearPluginData(
-    pluginName: string
+    pluginName: string,
+    allowDeferredDirectoryRemoval = false
   ): Promise<{ success: boolean; deletedCount?: number; error?: string }> {
     try {
       const target = this.resolvePluginDataTarget(pluginName)
@@ -826,7 +828,11 @@ export class DatabaseAPI {
       }
 
       // 4. 分区名按 Electron 规则折叠大小写，保留其他已注册插件仍在使用的分区。
-      await clearPluginSessionStorage(pluginName, this.readPartitionOwners())
+      await clearPluginSessionStorage(
+        pluginName,
+        this.readPartitionOwners(),
+        allowDeferredDirectoryRemoval
+      )
 
       return { success: true, deletedCount }
     } catch (error: unknown) {
@@ -878,12 +884,16 @@ export class DatabaseAPI {
   }
 
   /**
-   * 公共方法：清空指定插件的所有数据（LMDB 文档、附件与 ztools.getPath('pluginData') 数据目录）。
+   * 清空指定插件的文档、附件、本地文件和会话数据。
+   * @param pluginName 插件有效名称
+   * @param options 卸载可允许在下次启动时删除仍被占用的分区目录
+   * @returns 清理结果和已删除的文档及附件数量
    */
   public async clearPluginData(
-    pluginName: string
+    pluginName: string,
+    options: { allowDeferredDirectoryRemoval?: boolean } = {}
   ): Promise<{ success: boolean; deletedCount?: number; error?: string }> {
-    return await this._clearPluginData(pluginName)
+    return await this._clearPluginData(pluginName, options.allowDeferredDirectoryRemoval)
   }
 }
 

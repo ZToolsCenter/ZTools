@@ -236,7 +236,9 @@ describe('plugin removal cleanup', () => {
 
     expect(result).toEqual({ success: true })
     expect(removePluginUsageData).toHaveBeenCalledWith('demo', false)
-    expect(mockClearPluginData).toHaveBeenCalledWith('demo')
+    expect(mockClearPluginData).toHaveBeenCalledWith('demo', {
+      allowDeferredDirectoryRemoval: true
+    })
     expect(mockDbPut).toHaveBeenCalledWith('plugins', [])
     expect(mockFsRm).toHaveBeenCalledWith('D:\\plugins\\demo', {
       recursive: true,
@@ -390,7 +392,9 @@ describe('plugin removal cleanup', () => {
     expect(mockDbPut).toHaveBeenCalledWith('auto-detach-plugin', [])
     expect(mockDbPut).toHaveBeenCalledWith('auto-start-plugin', ['other'])
     expect(mockDbPut).toHaveBeenCalledWith(ENABLED_MAIN_PUSH_PLUGINS_KEY, ['other'])
-    expect(mockClearPluginData).toHaveBeenCalledWith('demo')
+    expect(mockClearPluginData).toHaveBeenCalledWith('demo', {
+      allowDeferredDirectoryRemoval: true
+    })
     expect(mockDbPut).toHaveBeenCalledWith('detached-window-sizes', { demo__dev: { width: 500 } })
     expect(mockDbPut).toHaveBeenCalledWith('super-panel-pinned', [
       { isFolder: true, items: [devCommand] }

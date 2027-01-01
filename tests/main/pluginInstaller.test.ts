@@ -172,6 +172,9 @@ describe('PluginInstallerAPI package installation', () => {
     }
     expect(await installer.installPluginFromPath(file)).toMatchObject({ success: true })
     await expect(fs.readFile(queue, 'utf8')).resolves.toBe('[["other","other"]]')
+    await fs.writeFile(queue, '{invalid')
+    expect(await installer.installPluginFromPath(file)).toMatchObject({ success: true })
+    await expect(fs.access(queue)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('installs ZPX as a versioned ASAR with automatic native unpacking', async () => {
@@ -329,6 +332,25 @@ describe('PluginInstallerAPI package installation', () => {
       dbGet.mockReset()
       dbPut.mockReset()
     }
+  })
+
+  it('rolls back published files if the final registry reread fails', async () => {
+    const packagePath = await createPackage('1.0.0', { zip: true })
+    const read = vi.mocked(databaseAPI.readPluginRegistryStrict)
+    read.mockReturnValueOnce([]).mockImplementationOnce(() => {
+      throw new Error('registry read failed')
+    })
+    const api = new PluginsAPI()
+    api.init(null, { killPluginByName: vi.fn() } as any)
+
+    expect(await api.installer.installPluginFromPath(packagePath)).toMatchObject({
+      success: false,
+      error: 'registry read failed'
+    })
+    expect(databaseAPI.dbPut).not.toHaveBeenCalled()
+    await expect(fs.access(path.join(state.pluginDir, 'demo'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
   })
 
   it('supports upgrading from ZPX to ZIP', async () => {
