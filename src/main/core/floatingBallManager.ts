@@ -384,6 +384,12 @@ class FloatingBallManager {
       }
     })
 
+    // 主窗口已可见时立即把新建悬浮球排到其上方，避免首次开启即被活动主窗口压住。
+    const mainWindow = windowManager.getMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      this.raiseAboveMainWindow(mainWindow)
+    }
+
     console.log('[FloatingBall] 悬浮球窗口已创建')
   }
 
@@ -397,7 +403,7 @@ class FloatingBallManager {
     if (!this.enabled || !win || win.isDestroyed() || !win.isVisible()) return
     if (mainWindow.isDestroyed() || !mainWindow.isVisible()) return
 
-    // Windows 只相对主窗口调整位置，让任务栏和已打开的菜单留在上方。
+    // Windows 只相对主窗口调整位置，既高于活动主窗口，又让任务栏和已打开的菜单留在上方。
     if (process.platform === 'win32') {
       if (typeof win.moveAbove !== 'function' || typeof mainWindow.getMediaSourceId !== 'function')
         return

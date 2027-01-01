@@ -223,6 +223,18 @@ describe('FloatingBallManager', () => {
     expect(ball.moveTop).not.toHaveBeenCalled()
   })
 
+  it('主窗口已可见时，新建悬浮球会立即调整到主窗口上方', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    vi.mocked(windowManager.getMainWindow).mockReturnValueOnce(main)
+
+    await floatingBallManager.setEnabled(true)
+    const ball = mockState.createdWindows[0]
+
+    expect(ball.moveAbove).toHaveBeenCalledExactlyOnceWith('window:123:0')
+    expect(ball.show).not.toHaveBeenCalled()
+    expect(ball.focus).not.toHaveBeenCalled()
+  })
+
   it.each([
     [undefined, 84],
     [48, 84],

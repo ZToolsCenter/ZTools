@@ -100,10 +100,14 @@ async function clickFloatingBall(
 /**
  * 读取宿主可见性、焦点、重叠区域及当前插件视图数量。
  * @param app 当前隔离的 Electron 实例。
+ * @param mainWindowId ZTools 主窗口的 BrowserWindow ID。
  * @returns 主窗口和悬浮球的当前状态。
  * @throws 未找到主窗口时抛出错误。
  */
-async function readWindowState(app: ElectronApplication): Promise<{
+async function readWindowState(
+  app: ElectronApplication,
+  mainWindowId: number
+): Promise<{
   visible: boolean
   focused: boolean
   ballVisible: boolean
@@ -111,9 +115,9 @@ async function readWindowState(app: ElectronApplication): Promise<{
   pluginViewCount: number
   events: string[]
 }> {
-  return await app.evaluate(({ BrowserWindow }) => {
+  return await app.evaluate(({ BrowserWindow }, targetMainWindowId) => {
     const windows = BrowserWindow.getAllWindows()
-    const main = windows.find((win) => win.getTitle() === 'ZTools')
+    const main = windows.find((win) => win.id === targetMainWindowId)
     if (!main) throw new Error('未找到 ZTools 主窗口')
     const ball = windows.find((win) => /floatingBall/i.test(win.webContents.getURL()))
     const bounds = main.getBounds()
@@ -130,7 +134,7 @@ async function readWindowState(app: ElectronApplication): Promise<{
       pluginViewCount: main.contentView.children.length,
       events: (main as TrackedWindow).floatingBallEvents ?? []
     }
-  })
+  }, mainWindowId)
 }
 
 test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次隐藏主窗口', async () => {
@@ -153,6 +157,8 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
       }
     })
     const page = await app.firstWindow()
+    const mainWindowHandle = await app.browserWindow(page)
+    const mainWindowId = await mainWindowHandle.evaluate((win) => win.id)
 
     // 打开真实插件视图，等待设置开关可用后在原插件中启用悬浮球。
     await page.locator('.search-input').fill('通用设置')
@@ -185,9 +191,9 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
     await expect(ballPage.locator('#ball')).toBeVisible()
 
     // 让球心覆盖插件正文，确保后续点击依赖系统层级。
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow }, targetMainWindowId) => {
       const windows = BrowserWindow.getAllWindows()
-      const main = windows.find((win) => win.getTitle() === 'ZTools')!
+      const main = windows.find((win) => win.id === targetMainWindowId)!
       const ball = windows.find((win) => /floatingBall/i.test(win.webContents.getURL()))!
       const bounds = main.getBounds()
       const [width, height] = ball.getSize()
@@ -195,9 +201,9 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
         bounds.x + Math.floor((bounds.width - width) / 2),
         bounds.y + 110 - Math.floor(height / 2)
       )
-    })
+    }, mainWindowId)
     await expect
-      .poll(() => readWindowState(app!))
+      .poll(() => readWindowState(app!, mainWindowId))
       .toMatchObject({
         visible: true,
         ballVisible: true,
@@ -206,13 +212,15 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
       })
 
     await clickFloatingBall(app, () =>
-      expect.poll(() => readWindowState(app!)).toMatchObject({ visible: false, ballVisible: true })
+      expect
+        .poll(() => readWindowState(app!, mainWindowId))
+        .toMatchObject({ visible: false, ballVisible: true })
     )
 
     // E2E 模式会抑制失焦隐藏，直接记录原生事件以发现短暂的焦点回退。
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow }, targetMainWindowId) => {
       const windows = BrowserWindow.getAllWindows()
-      const main = windows.find((win) => win.getTitle() === 'ZTools')! as TrackedWindow
+      const main = windows.find((win) => win.id === targetMainWindowId)! as TrackedWindow
       const ball = windows.find((win) => /floatingBall/i.test(win.webContents.getURL()))!
       const events: string[] = []
       main.floatingBallEvents = events
@@ -230,10 +238,10 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
         moveAbove(sourceId)
         events.push('raise')
       }
-    })
+    }, mainWindowId)
     await clickFloatingBall(app, () =>
       expect
-        .poll(() => readWindowState(app!))
+        .poll(() => readWindowState(app!, mainWindowId))
         .toMatchObject({
           visible: true,
           focused: true,
@@ -243,12 +251,14 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
           events: expect.arrayContaining(['raise'])
         })
     )
-    const { events } = await readWindowState(app)
+    const { events } = await readWindowState(app, mainWindowId)
     expect(events).not.toContain('blur')
     expect(events).not.toContain('hide')
 
     await clickFloatingBall(app, () =>
-      expect.poll(() => readWindowState(app!)).toMatchObject({ visible: false, ballVisible: true })
+      expect
+        .poll(() => readWindowState(app!, mainWindowId))
+        .toMatchObject({ visible: false, ballVisible: true })
     )
   } finally {
     await app?.close()
