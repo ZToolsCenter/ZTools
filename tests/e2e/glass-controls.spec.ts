@@ -205,6 +205,25 @@ test('设置导航切换玻璃选中态，搜索开关支持键盘切换并保�
     await settings.mouse.move(0, 0)
     await expectCurrentItem(general)
 
+    // 设置插件独立编译样式；未选中导航项的 hover 和图标的 group-hover 都要生效。
+    const aboutIcon = about.locator('svg').first()
+    const idleColor = await resolveBackground(about, '--z-fg-secondary')
+    const hoverBg = await resolveBackground(about, '--z-hover')
+    await about.hover()
+    await expect(about).toHaveCSS('background-color', hoverBg)
+    await expect(aboutIcon).toHaveCSS('color', await resolveBackground(about, '--z-fg'))
+
+    // 保持 CSS :hover 命中，模拟抬指后浏览器留下的悬停，再切回 Electron 转发的鼠标。
+    await about.dispatchEvent('pointerdown', { pointerType: 'touch' })
+    await about.dispatchEvent('pointerup', { pointerType: 'touch' })
+    await expect(about).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(aboutIcon).toHaveCSS('color', idleColor)
+    await about.dispatchEvent('pointermove', { pointerType: '' })
+    await expect(about).toHaveCSS('background-color', hoverBg)
+    await settings.mouse.move(0, 0)
+    await expect(about).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(aboutIcon).toHaveCSS('color', idleColor)
+
     // 只切换应用内搜索显示偏好，并检查键盘焦点确实绘制了外环。
     await recent.scrollIntoViewIfNeeded()
     await recent.press('Space')

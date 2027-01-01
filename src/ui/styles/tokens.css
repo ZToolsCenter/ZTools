@@ -16,6 +16,9 @@
   }
 }
 
+/* Electron 在触控设备上可能报告 hover: none。按实际 :hover 响应，只排除触摸合成的悬停，不增加选择器权重。 */
+@custom-variant hover (&:hover:where(:not([data-z-touch] *)));
+
 /* 高特异性键盘焦点环变体：以 (0,3,0) 权重稳定胜过 (0,2,0) 的 data-/aria-/dark 组合选择器，无需 !important。 */
 @custom-variant focus-ring (&&:focus-visible);
 

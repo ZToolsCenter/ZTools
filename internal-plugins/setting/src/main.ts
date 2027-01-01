@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { setupDesktopHover } from '@ui/utils/desktopHover'
 import App from './App.vue'
 import './assets/styles'
 import { router, enterSetting, leaveSetting } from './router'
@@ -27,8 +28,9 @@ function detectOS(): void {
   }
 }
 
-// 在应用初始化前检测操作系统
+// 设置插件使用独立的渲染页面，同步初始化平台标识和触摸悬停保护。
 detectOS()
+setupDesktopHover()
 
 const app = createApp(App)
 // 注册路由

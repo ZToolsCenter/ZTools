@@ -850,6 +850,53 @@ test.describe('Windows 连续分离插件', () => {
   })
 })
 
+/**
+ * 模拟系统未报告悬停能力的设备，检查鼠标移入与移出时按钮的实际底色。
+ * @param page 当前显示插件工具按钮的页面。
+ * @param names 待验证的按钮名称。
+ * @returns 按钮均完成悬停与复位检查后结束的 Promise。
+ */
+async function expectMouseHoverWithoutHoverMedia(page: Page, names: string[]): Promise<void> {
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  await expect.poll(() => page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false)
+  for (const name of names) {
+    const button = page.getByRole('button', { name, exact: true })
+    await button.hover()
+    // Tooltip 正常弹出不代表按钮底色生效。
+    await expect(button).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    if (name === '关闭') await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await page.mouse.move(0, 0)
+    await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  }
+}
+
+test('Windows 主窗口和独立标题栏在系统未报告悬停能力时仍响应鼠标移入和移出', async () => {
+  test.skip(process.platform !== 'win32', '覆盖 Windows 主窗口和独立标题栏')
+  const host = await createSearchHost()
+  try {
+    const plugin = await host.addPlugin('detached-hover')
+    await enterSearchPlugin(host, plugin)
+    await expectMouseHoverWithoutHoverMedia(host.page, ['返回搜索'])
+
+    const opened = host.app.waitForEvent('window')
+    expect(await host.page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
+      success: true
+    })
+    const titlebar = await opened
+    await expectMouseHoverWithoutHoverMedia(titlebar, [
+      '插件设置',
+      '置顶窗口',
+      '开发者工具',
+      '最小化',
+      '最大化',
+      '关闭'
+    ])
+  } finally {
+    await host.close()
+  }
+})
+
 test('分离窗口的 ESC 清空纯空白并通知插件，空输入再次 ESC 保持窗口', async () => {
   const host = await createSearchHost()
   try {

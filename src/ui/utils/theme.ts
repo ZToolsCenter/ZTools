@@ -16,6 +16,7 @@ import {
   type SharedSurfaceTokens,
   type ThemeMode
 } from '@shared/theme'
+import { setupDesktopHover } from './desktopHover'
 
 export {
   PRIMARY_COLOR_PALETTE,
@@ -191,7 +192,7 @@ export function applyPrimaryColor(
 }
 
 /**
- * 检测当前操作系统并向 html 根节点写入 os-mac / os-windows / os-linux 类名。
+ * 初始化窗口的桌面指针行为，并向 html 根节点写入 os-mac / os-windows / os-linux 类名。
  *
  * @returns 检测到的操作系统标识。
  */
@@ -207,7 +208,8 @@ export function detectAndApplyOS(): DesktopOS {
     os = 'windows'
   }
 
-  // 统一更新根节点平台类名，避免各入口各自复制 detectOS。
+  // 主窗口、独立标题栏和浮层各自拥有独立的 document。
+  setupDesktopHover()
   document.documentElement.classList.remove('os-mac', 'os-windows', 'os-linux')
   document.documentElement.classList.add(`os-${os}`)
   return os

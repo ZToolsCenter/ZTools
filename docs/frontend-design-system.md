@@ -8,6 +8,7 @@
 
 - **CSS 引擎**：双端统一 **Tailwind CSS v4**（显式声明 `@layer theme, base, components, utilities;`，导入 `tailwindcss/theme.css` 与 `tailwindcss/utilities.css`，**不引入 Preflight**）。
 - **双轨暗色变体（`@custom-variant dark`）**：定义于 [tokens.css](../src/ui/styles/tokens.css)，同时响应显式 `html.dark`（及子树）与未强制 `html.light` 时的 `@media (prefers-color-scheme: dark)`。JS 侧读取明暗状态必须使用 [useColorScheme.ts](../src/ui/composables/useColorScheme.ts)（共享引用计数 `MutationObserver` + `usePreferredDark`），严禁只查 `matchMedia` 忽略显式根节点主题类。
+- **鼠标悬停（`@custom-variant hover`）**：主程序、独立窗口与设置插件在 [tokens.css](../src/ui/styles/tokens.css) 中统一按实际 `:hover` 响应。触摸时根节点的 `data-z-touch` 抑制点按残留的悬停，鼠标或笔再次操作时恢复。组件直接使用 `hover:` 或 `group-hover:`，不要再依赖 Electron 可能误报的 `@media (hover: hover)`。
 - **高权重焦点变体（`@custom-variant focus-ring` / `focus-within-ring`）**：分别定义为 `(&&:focus-visible)` 与 `(&&:focus-within)`，以 `(0,3,0)` 特异性稳定覆盖 `(0,2,0)` 的 `hover:`、`data-[state=*]`、`aria-*` 与 `dark:` 组合选择器，无需滥用 `!important`。
 - **交互原语（`@ui`）**：统一使用 **Reka UI** 封装在 [src/ui/index.ts](../src/ui/index.ts) 中的设计系统组件：
   - 表单与触发：`ZButton`、`ZBackButton`、`ZInput`、`ZNumberInput`、`ZTextarea`、`ZSelect`、`ZMultiSelect`、`ZColorPicker`、`ZDateTimePicker`、`ZTimePicker`、`ZSwitch`、`ZCheckbox`、`ZRadioGroup`、`ZToggleGroup`、`ZSlider`
