@@ -192,8 +192,10 @@ export class PluginsAPI extends MainWindowClient {
     )
     ipcMain.handle('get-running-plugins', () => this.getRunningPlugins())
     ipcMain.handle('kill-plugin', (_event, pluginPath: string) => this.killPlugin(pluginPath))
-    ipcMain.handle('kill-plugin-and-return', (_event, pluginPath: string) =>
-      this.killPluginAndReturn(pluginPath)
+    ipcMain.handle(
+      'kill-plugin-and-return',
+      (_event, pluginPath: string, options?: { mainWindowOnly?: boolean }) =>
+        this.killPluginAndReturn(pluginPath, options)
     )
     // 插件运行界面只调用高层更新能力，版本查询和安装细节留在主进程。
     ipcMain.handle('check-plugin-update', (_event, pluginName: string, pluginPath: string) =>
@@ -1123,17 +1125,22 @@ export class PluginsAPI extends MainWindowClient {
   }
 
   /**
-   * 终止当前主窗口实例并返回搜索，兼容调用方按路径终止已分离的插件。
+   * 终止当前主窗口实例并返回搜索，非主窗口限定调用时兼容按路径终止已分离插件。
    * @param pluginPath 插件物理路径
+   * @param options 终止范围选项，主窗口快捷键与菜单应传入 `{ mainWindowOnly: true }`
    * @returns 终止结果
    */
-  private killPluginAndReturn(pluginPath: string): { success: boolean; error?: string } {
+  private killPluginAndReturn(
+    pluginPath: string,
+    options?: { mainWindowOnly?: boolean }
+  ): { success: boolean; error?: string } {
     try {
       console.log('[Plugins] 终止插件并返回搜索页面:', pluginPath)
       if (this.pluginManager) {
-        // 主窗口只终止当前实例，已分离的目标继续使用既有路径调用语义。
-        const result =
-          this.pluginManager.getCurrentPluginPath() === pluginPath
+        // 主窗口菜单/快捷键禁止回退到路径级终止，避免重复或过期请求误杀同路径分离实例。
+        const result = options?.mainWindowOnly
+          ? this.pluginManager.killMainWindowPlugin(pluginPath)
+          : this.pluginManager.getCurrentPluginPath() === pluginPath
             ? this.pluginManager.killMainWindowPlugin(pluginPath)
             : this.pluginManager.killPlugin(pluginPath)
         if (result) {

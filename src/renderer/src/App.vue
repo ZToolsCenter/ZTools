@@ -409,7 +409,9 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
       // 终止插件并返回搜索页面（与右上角菜单"结束运行"相同）
       console.log('终止插件并返回搜索页面')
       try {
-        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin.path)
+        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin.path, {
+          mainWindowOnly: true
+        })
         if (!result.success) {
           console.error('终止插件失败:', result.error)
         }

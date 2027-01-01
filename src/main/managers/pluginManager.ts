@@ -222,6 +222,11 @@ export class PluginManager extends MainWindowClient {
   private pluginDefaultHeight: number = WINDOW_DEFAULT_HEIGHT - STANDARD_MAIN_WINDOW_HEADER_HEIGHT
   // 跟踪每个插件上次进入的状态（用于单例重入判断）
   private pluginLastEnterState = new WeakMap<WebContentsView, PluginLastEnterState>()
+  // 记录分离窗口实例的最新进入快照及首次加载派发资格，防止加载期退出又重入后旧回调覆盖新指令。
+  private detachedEnterSnapshots = new WeakMap<
+    WebContentsView,
+    { featureCode: string; payload: PluginEnterPayload; pendingInitialEnter: boolean }
+  >()
   private preloadTasks = new Map<string, Promise<void>>()
   private activeScheduledCalls = new Set<string>()
   private activePluginCalls = new WeakMap<WebContents, number>()
@@ -377,6 +382,12 @@ export class PluginManager extends MainWindowClient {
       })
       sendPluginLifecycle(detachedView, 'PluginEnter', launchSnapshot)
       this.recordEnterState(detachedView, featureCode, launchSnapshot)
+      // 同步更新分离实例的最新快照并撤销尚未落地的旧首次加载派发，避免旧加载完成回调覆盖本次重入。
+      this.detachedEnterSnapshots.set(detachedView, {
+        featureCode,
+        payload: launchSnapshot,
+        pendingInitialEnter: false
+      })
     } else {
       console.log('[Plugin] 分离窗口单例同文本指令重入，仅聚焦:', {
         pluginPath,
@@ -709,6 +720,9 @@ export class PluginManager extends MainWindowClient {
   private outDetachedPlugin(plugin: DetachedWindowInfo, isKill: boolean): boolean {
     const { view } = plugin
     const contents = view.webContents
+    // 退出后作废此前尚未完成的首次加载派发，避免再次唤醒后旧加载回调回放旧指令。
+    const enterSnapshot = this.detachedEnterSnapshots.get(view)
+    if (enterSnapshot) enterSnapshot.pendingInitialEnter = false
     // 多开页面无法从单例入口找回。退出即终止时也只保留仍有自己子窗口的实例。
     if (
       isKill ||
@@ -2105,18 +2119,32 @@ export class PluginManager extends MainWindowClient {
         return { success: false, error: '创建独立窗口失败' }
       }
 
+      this.detachedEnterSnapshots.set(pluginView, {
+        featureCode,
+        payload: launchSnapshot,
+        pendingInitialEnter: true
+      })
+
       /**
-       * 为成功加载的插件文档应用主题，并派发本次启动快照。
+       * 为成功加载的插件文档应用主题，并按实例最新快照派发进入事件。
+       * @param reason 触发原因：首次加载或后续文档导航。
        * @returns 无返回值。
        */
-      const onLoaded = (): void => {
+      const onLoaded = (reason: 'initial' | 'navigation'): void => {
         // 独立插件窗口加载完成后注入与主视图一致的主题色变量。
         applyPluginViewStyles(pluginView)
         // 首次载入和后续导航共用此检查，退出后的旧文档不能补发进入事件。
         if (!detachedWindowManager.canDispatchPluginEnter(pluginView.webContents)) return
-        // 升级重开时优先使用快照，避免其他启动动作覆盖插件原进入参数。
-        sendPluginLifecycle(pluginView, 'PluginEnter', launchSnapshot)
-        this.recordEnterState(pluginView, featureCode, launchSnapshot)
+        const latest = this.detachedEnterSnapshots.get(pluginView)
+        if (!latest) return
+        // 若首次加载期间已发生退出或新重入，则放弃已过期的首次派发。
+        if (reason === 'initial') {
+          if (!latest.pendingInitialEnter) return
+          latest.pendingInitialEnter = false
+        }
+        // 使用该实例当前的最新快照，避免后续导航或延迟加载回放旧指令。
+        sendPluginLifecycle(pluginView, 'PluginEnter', latest.payload)
+        this.recordEnterState(pluginView, latest.featureCode, latest.payload)
       }
       this.loadDetachedPlugin(pluginView.webContents, pluginPath, pluginUrl, onLoaded)
 
@@ -2146,7 +2174,7 @@ export class PluginManager extends MainWindowClient {
     contents: WebContents,
     pluginPath: string,
     pluginUrl: string,
-    onLoaded: () => void
+    onLoaded: (reason: 'initial' | 'navigation') => void
   ): void {
     let attempt = 0
     let launching = true
@@ -2202,7 +2230,7 @@ export class PluginManager extends MainWindowClient {
       // 首次加载只信任 loadURL 完成，错误页的 did-finish-load 不代表导航成功。
       if (currentAttempt === attempt && !loadFailed && !contents.isDestroyed()) {
         launching = false
-        onLoaded()
+        onLoaded('initial')
       }
     }
 
@@ -2234,7 +2262,7 @@ export class PluginManager extends MainWindowClient {
      * @returns 无返回值。
      */
     contents.on('did-finish-load', () => {
-      if (!launching && !loadFailed && !contents.isDestroyed()) onLoaded()
+      if (!launching && !loadFailed && !contents.isDestroyed()) onLoaded('navigation')
     })
     /**
      * 将渲染进程异常退出转换为可重试或可显示的载入错误。

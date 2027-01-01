@@ -467,6 +467,70 @@ describe('out-plugin IPC', () => {
     }
   )
 
+  it('分离插件首载期间退出后以新指令重入，首载完成不补发旧快照且后续导航沿用新快照', async () => {
+    const { manager, out } = createHost()
+    const { path, view } = createPlugin('/plugins/loading-reenter', 12)
+    const load = Promise.withResolvers<void>()
+    const contents = Object.assign(new EventEmitter(), view.webContents, {
+      loadURL: vi.fn(() => load.promise)
+    })
+    const loadingView = { ...view, webContents: contents }
+    vi.mocked(createPluginWebContentsView).mockReturnValueOnce(
+      loadingView as unknown as Electron.WebContentsView
+    )
+    vi.spyOn(detachedWindowManager, 'createDetachedWindow').mockImplementationOnce(() => {
+      const detached = createDetached(path, contents.id, undefined, loadingView)
+      return detached.window as unknown as Electron.BrowserWindow
+    })
+    const initialSnapshot = { code: featureCode, type: 'text', payload: 'A' }
+    const nextSnapshot = { code: featureCode, type: 'text', payload: 'B' }
+    await expect(
+      manager.createPluginInDetachedWindow(path, featureCode, initialSnapshot)
+    ).resolves.toEqual({ success: true })
+
+    // 首次导航尚未结束时退出并立刻用新指令 B 重入，旧首载完成后不得覆盖 B。
+    expect(out(contents, false)).toBe(true)
+    expect(
+      manager.reuseDetachedSingletonIfExists(
+        path,
+        featureCode,
+        'launch-precheck',
+        nextSnapshot,
+        'search'
+      )
+    ).toBe(true)
+    load.resolve()
+    await load.promise
+    expect(contents.send.mock.calls).toEqual([
+      ['plugin-out', false],
+      ['on-plugin-enter', nextSnapshot]
+    ])
+
+    // 后续文档导航应沿用最新快照 B，不能回放过期的初始快照 A。
+    contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    contents.emit('did-finish-load')
+    expect(contents.send.mock.calls).toEqual([
+      ['plugin-out', false],
+      ['on-plugin-enter', nextSnapshot],
+      ['on-plugin-enter', nextSnapshot]
+    ])
+  })
+
+  it('重复调用主窗口实例终止不会波及同路径分离实例', async () => {
+    const host = createHost()
+    await openForeground(host)
+    const { foreground, manager } = host
+    const { plugin, window } = createDetached(foreground.path, 13)
+    const detachedContents = plugin.view.webContents
+
+    expect(manager.killMainWindowPlugin(foreground.path)).toBe(true)
+    // 第二次重复或过期请求应直接返回 false，不能误杀仍在运行的分离实例。
+    expect(manager.killMainWindowPlugin(foreground.path)).toBe(false)
+    expect(detachedContents.send).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(window.destroy).not.toHaveBeenCalled()
+  })
+
   it('终止宽限期内按路径查找和定时任务都跳过已退出的分离实例', async () => {
     const { manager, out } = createHost()
     const { plugin, window } = createDetached()
