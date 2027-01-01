@@ -105,6 +105,31 @@ describe('DetachedWindowManager plugin upgrade surface', () => {
     ;(detachedWindowManager as any).suppressedSizePersistenceWindows = new Set()
   })
 
+  it.each(['win32', 'linux'] as const)('%s 重新进入时先显示截图后隐藏的分离窗口', (platform) => {
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { ...originalPlatform, value: platform })
+    try {
+      const window = {
+        isDestroyed: vi.fn(() => false),
+        isMinimized: vi.fn(() => false),
+        isVisible: vi.fn(() => false),
+        show: vi.fn(),
+        focus: vi.fn()
+      }
+      ;(detachedWindowManager as any).detachedWindowMap.set('window-1', {
+        window,
+        pluginPath: '/plugins/capture'
+      })
+
+      expect(detachedWindowManager.focusByPlugin('/plugins/capture')).toBe(true)
+      expect(window.show).toHaveBeenCalledOnce()
+      expect(window.focus).toHaveBeenCalledOnce()
+      expect(window.show).toHaveBeenCalledBefore(window.focus)
+    } finally {
+      Object.defineProperty(process, 'platform', originalPlatform)
+    }
+  })
+
   it('collapses only the matching detached titlebar and restores its original size', () => {
     const setContentSize = vi.fn()
     const show = vi.fn()

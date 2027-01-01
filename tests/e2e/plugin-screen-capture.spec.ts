@@ -165,6 +165,205 @@ test('系统指令和插件截图都隐藏主窗口并取新帧，取消后保�
   }
 })
 
+for (const kind of ['分离插件窗口', '插件子窗口'] as const) {
+  test(`${kind}调用截图时隐藏，取消后保持隐藏且分离单例可重新打开`, async () => {
+    test.skip(!['win32', 'darwin'].includes(process.platform), '需要 Windows 或 macOS 原生截图模块')
+    const isDetached = kind === '分离插件窗口'
+    const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-capture-caller-'))
+    const legacyRoot = path.join(dataRoot, 'legacy')
+    const pluginRoot = path.join(dataRoot, 'capture-caller')
+    const pluginUrl = pathToFileURL(path.join(pluginRoot, 'index.html')).href
+    const childUrl = pathToFileURL(path.join(pluginRoot, 'child.html')).href
+    const plugin = {
+      name: 'capture-caller',
+      title: '截图调用方',
+      version: '1.0.0',
+      main: 'index.html',
+      path: pluginRoot,
+      pluginSetting: { single: true },
+      features: [{ code: 'capture', cmds: ['截图调用方'] }]
+    }
+    const command = { path: pluginRoot, type: 'plugin' as const, featureCode: 'capture' }
+    let app: ElectronApplication | undefined
+    try {
+      // 插件、当前数据和旧数据均使用本次测试独有的目录。
+      await fs.mkdir(legacyRoot)
+      await fs.mkdir(pluginRoot)
+      await fs.writeFile(path.join(pluginRoot, 'plugin.json'), JSON.stringify(plugin))
+      await fs.writeFile(
+        path.join(pluginRoot, 'index.html'),
+        '<!doctype html><main>Capture plugin</main>'
+      )
+      await fs.writeFile(
+        path.join(pluginRoot, 'child.html'),
+        '<!doctype html><main>Capture child</main>'
+      )
+      app = await electron.launch({
+        args: [projectRoot],
+        cwd: projectRoot,
+        env: {
+          ...process.env,
+          ZTOOLS_DATA_ROOT: dataRoot,
+          ZTOOLS_LEGACY_USER_DATA_PATH: legacyRoot,
+          ZTOOLS_E2E: '1',
+          ZTOOLS_SETTING_DEV_SERVER_URL: 'http://127.0.0.1:15177'
+        }
+      })
+      const host = app
+      const page = await host.firstWindow()
+      await expect(page.locator('.search-input')).toBeVisible()
+      const main = await host.browserWindow(page)
+      expect(
+        await page.evaluate(
+          async ({ fixture, target }) => {
+            await window.ztools.dbPut('plugins', [fixture])
+            return window.ztools.launch(target)
+          },
+          { fixture: plugin, target: command }
+        )
+      ).toMatchObject({ success: true })
+      await expect
+        .poll(() =>
+          host.evaluate(
+            ({ webContents }, url) =>
+              webContents
+                .getAllWebContents()
+                .find((contents) => contents.getURL() === url)
+                ?.executeJavaScript('document.querySelector("main")?.textContent'),
+            pluginUrl
+          )
+        )
+        .toBe('Capture plugin')
+
+      // 通过真实插件 API 分离现有视图，或创建具有插件 preload 的子窗口。
+      if (isDetached) {
+        expect(await page.evaluate(() => window.ztools.detachPlugin())).toMatchObject({
+          success: true
+        })
+      } else {
+        await host.evaluate(
+          ({ webContents }, url) =>
+            webContents
+              .getAllWebContents()
+              .find((contents) => contents.getURL() === url)!
+              .executeJavaScript(
+                "window.ztools.createBrowserWindow('child.html', { show: true, width: 420, height: 280 }).id"
+              ),
+          pluginUrl
+        )
+      }
+      const callerUrl = isDetached ? pluginUrl : childUrl
+      await expect
+        .poll(() =>
+          host.evaluate(
+            ({ webContents }, url) =>
+              webContents
+                .getAllWebContents()
+                .find((contents) => contents.getURL() === url)
+                ?.executeJavaScript('document.querySelector("main")?.textContent'),
+            callerUrl
+          )
+        )
+        .toBe(isDetached ? 'Capture plugin' : 'Capture child')
+      let callerId = 0
+      await expect
+        .poll(async () => {
+          callerId =
+            (await host.evaluate(
+              ({ BrowserWindow }, { detached, url }) =>
+                BrowserWindow.getAllWindows().find(
+                  (win) =>
+                    win.isVisible() &&
+                    (detached
+                      ? win.webContents.getURL().endsWith('/detached-titlebar.html') &&
+                        win.contentView.children.some(
+                          (view) =>
+                            'webContents' in view &&
+                            (view as Electron.WebContentsView).webContents.getURL() === url
+                        )
+                      : win.webContents.getURL() === url)
+                )?.id,
+              { detached: isDetached, url: callerUrl }
+            )) ?? 0
+          return callerId
+        })
+        .toBeGreaterThan(0)
+      await main.evaluate((win) => win.showInactive())
+
+      // 保留真实窗口隐藏和合成逻辑，在原生取帧入口记录可见性并模拟取消。
+      const requests = await main.evaluateHandle(
+        async (win, { root, id }) => {
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          const load = process
+            .getBuiltinModule('node:module')!
+            .createRequire(root + '/package.json')
+          const { BrowserWindow } = load('electron') as typeof Electron
+          const platform = process.platform === 'darwin' ? 'mac' : 'win'
+          const native = load(root + '/resources/lib/' + platform + '/ztools_native.node')
+          const calls: unknown[] = []
+          native.startRegionCaptureWithPrimedFrame = (
+            options: object,
+            complete: (result: { success: boolean }) => void
+          ) => {
+            calls.push({
+              mainVisible: win.isVisible(),
+              callerVisible: BrowserWindow.fromId(id)?.isVisible(),
+              ...options
+            })
+            complete({ success: false })
+          }
+          return calls
+        },
+        { root: projectRoot, id: callerId }
+      )
+      expect(
+        await host.evaluate(
+          ({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.isVisible(),
+          callerId
+        )
+      ).toBe(true)
+      const response = await host.evaluate(
+        ({ webContents }, url) =>
+          webContents.getAllWebContents().find((contents) => contents.getURL() === url)!
+            .executeJavaScript(`(async () => {
+            let response
+            await window.ztools.screenCapture((image, bounds) => { response = { image, bounds } })
+            return response
+          })()`),
+        callerUrl
+      )
+      expect(response).toEqual({ image: '', bounds: undefined })
+      expect(await requests.jsonValue()).toEqual([
+        { mainVisible: false, callerVisible: false, usePrimedFrame: false }
+      ])
+      expect(
+        await host.evaluate(
+          ({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.isVisible(),
+          callerId
+        )
+      ).toBe(false)
+
+      if (isDetached) {
+        // 使用原插件指令重新打开，并按窗口 ID 验证复用的是截图前的单例。
+        expect(
+          await page.evaluate((target) => window.ztools.launch(target), command)
+        ).toMatchObject({ success: true })
+        await expect
+          .poll(() =>
+            host.evaluate(
+              ({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.isVisible(),
+              callerId
+            )
+          )
+          .toBe(true)
+      }
+    } finally {
+      await app?.close()
+      await fs.rm(dataRoot, { recursive: true, force: true })
+    }
+  })
+}
+
 test('超级面板默认配置下通过面板启动截图会等面板隐藏完成后抓帧且不含面板画面', async () => {
   test.skip(!['win32', 'darwin'].includes(process.platform), '需要 Windows 或 macOS 原生截图模块')
   test.setTimeout(60_000)

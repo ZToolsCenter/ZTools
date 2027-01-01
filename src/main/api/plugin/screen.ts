@@ -2,6 +2,7 @@ import { MainWindowClient, type MainWindowSource } from '../../common/mainWindow
 import { ipcMain, screen, desktopCapturer, BrowserWindow } from 'electron'
 import { screenCapture } from '../../core/screenCapture.js'
 import { ColorPicker } from '../../core/native/index.js'
+import { getPluginHostWindow } from './pluginHostWindow'
 import os from 'os'
 
 /**
@@ -42,9 +43,9 @@ export class PluginScreenAPI extends MainWindowClient {
      * @throws 隐藏窗口或启动截图失败时拒绝 Promise。
      */
     ipcMain.handle('screen-capture', (event) => {
-      // 只将有效且独立于主窗口的调用方加入额外宿主。
+      // 优先按分离映射查找宿主，覆盖插件视图仍在迁移的时段。
       const mainWindow = this.mainWindow
-      const callerWindow = BrowserWindow.fromWebContents(event.sender)
+      const callerWindow = getPluginHostWindow(event.sender, mainWindow)
       const hostWindows =
         callerWindow && callerWindow !== mainWindow && !callerWindow.isDestroyed()
           ? [callerWindow]

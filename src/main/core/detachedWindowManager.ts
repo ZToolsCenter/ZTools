@@ -847,9 +847,8 @@ class DetachedWindowManager {
         if (windowInfo.isClosing) continue
         if (windowInfo.waitingForFirstPaint) return true
         if (window.isMinimized()) window.restore()
-        // fix: macOS 上分离窗口即使已经是显示状态，也可能被其他 App/window 完全盖住，
-        // 单独 focus() 不一定能提升窗口层级，所以先 show() 再 focus()，确保重入插件时窗口前置。
-        if (process.platform === 'darwin') window.show()
+        // 截图结束后隐藏的窗口必须先显示；macOS 上已显示的窗口也可能需要提升层级。
+        if (!window.isVisible() || process.platform === 'darwin') window.show()
         window.focus()
         return true
       }

@@ -170,9 +170,9 @@ const windowHiddenAt = new WeakMap<BrowserWindow, number>()
 const windowHideSettledAt = new WeakMap<BrowserWindow, number>()
 // 记录每次成功预抓帧时明确覆盖的宿主窗口。
 const cleanPrimedAt = new WeakMap<BrowserWindow, number>()
-// 记录窗口首次显示的时刻，用于识别预抓帧之后才创建的新宿主。
-const windowFirstShownAt = new WeakMap<BrowserWindow, number>()
-// 最近一次成功预抓帧的时间，供预抓帧之后才创建的面板复用。
+// 记录窗口最近一次显示的时刻，用于判断该宿主是否在预抓帧之后显示。
+const windowShownAt = new WeakMap<BrowserWindow, number>()
+// 最近一次成功预抓帧的时间，供预抓帧之后显示的宿主复用。
 let lastCleanPrimedAt: number | null = null
 
 /**
@@ -187,13 +187,13 @@ export function recordWindowHide(window: BrowserWindow): void {
 }
 
 /**
- * 记录窗口首次显示的时刻，用于判断预抓帧是否早于该窗口出现。
+ * 记录窗口每次显示的时刻，用于比较最近一次显示与预抓帧的先后顺序。
  * @param window 本次显示的宿主窗口。
  * @returns 无返回值。
  */
 export function recordWindowShow(window: BrowserWindow): void {
-  // 每次重新显示都从这次显示开始计算，避免沿用显示前抓取或更早的预抓帧。
-  windowFirstShownAt.set(window, performance.now())
+  // 显示后使用新的时间参与预抓帧判断，清除该宿主的旧覆盖记录。
+  windowShownAt.set(window, performance.now())
   cleanPrimedAt.delete(window)
 }
 
@@ -229,7 +229,7 @@ function isCoveredByCleanPrimedFrame(window: BrowserWindow): boolean {
   const primedAt = cleanPrimedAt.get(window)
   if (primedAt !== undefined && now - primedAt < PRIMED_FRAME_TTL_MS) return true
   // 预抓帧之后才显示的窗口（如首次创建的超级面板）同样不会出现在该帧里。
-  const shownAt = windowFirstShownAt.get(window)
+  const shownAt = windowShownAt.get(window)
   return (
     lastCleanPrimedAt !== null &&
     shownAt !== undefined &&
@@ -288,6 +288,7 @@ export const primeScreenCaptureFrame = (
 }
 
 const WINDOWS_WINDOW_DISMISS_FALLBACK_MS = 225
+const MAX_HIDE_SETTLE_WAITS = 4
 
 /**
  * 计算已隐藏宿主距离最后一次隐藏时刻还差多少毫秒才满隐藏稳定时长。
@@ -298,6 +299,7 @@ function getRemainingHideSettleMs(windows: BrowserWindow[]): number {
   const now = performance.now()
   let remainingMs = 0
   for (const window of windows) {
+    if (window.isDestroyed() || window.isVisible()) continue
     const hiddenAt = windowHiddenAt.get(window)
     // 缺少隐藏记录时保守补满整段稳定时长，已等待更久的宿主不再重复等待。
     const waitMs =
@@ -311,10 +313,18 @@ function getRemainingHideSettleMs(windows: BrowserWindow[]): number {
  * 等待已隐藏宿主经过关闭动画与平台合成所需的稳定窗口期。
  * @param windows 需要完成隐藏稳定等待的宿主窗口。
  * @returns 所有窗口满足隐藏稳定时长后结束的 Promise。
+ * @throws 宿主反复显示和隐藏，超过合成等待次数时拒绝 Promise。
  */
 async function waitForHiddenHostsSettle(windows: BrowserWindow[]): Promise<void> {
-  const remainingMs = getRemainingHideSettleMs(windows)
-  if (remainingMs > 0) await delay(remainingMs)
+  // 等待期间宿主可能重新显示后又被隐藏，每轮按最新的隐藏时间计算。
+  for (let attempt = 0; attempt < MAX_HIDE_SETTLE_WAITS; attempt++) {
+    const remainingMs = getRemainingHideSettleMs(windows)
+    if (remainingMs === 0) return
+    await delay(remainingMs)
+  }
+  if (getRemainingHideSettleMs(windows) > 0) {
+    throw new Error('截图宿主多次切换可见状态，未能完成隐藏合成同步')
+  }
 }
 
 /**
@@ -359,8 +369,11 @@ async function settleWindowsHostsForCapture(
     if (!composed) allComposed = false
   }
 
-  // DWM 同步失败时回退到额外等待关闭动画结束。
-  if (!allComposed) await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+  // DWM 同步失败时等待关闭动画，再检查回退期间宿主是否有新的隐藏记录。
+  if (!allComposed) {
+    await delay(WINDOWS_WINDOW_DISMISS_FALLBACK_MS)
+    await waitForHiddenHostsSettle(hiddenHostsNeedingSettle)
+  }
   markWindowsHideSettled(hiddenHostsNeedingSettle)
 }
 
@@ -387,23 +400,21 @@ export async function screenCapture(
   const visibleWindows = hosts.filter((window) => window.isVisible())
   const isWindows = process.platform === 'win32'
   const isMac = process.platform === 'darwin'
-  // 允许复用干净预抓帧时，可跳过该帧已覆盖的宿主的合成等待。
-  const allowPrimedHostFrame = captureOptions.usePrimedFrame !== false
-  const hiddenHostsNeedingSettle = hosts.filter(
-    (window) =>
-      !window.isVisible() &&
-      wasWindowHiddenUnsettled(window) &&
-      !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window))
+  const unsettledHiddenHosts = hosts.filter(
+    (window) => !window.isVisible() && wasWindowHiddenUnsettled(window)
   )
+  // 先确定是否取新帧。只有实际复用预抓帧时，干净帧才可以替代合成等待。
   let needsFreshFrame =
+    captureOptions.usePrimedFrame === false ||
     visibleWindows.length > 0 ||
-    hiddenHostsNeedingSettle.length > 0 ||
+    unsettledHiddenHosts.some((window) => !isCoveredByCleanPrimedFrame(window)) ||
     // 主窗口沿用原有规则；额外宿主近期隐藏时，干净预抓帧仍可复用。
     hosts.some(
       (window) =>
         wasWindowRecentlyHidden(window) &&
-        (window === mainWindow || !(allowPrimedHostFrame && isCoveredByCleanPrimedFrame(window)))
+        (window === mainWindow || !isCoveredByCleanPrimedFrame(window))
     )
+  const hiddenHostsNeedingSettle = needsFreshFrame ? unsettledHiddenHosts : []
 
   // macOS 在隐藏每个宿主前清空内容和阴影，并等待前置隐藏的宿主稳定。
   if (isMac) {
