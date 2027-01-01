@@ -69,6 +69,37 @@ afterEach(() => {
 })
 
 describe.runIf(process.platform === 'win32')('Windows shortcut scanner runner', () => {
+  it.each([
+    ['应用协议', 'URL=steam://rungameid/12345', true],
+    ['普通网页', 'URL=http://example.com', false],
+    ['加密网页', 'URL=https://example.com', false],
+    ['缺少 URL', 'IconIndex=0', false],
+    ['来源目录已消失', null, false]
+  ] as const)('由原生扫描器解析 .url 快捷方式：%s', async (_, value, accepted) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-url-'))
+    try {
+      // 只向正式 runner 暴露隔离样本，避免扫描真实桌面。
+      const icon = 'C:\\Windows\\System32\\notepad.exe'
+      const sample = path.join(root, '测试协议.url')
+      if (value !== null) {
+        await fs.writeFile(sample, `[InternetShortcut]\r\n${value}\r\nIconFile=${icon}\r\n`)
+      }
+      const response = await requestRunner({
+        type: 'scan',
+        scanPaths: [value === null ? path.join(root, 'missing') : root],
+        rootScanPaths: [],
+        skipFolders: []
+      })
+      expect(response).toMatchObject({
+        type: 'result',
+        entries: accepted ? [{ path: 'steam://rungameid/12345', icon }] : []
+      })
+    } finally {
+      // 仅移除本次用例创建的临时目录。
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('扫描中文空目录并返回空结果', async () => {
     const testRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ztools-scanner-runner-'))
     const scanPath = path.join(testRoot, 'OneDrive', '桌面')
