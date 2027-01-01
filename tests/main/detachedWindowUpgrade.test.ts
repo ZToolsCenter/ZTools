@@ -1,12 +1,16 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import databaseAPI from '../../src/main/api/shared/database'
+import floatingOverlayWindowManager from '../../src/main/core/floatingOverlayWindowManager'
+import { sendPluginLifecycle } from '../../src/main/core/pluginLifecycle'
+import pluginWindowManager from '../../src/main/core/pluginWindowManager'
 import { getDetachedWindowSizeKey } from '../../src/shared/pluginRuntimeNamespace'
 
 const { loadTitlebar } = vi.hoisted(() => ({ loadTitlebar: vi.fn() }))
 
 class MockDetachedWindow extends EventEmitter {
   private visible = false
+  private destroyed = false
   readonly webContents = Object.assign(new EventEmitter(), {
     id: 1,
     send: vi.fn(),
@@ -15,11 +19,16 @@ class MockDetachedWindow extends EventEmitter {
   })
   readonly contentView = {
     children: [] as Electron.View[],
-    addChildView: vi.fn((view: Electron.View) => this.contentView.children.push(view))
+    addChildView: vi.fn((view: Electron.View) => this.contentView.children.push(view)),
+    removeChildView: vi.fn((view: Electron.View) => {
+      this.contentView.children = this.contentView.children.filter((child) => child !== view)
+    })
   }
   readonly loadURL = loadTitlebar
   readonly getContentBounds = vi.fn(() => ({ x: 0, y: 0, width: 820, height: 10 }))
-  readonly isDestroyed = vi.fn(() => false)
+  readonly getNativeWindowHandle = vi.fn(() => Buffer.alloc(0))
+  readonly setAppDetails = vi.fn()
+  readonly isDestroyed = vi.fn(() => this.destroyed)
   readonly isMaximized = vi.fn(() => false)
   readonly isMinimized = vi.fn(() => false)
   readonly isFullScreen = vi.fn(() => false)
@@ -35,6 +44,15 @@ class MockDetachedWindow extends EventEmitter {
   show(): void {
     this.visible = true
     this.emit('show')
+  }
+
+  /**
+   * 模拟销毁半建窗口时派发 closed，触发管理器的清理。
+   * @returns 无返回值。
+   */
+  destroy(): void {
+    this.destroyed = true
+    this.emit('closed')
   }
 }
 
@@ -60,6 +78,7 @@ vi.mock('../../src/main/core/native/index.js', () => ({
 }))
 
 vi.mock('../../src/main/utils/windowMaterial', () => ({
+  MACOS_HOST_WINDOW_OPTIONS: {},
   getHostWindowMaterial: vi.fn(() => 'none'),
   getWindowsHostWindowOptions: vi.fn(() => ({})),
   initializeWindowsHostWindowMaterial: vi.fn()
@@ -83,11 +102,18 @@ vi.mock('../../src/main/core/pluginExternalLinks', () => ({
 }))
 
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
-  default: { showMenu: vi.fn() }
+  default: { showMenu: vi.fn(), closeForWebContents: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/pluginWindowManager', () => ({
   default: { closeByPlugin: vi.fn() }
+}))
+
+vi.mock('../../src/main/core/pluginLifecycle', () => ({ sendPluginLifecycle: vi.fn() }))
+vi.mock('../../src/main/core/aiRequestStatusTracker', () => ({ default: { get: vi.fn() } }))
+vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({}))
+vi.mock('../../src/main/managers/plugin/pluginConfigAndPermissions', () => ({
+  readPluginConfig: () => ({ name: 'demo' })
 }))
 
 vi.mock('../../src/main/utils/appBundlePath', () => ({
@@ -97,6 +123,8 @@ vi.mock('../../src/main/utils/appBundlePath', () => ({
 
 const { default: detachedWindowManager, DETACHED_TITLEBAR_HEIGHT } =
   await import('../../src/main/core/detachedWindowManager')
+const { PluginManager } = await import('../../src/main/managers/pluginManager')
+const { ipcMain } = await import('electron')
 
 describe('DetachedWindowManager plugin upgrade surface', () => {
   beforeEach(() => {
@@ -187,10 +215,14 @@ describe('DetachedWindowManager plugin upgrade surface', () => {
 class MockPluginView {
   readonly webContents = Object.assign(new EventEmitter(), {
     id: 2,
-    isDestroyed: () => false,
+    isDestroyed: vi.fn(() => false),
+    isFocused: vi.fn(() => true),
     focus: vi.fn(),
-    close: vi.fn()
+    close: vi.fn(),
+    send: vi.fn(),
+    sendInputEvent: vi.fn()
   })
+  readonly getBounds = vi.fn(() => ({ x: 0, y: 50, width: 600, height: 380 }))
   readonly setBounds = vi.fn()
 }
 
@@ -294,5 +326,161 @@ describe('Linux 分离窗口正文加载与布局', () => {
       width: 820,
       height: 420
     })
+  })
+})
+
+describe('手动分离插件的失败回滚', () => {
+  const notifyBackToSearch = vi.fn()
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+
+  /**
+   * 挂载原插件并注入可独立模拟切换和销毁的主窗口。
+   * @returns 手动分离入口和当前原宿主、视图的测试替身。
+   */
+  function mountPlugin() {
+    const view = new MockPluginView()
+    const topView = {}
+    const children = [{}, view, topView]
+    const host = {
+      isDestroyed: vi.fn(() => false),
+      webContents: {
+        isDestroyed: vi.fn(() => false),
+        isFocused: vi.fn(() => false),
+        executeJavaScript: vi.fn<() => Promise<boolean>>().mockResolvedValue(false),
+        send: vi.fn()
+      },
+      contentView: {
+        children,
+        removeChildView: vi.fn(() => {
+          children.splice(children.indexOf(view), 1)
+          view.webContents.isFocused.mockReturnValue(false)
+        }),
+        addChildView: vi.fn((child: MockPluginView, index: number) => {
+          children.splice(index, 0, child)
+        })
+      }
+    }
+    const manager = new PluginManager()
+    manager.init(host as unknown as Electron.BrowserWindow)
+    manager.setHost({
+      mainWindow: {
+        getMainWindowHeaderHeight: vi.fn(() => 50),
+        notifyBackToSearch,
+        updateFocusTarget: vi.fn(),
+        hideWindow: vi.fn()
+      },
+      getLaunchParam: vi.fn(),
+      launchPlugin: vi.fn(),
+      resizeWindow: vi.fn()
+    })
+    const cached = { path: '/plugins/demo', name: 'demo', view, subInputValue: 'query' }
+    Object.assign(manager, {
+      pluginView: view,
+      currentPluginPath: cached.path,
+      pluginViews: [cached]
+    })
+    return { manager, host, view, topView }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    loadTitlebar.mockReset().mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    for (const info of detachedWindowManager.getAllWindows()) {
+      info.window.destroy()
+    }
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    Object.defineProperty(process, 'platform', platform)
+  })
+
+  it.each(['darwin', 'win32'])('%s 标题栏同步加载失败后恢复原视图并可再次分离', async (value) => {
+    Object.defineProperty(process, 'platform', { ...platform, value })
+    const { manager, host, view, topView } = mountPlugin()
+    const originalBounds = view.getBounds()
+    loadTitlebar.mockImplementationOnce(() => {
+      throw new Error('标题栏同步加载失败')
+    })
+
+    await expect(manager.detachCurrentPlugin()).resolves.toEqual({
+      success: false,
+      error: '创建独立窗口失败'
+    })
+
+    const failedWindow = loadTitlebar.mock.contexts[0] as MockDetachedWindow
+    // macOS 在标题栏开始加载前已挂载正文，Windows 则还未接管正文。
+    if (value === 'darwin') {
+      expect(failedWindow.contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
+      expect(failedWindow.contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view)
+    }
+    expect(failedWindow.isDestroyed()).toBe(true)
+    expect(detachedWindowManager.getAllWindows()).toEqual([])
+    expect(vi.mocked(ipcMain.off).mock.calls).toEqual(
+      expect.arrayContaining(vi.mocked(ipcMain.on).mock.calls)
+    )
+    expect(vi.getTimerCount()).toBe(0)
+    expect(view.webContents.listenerCount('focus')).toBe(0)
+    expect(view.webContents.listenerCount('blur')).toBe(0)
+    expect(view.webContents.close).not.toHaveBeenCalled()
+    expect(pluginWindowManager.closeByPlugin).not.toHaveBeenCalled()
+    expect(host.contentView.children).toEqual([{}, view, topView])
+    expect(view.setBounds).toHaveBeenLastCalledWith(originalBounds)
+    expect(view.webContents.focus).toHaveBeenCalledOnce()
+    expect(manager.getCurrentPluginPath()).toBe('/plugins/demo')
+    expect(host.webContents.send).not.toHaveBeenCalled()
+    expect(notifyBackToSearch).not.toHaveBeenCalled()
+    expect(floatingOverlayWindowManager.closeForWebContents).not.toHaveBeenCalled()
+    expect(sendPluginLifecycle).not.toHaveBeenCalled()
+
+    await expect(manager.detachCurrentPlugin()).resolves.toEqual({ success: true })
+    const [detached] = detachedWindowManager.getAllWindows()
+    detached.window.webContents.emit('did-finish-load')
+    expect(detached.view).toBe(view)
+    expect(detached.window.contentView.children).toContain(view)
+    expect(host.contentView.children).not.toContain(view)
+    expect(manager.getCurrentPluginPath()).toBeNull()
+    expect(floatingOverlayWindowManager.closeForWebContents).toHaveBeenCalledExactlyOnceWith(
+      view.webContents
+    )
+    expect(sendPluginLifecycle).toHaveBeenCalledExactlyOnceWith(view, 'PluginDetach')
+    expect(host.webContents.send).toHaveBeenCalledExactlyOnceWith('plugin-closed')
+    expect(notifyBackToSearch).toHaveBeenCalledOnce()
+  })
+
+  it('创建方法抛错时回挂原视图', async () => {
+    const { manager, host, view } = mountPlugin()
+    vi.spyOn(detachedWindowManager, 'createDetachedWindow').mockImplementationOnce(() => {
+      throw new Error('创建方法抛错')
+    })
+
+    await expect(manager.detachCurrentPlugin()).resolves.toEqual({
+      success: false,
+      error: '创建方法抛错'
+    })
+    expect(host.contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view, 1)
+    expect(sendPluginLifecycle).not.toHaveBeenCalled()
+  })
+
+  it.each(['主窗已切换', '主窗已销毁', '插件页面已销毁'])('%s时放弃回挂旧视图', async (reason) => {
+    const { manager, host, view } = mountPlugin()
+    const nextHost = { ...host, contentView: { ...host.contentView, addChildView: vi.fn() } }
+    vi.spyOn(detachedWindowManager, 'createDetachedWindow').mockImplementationOnce(() => {
+      if (reason === '主窗已切换') manager.init(nextHost as unknown as Electron.BrowserWindow)
+      if (reason === '主窗已销毁') host.isDestroyed.mockReturnValue(true)
+      if (reason === '插件页面已销毁') view.webContents.isDestroyed.mockReturnValue(true)
+      return null
+    })
+
+    expect((await manager.detachCurrentPlugin()).success).toBe(false)
+    expect(host.contentView.addChildView).not.toHaveBeenCalled()
+    expect(nextHost.contentView.addChildView).not.toHaveBeenCalled()
+    expect(view.setBounds).not.toHaveBeenCalled()
+    expect(view.webContents.focus).not.toHaveBeenCalled()
+    expect(sendPluginLifecycle).not.toHaveBeenCalled()
   })
 })

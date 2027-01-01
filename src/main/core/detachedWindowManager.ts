@@ -372,6 +372,8 @@ class DetachedWindowManager {
       ) => { success: boolean; error?: string }
     }
   ): BrowserWindow | null {
+    let pendingWindow: BrowserWindow | undefined
+    let created = false
     try {
       const windowId = randomUUID()
 
@@ -441,6 +443,7 @@ class DetachedWindowManager {
       }
 
       const win = new BrowserWindow(windowConfig)
+      pendingWindow = win
       installWindowHoverReset(win)
 
       if (isWindows) {
@@ -580,6 +583,8 @@ class DetachedWindowManager {
           clearTimeout(viewSyncTimer.timer)
           this.viewBoundsSyncTimers.delete(windowId)
         }
+        // 初始化失败的窗口没有接管插件，原宿主仍需要该页面和插件子窗口。
+        if (!created) return
         // 关闭该插件通过 createBrowserWindow 创建的所有独立窗口
         pluginWindowManager.closeByPlugin(pluginPath)
         // 销毁插件视图的 webContents
@@ -601,33 +606,45 @@ class DetachedWindowManager {
         windowInfo.lastFocusTarget = 'titlebar'
       })
 
-      pluginView.webContents.on('focus', () => {
+      const contents = pluginView.webContents
+      /**
+       * 跟踪已创建分离窗口的正文焦点，并允许从该窗口打开开发者工具。
+       * @returns 无返回值。
+       */
+      const handlePluginFocus = (): void => {
+        if (!created || contents.isDestroyed()) return
         windowInfo.lastFocusTarget = 'plugin'
-        if (!pluginView.webContents.isDestroyed()) {
-          devToolsShortcut.register(pluginView.webContents, () => {
-            if (windowInfo.toggleDevTools) {
-              const result = windowInfo.toggleDevTools(pluginView.webContents, pluginPath)
-              if (!result.success && result.error) {
-                win.webContents.send('show-plugin-error', result.error)
-              }
-              return
+        devToolsShortcut.register(contents, () => {
+          if (windowInfo.toggleDevTools) {
+            const result = windowInfo.toggleDevTools(contents, pluginPath)
+            if (!result.success && result.error) {
+              win.webContents.send('show-plugin-error', result.error)
             }
+            return
+          }
 
-            if (pluginView.webContents.isDevToolsOpened()) {
-              pluginView.webContents.closeDevTools()
-            } else {
-              pluginView.webContents.openDevTools({ mode: getDevToolsMode() })
-            }
-          })
-        }
+          if (contents.isDevToolsOpened()) {
+            contents.closeDevTools()
+          } else {
+            contents.openDevTools({ mode: getDevToolsMode() })
+          }
+        })
+      }
+      /**
+       * 在分离窗口正文失焦时注销其开发者工具快捷键。
+       * @returns 无返回值。
+       */
+      const handlePluginBlur = (): void => {
+        if (created) devToolsShortcut.unregister()
+      }
+      // 插件正文可能在创建回滚后继续使用，清理仅属于本窗口的监听。
+      win.once('closed', () => {
+        if (contents.isDestroyed()) return
+        contents.off('focus', handlePluginFocus)
+        contents.off('blur', handlePluginBlur)
       })
-
-      pluginView.webContents.on('blur', () => {
-        devToolsShortcut.unregister()
-      })
-
-      // 拦截外部链接跳转，使用系统默认浏览器打开
-      registerExternalLinkInterceptor(pluginView.webContents)
+      contents.on('focus', handlePluginFocus)
+      contents.on('blur', handlePluginBlur)
 
       // 窗口失焦时快照焦点状态（此时 lastFocusTarget 还是正确的）
       win.on('blur', () => {
@@ -688,10 +705,24 @@ class DetachedWindowManager {
       })
       if (!isMac) showWindow()
 
+      // 等同步初始化完成再注册外链拦截，失败回滚不会改变原页面的导航监听。
+      if (win.isDestroyed() || contents.isDestroyed()) throw new Error('分离窗口已关闭')
+      registerExternalLinkInterceptor(contents)
+      created = true
+
       console.log(`[DetachedWindow] 创建分离窗口成功: ${pluginName}`)
       return win
     } catch (error) {
       console.error('[DetachedWindow] 创建分离窗口失败:', error)
+      // 先释放可能已在 macOS 挂载的正文，再销毁半建窗口并触发注册资源清理。
+      if (pendingWindow && !pendingWindow.isDestroyed()) {
+        try {
+          const parent = pendingWindow.contentView
+          if (parent.children.includes(pluginView)) parent.removeChildView(pluginView)
+        } finally {
+          if (!pendingWindow.isDestroyed()) pendingWindow.destroy()
+        }
+      }
       return null
     }
   }
@@ -800,24 +831,7 @@ class DetachedWindowManager {
       }
     }
 
-    // 监听标题栏发送的窗口控制命令
-    ipcMain.on('titlebar-action', handleTitlebarAction)
-
-    // 监听搜索框输入
-    ipcMain.on('search-input', handleSearchInput)
-
-    // 监听双击标题栏（macOS 行为：最大化/还原）
-    if (process.platform === 'darwin') {
-      ipcMain.on('titlebar-dblclick', handleTitlebarDblClick)
-    }
-
-    // 监听方向键事件
-    ipcMain.on('send-arrow-key', handleSendArrowKey)
-
-    // 监听插件设置菜单请求
-    ipcMain.on('show-plugin-menu', handleShowPluginMenu)
-
-    // 窗口关闭时移除监听器
+    // 先登记关闭时的清理，即使注册过程提前失败也能撤销已有订阅。
     win.once('closed', () => {
       ipcMain.off('titlebar-action', handleTitlebarAction)
       ipcMain.off('search-input', handleSearchInput)
@@ -827,6 +841,15 @@ class DetachedWindowManager {
         ipcMain.off('titlebar-dblclick', handleTitlebarDblClick)
       }
     })
+
+    // 注册标题栏的窗口控制和交互通道。
+    ipcMain.on('titlebar-action', handleTitlebarAction)
+    ipcMain.on('search-input', handleSearchInput)
+    if (process.platform === 'darwin') {
+      ipcMain.on('titlebar-dblclick', handleTitlebarDblClick)
+    }
+    ipcMain.on('send-arrow-key', handleSendArrowKey)
+    ipcMain.on('show-plugin-menu', handleShowPluginMenu)
   }
 
   /**
