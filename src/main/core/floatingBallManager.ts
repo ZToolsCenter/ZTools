@@ -388,15 +388,30 @@ class FloatingBallManager {
   }
 
   /**
-   * 在主窗口显示或激活后，将可见悬浮球移至当前层级顶部。
+   * 在主窗口显示或激活后，将可见悬浮球移到主窗口上方。
+   * @param mainWindow 已显示或激活的主窗口。
    * @returns 无返回值。
    */
-  public raiseAboveMainWindow(): void {
+  public raiseAboveMainWindow(mainWindow: BrowserWindow): void {
     const win = this.ballWindow
     if (!this.enabled || !win || win.isDestroyed() || !win.isVisible()) return
+    if (mainWindow.isDestroyed() || !mainWindow.isVisible()) return
 
-    // macOS 的独立层级已保证顺序；Windows 和 Linux 在共用层级内无焦点地重排。
-    if (process.platform !== 'darwin') win.moveTop()
+    // Windows 只相对主窗口调整位置，让任务栏和已打开的菜单留在上方。
+    if (process.platform === 'win32') {
+      if (typeof win.moveAbove !== 'function' || typeof mainWindow.getMediaSourceId !== 'function')
+        return
+      try {
+        win.moveAbove(mainWindow.getMediaSourceId())
+      } catch (error) {
+        // 系统可能已回收原生窗口句柄，保留当前层级以便下次激活时重试。
+        console.warn('[FloatingBall] 无法调整悬浮球层级:', error)
+      }
+      return
+    }
+
+    // macOS 在独立面板层级内重排，Linux 由 X11 窗口管理器处理。
+    win.moveTop()
   }
 
   /**

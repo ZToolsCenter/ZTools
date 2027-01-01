@@ -88,7 +88,7 @@ interface WindowManagerHost {
   handleGlobalShortcutTrigger(target: string, context: AppShortcutLaunchContext): Promise<void>
   openSuperPanelAtCursor(): void
   isFloatingBallEnabled(): boolean
-  raiseFloatingBallAboveMainWindow(): void
+  raiseFloatingBallAboveMainWindow(window: BrowserWindow): void
   toggleFloatingBall(): Promise<void>
   updateFloatingBallTheme(data: { primaryColor: string; customColor?: string }): void
   checkUpdate(): Promise<{ hasUpdate: boolean; success?: boolean; error?: string }>
@@ -892,6 +892,22 @@ class WindowManager {
       this.scheduleFloatingBallRaise(host, focusPlugin)
     }
     host.on('show', restoreFocusOnShow)
+    /**
+     * 在可见宿主从浮层或其他窗口取回焦点时重新安排悬浮球层级。
+     * @returns 无返回值。
+     */
+    const raiseFloatingBallOnFocus = (): void => {
+      // 忽略已失效的宿主，以及 macOS 迁移 Space 的中间阶段。
+      if (
+        this.isPreparingMacSpace ||
+        this.mainWindow !== host ||
+        host.isDestroyed() ||
+        !host.isVisible()
+      )
+        return
+      this.scheduleFloatingBallRaise(host)
+    }
+    host.on('focus', raiseFloatingBallOnFocus)
 
     // 阻止窗口被销毁（Command+W 时隐藏而不是关闭）
     this.mainWindow.on('close', (event) => {
@@ -1091,7 +1107,7 @@ class WindowManager {
       }
 
       this.pendingFloatingBallRaise = undefined
-      this.host?.raiseFloatingBallAboveMainWindow()
+      this.host?.raiseFloatingBallAboveMainWindow(window)
     }
     this.pendingFloatingBallRaise = { window, repaintPlugin, immediate: setImmediate(finishShow) }
   }

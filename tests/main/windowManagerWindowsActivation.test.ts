@@ -344,6 +344,18 @@ describe('WindowManager Windows hotkey activation (#488)', () => {
     cancelImmediate.mockRestore()
   })
 
+  it('可见主窗口单独收到 focus 时重排悬浮球', async () => {
+    const manager = await loadWindowManager()
+    const win = manager.createWindow()
+    win.show()
+    await vi.advanceTimersByTimeAsync(0)
+    mocks.raiseFloatingBallAboveMainWindow.mockClear()
+
+    win.emit('focus')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.raiseFloatingBallAboveMainWindow).toHaveBeenCalledExactlyOnceWith(win)
+  })
+
   it('仅校正可见窗口，屏幕变化与窗口重建都不会重复绑定监听', async () => {
     const manager = await loadWindowManager()
     const { screen } = await import('electron')

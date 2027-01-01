@@ -8,30 +8,15 @@ import { promisify } from 'node:util'
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
 const execFileAsync = promisify(execFile)
+type TrackedWindow = Electron.BrowserWindow & { floatingBallEvents?: string[] }
 
 /**
- * 在悬浮球的屏幕坐标发出真实鼠标点击，让 Windows 决定重叠窗口的输入目标。
- * @param app 当前隔离的 Electron 实例。
- * @returns 点击派发后结束的 Promise。
- * @throws 球窗口未找到、命中其他窗口或输入派发失败时抛出错误。
+ * 调用原生鼠标辅助方法，让 Windows 决定重叠窗口命中的输入目标。
+ * @param operation 要调用的鼠标辅助方法及其坐标参数。
+ * @returns 原生操作完成后结束的 Promise。
+ * @throws 命中其他窗口或原生鼠标操作失败时抛出错误。
  */
-async function clickFloatingBall(app: ElectronApplication): Promise<void> {
-  const { x, y, hwnd } = await app.evaluate(({ BrowserWindow, screen }) => {
-    const ball = BrowserWindow.getAllWindows().find((win) =>
-      /floatingBall/i.test(win.webContents.getURL())
-    )
-    if (!ball) throw new Error('未找到悬浮球窗口')
-    const bounds = ball.getBounds()
-    const handle = ball.getNativeWindowHandle()
-    return {
-      ...screen.dipToScreenPoint({
-        x: bounds.x + Math.floor(bounds.width / 2),
-        y: bounds.y + Math.floor(bounds.height / 2)
-      }),
-      hwnd: handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE()
-    }
-  })
-
+async function runNativeMouseOperation(operation: string): Promise<void> {
   // CDP 会绕过系统窗口命中测试；先校验根 HWND，再点击，避免将输入发给被遮挡时的其他窗口。
   const script = `
 $ErrorActionPreference = 'Stop'
@@ -41,30 +26,27 @@ using System.Runtime.InteropServices;
 public static class FloatingBallInput {
   [StructLayout(LayoutKind.Sequential)]
   public struct Point { public int X; public int Y; }
-  [DllImport("user32.dll")] public static extern bool GetCursorPos(out Point point);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point point);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  public static void Move(int x, int y) {
+    SetProcessDPIAware();
+    if (!SetCursorPos(x, y)) throw new InvalidOperationException("Could not move pointer");
+  }
   public static void Click(int x, int y, long hwnd) {
     SetProcessDPIAware();
     var point = new Point { X = x, Y = y };
     var target = GetAncestor(WindowFromPoint(point), 2).ToInt64();
     if (target != hwnd) throw new InvalidOperationException("Expected floating ball HWND " + hwnd + ", hit " + target);
-    Point original;
-    if (!GetCursorPos(out original) || !SetCursorPos(x, y)) throw new InvalidOperationException("Could not move pointer");
-    try {
-      mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-      mouse_event(4, 0, 0, 0, UIntPtr.Zero);
-      System.Threading.Thread.Sleep(75);
-    } finally {
-      SetCursorPos(original.X, original.Y);
-    }
+    Move(x, y);
+    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(4, 0, 0, 0, UIntPtr.Zero);
   }
 }
 '@
-[FloatingBallInput]::Click(${x}, ${y}, ${hwnd})
+[FloatingBallInput]::${operation}
 `
   await execFileAsync(
     'powershell.exe',
@@ -79,6 +61,43 @@ public static class FloatingBallInput {
 }
 
 /**
+ * 点击球心，在窗口完成预期切换后恢复点击前的指针位置。
+ * @param app 当前隔离的 Electron 实例。
+ * @param assertTransition 等待窗口完成预期切换的断言。
+ * @returns 鼠标位置恢复后结束的 Promise。
+ * @throws 球窗口未找到、点击失败或窗口未完成切换时抛出错误。
+ */
+async function clickFloatingBall(
+  app: ElectronApplication,
+  assertTransition: () => Promise<void>
+): Promise<void> {
+  const { point, original, hwnd } = await app.evaluate(({ BrowserWindow, screen }) => {
+    const ball = BrowserWindow.getAllWindows().find((win) =>
+      /floatingBall/i.test(win.webContents.getURL())
+    )
+    if (!ball) throw new Error('未找到悬浮球窗口')
+    const bounds = ball.getBounds()
+    const handle = ball.getNativeWindowHandle()
+    return {
+      point: screen.dipToScreenPoint({
+        x: bounds.x + Math.floor(bounds.width / 2),
+        y: bounds.y + Math.floor(bounds.height / 2)
+      }),
+      original: screen.dipToScreenPoint(screen.getCursorScreenPoint()),
+      hwnd: handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE()
+    }
+  })
+
+  // 原生唤出会读取指针所在的显示器，等切换完成再恢复原位置。
+  try {
+    await runNativeMouseOperation(`Click(${point.x}, ${point.y}, ${hwnd})`)
+    await assertTransition()
+  } finally {
+    await runNativeMouseOperation(`Move(${original.x}, ${original.y})`)
+  }
+}
+
+/**
  * 读取宿主可见性、焦点、重叠区域及当前插件视图数量。
  * @param app 当前隔离的 Electron 实例。
  * @returns 主窗口和悬浮球的当前状态。
@@ -90,6 +109,7 @@ async function readWindowState(app: ElectronApplication): Promise<{
   ballVisible: boolean
   overlaps: boolean
   pluginViewCount: number
+  events: string[]
 }> {
   return await app.evaluate(({ BrowserWindow }) => {
     const windows = BrowserWindow.getAllWindows()
@@ -107,7 +127,8 @@ async function readWindowState(app: ElectronApplication): Promise<{
       focused: main.isFocused(),
       ballVisible: ball?.isVisible() === true,
       overlaps,
-      pluginViewCount: main.contentView.children.length
+      pluginViewCount: main.contentView.children.length,
+      events: (main as TrackedWindow).floatingBallEvents ?? []
     }
   })
 }
@@ -184,24 +205,51 @@ test('悬浮球覆盖插件正文时，连续点击可隐藏、唤出并再次�
         pluginViewCount: 1
       })
 
-    await clickFloatingBall(app)
-    await expect
-      .poll(() => readWindowState(app!))
-      .toMatchObject({ visible: false, ballVisible: true })
-    await clickFloatingBall(app)
-    await expect
-      .poll(() => readWindowState(app!))
-      .toEqual({
-        visible: true,
-        focused: true,
-        ballVisible: true,
-        overlaps: true,
-        pluginViewCount: 1
-      })
-    await clickFloatingBall(app)
-    await expect
-      .poll(() => readWindowState(app!))
-      .toMatchObject({ visible: false, ballVisible: true })
+    await clickFloatingBall(app, () =>
+      expect.poll(() => readWindowState(app!)).toMatchObject({ visible: false, ballVisible: true })
+    )
+
+    // E2E 模式会抑制失焦隐藏，直接记录原生事件以发现短暂的焦点回退。
+    await app.evaluate(({ BrowserWindow }) => {
+      const windows = BrowserWindow.getAllWindows()
+      const main = windows.find((win) => win.getTitle() === 'ZTools')! as TrackedWindow
+      const ball = windows.find((win) => /floatingBall/i.test(win.webContents.getURL()))!
+      const events: string[] = []
+      main.floatingBallEvents = events
+      main.on('blur', () => events.push('blur'))
+      main.on('hide', () => events.push('hide'))
+      const moveAbove = ball.moveAbove.bind(ball)
+
+      /**
+       * 调用原生重排并记录完成事件，供测试等待唤出收尾。
+       * @param sourceId 主窗口的屏幕采集标识。
+       * @returns 无返回值。
+       * @throws 原生窗口重排失败时保留原始错误。
+       */
+      ball.moveAbove = (sourceId: string): void => {
+        moveAbove(sourceId)
+        events.push('raise')
+      }
+    })
+    await clickFloatingBall(app, () =>
+      expect
+        .poll(() => readWindowState(app!))
+        .toMatchObject({
+          visible: true,
+          focused: true,
+          ballVisible: true,
+          overlaps: true,
+          pluginViewCount: 1,
+          events: expect.arrayContaining(['raise'])
+        })
+    )
+    const { events } = await readWindowState(app)
+    expect(events).not.toContain('blur')
+    expect(events).not.toContain('hide')
+
+    await clickFloatingBall(app, () =>
+      expect.poll(() => readWindowState(app!)).toMatchObject({ visible: false, ballVisible: true })
+    )
   } finally {
     await app?.close()
     await fs.rm(dataRoot, { recursive: true, force: true })

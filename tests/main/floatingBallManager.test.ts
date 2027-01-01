@@ -11,6 +11,7 @@ const mockState = vi.hoisted(() => {
     isVisible: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
     focus: ReturnType<typeof vi.fn>
+    moveAbove: ReturnType<typeof vi.fn>
     moveTop: ReturnType<typeof vi.fn>
     show: ReturnType<typeof vi.fn>
     setAlwaysOnTop: ReturnType<typeof vi.fn>
@@ -39,6 +40,7 @@ vi.mock('electron', async () => {
     isDestroyed = vi.fn(() => this.destroyed)
     isVisible = vi.fn(() => true)
     focus = vi.fn()
+    moveAbove = vi.fn()
     moveTop = vi.fn()
     show = vi.fn()
     setAlwaysOnTop = vi.fn()
@@ -135,6 +137,13 @@ import floatingBallManager from '../../src/main/core/floatingBallManager'
 import windowManager from '../../src/main/managers/windowManager'
 import { getCurrentUserInfo } from '../../src/main/core/account/userProfileStore'
 
+const mainWindow = {
+  isDestroyed: vi.fn(() => false),
+  isVisible: vi.fn(() => true),
+  getMediaSourceId: vi.fn(() => 'window:123:0')
+}
+const main = mainWindow as unknown as Electron.BrowserWindow
+
 describe('FloatingBallManager', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -151,8 +160,8 @@ describe('FloatingBallManager', () => {
   })
 
   it.each([
-    { platform: 'darwin', level: ['modal-panel', 2], moves: 0 },
-    { platform: 'win32', level: ['floating'], moves: 1 },
+    { platform: 'darwin', level: ['modal-panel', 2], moves: 1 },
+    { platform: 'win32', level: ['floating'], moves: 0 },
     { platform: 'linux', level: ['floating'], moves: 1 }
   ])('在 $platform 保持悬浮球层级且不改变焦点或边界', async ({ platform, level, moves }) => {
     Object.defineProperty(process, 'platform', { value: platform })
@@ -160,8 +169,13 @@ describe('FloatingBallManager', () => {
     const ball = mockState.createdWindows[0]
     expect(ball.setAlwaysOnTop).toHaveBeenCalledExactlyOnceWith(true, ...level)
 
-    floatingBallManager.raiseAboveMainWindow()
+    floatingBallManager.raiseAboveMainWindow(main)
     expect(ball.moveTop).toHaveBeenCalledTimes(moves)
+    if (platform === 'win32') {
+      expect(ball.moveAbove).toHaveBeenCalledExactlyOnceWith('window:123:0')
+    } else {
+      expect(ball.moveAbove).not.toHaveBeenCalled()
+    }
     expect(ball.show).not.toHaveBeenCalled()
     expect(ball.focus).not.toHaveBeenCalled()
     expect(ball.setBounds).not.toHaveBeenCalled()
@@ -173,16 +187,40 @@ describe('FloatingBallManager', () => {
     const ball = mockState.createdWindows[0]
 
     ball.isVisible.mockReturnValueOnce(false)
-    floatingBallManager.raiseAboveMainWindow()
+    floatingBallManager.raiseAboveMainWindow(main)
     ball.isDestroyed.mockReturnValueOnce(true)
-    floatingBallManager.raiseAboveMainWindow()
+    floatingBallManager.raiseAboveMainWindow(main)
     await floatingBallManager.setEnabled(false)
-    floatingBallManager.raiseAboveMainWindow()
+    floatingBallManager.raiseAboveMainWindow(main)
 
+    expect(ball.moveAbove).not.toHaveBeenCalled()
     expect(ball.moveTop).not.toHaveBeenCalled()
     expect(ball.show).not.toHaveBeenCalled()
     expect(ball.focus).not.toHaveBeenCalled()
     expect(ball.setBounds).not.toHaveBeenCalled()
+  })
+
+  it('Windows 跳过不可用的主窗口，调整失败后保留原层级', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    await floatingBallManager.setEnabled(true)
+    const ball = mockState.createdWindows[0]
+
+    mainWindow.isDestroyed.mockReturnValueOnce(true)
+    floatingBallManager.raiseAboveMainWindow(main)
+    mainWindow.isVisible.mockReturnValueOnce(false)
+    floatingBallManager.raiseAboveMainWindow(main)
+    floatingBallManager.raiseAboveMainWindow({
+      ...mainWindow,
+      getMediaSourceId: undefined
+    } as unknown as Electron.BrowserWindow)
+    expect(ball.moveAbove).not.toHaveBeenCalled()
+
+    ball.moveAbove.mockImplementationOnce(() => {
+      throw new Error('窗口句柄已失效')
+    })
+    expect(() => floatingBallManager.raiseAboveMainWindow(main)).not.toThrow()
+    expect(ball.moveAbove).toHaveBeenCalledTimes(1)
+    expect(ball.moveTop).not.toHaveBeenCalled()
   })
 
   it.each([
