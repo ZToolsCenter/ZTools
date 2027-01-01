@@ -260,6 +260,26 @@ describe('应用消息框', () => {
     expect(release).toHaveBeenCalledTimes(2)
   })
 
+  it('迁移提示超时且系统窗口也失败时安全取消并释放失焦保护', async () => {
+    vi.useFakeTimers()
+    mocks.nativePrompt.mockRejectedValueOnce(new Error('系统窗口不可用'))
+    const result = showApplicationMessageBox({ ...options, fallbackToSystem: true })
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(result).resolves.toEqual({ response: 1 })
+    expect(mocks.nativePrompt).toHaveBeenCalledOnce()
+    expect(dialog.isDestroyed()).toBe(true)
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('宿主隐藏时取消待显示的迁移提示，不启动系统窗口', async () => {
+    const result = showApplicationMessageBox({ ...options, fallbackToSystem: true })
+    parent.visible = false
+    parent.emit('hide')
+    await expect(result).resolves.toEqual({ response: 1 })
+    expect(mocks.nativePrompt).not.toHaveBeenCalled()
+    expect(release).toHaveBeenCalledOnce()
+  })
+
   it('加载失败、渲染进程退出和就绪超时均释放模态并返回取消', async () => {
     vi.useFakeTimers()
     mocks.load.mockRejectedValueOnce(new Error('加载失败'))
