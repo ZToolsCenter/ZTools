@@ -2,6 +2,7 @@ import { MainWindowClient, type MainWindowSource } from '../../common/mainWindow
 import { ipcMain, screen, desktopCapturer, BrowserWindow } from 'electron'
 import { screenCapture } from '../../core/screenCapture.js'
 import { ColorPicker } from '../../core/native/index.js'
+import { getPluginHostWindow } from './pluginHostWindow'
 import os from 'os'
 
 /**
@@ -32,10 +33,25 @@ export class PluginScreenAPI extends MainWindowClient {
   /**
    * 注册插件的屏幕查询、坐标转换和截屏接口。
    * @returns 无返回值。
+   * @throws IPC 通道已注册时抛出异常。
    */
   private setupIPC(): void {
-    // 截图请求统一负责隐藏主窗口，并保持隐藏状态。
-    ipcMain.handle('screen-capture', () => screenCapture(this.mainWindow || undefined))
+    /**
+     * 隐藏主窗口和插件调用方窗口后截图，结束后保持隐藏。
+     * @param event 截图请求的 IPC 事件，用于查找调用方窗口。
+     * @returns 截图结果或取消时的空图像。
+     * @throws 隐藏窗口或启动截图失败时拒绝 Promise。
+     */
+    ipcMain.handle('screen-capture', (event) => {
+      // 优先按分离映射查找宿主，覆盖插件视图仍在迁移的时段。
+      const mainWindow = this.mainWindow
+      const callerWindow = getPluginHostWindow(event.sender, mainWindow)
+      const hostWindows =
+        callerWindow && callerWindow !== mainWindow && !callerWindow.isDestroyed()
+          ? [callerWindow]
+          : []
+      return screenCapture(mainWindow || undefined, { hostWindows })
+    })
 
     // 获取主显示器信息
     ipcMain.on('get-primary-display', (event) => {
