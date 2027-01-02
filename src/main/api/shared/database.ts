@@ -2,6 +2,7 @@ import { ipcMain, IpcMainEvent, IpcMainInvokeEvent, type WebContents } from 'ele
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import { getPluginDataPath } from '../../core/appData/appDataPaths'
 import { physicalFs } from '../../utils/physicalFs'
+import { clearPluginSessionStorage } from '../../utils/pluginSessionStorage'
 import {
   getPluginDataPrefix,
   isDevelopmentPluginName,
@@ -435,18 +436,67 @@ export class DatabaseAPI {
     }
   }
 
+  /**
+   * 为兼容普通读取，数据库出错时返回 null。
+   * @param key 宿主文档键
+   * @returns 文档内容，未找到或读取失败时返回 null
+   */
   public dbGet(key: string): any {
     try {
-      const docId = `ZTOOLS/${key}`
-      const doc = lmdbInstance.get(docId)
-
-      if (!doc) {
-        return null
-      }
-
-      return doc.data
+      return lmdbInstance.get(`ZTOOLS/${key}`)?.data ?? null
     } catch (error) {
       console.error('[Database] dbGet 失败:', key, error)
+      return null
+    }
+  }
+
+  /**
+   * 读取宿主文档，区分缺失文档与底层读取失败。
+   * @param key 宿主文档键
+   * @returns 文档内容，未找到时返回 null
+   * @throws 数据库读取失败时透传错误
+   */
+  public dbGetStrict(key: string): any {
+    return lmdbInstance.getStrict(`ZTOOLS/${key}`)?.data ?? null
+  }
+
+  /**
+   * 读取有效插件注册记录以保护破坏性操作。
+   * @param allowMissing 是否允许在首次安装时将尚不存在的文档视为空注册表
+   * @returns 含有效名称和路径的完整注册表
+   * @throws 注册表缺失、不可读或含无效记录时抛出错误
+   */
+  public readPluginRegistryStrict(allowMissing = false): Array<{
+    name: string
+    path: string
+    isDevelopment?: boolean
+    storageKind?: unknown
+  }> {
+    const document = lmdbInstance.getStrict('ZTOOLS/plugins')
+    if (!document && allowMissing) return []
+    const plugins = document?.data
+    if (
+      !Array.isArray(plugins) ||
+      plugins.some(
+        (plugin) =>
+          typeof plugin?.name !== 'string' ||
+          !plugin.name ||
+          typeof plugin?.path !== 'string' ||
+          !plugin.path
+      )
+    )
+      throw new Error('插件注册表不可用')
+    return plugins
+  }
+
+  /**
+   * 为分区清理获取可靠的所有权列表。
+   * @returns 有效插件名，注册表不可用时返回 null
+   */
+  public readPartitionOwners(): string[] | null {
+    try {
+      return this.readPluginRegistryStrict().map((plugin) => plugin.name)
+    } catch {
       return null
     }
   }
@@ -716,10 +766,14 @@ export class DatabaseAPI {
   }
 
   /**
-   * 清空指定插件的所有数据（供内部调用）
+   * 清空指定插件命名空间下的文档、附件、本地文件和会话数据。
+   * @param pluginName 插件有效名称
+   * @param allowDeferredDirectoryRemoval 是否在卸载后允许延迟删除被占用的分区
+   * @returns 清理结果和已删除的文档及附件数量
    */
   private async _clearPluginData(
-    pluginName: string
+    pluginName: string,
+    allowDeferredDirectoryRemoval = false
   ): Promise<{ success: boolean; deletedCount?: number; error?: string }> {
     try {
       const target = this.resolvePluginDataTarget(pluginName)
@@ -730,12 +784,14 @@ export class DatabaseAPI {
         return { success: false, error: '主程序数据不支持通过该接口清空' }
       }
 
+      // 在删除文档前校验名称，避免路径分隔符侵入其他插件的 LMDB 前缀。
+      const pluginDataPath = getPluginDataPath(pluginName)
       const prefix = target.prefix
       const allDocs = lmdbInstance.allDocs(prefix)
 
       let deletedCount = 0
 
-      // 1. 删除主数据库文档。清空插件数据是用户明确操作，删除 revision 需要收敛其他 leaf。
+      // 1. 删除主数据库文档（含 dynamic-features），并收敛其他 revision leaf。
       for (const doc of allDocs) {
         const result = lmdbInstance.removeAndResolve(doc._id)
         if (result.ok) {
@@ -763,13 +819,20 @@ export class DatabaseAPI {
       // 3. 清理插件专属文件系统数据目录（ztools.getPath('pluginData')），与「清除数据」语义保持一致。
       // 失败不阻断清空，避免残留目录导致本次操作整体失败。
       try {
-        await physicalFs.promises.rm(getPluginDataPath(pluginName), {
+        await physicalFs.promises.rm(pluginDataPath, {
           recursive: true,
           force: true
         })
       } catch (error) {
         console.error('[Database] 删除插件数据目录失败:', error)
       }
+
+      // 4. 分区名按 Electron 规则折叠大小写，保留其他已注册插件仍在使用的分区。
+      await clearPluginSessionStorage(
+        pluginName,
+        this.readPartitionOwners(),
+        allowDeferredDirectoryRemoval
+      )
 
       return { success: true, deletedCount }
     } catch (error: unknown) {
@@ -821,12 +884,16 @@ export class DatabaseAPI {
   }
 
   /**
-   * 公共方法：清空指定插件的所有数据（LMDB 文档、附件与 ztools.getPath('pluginData') 数据目录）。
+   * 清空指定插件的文档、附件、本地文件和会话数据。
+   * @param pluginName 插件有效名称
+   * @param options 卸载可允许在下次启动时删除仍被占用的分区目录
+   * @returns 清理结果和已删除的文档及附件数量
    */
   public async clearPluginData(
-    pluginName: string
+    pluginName: string,
+    options: { allowDeferredDirectoryRemoval?: boolean } = {}
   ): Promise<{ success: boolean; deletedCount?: number; error?: string }> {
-    return await this._clearPluginData(pluginName)
+    return await this._clearPluginData(pluginName, options.allowDeferredDirectoryRemoval)
   }
 }
 

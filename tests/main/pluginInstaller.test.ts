@@ -6,11 +6,12 @@ import AdmZip from 'adm-zip'
 import { packZpx } from '../../src/main/utils/zpxArchive'
 
 const state = vi.hoisted(() => ({
-  pluginDir: `/tmp/ztools-plugin-installer-${process.pid}`
+  pluginDir: `/tmp/ztools-plugin-installer-${process.pid}`,
+  userData: ''
 }))
 
 vi.mock('electron', () => ({
-  app: { getPath: () => '/tmp' },
+  app: { getPath: () => state.userData },
   ipcMain: { handle: vi.fn() },
   shell: { showItemInFolder: vi.fn() }
 }))
@@ -20,7 +21,7 @@ vi.mock('../../src/main/core/appData/appDataPaths', () => ({
 }))
 
 vi.mock('../../src/main/api/shared/database', () => ({
-  default: { dbGet: vi.fn(), dbPut: vi.fn() }
+  default: { dbGet: vi.fn(), dbPut: vi.fn(), readPluginRegistryStrict: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/lmdb/lmdbInstance', () => ({ default: {} }))
@@ -61,6 +62,7 @@ import {
 import { requestPluginMarket } from '../../src/main/api/renderer/pluginMarketConfig'
 import { PluginsAPI } from '../../src/main/api/renderer/plugins'
 import databaseAPI from '../../src/main/api/shared/database'
+import { pluginOperations } from '../../src/main/utils/pluginOperations'
 
 const tempDirs: string[] = []
 
@@ -159,11 +161,36 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  state.userData = ''
   await fs.rm(state.pluginDir, { recursive: true, force: true })
   await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })))
 })
 
 describe('PluginInstallerAPI package installation', () => {
+  it('blocks installation during uninstall and cancels queued partition removal on reinstall', async () => {
+    const file = await createPackage('1.0.0', { zip: true })
+    state.userData = path.dirname(file)
+    const queue = path.join(state.userData, 'pending-partition-cleanup.json')
+    await fs.writeFile(queue, '[["demo","demo"],["other","other"]]')
+    const { installer, getPlugins } = createInstaller()
+    pluginOperations.add('demo')
+    try {
+      expect(await installer.installPluginFromPath(file)).toMatchObject({
+        success: false,
+        error: '该插件正在安装或卸载'
+      })
+      expect(getPlugins()).toEqual([])
+      await expect(fs.readFile(queue, 'utf8')).resolves.toBe('[["demo","demo"],["other","other"]]')
+    } finally {
+      pluginOperations.delete('demo')
+    }
+    expect(await installer.installPluginFromPath(file)).toMatchObject({ success: true })
+    await expect(fs.readFile(queue, 'utf8')).resolves.toBe('[["other","other"]]')
+    await fs.writeFile(queue, '{invalid')
+    expect(await installer.installPluginFromPath(file)).toMatchObject({ success: true })
+    await expect(fs.access(queue)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('installs ZPX as a versioned ASAR with automatic native unpacking', async () => {
     const packagePath = await createPackage('1.0.0', {
       files: { 'native/addon.node': 'native' }
@@ -299,6 +326,7 @@ describe('PluginInstallerAPI package installation', () => {
     const dbGet = vi.mocked(databaseAPI.dbGet)
     const dbPut = vi.mocked(databaseAPI.dbPut)
     dbGet.mockImplementation((key) => (key === 'plugins' ? plugins : null))
+    vi.mocked(databaseAPI.readPluginRegistryStrict).mockImplementation(() => plugins as any)
     dbPut.mockImplementationOnce((_key, value) => {
       plugins = value
       return { ok: true }
@@ -322,6 +350,25 @@ describe('PluginInstallerAPI package installation', () => {
       dbGet.mockReset()
       dbPut.mockReset()
     }
+  })
+
+  it('rolls back published files if the final registry reread fails', async () => {
+    const packagePath = await createPackage('1.0.0', { zip: true })
+    const read = vi.mocked(databaseAPI.readPluginRegistryStrict)
+    read.mockReturnValueOnce([]).mockImplementationOnce(() => {
+      throw new Error('registry read failed')
+    })
+    const api = new PluginsAPI()
+    api.init(null, { killPluginByName: vi.fn() } as any)
+
+    expect(await api.installer.installPluginFromPath(packagePath)).toMatchObject({
+      success: false,
+      error: 'registry read failed'
+    })
+    expect(databaseAPI.dbPut).not.toHaveBeenCalled()
+    await expect(fs.access(path.join(state.pluginDir, 'demo'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
   })
 
   it('supports upgrading from ZPX to ZIP', async () => {

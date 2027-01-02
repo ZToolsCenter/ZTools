@@ -416,18 +416,37 @@ export class SyncApi {
     }
   }
 
+  /**
+   * 读取文档，兼容把存储错误视为缺失的调用方。
+   * @param id 文档 ID
+   * @returns 文档，读取失败或不存在时返回 null
+   */
   get(id: string): DbDoc | null {
     try {
-      const docStr = this.mainDb.get(id)
-      if (!docStr) return null
-      const doc = safeJsonParse(docStr) as DbDoc | null
-      const cleaned = this.stripLegacyCloudSyncState(doc)
-      if (cleaned && cleaned !== doc) this.mainDb.putSync(id, safeJsonStringify(cleaned))
-      return cleaned
+      return this.getStrict(id)
     } catch (e: any) {
       console.error('[LMDB] get error:', e)
       return null
     }
+  }
+
+  /**
+   * 读取文档，只有 LMDB 缺少对应键时才返回 null。
+   * @param id 文档 ID
+   * @returns 已解析的文档，键不存在时返回 null
+   * @throws 存储读取、文档解析或惰性迁移失败时抛出异常
+   */
+  getStrict(id: string): DbDoc | null {
+    const raw = this.mainDb.get(id)
+    if (raw === undefined) return null
+    const doc = JSON.parse(raw) as DbDoc | null
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      throw new Error('LMDB 文档格式无效')
+    }
+    // 保持旧文档的惰性迁移，迁移失败时让调用方终止本次操作。
+    const cleaned = this.stripLegacyCloudSyncState(doc)
+    if (cleaned !== doc) this.mainDb.putSync(id, JSON.stringify(cleaned))
+    return cleaned
   }
 
   remove(docOrId: DbDoc | string): DbResult {

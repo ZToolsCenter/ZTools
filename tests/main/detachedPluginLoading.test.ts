@@ -4,7 +4,8 @@ import detachedWindowManager from '../../src/main/core/detachedWindowManager'
 import { sendPluginLifecycle } from '../../src/main/core/pluginLifecycle'
 import {
   applyPluginViewStyles,
-  createPluginWebContentsView
+  createPluginWebContentsView,
+  setupPluginSession
 } from '../../src/main/managers/plugin/pluginViewFactory'
 import { PluginManager } from '../../src/main/managers/pluginManager'
 
@@ -12,6 +13,7 @@ vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: () => n
 vi.mock('../../src/main/core/detachedWindowManager', () => ({
   default: {
     getViewByPlugin: vi.fn(() => null),
+    getAllWindows: vi.fn(() => []),
     createDetachedWindow: vi.fn(() => ({})),
     notifyPluginLoadError: vi.fn()
   }
@@ -19,13 +21,16 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
   default: { closeForWebContents: vi.fn() }
 }))
-vi.mock('../../src/main/core/pluginWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/core/pluginWindowManager', () => ({
+  default: { getContentsByPlugin: vi.fn(() => []), closeByPlugin: vi.fn() }
+}))
 vi.mock('../../src/main/core/aiRequestStatusTracker', () => ({ default: { get: vi.fn() } }))
 vi.mock('../../src/main/core/pluginLifecycle', () => ({ sendPluginLifecycle: vi.fn() }))
 vi.mock('../../src/main/utils/devToolsShortcut', () => ({}))
 vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({
   applyPluginViewStyles: vi.fn(),
   createPluginWebContentsView: vi.fn(),
+  getSettingDialogs: vi.fn(),
   setupPluginSession: vi.fn().mockResolvedValue({})
 }))
 vi.mock('../../src/main/managers/plugin/pluginConfigAndPermissions', () => ({
@@ -117,6 +122,22 @@ it.each([
     }
   }
 )
+
+it('卸载取消正在配置 Session 的独立窗口启动', async () => {
+  const pluginManager = new PluginManager()
+  const session = Promise.withResolvers<Electron.Session>()
+  vi.mocked(setupPluginSession).mockReturnValueOnce(session.promise)
+  const started = pluginManager.createPluginInDetachedWindow(pluginPath, 'main', launchSnapshot)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(setupPluginSession).toHaveBeenCalledWith('demo', pluginPath)
+
+  await pluginManager.stopPluginForUninstall(pluginPath)
+  session.resolve({} as Electron.Session)
+
+  await expect(started).resolves.toEqual({ success: false, error: '插件启动已取消' })
+  expect(createPluginWebContentsView).not.toHaveBeenCalled()
+  expect(detachedWindowManager.createDetachedWindow).not.toHaveBeenCalled()
+})
 
 it('忽略子框架与取消导航，只对主框架错误重试并在成功后派发进入事件', async () => {
   const first = Promise.withResolvers<void>()

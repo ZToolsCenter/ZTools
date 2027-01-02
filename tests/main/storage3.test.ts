@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -26,6 +26,37 @@ afterEach(() => {
 })
 
 describe('ZTools 3.0 storage routing', () => {
+  it('strictly distinguishes a missing key from invalid JSON and storage errors', () => {
+    const manager = new StorageManager({ homeDir: makeTempRoot(), mapSize: 128 * 1024 * 1024 })
+    const router = manager.getRouter()
+    const main = (
+      manager.getDeviceDb() as unknown as {
+        mainDb: {
+          get: (id: string) => string | undefined
+          putSync: (id: string, raw: string) => void
+        }
+      }
+    ).mainDb
+    const id = 'ZTOOLS/plugins'
+    try {
+      expect(router.getStrict(id)).toBeNull()
+      main.putSync(id, '{')
+      expect(() => router.getStrict(id)).toThrow(SyntaxError)
+      main.putSync(id, 'null')
+      expect(() => router.getStrict(id)).toThrow('LMDB 文档格式无效')
+      const read = vi.spyOn(main, 'get').mockImplementationOnce(() => {
+        throw new Error('disk unavailable')
+      })
+      try {
+        expect(() => router.getStrict(id)).toThrow('disk unavailable')
+      } finally {
+        read.mockRestore()
+      }
+    } finally {
+      manager.close()
+    }
+  })
+
   it('notifies local document writes and deletes without adding sync changes', async () => {
     const manager = new StorageManager({ homeDir: makeTempRoot(), mapSize: 128 * 1024 * 1024 })
     const device = manager.getDeviceDb()

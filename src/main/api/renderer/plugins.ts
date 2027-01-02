@@ -17,15 +17,18 @@ import {
 import { storageManager } from '../../core/storage/storageManager'
 import windowManager from '../../managers/windowManager'
 import { pluginFeatureAPI } from '../plugin/feature'
+import { pluginOperations } from '../../utils/pluginOperations'
 import databaseAPI from '../shared/database'
 import { PluginDevProjectsAPI } from './pluginDevProjects'
 import { PluginInstallerAPI } from './pluginInstaller'
 import { PluginMarketAPI } from './pluginMarket'
 import { requestPluginMarket } from './pluginMarketConfig'
 import {
+  getDetachedWindowSizeKey,
   getPluginDataPrefix,
   isDevelopmentPluginName
 } from '../../../shared/pluginRuntimeNamespace'
+import { COMMAND_ALIASES_KEY, isPluginCommandId } from '../../../shared/commandShared'
 import {
   ENABLED_MAIN_PUSH_PLUGINS_KEY,
   normalizeConfigList,
@@ -75,6 +78,7 @@ export class PluginsAPI extends MainWindowClient {
   private pluginManager: PluginManager | null = null
   private disabledPluginPathSet: Set<string> | null = null
   private commandsCacheInvalidator: (() => void) | null = null
+  private clearPluginPermissions?: (pluginName: string) => void
   public devProjects!: PluginDevProjectsAPI
   public installer!: PluginInstallerAPI
   public market!: PluginMarketAPI
@@ -83,11 +87,17 @@ export class PluginsAPI extends MainWindowClient {
    * 初始化插件 API 及其依赖，并注册 IPC 处理器。
    * @param mainWindow 主窗口实例或当前宿主提供器。
    * @param pluginManager 插件运行管理器
+   * @param clearPluginPermissions 卸载时清理插件授权与弹窗的处理函数
    * @returns 无返回值
    */
-  public init(mainWindow: MainWindowSource, pluginManager: PluginManager): void {
+  public init(
+    mainWindow: MainWindowSource,
+    pluginManager: PluginManager,
+    clearPluginPermissions?: (pluginName: string) => void
+  ): void {
     this.mainWindow = mainWindow
     this.pluginManager = pluginManager
+    this.clearPluginPermissions = clearPluginPermissions
     /**
      * 在依赖实际需要窗口时解析当前宿主。
      * @returns 当前窗口实例，休眠时为 null。
@@ -119,7 +129,7 @@ export class PluginsAPI extends MainWindowClient {
         return pluginsAPI.devProjects
       },
       getPlugins: () => this.getPlugins(),
-      readInstalledPlugins: () => this.readInstalledPlugins(),
+      readInstalledPlugins: () => databaseAPI.readPluginRegistryStrict(true),
       writeInstalledPlugins: (plugins) => this.writeInstalledPlugins(plugins),
       notifyPluginsChanged: () => this.notifyPluginsChanged(),
       replacePluginPathReferences: (name, oldPath, newPath) =>
@@ -981,25 +991,17 @@ export class PluginsAPI extends MainWindowClient {
   }
 
   /**
-   * 删除插件
+   * 停止插件实例，删除实体，并清理对应的注册和持久化配置。
    * @param pluginPath 插件路径
-   * @param options 删除选项 当 options.deleteData 显式设置为 false 时，保留 LMDB 数据、插件专属数据目录
-   * 与各插件名配置；默认或为 true 时一并清除。
+   * @param options 删除选项。deleteData 为 false 时保留 LMDB 数据、插件目录数据、会话和插件名配置。
    * @returns 删除结果
    */
   public async deletePlugin(pluginPath: string, options: DeletePluginOptions = {}): Promise<any> {
+    let lockedName: string | undefined
     try {
-      const plugins: any = databaseAPI.dbGet('plugins')
-      if (!plugins || !Array.isArray(plugins)) {
-        return { success: false, error: '插件列表不存在' }
-      }
-
-      const pluginIndex = plugins.findIndex((p: any) => p.path === pluginPath)
-      if (pluginIndex === -1) {
-        return { success: false, error: '插件不存在' }
-      }
-
-      const pluginInfo = plugins[pluginIndex]
+      const registered = databaseAPI.readPluginRegistryStrict()
+      const pluginInfo = registered.find((plugin) => plugin.path === pluginPath)
+      if (!pluginInfo) return { success: false, error: '插件不存在' }
 
       // 内置插件不允许通过正式插件卸载入口删除。
       if (isBundledInternalPlugin(pluginInfo.name)) {
@@ -1009,14 +1011,34 @@ export class PluginsAPI extends MainWindowClient {
         }
       }
 
-      // 先停止运行实例，再移除注册记录和关联状态。
-      this.pluginManager?.killPlugin(pluginPath)
+      // 与安装和升级共用插件名互斥，直到配置和会话清理全部完成。
+      if (pluginOperations.has(pluginInfo.name)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
+      lockedName = pluginInfo.name
+      pluginOperations.add(lockedName)
+      // 先等待退出通知与窗口关闭。若实体仍被占用，保留注册记录供用户重试。
+      await this.pluginManager?.stopPluginForUninstall(pluginPath)
+      if (
+        !databaseAPI
+          .readPluginRegistryStrict()
+          .some((plugin) => plugin.path === pluginPath && plugin.name === lockedName)
+      )
+        throw new Error('插件注册记录已变更，请重试')
+      await removePluginArtifact(pluginInfo)
 
-      plugins.splice(pluginIndex, 1)
-      databaseAPI.dbPut('plugins', plugins)
+      // 在移除注册记录前将禁用标识解析为路径，写回时从最新的注册表排除目标。
+      const latest = databaseAPI.readPluginRegistryStrict()
+      const disabledPlugins = this.getDisabledPluginSet()
+      this.writeInstalledPlugins(
+        latest.filter((plugin) => plugin.path !== pluginPath || plugin.name !== lockedName)
+      )
+      const wasDisabled = disabledPlugins.delete(pluginPath)
+      const hadLegacyIdentifier = disabledPlugins.delete(pluginInfo.name)
+      if (wasDisabled || hadLegacyIdentifier) this.writeDisabledPluginPaths([...disabledPlugins])
       invalidatePluginManifest(pluginPath)
 
-      this.devProjects.removePluginUsageData(pluginInfo.name)
+      this.devProjects.removePluginUsageData(pluginInfo.name, false)
 
       // 清理该插件的 provider 配置（启用 / 默认 / 自定义参数）
       // 与插件数据无关，卸载即应移除，避免残留指向已卸载插件的 provider 引用。
@@ -1027,33 +1049,84 @@ export class PluginsAPI extends MainWindowClient {
       }
 
       if (options.deleteData !== false) {
-        await databaseAPI.clearPluginData(pluginInfo.name)
-        this.removePluginNameConfigs(PLUGIN_NAME_SETTING_KEYS, pluginInfo.name)
-      }
-
-      // 删除禁用插件标识
-      const disabledPlugins = this.getDisabledPluginSet()
-      if (disabledPlugins.delete(pluginPath)) this.writeDisabledPluginPaths([...disabledPlugins])
-
-      this.notifyPluginsChanged()
-
-      if (!pluginInfo.isDevelopment) {
-        try {
-          // ASAR 实体会连同 `.asar.unpacked` 一起删除。
-          await removePluginArtifact(pluginInfo)
-          console.log('[Plugins] 已删除插件实体:', pluginPath)
-        } catch (error) {
-          console.error('[Plugins] 删除插件目录失败:', error)
-        }
+        // 先同步释放名称关联配置，等待会话清理后刷新插件列表。
+        this.removePluginSettings(pluginInfo.name, pluginPath)
+        const result = await databaseAPI.clearPluginData(pluginInfo.name, {
+          allowDeferredDirectoryRemoval: true
+        })
+        this.notifyPluginsChanged()
+        if (!result.success) return { success: false, error: result.error || '清理插件数据失败' }
       } else {
-        console.log('[Plugins] 开发中插件，保留目录:', pluginPath)
+        this.notifyPluginsChanged()
       }
 
       return { success: true }
     } catch (error: unknown) {
       console.error('[Plugins] 删除插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
+    } finally {
+      if (lockedName) pluginOperations.delete(lockedName)
     }
+  }
+
+  /**
+   * 从主程序配置中移除卸载插件的持久化设置。
+   * @param pluginName 插件有效名称
+   * @param pluginPath 插件实体路径，用于识别缺少 pluginName 的旧面板条目
+   * @returns 无返回值
+   * @throws 设置写入、通知或授权清理失败时抛出异常
+   */
+  private removePluginSettings(pluginName: string, pluginPath: string): void {
+    this.removePluginNameConfigs(PLUGIN_NAME_SETTING_KEYS, pluginName)
+
+    // 尺寸按有效插件名存储，别名键以指令所属插件名和冒号开头。
+    const sizeKey = getDetachedWindowSizeKey(pluginName)
+    const sizes = databaseAPI.dbGet('detached-window-sizes')
+    if (sizes && Object.hasOwn(sizes, sizeKey)) {
+      const nextSizes = { ...sizes }
+      delete nextSizes[sizeKey]
+      databaseAPI.dbPut('detached-window-sizes', nextSizes)
+    }
+    const aliases = Object.entries(databaseAPI.dbGet(COMMAND_ALIASES_KEY) || {})
+    const nextAliases = aliases.filter(([key]) => !isPluginCommandId(key, pluginName))
+    if (nextAliases.length !== aliases.length) {
+      databaseAPI.dbPut(COMMAND_ALIASES_KEY, Object.fromEntries(nextAliases))
+      this.mainWindow?.webContents.send('command-aliases-changed')
+    }
+
+    /**
+     * 过滤面板条目，只有内容变化时才创建新的列表。
+     * @param items 当前面板或文件夹中的条目
+     * @returns 过滤后的条目
+     */
+    const filterPanelItems = (items: any[]): any[] => {
+      // 保持面板文件夹和其他指令的顺序，递归移除插件条目。
+      const nextItems = items
+        .filter(
+          (item) =>
+            item?.pluginName !== pluginName &&
+            !(item?.type === 'plugin' && !item.pluginName && item.path === pluginPath)
+        )
+        .map((item) => {
+          if (!item?.isFolder || !Array.isArray(item.items)) return item
+          const next = filterPanelItems(item.items)
+          return next === item.items ? item : { ...item, items: next }
+        })
+        .filter((item) => !item?.isFolder || !Array.isArray(item.items) || item.items.length > 0)
+      return nextItems.length === items.length && nextItems.every((item, i) => item === items[i])
+        ? items
+        : nextItems
+    }
+    const pinned = databaseAPI.dbGet('super-panel-pinned')
+    if (Array.isArray(pinned)) {
+      const nextPinned = filterPanelItems(pinned)
+      if (nextPinned !== pinned) {
+        databaseAPI.dbPut('super-panel-pinned', nextPinned)
+        this.mainWindow?.webContents.send('super-panel-pinned-changed')
+      }
+    }
+
+    this.clearPluginPermissions?.(pluginName)
   }
 
   /**

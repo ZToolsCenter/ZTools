@@ -80,6 +80,19 @@ export function getCommandId(cmd: CommandIdLike): string {
 }
 
 /**
+ * 判断别名键是否明确属于指定插件。
+ * @param key 持久化指令键
+ * @param pluginName 插件有效名称
+ * @returns 仅在标准四段插件键可以确定归属时返回 true
+ */
+export function isPluginCommandId(key: string, pluginName: string): boolean {
+  // 系统入口使用 direct 保留前缀；包含额外冒号的历史键无法唯一拆分。
+  if (/^direct:(?:app|system-setting|local-shortcut):/.test(key)) return false
+  const parts = key.split(':')
+  return parts.length === 4 && parts[0] === pluginName && Boolean(parts[1] && parts[2] && parts[3])
+}
+
+/**
  * direct/app 兼容旧版 name-based 禁用键。
  * 旧版本按应用名称持久化禁用状态，因此 alias 生效后仍需回退到原名命中旧记录。
  */

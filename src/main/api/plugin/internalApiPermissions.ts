@@ -66,6 +66,46 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
   }
 
   /**
+   * 清除卸载插件的授权和申请并关闭相应弹窗。
+   * @param pluginName 插件有效名称
+   * @returns 无返回值
+   * @throws 授权设置写入失败时抛出异常
+   */
+  public clearPluginPermissions(pluginName: string): void {
+    const name = normalizeInternalApiPluginKey(pluginName)
+    if (!name) return
+    const settings = databaseAPI.dbGetStrict('settings-general')
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      // 同一次写入删除申请与授权，其他插件的现有配置保持原样。
+      const next = { ...settings }
+      let changed = false
+      for (const key of [CUSTOM_INTERNAL_API_PERMISSIONS_KEY, INTERNAL_API_REQUESTS_KEY]) {
+        const map = settings[key]
+        if (!map || !Object.hasOwn(map, name)) continue
+        next[key] = { ...map }
+        delete next[key][name]
+        changed = true
+      }
+      for (const key of [CUSTOM_INTERNAL_API_PLUGIN_NAMES_KEY, CUSTOM_INTERNAL_API_DISABLED_KEY]) {
+        const list = settings[key]
+        if (!Array.isArray(list) || !list.includes(name)) continue
+        next[key] = list.filter((item) => item !== name)
+        changed = true
+      }
+      if (changed) {
+        const result = databaseAPI.dbPut('settings-general', next)
+        if (result?.error === true || result?.ok === false) {
+          throw new Error(result.message || '清理插件授权设置失败')
+        }
+      }
+    }
+    // 先关闭旧申请窗口并取消排队项，再通知监听方。
+    internalApiRequestDialog.removePlugin(name)
+    this.finishReview(name, 'cancelled')
+    this.notifyPermissionsChanged()
+  }
+
+  /**
    * 校验设置页管理通道的调用方身份，未授权时抛出与 internal API 一致的权限错误。
    * @param event IPC 事件对象
    * @param apiName 通道名
@@ -427,15 +467,18 @@ class PluginInternalApiPermissionsAPI extends MainWindowClient {
    * @param pluginName 插件名
    * @param approvedApis 本次批准的通道列表
    * @returns 无返回值
+   * @throws 申请已不存在或授权无法写入时抛出异常
    */
   private applyApproval(pluginName: string, approvedApis: string[]): void {
+    // 弹窗动作可能在卸载清理申请后到达，不能从过期动作重新创建授权。
+    const requests = this.readRequests()
+    if (!Object.hasOwn(requests, pluginName)) throw new Error('未找到该插件的授权申请')
     // 读改写：保留既有授权并合并本次批准项（列表长度上限由读取侧归一化兜底）。
     const permissions = this.readPermissions()
     permissions[pluginName] = Array.from(
       new Set([...(permissions[pluginName] ?? []), ...approvedApis])
     )
 
-    const requests = this.readRequests()
     delete requests[pluginName]
 
     // 解除整体停用，避免“已批准但权限仍被挂起”的困惑状态。
