@@ -45,7 +45,10 @@
     <!-- 列表模式 -->
     <div v-if="searchMode === 'list' && hasSearchContent" class="list-mode-results flex flex-col">
       <VerticalList
+        ref="verticalListRef"
         :apps="allListModeResults"
+        :show-quick-launch-numbers="listQuickLaunchActive"
+        :reserved-digits="reservedDigits"
         :selected-index="listModeSelectedIndex"
         :search-query="displayContext.searchQuery"
         :scroll-element="scrollContainerRef"
@@ -60,6 +63,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { normalizeConfigList } from '@shared/pluginSettings'
+import type { ReservedQuickLaunchDigits } from '@shared/searchPreferences'
 import type { GlassContextMenuBridge, GlassContextMenuItem, ScreenPoint } from '@shared/contextMenu'
 import {
   useMainPushResults,
@@ -71,9 +75,15 @@ import {
   toggleMainPushSetting
 } from '../../composables/useMainPushSetting'
 import { useNavigation } from '../../composables/useNavigation'
+import { useListQuickLaunch } from '../../composables/useListQuickLaunch'
 import { useSearchResults } from '../../composables/useSearchResults'
 import { useCommandDataStore } from '../../stores/commandDataStore'
 import { useWindowStore } from '../../stores/windowStore'
+import {
+  getAdminLaunchCommand,
+  isAdminLaunchShortcut,
+  isLocalSearchResult
+} from '../../utils/searchResultShortcuts'
 import VerticalList from '../common/VerticalList.vue'
 import AggregateView from './AggregateView.vue'
 import { buildAggregateNavigationGrid } from './navigationGrid'
@@ -91,6 +101,7 @@ const props = defineProps<Props>()
 
 const windowStore = useWindowStore()
 const searchMode = computed(() => windowStore.searchMode)
+const { gridRowWrap, listQuickLaunchActive } = storeToRefs(windowStore)
 
 const emit = defineEmits<{
   (e: 'height-changed'): void
@@ -135,6 +146,7 @@ const { mainPushGroups, handleMainPushSelect } = useMainPushResults()
 
 // 内部状态
 const scrollContainerRef = ref<HTMLElement>()
+const verticalListRef = ref<InstanceType<typeof VerticalList>>()
 const showRecentInSearch = computed(() => windowStore.showRecentInSearch)
 let contextMenuRequestId = 0
 let submittedMenuRequestId: number | undefined
@@ -179,6 +191,41 @@ const hasSearchContent = computed(() => {
     context.pastedFiles
   )
 })
+
+// 搜索页从插件返回时重新获取注册状态，初始快照到达前停用数字键。
+const reservedShortcuts = ref<ReservedQuickLaunchDigits>()
+
+/**
+ * 替换占用快照，让角标与键盘分发同时响应注册和注销。
+ * @param digits 主进程按修饰键汇总的占用数字。
+ * @returns 无返回值。
+ */
+function updateReservedShortcuts(digits: ReservedQuickLaunchDigits): void {
+  reservedShortcuts.value = digits
+}
+
+onUnmounted(window.ztools.onReservedQuickLaunchDigits(updateReservedShortcuts))
+const reservedDigits = computed(() => {
+  const modifier = windowStore.listQuickLaunchModifier
+  return modifier === 'off' ? [] : reservedShortcuts.value?.[modifier]
+})
+
+// 仅在列表有内容时跟踪修饰键，并以列表角标的视口映射处理数字键。
+const quickLaunchModifier = computed(() =>
+  reservedShortcuts.value &&
+  searchMode.value === 'list' &&
+  hasSearchContent.value &&
+  allListModeResults.value.length > 0
+    ? windowStore.listQuickLaunchModifier
+    : 'off'
+)
+const listQuickLaunch = useListQuickLaunch(
+  quickLaunchModifier,
+  allListModeResults,
+  computed(() => verticalListRef.value?.quickLaunchIndices ?? []),
+  listQuickLaunchActive,
+  handleSelectApp
+)
 
 // 窗口匹配分组由主进程根据本次输入和窗口快照生成。
 const windowMatchedActions = computed(() => commandDataStore.result.windowCommands)
@@ -253,7 +300,7 @@ const {
   selectedItem,
   handleKeydown: handleNavigationKeydown,
   resetSelection
-} = useNavigation(searchMode, navigationGrid)
+} = useNavigation(searchMode, navigationGrid, gridRowWrap)
 
 // 列表模式的选中索引（一维索引）
 const listModeSelectedIndex = computed(() => {
@@ -546,11 +593,8 @@ async function handleAppContextMenu(
     })
   }
 
-  // 如果是应用（不是插件和系统设置，且不是协议链接），显示"打开文件位置"
-  const isProtocolLink = /^[a-zA-Z][a-zA-Z0-9+\-.]*:/.test(app.path) && !app.path.includes('\\')
-  const isLocalApp =
-    app.type !== 'system-setting' && app.type !== 'plugin' && app.path && !isProtocolLink
-  if (isLocalApp) {
+  // 本地结果显示文件位置，并与快捷键共用管理员启动命令。
+  if (isLocalSearchResult(app)) {
     menuItems.push({
       id: `reveal-in-finder:${JSON.stringify({ path: app.path })}`,
       label: '打开文件位置',
@@ -558,10 +602,10 @@ async function handleAppContextMenu(
     })
   }
 
-  // Windows 本地应用显示"以管理员身份运行"
-  if (isLocalApp && window.ztools.getPlatform() === 'win32') {
+  const adminCommand = getAdminLaunchCommand(app, window.ztools.getPlatform())
+  if (adminCommand) {
     menuItems.push({
-      id: `launch-as-admin:${JSON.stringify({ path: app.path, name: app.name })}`,
+      id: adminCommand,
       label: '以管理员身份运行',
       icon: 'shield'
     })
@@ -811,15 +855,28 @@ async function handleEnterMainPushApp(group: MainPushGroup): Promise<void> {
  * @returns 按键处理结束的 Promise
  */
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
+  if (event.defaultPrevented) return
   const grid = navigationGrid.value
   if (!grid || grid.length === 0) return
 
-  // 处理 Enter 键的特殊逻辑
   if (event.key === 'Enter') {
-    event.preventDefault()
     const item = selectedItem.value
+    const currentRow = grid[selectedRow.value]
+    // 窗口匹配和动态结果没有应用右键菜单，继续走各自的普通执行入口。
+    const adminCommand =
+      item &&
+      currentRow.type !== 'window' &&
+      !currentRow.type.startsWith('mainPush:') &&
+      isAdminLaunchShortcut(event)
+        ? getAdminLaunchCommand(item, window.ztools.getPlatform())
+        : null
+    event.preventDefault()
+    if (adminCommand) {
+      // 与右键菜单共用命令分发；按住回车时只提交一次提权请求。
+      if (!event.repeat) await handleContextMenuCommand(adminCommand)
+      return
+    }
     if (item) {
-      const currentRow = grid[selectedRow.value]
       if (currentRow.type === 'window') {
         handleWindowAction(item)
       } else if (currentRow.type === 'recommendation') {
@@ -1126,6 +1183,8 @@ onUnmounted(() => {
 defineExpose({
   navigationGrid,
   handleKeydown,
+  handleListQuickLaunchKeydown: listQuickLaunch.handleKeydown,
+  handleListQuickLaunchKeyup: listQuickLaunch.handleKeyup,
   resetSelection,
   resetCollapseState
 })

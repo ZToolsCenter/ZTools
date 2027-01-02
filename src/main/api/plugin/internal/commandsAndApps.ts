@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app, type IpcMainInvokeEvent } from 'electron'
 import windowManager from '../../../managers/windowManager.js'
 import commandsAPI from '../../renderer/commands.js'
 import databaseAPI from '../../shared/database'
@@ -7,6 +7,7 @@ import {
   normalizeCommandAliases,
   type CommandAliasStore
 } from '@shared/commandShared'
+import { normalizeSearchPreferences } from '@shared/searchPreferences'
 import type { InternalRegistrarContext } from './types'
 
 /**
@@ -125,6 +126,25 @@ export function registerCommandsAndApps(context: InternalRegistrarContext): void
     context.getMainWindow()?.webContents.send('update-search-mode', mode)
     return { success: true }
   })
+
+  /**
+   * 将设置页已保存的偏好同步到当前宿主搜索页。
+   * @param _event 已通过内部 API 鉴权的调用事件。
+   * @param preferences 设置页发来的搜索偏好。
+   * @returns 完成通知后的成功状态。
+   */
+  function updateSearchPreferences(
+    _event: IpcMainInvokeEvent,
+    preferences: unknown
+  ): { success: true } {
+    // 在进程边界补齐默认值，向宿主发送完整的搜索偏好快照。
+    context
+      .getMainWindow()
+      ?.webContents.send('update-search-preferences', normalizeSearchPreferences(preferences))
+    return { success: true }
+  }
+
+  handleProtectedInternal('internal:update-search-preferences', updateSearchPreferences)
 
   // 通知主渲染进程更新 Tab 键目标指令
   handleProtectedInternal('internal:update-tab-target', async (_event, target: string) => {

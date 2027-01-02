@@ -99,13 +99,21 @@ export class MainWindowShortcut {
   }
 
   /**
-   * 读取当前正在使用的主窗口呼出快捷键。
+   * 读取界面显示的主窗口呼出快捷键。
    * @returns 内部格式的快捷键；Linux 未持有绑定时返回空字符串。
    */
   public getCurrentShortcut(): string {
     // 保留其它平台原有的快捷键显示逻辑。
-    if (process.platform === 'linux' && !this.registered) return ''
-    return this.currentShortcut
+    return process.platform === 'linux' ? this.getRegisteredShortcut() : this.currentShortcut
+  }
+
+  /**
+   * 读取当前实际持有的主窗口呼出快捷键。
+   * @returns 已注册的快捷键，未持有绑定时返回空字符串。
+   */
+  public getRegisteredShortcut(): string {
+    // 注册和回滚都失败时，保留的候选值不能占用搜索页数字键。
+    return this.registered ? this.currentShortcut : ''
   }
 
   /**

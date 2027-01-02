@@ -22,6 +22,7 @@ import {
   type ThemeType,
   type WindowPositionStrategy
 } from '@/constants'
+import { normalizeSearchPreferences, type ListQuickLaunchModifier } from '@shared/searchPreferences'
 import {
   DEFAULT_MAIN_WINDOW_SLEEP_SECONDS,
   normalizeMainWindowSleepSeconds
@@ -77,7 +78,11 @@ export interface GeneralSettingsContext {
   // 搜索
   placeholder: Ref<string>
   avatar: Ref<string>
+  showSearchPlaceholder: Ref<boolean>
+  showSearchLogo: Ref<boolean>
   searchMode: Ref<'aggregate' | 'list'>
+  listQuickLaunchModifier: Ref<ListQuickLaunchModifier>
+  gridRowWrap: Ref<boolean>
   showRecentInSearch: Ref<boolean>
   showMatchRecommendation: Ref<boolean>
   recentRows: Ref<number>
@@ -160,7 +165,11 @@ export function useGeneralSettings(): GeneralSettingsContext {
   // 搜索
   const placeholder = ref(DEFAULT_PLACEHOLDER)
   const avatar = ref(DEFAULT_AVATAR)
+  const showSearchPlaceholder = ref(true)
+  const showSearchLogo = ref(true)
   const searchMode = ref<'aggregate' | 'list'>('aggregate')
+  const listQuickLaunchModifier = ref<ListQuickLaunchModifier>('off')
+  const gridRowWrap = ref(false)
   const showRecentInSearch = ref(true)
   const showMatchRecommendation = ref(true)
   const recentRows = ref(2)
@@ -296,6 +305,12 @@ export function useGeneralSettings(): GeneralSettingsContext {
         showTrayIcon.value = data.showTrayIcon ?? true
         placeholder.value = data.placeholder ?? DEFAULT_PLACEHOLDER
         avatar.value = data.avatar ?? DEFAULT_AVATAR
+        // 搜索偏好缺省按契约回退默认值，兼容未写入新字段的历史配置。
+        const preferences = normalizeSearchPreferences(data)
+        showSearchPlaceholder.value = preferences.showSearchPlaceholder
+        showSearchLogo.value = preferences.showSearchLogo
+        listQuickLaunchModifier.value = preferences.listQuickLaunchModifier
+        gridRowWrap.value = preferences.gridRowWrap
         autoPaste.value = data.autoPaste ?? '3s'
         autoClear.value = data.autoClear ?? 'immediately'
         hideMainWindowOnPluginEsc.value = data.hideMainWindowOnPluginEsc === true
@@ -380,6 +395,10 @@ export function useGeneralSettings(): GeneralSettingsContext {
         hotkey: hotkey.value,
         placeholder: placeholder.value,
         avatar: avatarToSave,
+        showSearchPlaceholder: showSearchPlaceholder.value,
+        showSearchLogo: showSearchLogo.value,
+        listQuickLaunchModifier: listQuickLaunchModifier.value,
+        gridRowWrap: gridRowWrap.value,
         autoPaste: autoPaste.value,
         autoClear: autoClear.value,
         autoBackToSearch: autoBackToSearch.value,
@@ -494,7 +513,11 @@ export function useGeneralSettings(): GeneralSettingsContext {
     terminalCustomCommand,
     placeholder,
     avatar,
+    showSearchPlaceholder,
+    showSearchLogo,
     searchMode,
+    listQuickLaunchModifier,
+    gridRowWrap,
     showRecentInSearch,
     showMatchRecommendation,
     recentRows,

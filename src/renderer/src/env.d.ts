@@ -2,6 +2,7 @@
 
 import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEvent'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { ReservedQuickLaunchDigits, SearchPreferences } from '@shared/searchPreferences'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
 import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
@@ -311,6 +312,10 @@ declare global {
       onUpdateSpaceOpenCommand: (callback: (enabled: boolean) => void) => void
       onUpdateFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
       onUpdateSearchMode: (callback: (mode: string) => void) => void
+      onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void) => () => void
+      onReservedQuickLaunchDigits: (
+        callback: (digits: ReservedQuickLaunchDigits) => void
+      ) => () => void
       onUpdatePrimaryColor: (
         callback: (data: { primaryColor: string; customColor?: string }) => void
       ) => () => void

@@ -28,8 +28,14 @@ function buildGrid(overrides: Record<string, unknown> = {}): NavigationGridRow[]
   })
 }
 
-function keyboardEvent(key: string): KeyboardEvent {
-  return { key, preventDefault: vi.fn() } as unknown as KeyboardEvent
+/**
+ * 构造导航测试所用的键盘事件。
+ * @param key 原生按键名称。
+ * @param modifiers 可覆盖的修饰键状态。
+ * @returns 可检查默认行为是否被消费的键盘事件。
+ */
+function keyboardEvent(key: string, modifiers: KeyboardEventInit = {}): KeyboardEvent {
+  return { key, preventDefault: vi.fn(), ...modifiers } as unknown as KeyboardEvent
 }
 
 describe('aggregate navigation grid', () => {
@@ -106,5 +112,43 @@ describe('aggregate navigation grid', () => {
 
     expect(collapsed.map((row) => row.items.length)).toEqual([8, 8])
     expect(expanded.map((row) => row.items.length)).toEqual([8, 8, 2])
+  })
+
+  it('wraps left and right within full, short and single-item rows when enabled', () => {
+    const grid = ref(
+      buildGrid({
+        bestSearchResults: Array.from({ length: 10 }, (_, index) => ({ id: index })),
+        windowMatchedActions: [{ id: 'single' }]
+      })
+    )
+    const mode = ref<'aggregate' | 'list'>('aggregate')
+    const wrap = ref(true)
+    const navigation = useNavigation(mode, grid, wrap)
+
+    navigation.handleKeydown(keyboardEvent('ArrowLeft'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(7)
+    navigation.handleKeydown(keyboardEvent('ArrowRight'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(0)
+    navigation.handleKeydown(keyboardEvent('ArrowDown'), vi.fn())
+    navigation.handleKeydown(keyboardEvent('ArrowLeft'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(9)
+    navigation.handleKeydown(keyboardEvent('ArrowRight'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(8)
+
+    const modified = keyboardEvent('ArrowRight', { altKey: true })
+    navigation.handleKeydown(modified, vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(8)
+    expect(modified.preventDefault).not.toHaveBeenCalled()
+    navigation.handleKeydown(keyboardEvent('ArrowDown'), vi.fn())
+    navigation.handleKeydown(keyboardEvent('ArrowLeft'), vi.fn())
+    navigation.handleKeydown(keyboardEvent('ArrowRight'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe('single')
+
+    // Tab 和关闭设置后的左右键继续跨行移动。
+    navigation.handleKeydown(keyboardEvent('Tab'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe(0)
+    wrap.value = false
+    navigation.handleKeydown(keyboardEvent('ArrowLeft'), vi.fn())
+    expect(navigation.selectedItem.value.id).toBe('single')
   })
 })

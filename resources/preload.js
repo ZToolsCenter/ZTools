@@ -1484,6 +1484,15 @@ window.ztools = {
     // 通知主渲染进程更新搜索框模式
     updateSearchMode: async (mode) =>
       await electron.ipcRenderer.invoke('internal:update-search-mode', mode),
+    /**
+     * 将已保存的搜索偏好发送给宿主搜索页。
+     * @param {object} preferences 完整的主搜索偏好。
+     * @returns {Promise<object>} IPC 返回的更新结果。
+     */
+    updateSearchPreferences: async (preferences) => {
+      // 四项偏好作为一份快照转发，宿主无需分别监听每个开关。
+      return await electron.ipcRenderer.invoke('internal:update-search-preferences', preferences)
+    },
     // 通知主渲染进程更新 Tab 键功能配置
     updateTabKeyFunction: async (mode) =>
       await electron.ipcRenderer.invoke('internal:update-tab-key-function', mode),

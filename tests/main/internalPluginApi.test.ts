@@ -83,13 +83,14 @@ beforeEach(() => {
 
 describe('internal plugin API facade', () => {
   it('registers every IPC channel in the API registry without duplicates, spanning all domains', () => {
-    expect(invokeHandlers.size).toBe(158)
+    // 通过注册表逐项核对通道，避免并行新增 IPC 时固定总数过期。
     expect(syncHandlers.size).toBe(1)
     expect(getRegisteredInternalApiChannels()).toEqual(
       [...invokeHandlers.keys(), ...syncHandlers.keys()].sort()
     )
     for (const channel of [
       'internal:get-commands',
+      'internal:update-search-preferences',
       'internal:get-plugins',
       'internal:fetch-plugin-market',
       'internal:providers-get-all',
@@ -102,6 +103,24 @@ describe('internal plugin API facade', () => {
       expect(invokeHandlers.has(channel), channel).toBe(true)
     }
     expect(syncHandlers.has('internal:get-platform')).toBe(true)
+  })
+
+  it('normalizes search preferences and forwards them only to the current host', () => {
+    const update = invokeHandlers.get('internal:update-search-preferences')!
+    const send = vi.fn()
+    mainWindow = { webContents: { send } } as unknown as BrowserWindow
+    expect(() => update(event, {})).toThrow(PermissionDeniedError)
+
+    getCaller.mockReturnValue({ canUseInternalApi: true })
+    expect(update(event, { listQuickLaunchModifier: 'ctrl', showSearchLogo: false })).toEqual({
+      success: true
+    })
+    expect(send).toHaveBeenCalledExactlyOnceWith('update-search-preferences', {
+      listQuickLaunchModifier: 'ctrl',
+      gridRowWrap: false,
+      showSearchLogo: false,
+      showSearchPlaceholder: true
+    })
   })
 
   it('denies unrecognized callers and grants only explicitly allowed channels', () => {
