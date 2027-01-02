@@ -13,8 +13,17 @@ interface LocalizedAppMetadata {
   aliases?: string[]
 }
 
-function uniqueNonEmpty(values: Array<string | undefined | null>): string[] {
-  return [...new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])]
+/**
+ * 清理从应用元数据读取的名称。
+ * @param values 尚未校验的名称和别名。
+ * @returns 按原始顺序去重后的非空名称。
+ */
+function uniqueNonEmpty(values: unknown[]): string[] {
+  const names = values
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter(Boolean)
+  return [...new Set(names)]
 }
 
 // 缓存系统语言对应的 lproj 目录名列表
@@ -218,22 +227,17 @@ async function readStringsFile(filePath: string): Promise<Record<string, string>
 
 /**
  * 按系统语言顺序读取应用包中的 InfoPlist.strings。
- * @param appPath 应用包路径。
+ * @param resourcesPath 包含本地化资源的目录。
  * @returns 首个可用的本地化名称和别名。
  */
 async function getLocalizedMetadataFromLproj(
-  appPath: string
+  resourcesPath: string
 ): Promise<LocalizedAppMetadata | null> {
   const lprojNames = getLocaleLprojNames()
 
+  // 当前语言没有可用名称时继续尝试其余系统首选语言。
   for (const lprojName of lprojNames) {
-    const stringsPath = path.join(
-      appPath,
-      'Contents',
-      'Resources',
-      `${lprojName}.lproj`,
-      'InfoPlist.strings'
-    )
+    const stringsPath = path.join(resourcesPath, `${lprojName}.lproj`, 'InfoPlist.strings')
     try {
       // 跳过缺失的语言文件，避免重复进入 plist 和文本解析的回退路径。
       await fs.access(stringsPath)
@@ -255,14 +259,14 @@ async function getLocalizedMetadataFromLproj(
 }
 
 /**
- * 从新版系统应用的 InfoPlist.loctable 中读取本地化名称和别名。
- * @param appPath 应用包路径。
+ * 从 InfoPlist.loctable 中读取本地化名称和别名。
+ * @param resourcesPath 包含本地化资源的目录。
  * @returns 首个匹配的系统语言条目，读取失败时返回 null。
  */
 async function getLocalizedMetadataFromLoctable(
-  appPath: string
+  resourcesPath: string
 ): Promise<LocalizedAppMetadata | null> {
-  const loctablePath = path.join(appPath, 'Contents', 'Resources', 'InfoPlist.loctable')
+  const loctablePath = path.join(resourcesPath, 'InfoPlist.loctable')
   try {
     // 直接异步读取 plist；缺失文件沿用其他读取失败的回退逻辑。
     const data: any = await new Promise((resolve, reject) => {
@@ -290,50 +294,80 @@ async function getLocalizedMetadataFromLoctable(
   return null
 }
 
-// 获取本地化应用名称（先尝试 lproj，再尝试 loctable）
-async function getLocalizedMetadata(appPath: string): Promise<LocalizedAppMetadata | null> {
+/**
+ * 依次从 .lproj 和 loctable 读取应用的本地化名称。
+ * @param resourcesPath 包含本地化资源的目录。
+ * @returns 本地化名称及其别名，找不到时返回 null。
+ */
+async function getLocalizedMetadata(resourcesPath: string): Promise<LocalizedAppMetadata | null> {
   return (
-    (await getLocalizedMetadataFromLproj(appPath)) ??
-    (await getLocalizedMetadataFromLoctable(appPath))
+    (await getLocalizedMetadataFromLproj(resourcesPath)) ??
+    (await getLocalizedMetadataFromLoctable(resourcesPath))
   )
 }
 
-async function getBundleNames(appPath: string): Promise<string[]> {
-  const fileName = path.basename(appPath, '.app')
-
+/**
+ * 读取 Info.plist 中的默认显示名和内部名称。
+ * @param plistPath 应用包的 Info.plist 路径。
+ * @returns 可用的包名称，读取失败时返回空数组。
+ */
+async function getBundleNames(plistPath: string): Promise<string[]> {
   try {
-    const data: any = await new Promise((resolve, reject) => {
-      const plistPath = path.join(appPath, 'Contents', 'Info.plist')
-      plist.readFile(plistPath, (err: any, result: any) => {
+    const data = await new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
+      plist.readFile<Record<string, unknown>>(plistPath, (err, result) => {
         if (err) reject(err)
         else resolve(result)
       })
     })
 
-    return uniqueNonEmpty([data?.CFBundleDisplayName, data?.CFBundleName, fileName])
+    return uniqueNonEmpty([data?.CFBundleDisplayName, data?.CFBundleName])
   } catch {
-    return uniqueNonEmpty([fileName])
+    // 外层应用缺少包名称时，调用方会使用文件名。
+    return []
   }
 }
 
-// 获取应用显示名称（优先本地化名称，无需子进程）
-async function getAppDisplayInfo(appPath: string): Promise<LocalizedAppMetadata> {
-  const bundleNames = await getBundleNames(appPath)
-
-  // 1. 尝试从 .lproj 获取本地化名称（如 "时钟"、"访达"）
-  const localizedMetadata = await getLocalizedMetadata(appPath)
-  if (localizedMetadata?.name) {
-    return {
-      name: localizedMetadata.name,
-      aliases: uniqueNonEmpty([...bundleNames, ...(localizedMetadata.aliases || [])]).filter(
-        (alias) => alias !== localizedMetadata.name
-      )
-    }
+/**
+ * 收集 iOS 应用的内层名称作为搜索别名，保留外层应用的显示名和启动路径。
+ * @param appPath 用于启动的外层 .app 路径。
+ * @returns 内层包的本地化名称、同义词和默认名称，普通应用返回空数组。
+ */
+async function getWrappedBundleAliases(appPath: string): Promise<Array<string | undefined>> {
+  const wrappedBundlePath = path.join(appPath, 'WrappedBundle')
+  const plistPath = path.join(wrappedBundlePath, 'Info.plist')
+  try {
+    // 普通 macOS 应用没有内层包，跳过逐个语言目录的查找。
+    await fs.access(plistPath)
+  } catch {
+    return []
   }
 
-  // 2. 兜底：使用 bundle 原名 / 文件名
-  const [name, ...aliases] = bundleNames
-  return { name, aliases }
+  const [metadata, names] = await Promise.all([
+    getLocalizedMetadata(wrappedBundlePath),
+    getBundleNames(plistPath)
+  ])
+  return [metadata?.name, ...(metadata?.aliases ?? []), ...names]
+}
+
+/**
+ * 读取外层应用显示名，并收集用于搜索的包名称。
+ * @param appPath 用于启动的外层 .app 路径。
+ * @returns 显示名称和可搜索别名。
+ */
+async function getAppDisplayInfo(appPath: string): Promise<LocalizedAppMetadata> {
+  const contentsPath = path.join(appPath, 'Contents')
+  const fileName = path.basename(appPath, '.app').trim()
+  const bundleNames = await getBundleNames(path.join(contentsPath, 'Info.plist'))
+  const localizedMetadata = await getLocalizedMetadata(path.join(contentsPath, 'Resources'))
+  const name = localizedMetadata?.name || bundleNames[0] || fileName
+  const aliases = [
+    ...bundleNames,
+    fileName,
+    ...(localizedMetadata?.aliases ?? []),
+    ...(await getWrappedBundleAliases(appPath))
+  ]
+
+  return { name, aliases: uniqueNonEmpty(aliases).filter((alias) => alias !== name) }
 }
 
 /**

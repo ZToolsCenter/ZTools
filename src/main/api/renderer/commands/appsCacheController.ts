@@ -37,9 +37,10 @@ interface AppsCacheEvents {
 
 /** 管理平台应用扫描、持久化缓存和进程内的部分扫描结果。 */
 export class AppsCacheController {
+  // v7: macOS 收录 WrappedBundle 的默认名称和本地化名称作为搜索别名。
   // v6: Linux 支持 .desktop 符号链接（Flatpak 导出）并按 XDG 数据目录查找图标。
   // v5: Windows Start Menu 整体递归、桌面仅扫描顶层，并废弃可能仅含 UWP 的旧缓存。
-  private static readonly APP_CACHE_VERSION = 6
+  private static readonly APP_CACHE_VERSION = 7
   private static readonly APP_CACHE_VERSION_KEY = 'cached-commands-version'
   private static readonly UWP_PACKAGE_SNAPSHOT_KEY = 'cached-uwp-package-snapshot'
   private isLocalAppSearchEnabled = true

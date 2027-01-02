@@ -63,6 +63,7 @@ import { launchApp } from '../../src/main/core/commandLauncher'
 
 describe('AppsAPI 应用缓存刷新', () => {
   const realPlatform = process.platform
+  const currentCacheVersion = 7
 
   beforeEach(() => {
     Object.defineProperty(process, 'platform', { value: 'win32' })
@@ -76,10 +77,40 @@ describe('AppsAPI 应用缓存刷新', () => {
     Object.defineProperty(process, 'platform', { value: realPlatform })
   })
 
-  it('Windows 来源扫描不完整时保留旧缓存且不写数据库', async () => {
+  it.each([
+    ['darwin', 5, '/Applications/rednote.app'],
+    ['darwin', 6, '/Applications/rednote.app'],
+    ['win32', 6, 'C:\\Apps\\Rednote.lnk'],
+    ['linux', 6, '/usr/share/applications/rednote.desktop']
+  ] as const)('%s 重建 v%i 应用缓存并复用 v7 缓存', async (platform, oldVersion, appPath) => {
+    Object.defineProperty(process, 'platform', { value: platform })
+    const app = {
+      name: 'rednote',
+      path: appPath,
+      icon:
+        platform === 'linux'
+          ? 'file:///usr/share/icons/rednote.svg'
+          : `ztools-icon://${encodeURIComponent(appPath)}`
+    }
+    const updatedApps = [{ ...app, aliases: ['小红书'] }]
+    mocks.store.set('cached-commands', [app])
+    mocks.store.set('cached-commands-version', oldVersion)
+    mocks.scanApplications.mockResolvedValueOnce({ apps: updatedApps, complete: true, errors: [] })
+    const api = new AppsAPI()
+
+    expect(api.readPersistedApps()).toBeNull()
+    expect(await api.getApps()).toEqual(updatedApps)
+    expect(mocks.store.get('cached-commands-version')).toBe(currentCacheVersion)
+    expect(api.readPersistedApps()).toEqual(updatedApps)
+    expect(await api.getApps()).toEqual(updatedApps)
+    if (platform === 'win32') await nextTurn()
+    expect(mocks.scanApplications).toHaveBeenCalledTimes(1)
+  })
+
+  it('Windows 升级扫描不完整时保留 v6 缓存且不写数据库', async () => {
     const oldApps = [{ name: 'Old App', path: 'C:\\OldApp.lnk' }]
     mocks.store.set('cached-commands', oldApps)
-    mocks.store.set('cached-commands-version', 5)
+    mocks.store.set('cached-commands-version', 6)
     mocks.scanApplications.mockResolvedValue({
       apps: [{ name: 'Partial App', path: 'C:\\PartialApp.lnk' }],
       complete: false,
@@ -90,6 +121,7 @@ describe('AppsAPI 应用缓存刷新', () => {
     const result = await cache['scanAndCacheApps']()
 
     expect(result).toEqual({ apps: oldApps, cacheUpdated: false })
+    expect(mocks.store.get('cached-commands-version')).toBe(6)
     expect(mocks.dbPut).not.toHaveBeenCalled()
     expect(mocks.getUwpApps).not.toHaveBeenCalled()
   })
@@ -374,7 +406,7 @@ describe('AppsAPI 应用缓存刷新', () => {
       path: `uwp:${appId}`,
       icon: `ztools-icon://${encodeURIComponent(icon)}`
     }
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [cached])
     mocks.store.set('cached-uwp-package-snapshot', ['Example_1'])
     // 图标失效单独触发修复，即便包注册快照未变化。
@@ -441,7 +473,7 @@ describe('AppsAPI 应用缓存刷新', () => {
   })
 
   it('独立 UWP 刷新保留 Win32 条目且不调用快捷方式扫描器', async () => {
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [
       { name: 'Win32 App', path: 'C:\\Win32App.lnk' },
       { name: 'Old Store App', path: 'uwp:Publisher.OldStoreApp' }
@@ -683,7 +715,7 @@ describe('AppsAPI 应用缓存刷新', () => {
       path: 'uwp:Publisher.Fresh',
       icon: 'ztools-icon://Fresh.png'
     }
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [oldWin32, oldUwp])
 
     let resolveWin32Scan!: (value: unknown) => void
@@ -710,7 +742,7 @@ describe('AppsAPI 应用缓存刷新', () => {
 
   it('Windows 关闭再开启本地应用搜索后重新复核 UWP 包变化，且空缓存仅触发一次后台修复扫描', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32' })
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [{ name: 'Win32 App', path: 'C:\\Win32App.lnk' }])
     mocks.store.set('cached-uwp-package-snapshot', ['Publisher.V1_1.0_x64'])
     mocks.getPackageSnapshot
@@ -751,7 +783,7 @@ describe('AppsAPI 应用缓存刷新', () => {
   it('跨平台空缓存后台修复遇到部分目录失败时，仍发布可用运行时列表且不覆盖持久化空缓存', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux' })
     const discoveredApp = { name: 'Firefox', path: '/usr/share/applications/firefox.desktop' }
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [])
     mocks.scanApplications.mockResolvedValueOnce({
       apps: [discoveredApp],
@@ -771,7 +803,7 @@ describe('AppsAPI 应用缓存刷新', () => {
 
   it('Windows 并发 UWP 复核期间重新开启或到达实时包事件时，所有等待者均等待补跑结束', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32' })
-    mocks.store.set('cached-commands-version', 6)
+    mocks.store.set('cached-commands-version', currentCacheVersion)
     mocks.store.set('cached-commands', [{ name: 'Win32 App', path: 'C:\\Win32App.lnk' }])
     mocks.store.set('cached-uwp-package-snapshot', ['Publisher.V1_1.0_x64'])
     mocks.getPackageSnapshot
