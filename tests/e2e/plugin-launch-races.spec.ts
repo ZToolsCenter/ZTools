@@ -650,7 +650,7 @@ test('返回搜索后缓存重入不收起，A→B→A 旧请求不会覆盖新�
     await expect.poll(() => records(first, 'mode-blocked')).toHaveLength(2)
     await expect(host.page.locator('.search-input')).toHaveValue('')
     expect(await mainWindowHeight(host)).toBe(restoredHeight)
-    await launch(host.page, first, 'same-feature', 'record', false)
+    await launch(host.page, first, 'latest-a', 'record', false)
     await releaseHeldMode(host.app, first)
     // 被取消功能曾清空顶部栏，但当前功能的搜索词仍应从插件缓存恢复。
     await expect(host.page.locator('.search-input')).toHaveValue('cached search')

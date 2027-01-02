@@ -384,6 +384,21 @@ class PluginWindowManager {
   }
 
   /**
+   * 查找创建指定子窗口的插件页面，用于实例级生命周期操作。
+   * @param contents 发起请求的窗口页面。
+   * @returns 创建该子窗口的页面，找不到时返回 null。
+   */
+  public getParentWebContents(contents: Electron.WebContents): Electron.WebContents | null {
+    // 比较原生页面对象，区分同一插件路径下创建子窗口的不同实例。
+    for (const info of this.windowInfoMap.values()) {
+      if (!info.window.isDestroyed() && info.window.webContents === contents) {
+        return info.parentWebContents
+      }
+    }
+    return null
+  }
+
+  /**
    * 根据 webContentsId 获取插件名称
    */
   public getPluginNameByWebContentsId(webContentsId: number): string | null {
@@ -432,13 +447,27 @@ class PluginWindowManager {
   }
 
   /**
-   * 检查指定插件是否有打开的窗口
+   * 关闭由指定插件页面创建的子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 无返回值。
    */
-  public hasWindowsByPlugin(pluginPath: string): boolean {
-    for (const windowInfo of this.windowInfoMap.values()) {
-      if (windowInfo.pluginPath === pluginPath && !windowInfo.window.isDestroyed()) {
-        return true
-      }
+  public closeByParentWebContents(parent: Electron.WebContents): void {
+    // 销毁窗口可能同步触发 closed 事件，先移除记录，再释放原生窗口。
+    for (const [id, info] of [...this.windowInfoMap]) {
+      if (info.parentWebContents !== parent) continue
+      this.windowInfoMap.delete(id)
+      if (!info.window.isDestroyed()) info.window.destroy()
+    }
+  }
+
+  /**
+   * 检查指定插件实例是否还持有活动子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 存在由该实例创建的活动子窗口时返回 true。
+   */
+  public hasWindowsByParentWebContents(parent: Electron.WebContents): boolean {
+    for (const info of this.windowInfoMap.values()) {
+      if (info.parentWebContents === parent && !info.window.isDestroyed()) return true
     }
     return false
   }

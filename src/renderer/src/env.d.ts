@@ -142,7 +142,10 @@ declare global {
         pluginName: string,
         enabled: boolean
       ) => Promise<{ success: boolean; error?: string }>
-      killPluginAndReturn: (pluginPath: string) => Promise<{ success: boolean; error?: string }>
+      killPluginAndReturn: (
+        pluginPath: string,
+        options?: { mainWindowOnly?: boolean }
+      ) => Promise<{ success: boolean; error?: string }>
       pluginUpdates: {
         check: (pluginName: string, pluginPath: string) => Promise<PluginUpdateCheckResult>
         upgrade: (

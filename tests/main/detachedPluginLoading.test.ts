@@ -15,6 +15,7 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
     getViewByPlugin: vi.fn(() => null),
     getAllWindows: vi.fn(() => []),
     createDetachedWindow: vi.fn(() => ({})),
+    canDispatchPluginEnter: vi.fn(() => true),
     notifyPluginLoadError: vi.fn()
   }
 }))

@@ -751,8 +751,8 @@ const api = {
   getDisabledPlugins: () => ipcRenderer.invoke('get-disabled-plugins'),
   setPluginMainPushEnabled: (pluginName: string, enabled: boolean) =>
     ipcRenderer.invoke('set-plugin-main-push-enabled', pluginName, enabled),
-  killPluginAndReturn: (pluginPath: string) =>
-    ipcRenderer.invoke('kill-plugin-and-return', pluginPath),
+  killPluginAndReturn: (pluginPath: string, options?: { mainWindowOnly?: boolean }) =>
+    ipcRenderer.invoke('kill-plugin-and-return', pluginPath, options),
   pluginUpdates: {
     /**
      * 检查当前插件是否存在市场新版本。
@@ -1424,7 +1424,10 @@ declare global {
         pluginName: string,
         enabled: boolean
       ) => Promise<{ success: boolean; error?: string }>
-      killPluginAndReturn: (pluginPath: string) => Promise<{ success: boolean; error?: string }>
+      killPluginAndReturn: (
+        pluginPath: string,
+        options?: { mainWindowOnly?: boolean }
+      ) => Promise<{ success: boolean; error?: string }>
       pluginUpdates: {
         check: (pluginName: string, pluginPath: string) => Promise<PluginUpdateCheckResult>
         upgrade: (

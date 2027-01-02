@@ -200,8 +200,10 @@ export function useSearchBoxMenusAndWindow(
       }
     } else if (command === 'kill-plugin') {
       try {
-        // 调用新接口：终止插件并返回搜索页面
-        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin!.path)
+        // 调用新接口：仅终止主窗口当前插件并返回搜索页面
+        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin!.path, {
+          mainWindowOnly: true
+        })
         if (!result.success) {
           showErrorToast(`终止插件失败: ${result.error}`)
         }
