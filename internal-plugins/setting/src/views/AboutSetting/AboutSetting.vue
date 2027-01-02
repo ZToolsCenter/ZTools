@@ -17,6 +17,7 @@ import { HeaderServiceToggle, useToast } from '@/components'
 import { useAccountProfile } from '@/composables'
 import WeChatPaymentDialog from '@/components/common/WeChatPaymentDialog.vue'
 import { GITHUB_LATEST_RELEASE_URL, GITHUB_REPOSITORY_URL } from '@shared/updateSource'
+import { fetchReleaseDate } from './releaseDate'
 
 const { info, error, confirm } = useToast()
 const router = useRouter()
@@ -24,6 +25,7 @@ const { state: account, refresh: refreshAccount } = useAccountProfile()
 const supportUid = ref('')
 
 const appVersion = ref('')
+const releaseDate = ref('')
 const electronVersion = ref('')
 const isCheckingUpdate = ref(false)
 const autoCheckUpdate = ref(true)
@@ -50,6 +52,8 @@ onMounted(async () => {
   void loadElectronVersion()
   await getAppVersion()
   await loadAutoCheckSetting()
+  // 先展示版本和更新偏好，发布日期可在网络请求完成后补充。
+  releaseDate.value = await fetchReleaseDate(appVersion.value)
 })
 
 async function getAppVersion(): Promise<void> {
@@ -229,6 +233,12 @@ async function handleUpdateOptionSelect(key: string): Promise<void> {
           <div class="flex flex-wrap items-center gap-2.5">
             <h2 class="m-0 text-[21px] leading-tight font-bold text-[var(--z-fg)]">ZTools</h2>
             <ZBadge size="md" class="tabular-nums">v{{ appVersion }}</ZBadge>
+            <span
+              v-if="releaseDate"
+              class="text-xs whitespace-nowrap text-[var(--z-fg-secondary)] tabular-nums"
+            >
+              发布日期：{{ releaseDate }}
+            </span>
           </div>
           <p class="m-0 text-[13px] leading-[1.45] text-[var(--z-fg-secondary)]">
             跨平台轻量级效率启动器与插件工具箱

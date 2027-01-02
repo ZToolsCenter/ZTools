@@ -324,7 +324,17 @@ test('可以启动主窗口、打开内置设置插件并截图', async ({}, tes
       })
     }
 
+    // 固定当前版本的发布记录，避免端到端测试依赖外网或最新版本。
+    const tag = await electronApp.evaluate(({ app }) => `v${app.getVersion()}`)
+    const publishedAt = '2026-12-01T09:34:25Z'
+    await settingsPage.route(
+      `https://api.github.com/repos/ZToolsCenter/ZTools/releases/tags/${tag}`,
+      (route) => route.fulfill({ json: { tag_name: tag, published_at: publishedAt } })
+    )
     await checkMenuNavigation(settingsPage)
+    await expect(
+      settingsPage.getByText(`发布日期：${new Date(publishedAt).toLocaleDateString('zh-CN')}`)
+    ).toBeVisible()
     const runtimeElectronVersion = await electronApp.evaluate(() => process.versions.electron)
     await expect(settingsPage.locator('.about-techs .tech-tag').first()).toHaveText(
       `Electron ${runtimeElectronVersion}`
