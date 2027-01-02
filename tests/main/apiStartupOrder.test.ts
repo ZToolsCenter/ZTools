@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   }),
   systemSettingsInit: vi.fn(() => {
     order.push('systemSettingsAPI.init')
+  }),
+  bindHostWindow: vi.fn(() => {
+    order.push('localShortcutsAPI.bindHostWindow')
   })
 }))
 
@@ -51,7 +54,11 @@ vi.mock('../../src/main/api/renderer/commands', () => ({
   }
 }))
 vi.mock('../../src/main/api/renderer/localShortcuts', () => ({
-  default: { init: vi.fn(), setCommandsCacheInvalidator: vi.fn() }
+  default: {
+    init: vi.fn(),
+    setCommandsCacheInvalidator: vi.fn(),
+    bindHostWindow: mocks.bindHostWindow
+  }
 }))
 vi.mock('../../src/main/api/renderer/plugins', () => ({
   default: {
@@ -169,5 +176,14 @@ describe('APIManager 生产初始化顺序', () => {
       'appsAPI.setCatalogProvider',
       'settingsAPI.restoreSavedShortcuts'
     ])
+  })
+
+  it('重建主窗口时重新绑定扫描范围显示校验', () => {
+    const recreated = { webContents: { id: 2 } } as unknown as BrowserWindow
+
+    api.bindRecreatedMainWindow(recreated)
+
+    // 窗口休眠回收后必须重新挂上 show 钩子，否则目录变化会静默失效
+    expect(mocks.bindHostWindow).toHaveBeenCalledOnce()
   })
 })

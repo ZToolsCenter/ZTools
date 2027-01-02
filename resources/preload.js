@@ -1222,7 +1222,12 @@ window.ztools = {
         await electron.ipcRenderer.invoke('local-shortcuts:delete-when-not-exist'),
       open: async (path) => await electron.ipcRenderer.invoke('local-shortcuts:open', path),
       updateAlias: async (id, alias) =>
-        await electron.ipcRenderer.invoke('local-shortcuts:update-alias', id, alias)
+        await electron.ipcRenderer.invoke('local-shortcuts:update-alias', id, alias),
+      // 手动重新扫描单个扫描范围，返回本次读取状态
+      rescan: async (id) => await electron.ipcRenderer.invoke('local-shortcuts:rescan', id),
+      // 请求主进程后台校验所有扫描范围签名
+      verifyScanScopes: async () =>
+        await electron.ipcRenderer.invoke('local-shortcuts:verify-scan-scopes')
     },
 
     // ==================== 插件管理 API ====================

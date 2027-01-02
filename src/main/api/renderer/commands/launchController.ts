@@ -4,6 +4,7 @@ import type { PluginManager } from '../../../managers/pluginManager'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { launchApp, type ConfirmDialogOptions } from '../../../core/commandLauncher'
+import { resolveScanScopeChildType } from '../../../core/localShortcutScan'
 import { launchWindowsSettingTarget } from '../../../core/commandLauncher/windowsLauncher'
 import { INDEXED_SETTING_PREFIX } from '../../../core/systemSettings/windowsSettingsCatalog'
 import databaseAPI from '../../shared/database'
@@ -349,13 +350,25 @@ export class LaunchController {
         const localShortcut = Array.isArray(localShortcuts)
           ? localShortcuts.find((shortcut: any) => shortcut.path === appPath)
           : undefined
+        // 扫描范围的一级子项不落库，按父目录命中后与本地启动项保持相同的打开方式。
+        const scanChildType = localShortcut
+          ? null
+          : await resolveScanScopeChildType(
+              Array.isArray(localShortcuts)
+                ? localShortcuts
+                    .filter((shortcut: any) => shortcut.type === 'scan')
+                    .map((shortcut: any) => String(shortcut.path))
+                : [],
+              appPath
+            )
+        const directItemType: string | undefined = localShortcut?.type ?? scanChildType ?? undefined
 
         // 确认框需要在可见窗口上交互，仅有确认框时保留“启动完成后再隐藏”的顺序
         const shouldHideBeforeLaunch = !confirmDialog
 
         // 同一轮事件循环内先发起启动，保留主窗口的前台权限，再立即隐藏搜索框
         const launchPromise = (async (): Promise<void> => {
-          if (localShortcut && !(process.platform === 'win32' && localShortcut.type === 'app')) {
+          if (directItemType && !(process.platform === 'win32' && directItemType === 'app')) {
             const result = await shell.openPath(appPath)
             if (result) {
               console.error('[Commands] 打开本地启动项失败:', result)
