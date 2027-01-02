@@ -104,7 +104,7 @@ describe('ZAdaptiveIcon loading and analysis IPC', () => {
     // 保留真实折叠列表、网格和图标，仅替换与加载无关的拖拽和展示组件。
     const CollapsibleList = loadVueSfc('src/renderer/src/components/common/CollapsibleList.vue', {
       'vue-draggable-plus': { useDraggable: vi.fn() },
-      '../../utils/highlight': { highlightMatch: (name: string) => name },
+      '../utils/highlight': { highlightMatch: (name: string) => name },
       '@ui/components/ZTooltip.vue': (_props: unknown, { slots }: SetupContext) =>
         slots.default?.(),
       '@ui/components/ZEmpty.vue': {},

@@ -120,27 +120,25 @@ function renderScheduledTaskRequest(details: ScheduledTaskRequestDetails): strin
       testId: 'scheduled-task-request',
       title: '创建定时任务',
       subtitle: `插件 <span class="plugin-name">${escapeDialogHTML(pluginTitle)}</span> 请求创建以下定时任务`,
-      badge: 'clock',
+      closeButton: { attr: 'data-dialog-action="cancel"', label: '关闭' },
       styles: `
         .dialog-subtitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
         .task-details {
-          margin-bottom: 12px;
           border: 1px solid var(--border);
-          border-radius: 8px;
+          border-radius: 10px;
           background: var(--card-bg);
-          box-shadow: var(--card-shadow);
-          padding: 2px 12px;
-          font-size: 12px;
+          padding: 2px 14px;
+          font-size: 13px;
           line-height: 1.55;
         }
         .task-details > div {
           display: grid;
-          grid-template-columns: 84px minmax(0, 1fr);
-          gap: 8px;
-          padding: 8px 0;
+          grid-template-columns: 88px minmax(0, 1fr);
+          gap: 10px;
+          padding: 9px 0;
         }
         .task-details > div + div { border-top: 1px solid var(--divider); }
-        .task-details dt { color: var(--text-secondary); }
+        .task-details dt { font-size: 12px; color: var(--text-secondary); }
         .task-details dd {
           overflow-wrap: anywhere;
           user-select: text;

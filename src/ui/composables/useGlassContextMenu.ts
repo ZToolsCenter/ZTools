@@ -1,20 +1,20 @@
-import { onBeforeUnmount, type Ref } from 'vue'
+import { onBeforeUnmount } from 'vue'
 import type { GlassContextMenuBridge } from '@shared/contextMenu'
 import { resolveZToolsBridgeMethod } from '../utils/bridge'
+import { useDialogWindowContext } from './useDialogWindowContext'
 
 export type GlassContextMenuCallerBridge = Partial<
   Pick<GlassContextMenuBridge, 'showGlassContextMenu' | 'closeGlassContextMenu'>
 >
 
 export interface UseGlassContextMenuOptions {
-  /** 当前原生玻璃菜单是否处于展开状态的响应式引用或读取函数。 */
-  isOpen: Ref<boolean> | (() => boolean)
   /** 日志前缀标识，用于区分调用组件。 */
   logTag?: string
 }
 
 type ShowGlassContextMenuFn = NonNullable<GlassContextMenuBridge['showGlassContextMenu']>
 type CloseGlassContextMenuFn = NonNullable<GlassContextMenuBridge['closeGlassContextMenu']>
+let nextRequestId = 0
 
 /**
  * 解析内置插件或主渲染进程暴露的原生玻璃菜单桥接方法。
@@ -33,23 +33,77 @@ export function resolveGlassContextMenuBridge(): GlassContextMenuCallerBridge {
 /**
  * 统一接入原生玻璃菜单桥接，并在宿主组件卸载时自动收起仍处于展开态的菜单浮层。
  *
- * @param options 菜单展开态追踪器及可选日志标识。
+ * @param options 可选日志标识。
  * @returns 原生玻璃菜单的打开与关闭函数集合。
  */
 export function useGlassContextMenu(
   options: UseGlassContextMenuOptions
 ): GlassContextMenuCallerBridge {
   const bridge = resolveGlassContextMenuBridge()
+  const dialogContext = useDialogWindowContext()
+  let activeRequestId: number | undefined
+  let unregisterOverlay: (() => void) | undefined
 
-  onBeforeUnmount(() => {
-    // 卸载时仅在菜单仍展开时通知主进程收起，避免残留悬空窗口或误关其他调用方菜单。
-    const open = typeof options.isOpen === 'function' ? options.isOpen() : options.isOpen.value
-    if (!open) return
-    const tag = options.logTag ?? 'useGlassContextMenu'
-    void bridge.closeGlassContextMenu?.().catch((error) => {
-      console.error(`[${tag}] 关闭菜单失败:`, error)
-    })
-  })
+  /**
+   * 通过原文档桥接打开菜单，并为子窗等待焦点交接的阶段接管 ESC。
+   * @param items 待展示的菜单项。
+   * @param menuOptions 菜单的几何与样式参数。
+   * @returns 菜单选中的条目 ID，取消时为 null。
+   * @throws 打开菜单的 IPC 调用失败时抛出错误。
+   */
+  const showGlassContextMenu: ShowGlassContextMenuFn = async (items, menuOptions) => {
+    // 使用负数请求序号，与搜索结果直接发送的正数序号分开。
+    const requestId = --nextRequestId
+    activeRequestId = requestId
+    unregisterOverlay?.()
+    const dialogName = dialogContext?.targetWindow.value?.name
+    unregisterOverlay = dialogName ? dialogContext?.registerOverlay(cancelForEscape) : undefined
+    try {
+      return (
+        (await bridge.showGlassContextMenu?.(items, {
+          ...menuOptions,
+          callerRequestId: requestId,
+          dialogName
+        })) ?? null
+      )
+    } finally {
+      if (activeRequestId === requestId) {
+        unregisterOverlay?.()
+        unregisterOverlay = undefined
+        activeRequestId = undefined
+      }
+    }
+  }
 
-  return bridge
+  /**
+   * 关闭当前组件持有的菜单请求。
+   * @returns 已取消活动请求时为 true。
+   */
+  async function closeGlassContextMenu(): Promise<boolean> {
+    // 延迟到达的关闭不得影响同一设置页面打开的新菜单。
+    if (activeRequestId === undefined) return false
+    try {
+      return (await bridge.closeGlassContextMenu?.(activeRequestId)) ?? false
+    } catch (error) {
+      console.error(`[${options.logTag ?? 'useGlassContextMenu'}] 关闭菜单失败:`, error)
+      return false
+    }
+  }
+
+  /**
+   * 在子窗仍接收键盘输入时先消费菜单的 ESC。
+   * @returns 存在活动菜单请求时为 true。
+   */
+  function cancelForEscape(): boolean {
+    if (activeRequestId === undefined) return false
+    void closeGlassContextMenu()
+    return true
+  }
+
+  onBeforeUnmount(cancelForEscape)
+
+  return {
+    showGlassContextMenu: bridge.showGlassContextMenu ? showGlassContextMenu : undefined,
+    closeGlassContextMenu
+  }
 }

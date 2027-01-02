@@ -90,7 +90,7 @@ export function resolveWebContentsScreenOrigin(sender: WebContents): ScreenPoint
 }
 
 /**
- * 将触发器的视口坐标转换为 Electron 的屏幕坐标。
+ * 将触发器的视口 CSS 坐标转换为 Electron 的屏幕 DIP 坐标。
  * @param sender 打开浮层的渲染进程。
  * @param anchor 触发器以 CSS 像素表示的边界。
  * @param origin 已查到的宿主内容区原点，可省略。
@@ -118,6 +118,19 @@ export function resolveScreenAnchor(
     bottom: screenOrigin.y + bottom * zoom
   }
   return Object.values(bounds).every(Number.isFinite) ? bounds : null
+}
+
+/**
+ * 将调用方请求的浮层宽度从 CSS 像素转换为 DIP。
+ * @param width 调用方请求的宽度，未指定时为 undefined。
+ * @param zoom 锚点页面的缩放倍率，无页面时为 1。
+ * @returns 转换后的有限正宽度，无效或未指定时为 undefined。
+ */
+export function resolveOverlayWidth(width: number | undefined, zoom: number): number | undefined {
+  // 校验 IPC 数值，按与锚点相同的页面缩放换算，并保留小数供浮层测量。
+  if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0) return undefined
+  const dipWidth = width * zoom
+  return Number.isFinite(dipWidth) && dipWidth > 0 ? dipWidth : undefined
 }
 
 /**
@@ -231,13 +244,16 @@ export function createFloatingOverlayWindow(referenceWindow: BrowserWindow | nul
 /**
  * 加载随包发布的浮层入口，并在失败后回收窗口。
  * @param win 等待加载的浮层窗口。
+ * @param entry 随包发布的浮层页面文件名。
  * @returns 页面加载完成或失败的 Promise。
  * @throws 页面无法加载时抛出原始错误。
  */
-export async function loadFloatingOverlayWindow(win: BrowserWindow): Promise<void> {
+export async function loadFloatingOverlayWindow(
+  win: BrowserWindow,
+  entry = 'floating-overlay.html'
+): Promise<void> {
   try {
     // 开发与随包运行使用同一个浮层入口。
-    const entry = 'floating-overlay.html'
     const rendererUrl = process.env['ELECTRON_RENDERER_URL']
     await (is.dev && rendererUrl
       ? win.loadURL(`${rendererUrl}/${entry}`)

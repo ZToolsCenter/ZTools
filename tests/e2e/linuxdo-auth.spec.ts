@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { waitForSettingDialog } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const settingsUrl = 'http://127.0.0.1:15177'
@@ -20,6 +21,8 @@ test('LINUX DO 登录先隐藏主窗口，打开失败可重试，绑定账号�
  * @returns 测试和临时实例清理完成的 Promise。
  */
 async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
+  // 独立运行时设置页首次编译可能超过默认断言时限，登录交互仍沿用默认限时。
+  test.setTimeout(60_000)
   const isGitHub = provider === 'GitHub'
   const loginAccount = isGitHub ? 'gh_810' : 'ld_810'
   const displayName = process.env.ZTOOLS_E2E_DISPLAY_NAME
@@ -144,11 +147,13 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     await host.locator('.search-input').fill('通用设置')
     await host.locator('.app-item, .list-item').filter({ hasText: '通用设置' }).first().click()
     await expect
-      .poll(() =>
-        host
-          .context()
-          .pages()
-          .some((page) => page.url().startsWith(settingsUrl))
+      .poll(
+        () =>
+          host
+            .context()
+            .pages()
+            .some((page) => page.url().startsWith(settingsUrl)),
+        { timeout: 30_000 }
       )
       .toBe(true)
     const settings = host
@@ -172,17 +177,21 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
       expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
     }
 
-    const login = settings.getByRole('button', { name: `使用 ${provider} 登录` })
+    // Linux 在设置页内保留登录状态，其余平台仍需定位到独立原生子窗。
+    const loginPage =
+      process.platform === 'linux'
+        ? settings
+        : await waitForSettingDialog(app, 'dialog', '注册/登录')
+    const dialog = loginPage.getByRole('dialog', { name: 'ZTools 账号注册/登录' })
+    const username = dialog.getByRole('textbox', { name: '用户名', exact: true })
+    await username.fill('oauth-retry')
+    const login = dialog.getByRole('button', { name: `使用 ${provider} 登录` })
     if (!isGitHub) {
-      const linuxDOIcon = login.locator('img')
+      const linuxDOIcon = login.locator('svg')
       await expect(linuxDOIcon).toBeVisible()
-      await expect(linuxDOIcon).toHaveAttribute(
-        'src',
-        /\/assets\/icons\/linuxdo\.svg$|^data:image\/svg\+xml,.*linuxdo-clip-ayuo8ve34/
-      )
-      await expect(linuxDOIcon).toHaveJSProperty('naturalWidth', 25)
-      await expect(linuxDOIcon).toHaveCSS('width', '25px')
-      await expect(linuxDOIcon).toHaveCSS('height', '25px')
+      await expect(linuxDOIcon.locator('path').first()).toBeAttached()
+      await expect(linuxDOIcon).toHaveCSS('width', '16px')
+      await expect(linuxDOIcon).toHaveCSS('height', '16px')
     }
     const initPath = isGitHub ? '/api/auth/github/init-session' : '/api/auth/linuxdo/init-session'
     const authUrl = isGitHub
@@ -196,15 +205,16 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
     // 首次浏览器启动失败，主窗口恢复后可以直接重试。
     await login.click()
     const error = isGitHub ? '模拟浏览器启动失败' : 'LINUX DO 登录暂时不可用，请稍后重试'
-    await expect(settings.getByText(error)).toBeVisible()
+    await expect(dialog.getByText(error)).toBeVisible()
     await expect.poll(() => mainWindow.evaluate((win) => win.isVisible())).toBe(true)
+    await expect(username).toHaveValue('oauth-retry')
     expect(await launches.jsonValue()).toEqual(hiddenLaunch)
     if (displayName) expect(await mainWindow.evaluate((win) => win.isFocused())).toBe(false)
 
     // 重试成功后，隐藏的窗口仍应完成轮询并保存会话。
     await login.click()
     const pending = isGitHub ? '等待 GitHub 授权完成...' : '请在浏览器中完成 LINUX DO 授权…'
-    await expect(settings.getByText(pending)).toBeVisible()
+    await expect(dialog.getByText(pending)).toBeVisible()
     await expect(account).toContainText(loginAccount)
     expect(polls).toBe(2)
     expect(await launches.jsonValue()).toEqual([...hiddenLaunch, ...hiddenLaunch])
@@ -230,7 +240,9 @@ async function checkOAuthLogin(provider: 'GitHub' | 'LINUX DO'): Promise<void> {
       ])
     expect(bindingRequests).toHaveLength(0)
     bindingAuthorized = true
-    await expect(settings.getByText('@forum-user', { exact: true })).toBeVisible()
+    await expect(
+      settings.getByLabel('账号安全').getByText('@forum-user', { exact: true })
+    ).toBeVisible()
     await expect(settings.getByRole('button', { name: '确认绑定' })).toHaveCount(0)
     expect(bindingRequests).toEqual([
       { authorization: 'Bearer member-token', sessionId: 'bind-state', pollToken: 'desktop-ticket' }

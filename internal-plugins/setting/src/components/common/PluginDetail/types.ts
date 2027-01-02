@@ -24,6 +24,7 @@ export interface PluginItem {
   homepage?: string
   sourceType?: 'open_source' | 'closed_source'
   sourceLabel?: string
+  platform?: string | string[]
 }
 
 export interface DocItem {

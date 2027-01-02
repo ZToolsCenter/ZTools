@@ -143,9 +143,9 @@ function readAnchorRect(): FloatingPopoverAnchor | undefined {
 function buildPopoverPayload(
   anchor?: FloatingPopoverAnchor
 ): Extract<FloatingPopoverPayload, { kind: 'multi-select' }> {
-  // 优先复用本次测量的锚点，确保面板宽度与定位依据一致。
+  // 复用本次锚点的 CSS 尺寸，主进程会在发送给浮层窗口时换算宽度。
   const rect = anchor ?? readAnchorRect()
-  const width = rect ? Math.round(rect.right - rect.left) : 0
+  const width = rect ? rect.right - rect.left : 0
   return {
     kind: 'multi-select',
     values: [...selectedValues.value],
@@ -170,6 +170,8 @@ const popover = useFloatingPopover<FloatingPopoverPrimitiveValue[]>({
   }
 })
 
+const isDropdownOpen = popover.open
+
 /**
  * 在跨窗浮层展开期间同步最新载荷与可选的新锚点位置。
  *
@@ -183,7 +185,7 @@ function syncFloatingSelect(includeAnchor = false): void {
 }
 
 /**
- * 以触发器容器为锚点打开跨窗多选浮层。
+ * 以触发器容器为锚点打开原生多选面板。
  *
  * @returns 无返回值。
  */
@@ -198,13 +200,16 @@ function openFloatingSelect(): void {
 }
 
 /**
- * 响应触发器点击，按防重开状态切换跨窗多选浮层。
+ * 响应触发器点击，切换原生多选面板。
  *
  * @returns 无返回值。
  */
 function handleTriggerClick(): void {
-  // 拦截点击已展开触发器导致的防重开点击，避免失焦收起后立刻重开。
-  if (popover.consumeSuppressedClick()) return
+  // 同一次点击既不重开已失焦的浮层，也可以取消仍在测量的浮层。
+  if (popover.consumeSuppressedClick()) {
+    if (popover.open.value) popover.close()
+    return
+  }
   if (props.disabled) return
   if (popover.open.value) {
     popover.close()
@@ -250,10 +255,10 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
     event.preventDefault()
     if (event.key === 'ArrowDown') {
-      if (!popover.open.value) openFloatingSelect()
+      if (!isDropdownOpen.value) openFloatingSelect()
       return
     }
-    if (popover.open.value) {
+    if (isDropdownOpen.value) {
       popover.close()
       return
     }
@@ -261,11 +266,11 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
   }
 }
 
-// 仅在浮层展开期间监测触发器换行或宽度变化，实时重定位跨窗浮层并随关闭/卸载自动停止观察。
-const observedAnchor = computed(() => (popover.open.value ? anchorEl.value : null))
+// 仅在浮层展开期间监测触发器换行或宽度变化，实时重定位浮层并随关闭/卸载自动停止观察。
+const observedAnchor = computed(() => (isDropdownOpen.value ? anchorEl.value : null))
 
 watch(
-  () => popover.open.value,
+  () => isDropdownOpen.value,
   (isOpen) => {
     lastAnchor = isOpen ? readAnchorRect() : undefined
   }
@@ -301,11 +306,14 @@ watch(
 
 watch(
   () => props.disabled,
+  /**
+   * 禁用多选控件时收起其活动浮层。
+   * @param isDisabled 控件是否已禁用。
+   * @returns 无返回值。
+   */
   (isDisabled) => {
-    // 禁用态生效时自动收起展开中的跨窗浮层。
-    if (isDisabled && popover.open.value) {
-      popover.close()
-    }
+    // 禁用态生效时自动收起展开中的浮层。
+    if (isDisabled) popover.close()
   }
 )
 </script>
@@ -315,9 +323,9 @@ watch(
     ref="anchorEl"
     role="combobox"
     aria-haspopup="listbox"
-    :aria-expanded="popover.open.value"
+    :aria-expanded="isDropdownOpen"
     :aria-disabled="disabled ? 'true' : undefined"
-    :data-state="popover.open.value ? 'open' : 'closed'"
+    :data-state="isDropdownOpen ? 'open' : 'closed'"
     :data-disabled="disabled ? '' : undefined"
     :tabindex="disabled ? -1 : 0"
     :class="
@@ -326,7 +334,7 @@ watch(
           size: `multi-${size}`,
           surface: 'control',
           focusMode: 'interactive',
-          open: popover.open.value,
+          open: isDropdownOpen,
           disabled
         }),
         'font-[inherit] inline-flex w-full items-center justify-between gap-2',
@@ -392,7 +400,7 @@ watch(
       </button>
       <ChevronDown
         class="size-3.5 shrink-0 text-[var(--z-fg-secondary)] transition-transform duration-150 ease-out"
-        :class="popover.open.value && 'rotate-180'"
+        :class="isDropdownOpen && 'rotate-180'"
       />
     </div>
   </div>

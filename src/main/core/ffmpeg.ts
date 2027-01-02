@@ -8,6 +8,8 @@ import {
   normalizePrimaryColor,
   resolveContrastForeground,
   resolvePrimaryColorHex,
+  resolvePrimarySolidColorHex,
+  resolvePrimarySolidForeground,
   type PrimaryColorName
 } from '../../shared/theme'
 import databaseAPI from '../api/shared/database'
@@ -24,6 +26,8 @@ interface FFmpegThemePayload {
   isDark: boolean
   accent: string
   foreground: '#111827' | '#ffffff'
+  solid: string
+  solidForeground: '#111827' | '#ffffff'
 }
 
 interface GeneralThemeSettings {
@@ -295,7 +299,8 @@ class FFmpegManager {
 
   /**
    * 读取当前系统明暗模式及用户主题色，解析可供向导窗口应用的主题令牌。
-   * @returns 明暗标识、主题色与 WCAG 高对比度前景色。
+   *
+   * @returns 明暗标识、主题色、沉稳实心主按钮色与对应 WCAG 高对比度前景色。
    */
   private resolveThemePayload(): FFmpegThemePayload {
     const isDark = nativeTheme.shouldUseDarkColors
@@ -313,11 +318,15 @@ class FFmpegManager {
       // 读取失败时回退默认翡翠绿主题。
     }
 
+    // 同时解析线性强调色与实心主按钮强调色，与 ZDialog / ZButton[solid] 保持一致。
     const accent = resolvePrimaryColorHex(primaryColor, customColor, isDark)
+    const solid = resolvePrimarySolidColorHex(primaryColor, customColor, isDark)
     return {
       isDark,
       accent,
-      foreground: resolveContrastForeground(accent)
+      foreground: resolveContrastForeground(accent),
+      solid,
+      solidForeground: resolvePrimarySolidForeground(primaryColor, customColor, isDark)
     }
   }
 

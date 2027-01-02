@@ -8,7 +8,7 @@ import { normalizeIconPath } from '../../common/iconUtils'
 import { isBundledInternalPlugin } from '../../core/internalPlugins'
 import lmdbInstance from '../../core/lmdb/lmdbInstance'
 import providerManager from '../../core/provider/providerManager'
-import { invalidatePluginManifest } from '../../core/pluginManifestCache'
+import { invalidatePluginManifest, readPluginManifest } from '../../core/pluginManifestCache'
 import {
   deleteMarketInstallRecords,
   getMarketInstallHistory,
@@ -40,6 +40,7 @@ import type {
 // 插件目录
 const DISABLED_PLUGINS_KEY = 'disabled-plugins'
 const MARKET_HISTORY_LOOKUP_BATCH_SIZE = 4
+const PLUGIN_PLATFORM_PATTERN = /^\s*(?:win32|darwin|linux)\s*$/i
 const PLUGIN_NAME_SETTING_KEYS = [
   'out-kill-plugin',
   'auto-detach-plugin',
@@ -316,10 +317,11 @@ export class PluginsAPI extends MainWindowClient {
 
   /**
    * 获取插件中心展示的正式和开发插件列表。
+   * @param includeManifestPlatform 是否从清单补全旧记录缺失的平台。
    * @returns 已过滤内置插件的列表
    */
-  public async getPlugins(): Promise<any[]> {
-    const allPlugins = await this.getAllPlugins()
+  public async getPlugins(includeManifestPlatform = false): Promise<any[]> {
+    const allPlugins = await this.getAllPlugins(includeManifestPlatform)
     // 过滤掉所有内置插件（system、setting 等）
     return allPlugins.filter((plugin: any) => !isBundledInternalPlugin(plugin.name))
   }
@@ -715,9 +717,10 @@ export class PluginsAPI extends MainWindowClient {
 
   /**
    * 获取包括内置插件在内的全部插件，并解析动态功能和图标。
+   * @param includeManifestPlatform 是否为设置插件的列表补全旧记录缺失的平台。
    * @returns 完整插件列表
    */
-  public async getAllPlugins(): Promise<any[]> {
+  public async getAllPlugins(includeManifestPlatform = false): Promise<any[]> {
     try {
       const data = databaseAPI.dbGet('plugins')
       const plugins = data || []
@@ -742,7 +745,23 @@ export class PluginsAPI extends MainWindowClient {
         }
       }
 
-      return plugins
+      if (!includeManifestPlatform) return plugins
+
+      // 仅为设置页补全旧记录。缓存读取失败时返回空值，保留该记录和其余列表。
+      return plugins.map((plugin: any) => {
+        if (plugin.platform !== undefined) return plugin
+        const platform = readPluginManifest(plugin.path)?.platform
+        if (typeof platform === 'string' && PLUGIN_PLATFORM_PATTERN.test(platform)) {
+          return { ...plugin, platform }
+        }
+        if (Array.isArray(platform)) {
+          const supported = platform.filter(
+            (value) => typeof value === 'string' && PLUGIN_PLATFORM_PATTERN.test(value)
+          )
+          if (supported.length > 0) return { ...plugin, platform: supported }
+        }
+        return plugin
+      })
     } catch (error) {
       console.error('[Plugins] 获取插件列表失败:', error)
       return []

@@ -664,6 +664,8 @@ function formatBytes(value?: number): string {
         title="修改密码"
         subtitle="修改成功后，所有设备都会退出登录。"
         :close-on-overlay="!changingPassword"
+        :close-on-escape="!changingPassword"
+        :show-close="!changingPassword"
         @close="closePasswordDialog"
       >
         <form class="grid gap-3.5" @submit.prevent="changePassword">

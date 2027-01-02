@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, type Component, type HTMLAttributes } from 'vue'
+import { computed, type Component, type HTMLAttributes } from 'vue'
 import {
   AlertCircle,
   AlertTriangle,
@@ -144,7 +144,6 @@ const normalizedName = computed(() => props.name.replace(/^i-z-/, ''))
 const lucideComponent = computed<Component | null>(
   () => LUCIDE_ICON_MAP[normalizedName.value] ?? null
 )
-const linuxdoClipId = useId()
 </script>
 
 <template>
@@ -174,7 +173,7 @@ const linuxdoClipId = useId()
     />
   </svg>
 
-  <!-- LinuxDO 社区标识 -->
+  <!-- LinuxDO 社区标识（使用纯几何弧线绘制上下色带，避免 clipPath url(#id) 在带 <base> 的 about:blank 子窗中失效） -->
   <svg
     v-else-if="normalizedName === 'linuxdo'"
     :width="size"
@@ -184,34 +183,9 @@ const linuxdoClipId = useId()
     :class="cn('inline-block shrink-0', props.class)"
     aria-hidden="true"
   >
-    <clipPath :id="linuxdoClipId">
-      <circle cx="60" cy="60" r="47" />
-    </clipPath>
     <circle fill="#f0f0f0" cx="60" cy="60" r="50" />
-    <rect
-      fill="#1c1c1e"
-      :clip-path="`url(#${linuxdoClipId})`"
-      x="10"
-      y="10"
-      width="100"
-      height="30"
-    />
-    <rect
-      fill="#f0f0f0"
-      :clip-path="`url(#${linuxdoClipId})`"
-      x="10"
-      y="40"
-      width="100"
-      height="40"
-    />
-    <rect
-      fill="#ffb003"
-      :clip-path="`url(#${linuxdoClipId})`"
-      x="10"
-      y="80"
-      width="100"
-      height="30"
-    />
+    <path fill="#1c1c1e" d="M 17.47 40 A 47 47 0 0 1 102.53 40 Z" />
+    <path fill="#ffb003" d="M 102.53 80 A 47 47 0 0 1 17.47 80 Z" />
   </svg>
 
   <!-- MCP 拓扑节点图标 -->

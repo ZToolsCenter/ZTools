@@ -55,6 +55,10 @@ declare global {
       onThemeChange: (callback: (theme: { windowMaterial: 'acrylic' | 'none' }) => void) => void
       hideMainWindow: (isRestorePreWindow?: boolean) => boolean | Promise<boolean>
       showMainWindow: () => boolean
+      // 内置设置独立无框子窗生命周期桥接（仅内置设置 preload 提供，缺省时回退页内模态弹窗）
+      __settingDialogMaterial?: (name: string) => Promise<'acrylic' | 'none' | undefined>
+      __settingDialogReady?: (name: string, width: number, height: number) => void
+      __settingDialogClose?: (name: string) => void
 
       // 剪贴板历史管理 API（对应 resources/preload.js 暴露的 window.ztools.clipboard）
       clipboard: {
@@ -100,6 +104,7 @@ declare global {
             description?: string
             logo?: string
             features?: any[]
+            platform?: string | string[]
             isDevelopment?: boolean
           }>
         >
@@ -120,6 +125,7 @@ declare global {
             description?: string
             logo?: string
             features?: any[]
+            platform?: string | string[]
             isDevelopment?: boolean
           }>
         >
@@ -197,6 +203,7 @@ declare global {
           storefront?: any
           error?: string
         }>
+        fetchPluginMarketPlatforms: (name: string) => Promise<string[] | null>
         fetchPluginMarketRecommendations: (limit?: number) => Promise<any[]>
         fetchPluginMarketComments: (
           pluginName: string,

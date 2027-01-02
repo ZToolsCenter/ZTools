@@ -77,7 +77,7 @@ import {
 import { useNavigation } from '../../composables/useNavigation'
 import { useListQuickLaunch } from '../../composables/useListQuickLaunch'
 import { useSearchResults } from '../../composables/useSearchResults'
-import { useCommandDataStore } from '../../stores/commandDataStore'
+import { useCommandDataStore, type Command } from '../../stores/commandDataStore'
 import { useWindowStore } from '../../stores/windowStore'
 import {
   getAdminLaunchCommand,
@@ -95,7 +95,7 @@ interface Props {
   pastedFiles?: Array<{ path: string; name: string; isDirectory: boolean }> | null
   pastedText?: string | null
 }
-type ContextMenuSource = 'history' | 'pinned' | 'search' | 'recommendation'
+type ContextMenuSource = 'history' | 'pinned' | 'search' | 'recommendation' | 'window'
 
 const props = defineProps<Props>()
 
@@ -107,6 +107,7 @@ const emit = defineEmits<{
   (e: 'height-changed'): void
   (e: 'focus-input'): void
   (e: 'restore-match', state: any): void
+  (e: 'edit-appearance', app: Command): void
 }>()
 
 // 使用 store
@@ -515,12 +516,14 @@ function invalidateContextMenuRequest(): void {
  * 通过独立 Glass 窗口展示右键菜单，并丢弃已被新请求覆盖的过期结果。
  *
  * @param items 已构建好的右键菜单项列表。
+ * @param app 触发菜单的原指令，仅在本地持有以避免传输图标和执行参数。
  * @param requestId 当前构建请求序号。
  * @param screenPoint 右键点击时的屏幕坐标。
  * @returns 菜单关闭并完成动作分发后结束的 Promise。
  */
 async function openContextMenu(
   items: GlassContextMenuItem[],
+  app: Command,
   requestId: number,
   screenPoint?: ScreenPoint
 ): Promise<void> {
@@ -533,7 +536,8 @@ async function openContextMenu(
     // 等待期间右键目标可能变化，仅允许当前请求执行原始命令。
     if (id !== null && requestId === contextMenuRequestId) {
       const item = findContextMenuItem(items, id)
-      if (item) handleContextMenuSelect(item)
+      if (item?.id === 'edit-appearance') emit('edit-appearance', app)
+      else if (item?.id) void handleContextMenuCommand(item.id)
     }
   } catch (error) {
     console.error('[SearchResults] 打开右键菜单失败:', error)
@@ -541,18 +545,6 @@ async function openContextMenu(
     // 被替换的旧菜单可能在下一次打开后才返回。
     if (submittedMenuRequestId === requestId) submittedMenuRequestId = undefined
   }
-}
-
-/**
- * 响应右键菜单选中项并交由统一命令处理器执行。
- *
- * @param item 被选中的菜单项。
- * @returns 无返回值。
- */
-function handleContextMenuSelect(item: GlassContextMenuItem): void {
-  // 无命令 ID 的占位项不执行动作。
-  if (!item.id) return
-  void handleContextMenuCommand(item.id)
 }
 
 /**
@@ -571,7 +563,14 @@ async function handleAppContextMenu(
   // 先记录屏幕坐标与请求序号，防止异步读取插件配置期间坐标丢失或竞态错位。
   const requestId = ++contextMenuRequestId
   const screenPoint = event ? { x: event.screenX, y: event.screenY } : undefined
+  const appearanceItem = { id: 'edit-appearance', label: '自定义外观', icon: 'image' }
   const menuItems: GlassContextMenuItem[] = []
+
+  // 窗口匹配依赖当前上下文，不为其增加固定或启动操作。
+  if (source === 'window') {
+    await openContextMenu([appearanceItem], app, requestId, screenPoint)
+    return
+  }
 
   // 只在历史记录中显示"从使用记录删除"
   if (source === 'history') {
@@ -653,7 +652,8 @@ async function handleAppContextMenu(
     }
 
     // 匹配推荐使用专属菜单，不追加超级面板、插件设置和快捷键等通用操作。
-    await openContextMenu(menuItems, requestId, screenPoint)
+    menuItems.push(appearanceItem)
+    await openContextMenu(menuItems, app, requestId, screenPoint)
     return
   } else {
     // 其他区域继续使用原有的主搜索框固定逻辑。
@@ -715,6 +715,7 @@ async function handleAppContextMenu(
         path: app.path,
         icon: app.icon,
         type: app.type,
+        subType: app.subType,
         featureCode: app.featureCode,
         pluginName: app.pluginName,
         pluginExplain: app.pluginExplain,
@@ -724,6 +725,8 @@ async function handleAppContextMenu(
       icon: 'layers'
     })
   }
+
+  menuItems.push(appearanceItem)
 
   // 如果是插件，添加插件设置菜单
   if (app.type === 'plugin' && app.pluginName) {
@@ -794,7 +797,7 @@ async function handleAppContextMenu(
     ]
   })
 
-  await openContextMenu(menuItems, requestId, screenPoint)
+  await openContextMenu(menuItems, app, requestId, screenPoint)
 }
 
 // 选择应用

@@ -32,12 +32,26 @@ const mocks = vi.hoisted(() => {
     const nativeHide = vi.fn()
     const win = {
       webContents: {
+        mainFrame: {},
         ipc: { on: vi.fn() },
+        once: vi.fn(),
+        setWindowOpenHandler: vi.fn(),
+        isCrashed: vi.fn(() => false),
         setZoomFactor: vi.fn(),
         setVisualZoomLevelLimits: vi.fn(),
         on: vi.fn((event: string, handler: MockHandler) => {
           ;(webContentsHandlers[event] ||= []).push(handler)
         }),
+        /**
+         * 按注册顺序通知同一事件的全部订阅者。
+         * @param event 页面事件名。
+         * @param args 事件及其附加参数。
+         * @returns 无返回值。
+         */
+        emit(event: string, ...args: unknown[]): void {
+          // 快照保留当前轮次的监听器，避免宿主与弹窗的导航处理相互覆盖。
+          for (const handler of [...(webContentsHandlers[event] ?? [])]) handler(...args)
+        },
         focus: vi.fn(),
         send: vi.fn(),
         sendInputEvent: vi.fn(),
@@ -61,6 +75,7 @@ const mocks = vi.hoisted(() => {
       getBounds: vi.fn(() => ({ x: 100, y: 100, width: 800, height: 58 })),
       isFocused: vi.fn(() => false),
       isVisible: vi.fn(() => false),
+      isMinimized: vi.fn(() => false),
       isDestroyed: vi.fn(() => false),
       show: vi.fn(() => emit('show')),
       showInactive: vi.fn(() => emit('show')),
@@ -109,6 +124,7 @@ vi.mock('@electron-toolkit/utils', () => ({
 }))
 
 vi.mock('electron', () => ({
+  nativeTheme: { shouldUseDarkColors: false },
   app: {
     getAppPath: vi.fn(() => '/tmp/ztools'),
     focus: mocks.appFocus,
@@ -201,7 +217,7 @@ vi.mock('../../src/main/core/detachedWindowManager', () => ({
 }))
 
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
-  default: { closeForHiddenHost: vi.fn() }
+  default: { closeForHiddenHost: vi.fn(), getWindowAppearance: vi.fn() }
 }))
 
 vi.mock('../../src/main/core/superPanelManager', () => ({
@@ -399,6 +415,44 @@ describe('windowManager macOS activation', () => {
       vi.advanceTimersByTime(200)
 
       expect(mainWindow.nativeHide).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['close', 'reload', 'crash'])(
+    'protects appearance editing from blur and shortcuts until %s',
+    async (reason) => {
+      const { default: windowManager } = await import('../../src/main/managers/windowManager')
+      windowManager.createWindow()
+      const win = mocks.latestWindow.current
+      win.isVisible.mockReturnValue(true)
+      const contents = win.webContents
+      const ipc = Object.fromEntries(contents.ipc.on.mock.calls)
+      const event = { senderFrame: contents.mainFrame, preventDefault: vi.fn() }
+      const shortcut = { type: 'keyDown', meta: true, key: 'q' }
+
+      // 重复开启和子框架伪造的关闭消息都不能改变保护的生命周期。
+      const request = { id: 1, payload: { kind: 'command-appearance', name: '通用设置' } }
+      ipc['floating-dialog:open'](event, request)
+      const child = mocks.latestWindow.current
+      expect(child).not.toBe(win)
+      child.destroy.mockImplementation(() => child.emit('closed'))
+      ipc['floating-dialog:open'](event, request)
+      expect(mocks.latestWindow.current).toBe(child)
+      ipc['floating-dialog:host-close']({ senderFrame: {} }, request.id)
+      win.emit('blur')
+      contents.emit('before-input-event', event, shortcut)
+      expect(win.nativeHide).not.toHaveBeenCalled()
+      expect(event.preventDefault).not.toHaveBeenCalled()
+
+      if (reason === 'close') ipc['floating-dialog:host-close'](event, request.id)
+      if (reason === 'reload')
+        contents.emit('did-start-navigation', {}, 'app://ztools', false, true)
+      if (reason === 'crash') contents.emit('render-process-gone')
+      expect(child.destroy).toHaveBeenCalledOnce()
+      win.emit('blur')
+      expect(win.nativeHide).toHaveBeenCalledOnce()
+      contents.emit('before-input-event', event, shortcut)
+      expect(event.preventDefault).toHaveBeenCalledOnce()
     }
   )
 

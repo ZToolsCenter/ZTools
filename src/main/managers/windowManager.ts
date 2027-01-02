@@ -3,6 +3,7 @@ import { app, BrowserWindow, screen } from 'electron'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
 
 import databaseAPI from '../api/shared/database'
+import { FloatingDialogWindow } from '../core/floatingDialogWindow'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 
 import globalInputManager from '../core/globalInputManager.js'
@@ -689,6 +690,17 @@ class WindowManager {
     this.mainWindow.webContents.setZoomFactor(1.0) // 重置缩放为 100%
     this.mainWindow.webContents.setVisualZoomLevelLimits(1, 1) // 禁用未来缩放
 
+    // 每次创建主搜索窗口时，绑定该宿主自己的独立弹窗及失焦保护。
+    const floatingDialog = new FloatingDialogWindow(host, {
+      acquireBlurHideSuppression: this.acquireBlurHideSuppression.bind(this),
+      /**
+       * 读取弹窗各项外观设置的当前值。
+       * @param window 等待显示的弹窗。
+       * @returns 当前宿主外观快照。
+       */
+      getWindowAppearance: (window) => floatingOverlayWindowManager.getWindowAppearance(window)
+    })
+
     /**
      * 拦截宿主窗口的缩放按键并按当前视图分发应用快捷键。
      * @param event Electron 按键分发事件。
@@ -714,6 +726,8 @@ class WindowManager {
         return
       }
 
+      // 弹窗编辑按键由页面处理，不能提前执行用户绑定的搜索快捷键。
+      if (floatingDialog.isOpen()) return
       // 快捷键只在按下时触发。
       if (input.type === 'keyDown') {
         if (

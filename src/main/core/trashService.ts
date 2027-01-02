@@ -3,7 +3,8 @@ import { promises as fs } from 'fs'
 import os from 'os'
 import path from 'path'
 import { promisify } from 'util'
-import { dialog, type BrowserWindow } from 'electron'
+import type { BrowserWindow } from 'electron'
+import { showApplicationMessageBox } from './applicationMessageBox'
 import {
   TrashManager,
   type EmptyTrashOptions,
@@ -651,22 +652,17 @@ async function promptEmptyTrashConfirmation(
     cancelId: 0,
     title: copy.actionTitle,
     message: copy.confirmMessage,
-    detail: buildConfirmDetail(query, platform),
-    noLink: true
+    detail: buildConfirmDetail(query, platform)
   }
 
+  // 保留发起方的失焦保护，确保子窗关闭并交接焦点前宿主不会被收起。
   const releaseBlurProtection = options.acquireBlurHideSuppression?.()
   try {
-    const parent =
-      options.parentWindow &&
-      !options.parentWindow.isDestroyed() &&
-      options.parentWindow.isVisible()
-        ? options.parentWindow
-        : undefined
-    const response = parent
-      ? await dialog.showMessageBox(parent, dialogOptions)
-      : await dialog.showMessageBox(dialogOptions)
-    return response.response === 1
+    const { response } = await showApplicationMessageBox(
+      dialogOptions,
+      options.parentWindow ?? null
+    )
+    return response === 1
   } finally {
     releaseBlurProtection?.()
   }

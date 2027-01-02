@@ -5,6 +5,7 @@ import http, { type Server as HttpServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { WebSocketServer } from 'ws'
+import { clickSettingConfirmation, waitForSettingDialog } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const privateServerUrl = 'http://127.0.0.1:23618'
@@ -68,19 +69,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    await waitForSettingsText(electronApp, '切换同步服务')
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '切换到私有部署')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到切换确认按钮')
-        button.click()
-      })()
-    `
-    )
-    await waitForSettingsSelectorHidden(electronApp, '.dialog-overlay')
+    await clickSettingConfirmation(electronApp, '切换到私有部署', '切换同步服务')
     await waitForSettingsText(electronApp, '服务器地址')
 
     // 切换页面会销毁同步设置组件，返回后必须从持久化 Profile 恢复私服选择。
@@ -178,19 +167,7 @@ test('可以切换私有部署、登录并开启同步', async ({ browserName: _
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     `
     )
-    await waitForSettingsText(electronApp, '注销私有同步服务器')
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '注销登录')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到注销确认按钮')
-        button.click()
-      })()
-    `
-    )
-    await waitForSettingsSelectorHidden(electronApp, '.dialog-overlay')
+    await clickSettingConfirmation(electronApp, '注销登录', '注销私有同步服务器')
     await waitForSettingsText(electronApp, '登录服务器')
 
     const loggedOutView = await executeInSettings(
@@ -286,27 +263,25 @@ test('个人中心确认删除账号后退出登录', async ({ browserName: _bro
       electronApp,
       `document.querySelector('[data-testid="delete-account"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
     )
-    await waitForSettingsText(electronApp, '云同步数据、评论及其他账号相关数据将被删除')
-    await waitForSettingsDialogStable(electronApp)
-
-    const screenshot = await captureSettingsPlugin(electronApp)
-    await fs.writeFile(screenshotPath, screenshot)
+    const confirmation = await waitForSettingDialog(
+      electronApp,
+      'alertdialog',
+      '云同步数据、评论及其他账号相关数据将被删除'
+    )
+    const remove = confirmation.getByRole('alertdialog').getByRole('button', { name: '永久删除' })
+    // 在确认框正文渲染且按钮可操作后，单独截取子窗的当前可见区域。
+    await remove.click({ trial: true })
+    const screenshot = await confirmation.screenshot({
+      path: screenshotPath,
+      animations: 'disabled'
+    })
     await testInfo.attach('account-delete-confirmation', {
       body: screenshot,
       contentType: 'image/png'
     })
 
-    await executeInSettings(
-      electronApp,
-      `
-      (() => {
-        const button = Array.from(document.querySelectorAll('[role="alertdialog"] button, [role="dialog"] button'))
-          .find((item) => item.textContent?.trim() === '永久删除')
-        if (!(button instanceof HTMLButtonElement)) throw new Error('未找到永久删除确认按钮')
-        button.click()
-      })()
-    `
-    )
+    await remove.click()
+    await expect.poll(() => confirmation.isClosed()).toBe(true)
     await waitForSettingsText(electronApp, '开机自动启动')
     await waitForSettingsText(electronApp, '注册/登录 ZTools')
 
@@ -387,14 +362,16 @@ test('个人中心修改密码后退出登录并保留本地账号数据', async
       electronApp,
       `document.querySelector('[data-testid="change-password"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
     )
-    await waitForSettingsText(electronApp, '修改成功后，所有设备都会退出登录')
-    await fillSettingsInput(electronApp, 'current-password', 'old-password')
-    await fillSettingsInput(electronApp, 'new-password', 'new-password')
-    await fillSettingsInput(electronApp, 'confirm-password', 'new-password')
-    await executeInSettings(
+    const passwordDialog = await waitForSettingDialog(
       electronApp,
-      `document.querySelector('[data-testid="submit-password-change"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`
+      'dialog',
+      '修改成功后，所有设备都会退出登录'
     )
+    await passwordDialog.getByTestId('current-password').fill('old-password')
+    await passwordDialog.getByTestId('new-password').fill('new-password')
+    await passwordDialog.getByTestId('confirm-password').fill('new-password')
+    await passwordDialog.getByTestId('submit-password-change').click()
+    await expect.poll(() => passwordDialog.isClosed()).toBe(true)
     await waitForSettingsText(electronApp, '开机自动启动')
     await waitForSettingsText(electronApp, '注册/登录 ZTools')
 
@@ -576,31 +553,6 @@ async function waitForSettingsSelectorHidden(
       { timeout: 15_000 }
     )
     .toBe(false)
-}
-
-/**
- * 等待设置插件确认弹窗完成进入动画并恢复交互，确保截图包含稳定对话框。
- * @param electronApp 当前 Electron 测试应用。
- * @returns 弹窗视觉状态稳定后的 Promise。
- */
-async function waitForSettingsDialogStable(electronApp: ElectronApplication): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        executeInSettings(
-          electronApp,
-          `
-          (() => {
-            const overlay = document.querySelector('.dialog-overlay')
-            if (!(overlay instanceof HTMLElement)) return false
-            const style = getComputedStyle(overlay)
-            return style.opacity === '1' && style.pointerEvents !== 'none'
-          })()
-        `
-        ),
-      { timeout: 15_000 }
-    )
-    .toBe(true)
 }
 
 /**

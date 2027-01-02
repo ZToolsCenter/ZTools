@@ -16,8 +16,8 @@
       >
         <div class="item-icon relative flex size-8 shrink-0 items-center justify-center">
           <ZAppIcon
-            :src="apps[virtualRow.index].icon"
-            :name="apps[virtualRow.index].name"
+            :src="commandIcon(apps[virtualRow.index])"
+            :name="commandTitle(apps[virtualRow.index])"
             :size="32"
           />
           <span
@@ -40,7 +40,7 @@
           <!-- eslint-disable vue/no-v-html -->
           <div
             class="item-title truncate text-[14px] font-medium text-(--z-fg)"
-            v-html="getHighlightedName(apps[virtualRow.index])"
+            v-html="highlightedCommandTitle(apps[virtualRow.index], searchQuery)"
           ></div>
           <!-- eslint-enable vue/no-v-html -->
           <div
@@ -71,7 +71,7 @@ import { computed, ref, watch } from 'vue'
 import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import { getVisibleQuickLaunchIndices } from '../../composables/useListQuickLaunch'
 import type { Command } from '../../stores/commandDataStore'
-import { highlightMatch } from '../../utils/highlight'
+import { commandIcon, commandTitle, highlightedCommandTitle } from '../../stores/commandAppearances'
 import { isDevelopmentPluginName } from '../../../../shared/pluginRuntimeNamespace'
 
 const ITEM_HEIGHT = 52
@@ -199,15 +199,6 @@ defineExpose({
   scrollToIndex,
   quickLaunchIndices
 })
-
-/**
- * 将服务端高亮区间转换为显示名称的安全 HTML。
- * @param app 服务端显示项
- * @returns 高亮后的名称
- */
-function getHighlightedName(app: Command): string {
-  return highlightMatch(app.name, props.searchQuery, app.highlightRanges)
-}
 
 /**
  * 提取结果项副标题文案（优先插件功能说明，其次本地应用路径）。

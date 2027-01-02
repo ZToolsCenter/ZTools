@@ -3,6 +3,7 @@ import { toRef } from 'vue'
 import { Cpu } from 'lucide-vue-next'
 import { ZBadge } from '@ui'
 import { DetailPanel } from '@/components'
+import type { PluginPlatformInput } from '@/components/common/PluginPlatforms'
 import PluginDetailHeader from './PluginDetailHeader.vue'
 import PluginDetailTabs from './PluginDetailTabs.vue'
 import PluginDetailToolbar from './PluginDetailToolbar.vue'
@@ -31,13 +32,25 @@ const props = withDefaults(
     showDownloadCount?: boolean
     showSourceBadge?: boolean
     showMarketButton?: boolean
+    /** 是否展示支持平台栏 */
+    showPlatforms?: boolean
+    /** 显式传入的平台列表；缺省时由头部组件读取 plugin.platform */
+    platforms?: PluginPlatformInput
+    /** 平台信息是否正在加载 */
+    platformsLoading?: boolean
+    /** 平台信息栏标题 */
+    platformsLabel?: string
     initialTab?: TabId
   }>(),
   {
     showDetail: true,
     showCommands: true,
     showData: true,
-    showSourceBadge: true
+    showSourceBadge: true,
+    showPlatforms: true,
+    platforms: undefined,
+    platformsLoading: false,
+    platformsLabel: '支持平台'
   }
 )
 
@@ -150,6 +163,10 @@ function onSwitchTab(tabId: TabId): void {
       :show-size="showSize"
       :show-download-count="showDownloadCount"
       :show-source-badge="showSourceBadge"
+      :show-platforms="showPlatforms"
+      :platforms="platforms"
+      :platforms-loading="platformsLoading"
+      :platforms-label="platformsLabel"
       @download="emit('download')"
       @upgrade="emit('upgrade')"
     >

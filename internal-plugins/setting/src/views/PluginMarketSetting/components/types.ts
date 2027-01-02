@@ -15,6 +15,7 @@ export interface Plugin {
   downloadCount?: number
   sourceType?: 'open_source' | 'closed_source'
   sourceLabel?: string
+  platform?: string | string[]
   installed: boolean
   path?: string
   localVersion?: string

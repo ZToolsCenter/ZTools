@@ -13,17 +13,27 @@ import {
   type SharedSurfaceTokens
 } from '../../../shared/theme'
 
-interface PluginRequestDialogContent {
+export interface PluginRequestDialogCloseButton {
+  /** 绑定给 preload 或窗口脚本的关闭按钮属性片段（仅接受主进程常量）。 */
+  attr: string
+  /** 关闭按钮无障碍标签，默认「关闭」。 */
+  label?: string
+}
+
+export interface PluginRequestDialogContent {
   marker: string
   testId: string
   title: string
-  subtitle: string
-  badge: 'shield' | 'clock' | 'payment'
+  subtitle?: string
+  /** 保留兼容字段，精简原生子窗头不再渲染大号装饰图标块。 */
+  badge?: 'shield' | 'clock' | 'payment'
   body: string
-  footer: string
-  styles: string
+  footer?: string
+  styles?: string
   script?: string
   dataImages?: boolean
+  /** 可选右上角关闭按钮，对齐 ZDialog / ZConfirmDialog 原生子窗。 */
+  closeButton?: PluginRequestDialogCloseButton
 }
 
 interface GeneralThemeSettings {
@@ -51,12 +61,6 @@ if (!process.env.VITEST) {
       }
     })
     .catch(() => {})
-}
-
-const badgePaths = {
-  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  payment: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12 0h4v-4M4 12h16"/>'
 }
 
 /**
@@ -104,20 +108,20 @@ function buildDialogCssVariables(
   accentTokens: DialogAccentTokens,
   isDark: boolean
 ): string {
-  // 按 tokens.css 同等混合公式派生强调色悬停、柔光底与焦点环。
+  // 按 tokens.css 与 theme.ts 同等混色方向派生强调色、实心主按钮三态与细框焦点环。
+  const solidMix = accentTokens.solidForeground === '#111827' ? 'white' : 'black'
   return `
           color-scheme: ${isDark ? 'dark' : 'light'};
           --font-sans: ${SHARED_FONT_SANS};
           --font-mono: ${SHARED_FONT_MONO};
           --bg: ${surface.canvas};
           --window-border: ${surface.border};
-          --specular: ${surface.specular};
-          --badge-specular: ${surface.badgeSpecular};
           --card-bg: ${surface.cardBg};
           --surface-subtle: ${surface.surfaceSubtle};
           --card-shadow: ${surface.cardShadow};
           --text: ${surface.fg};
           --text-secondary: ${surface.fgSecondary};
+          --text-muted: ${surface.fgMuted};
           --border: ${surface.cardBorder};
           --border-strong: ${surface.borderStrong};
           --divider: ${surface.divider};
@@ -126,6 +130,8 @@ function buildDialogCssVariables(
           --control-active: ${surface.controlActive};
           --control-border: ${surface.controlBorder};
           --control-shadow: ${surface.controlShadow};
+          --check-border: ${isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(0, 0, 0, 0.26)'};
+          --check-border-hover: ${isDark ? 'rgba(255, 255, 255, 0.46)' : 'rgba(0, 0, 0, 0.44)'};
           --hover: ${surface.hover};
           --active: ${surface.active};
           --primary: ${accentTokens.accent};
@@ -133,11 +139,15 @@ function buildDialogCssVariables(
           --primary-hover: color-mix(in srgb, var(--primary), ${isDark ? 'white 12%' : 'black 10%'});
           --primary-solid: ${accentTokens.solid};
           --primary-solid-fg: ${accentTokens.solidForeground};
-          --primary-solid-hover: color-mix(in srgb, var(--primary-solid), ${isDark ? 'white 11%' : 'black 9%'});
-          --primary-solid-active: color-mix(in srgb, var(--primary-solid), ${isDark ? 'black 11%' : 'black 17%'});
+          --primary-solid-mix: ${solidMix};
+          --primary-solid-hover: color-mix(in srgb, var(--primary-solid), var(--primary-solid-mix) 9%);
+          --primary-solid-active: color-mix(in srgb, var(--primary-solid), var(--primary-solid-mix) 17%);
           --primary-soft: color-mix(in srgb, var(--primary), ${isDark ? 'transparent 88%' : 'white 84%'});
           --primary-border: color-mix(in srgb, var(--primary) ${isDark ? '34%' : '32%'}, transparent);
-          --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '26%'}, transparent);
+          --primary-ring: color-mix(in srgb, var(--primary) ${isDark ? '30%' : '20%'}, transparent);
+          --focus-inset-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--primary) 42%, transparent);
+          --focus-outline: color-mix(in srgb, var(--primary) 88%, transparent);
+          --solid-shadow: 0 1px 2px color-mix(in srgb, var(--primary-solid) ${isDark ? '24%' : '20%'}, rgba(0, 0, 0, ${isDark ? '0.26' : '0.11'})), inset 0 1px 0 rgba(255, 255, 255, ${isDark ? '0.16' : '0.22'});
           --selection-bg: ${surface.selectionBg};
           --selection-border: ${surface.selectionBorder};
           --danger: ${surface.danger};
@@ -147,6 +157,34 @@ function buildDialogCssVariables(
           --scrollbar-thumb-hover: ${surface.scrollbarThumbHover};
           --scrollbar-thumb-active: ${surface.scrollbarThumbActive};
   `
+}
+
+/**
+ * 为主进程自绘无框弹窗绑定系统明暗切换时的底色同步监听，并在窗口销毁时自动解绑防泄漏。
+ *
+ * @param window 需要随系统明暗实时同步原生底色的独立窗口。
+ * @returns 无返回值。
+ */
+export function attachPluginRequestThemeSync(window: BrowserWindow): void {
+  // 单测环境可能只提供最小 nativeTheme 替身，缺少事件接口时安全跳过。
+  if (typeof nativeTheme?.on !== 'function') return
+
+  const syncWindowBackground = (): void => {
+    if (window.isDestroyed() || typeof window.setBackgroundColor !== 'function') return
+    window.setBackgroundColor(
+      resolveSharedSurfaceTokens(Boolean(nativeTheme?.shouldUseDarkColors)).canvas
+    )
+  }
+
+  // 注册系统主题更新监听，并在窗口关闭后立即释放。
+  nativeTheme.on('updated', syncWindowBackground)
+  window.once('closed', () => {
+    if (typeof nativeTheme.off === 'function') {
+      nativeTheme.off('updated', syncWindowBackground)
+    } else if (typeof nativeTheme.removeListener === 'function') {
+      nativeTheme.removeListener('updated', syncWindowBackground)
+    }
+  })
 }
 
 /**
@@ -181,33 +219,19 @@ export function createPluginRequestWindow(options: {
     alwaysOnTop: true,
     skipTaskbar: true,
     show: false,
-    backgroundColor: resolveSharedSurfaceTokens(Boolean(nativeTheme.shouldUseDarkColors)).canvas,
+    backgroundColor: resolveSharedSurfaceTokens(Boolean(nativeTheme?.shouldUseDarkColors)).canvas,
     webPreferences
   })
 
-  // 在系统切换明暗模式时实时同步窗口底色，无需重载页面即可配合双轨 CSS 变量无损刷新，并在关闭时解绑防泄漏。
-  if (typeof nativeTheme.on === 'function') {
-    const syncWindowBackground = (): void => {
-      if (window.isDestroyed() || typeof window.setBackgroundColor !== 'function') return
-      window.setBackgroundColor(
-        resolveSharedSurfaceTokens(Boolean(nativeTheme.shouldUseDarkColors)).canvas
-      )
-    }
-    nativeTheme.on('updated', syncWindowBackground)
-    window.once('closed', () => {
-      if (typeof nativeTheme.off === 'function') {
-        nativeTheme.off('updated', syncWindowBackground)
-      } else if (typeof nativeTheme.removeListener === 'function') {
-        nativeTheme.removeListener('updated', syncWindowBackground)
-      }
-    })
-  }
+  // 随系统切换明暗模式实时刷新原生窗口底色，避免边缘闪烁。
+  attachPluginRequestThemeSync(window)
 
   return window
 }
 
 /**
- * 使用授权弹窗的共用布局渲染插件请求，同时内嵌亮/暗双轨 CSS 令牌以支持弹窗存活期间实时切换主题而不丢失勾选态。
+ * 使用对齐 ZDialog / ZConfirmDialog 原生子窗精简风格的共用布局渲染主进程 HTML 弹窗，
+ * 同时内嵌亮/暗双轨 CSS 令牌以支持弹窗存活期间实时切换主题而不丢失交互状态。
  *
  * @param content 主进程生成的页面片段，外部文本应先转义。
  * @param isDark 初始是否使用深色主题。
@@ -217,9 +241,20 @@ export function renderPluginRequestDialog(
   content: PluginRequestDialogContent,
   isDark: boolean
 ): string {
-  const { marker, testId, title, subtitle, badge, body, footer, styles, script, dataImages } =
-    content
+  const {
+    marker,
+    testId,
+    title,
+    subtitle,
+    body,
+    footer,
+    styles = '',
+    script,
+    dataImages,
+    closeButton
+  } = content
   const imagePolicy = dataImages ? '; img-src data:' : ''
+  const scriptPolicy = script ? "; script-src 'unsafe-inline'" : ''
   // 同时预计算亮色与暗色两套表面及强调色变量，由 prefers-color-scheme 与可选 data-theme 双轨驱动。
   const lightCss = buildDialogCssVariables(
     SHARED_SURFACE_TOKENS.light,
@@ -233,9 +268,24 @@ export function renderPluginRequestDialog(
   )
   // 仅当调用方传入的初始明暗与当前 nativeTheme 不一致时写入显式 data-theme，常规跟随系统时交由媒体查询实时切换。
   const explicitThemeAttr =
-    isDark !== Boolean(nativeTheme.shouldUseDarkColors)
+    isDark !== Boolean(nativeTheme?.shouldUseDarkColors)
       ? ` data-theme="${isDark ? 'dark' : 'light'}"`
       : ''
+  const closeLabel = closeButton ? escapeDialogHTML(closeButton.label ?? '关闭') : ''
+  const closeButtonHtml = closeButton
+    ? `
+      <button
+        type="button"
+        class="dialog-close"
+        ${closeButton.attr}
+        aria-label="${closeLabel}"
+        title="${closeLabel}"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+        </svg>
+      </button>`
+    : ''
 
   return `
     <!DOCTYPE html>
@@ -243,7 +293,7 @@ export function renderPluginRequestDialog(
     <head>
       <meta charset="UTF-8" />
       <meta name="${marker}" content="1" />
-      ${script ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${imagePolicy}" />`}
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'${scriptPolicy}${imagePolicy}" />
       <title>${title}</title>
       <style>
         :root {${lightCss}}
@@ -260,6 +310,7 @@ export function renderPluginRequestDialog(
           -webkit-user-select: none;
         }
         body {
+          position: relative;
           font-family: var(--font-sans);
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
@@ -268,7 +319,6 @@ export function renderPluginRequestDialog(
           display: flex;
           flex-direction: column;
           border: 1px solid var(--window-border);
-          box-shadow: var(--specular);
           transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out;
           -webkit-app-region: no-drag;
         }
@@ -283,49 +333,76 @@ export function renderPluginRequestDialog(
           font-family: var(--font-mono);
         }
         .dialog-header {
-          padding: 18px 20px 14px;
+          flex-shrink: 0;
+          padding: 16px 20px 8px;
           display: flex;
-          align-items: center;
-          gap: 12px;
+          flex-direction: column;
+          gap: 4px;
+          text-align: left;
           -webkit-app-region: drag;
           user-select: none;
         }
-        .dialog-badge {
-          width: 40px; height: 40px;
-          border-radius: 10px;
-          display: flex; align-items: center; justify-content: center;
-          flex-shrink: 0;
-          border: 1px solid transparent;
-          box-shadow: var(--badge-specular);
+        .dialog-header.has-close {
+          padding-right: 48px;
         }
-        .dialog-badge.shield {
-          color: var(--danger);
-          background: var(--danger-soft);
-          border-color: var(--danger-border);
-        }
-        .dialog-badge.clock, .dialog-badge.payment {
-          color: var(--primary);
-          background: var(--primary-soft);
-          border-color: var(--primary-border);
-        }
-        .dialog-titles { flex: 1; min-width: 0; }
         .dialog-title {
           font-size: 16px;
           font-weight: 600;
-          line-height: 1.35;
+          line-height: 1.375;
+          color: var(--text);
         }
         .dialog-subtitle {
-          font-size: 12px;
-          line-height: 1.45;
+          font-size: 13px;
+          line-height: 1.55;
           color: var(--text-secondary);
-          margin-top: 2px;
           overflow-wrap: anywhere;
         }
         .plugin-name { font-weight: 600; color: var(--text); }
+        .dialog-close {
+          appearance: none;
+          position: absolute;
+          top: 12px;
+          right: 14px;
+          z-index: 2;
+          width: 28px;
+          height: 28px;
+          padding: 0;
+          border: 1px solid transparent;
+          border-radius: 7px;
+          background: transparent;
+          color: var(--text-secondary);
+          opacity: 0.75;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          -webkit-app-region: no-drag;
+          transition: opacity 0.15s ease-out, background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out;
+        }
+        .dialog-close svg {
+          display: block;
+          pointer-events: none;
+        }
+        .dialog-close:hover {
+          opacity: 1;
+          color: var(--text);
+          background: var(--hover);
+        }
+        .dialog-close:active {
+          opacity: 1;
+          background: var(--active);
+        }
+        .dialog-close:focus-visible {
+          outline: none;
+          opacity: 1;
+          border-color: var(--primary);
+          box-shadow: var(--focus-inset-shadow);
+        }
         .dialog-body {
           flex: 1;
+          min-height: 0;
           overflow-y: auto;
-          padding: 0 20px;
+          padding: 10px 20px 16px;
           -webkit-app-region: no-drag;
         }
         .dialog-body::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -346,7 +423,8 @@ export function renderPluginRequestDialog(
         }
         .dialog-body::-webkit-scrollbar-corner { background: transparent; }
         .dialog-footer {
-          padding: 14px 20px 16px;
+          flex-shrink: 0;
+          padding: 14px 20px;
           display: flex;
           align-items: center;
           justify-content: flex-end;
@@ -356,7 +434,8 @@ export function renderPluginRequestDialog(
         }
         .btn {
           height: 32px;
-          border-radius: 6px;
+          min-width: 72px;
+          border-radius: 7px;
           font-family: inherit;
           font-size: 13px;
           font-weight: 500;
@@ -370,13 +449,13 @@ export function renderPluginRequestDialog(
           gap: 6px;
           white-space: nowrap;
           user-select: none;
+          outline: none;
           transition: background-color 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out, box-shadow 0.15s ease-out, transform 0.15s ease-out;
         }
         .btn:active:not(:disabled) { transform: scale(0.985); }
-        .dialog-footer button:focus-visible {
-          outline: none;
+        .btn:focus-visible {
           border-color: var(--primary);
-          box-shadow: 0 0 0 2.5px var(--primary-ring);
+          box-shadow: var(--focus-inset-shadow);
         }
         .btn-secondary {
           background: var(--control-bg);
@@ -393,32 +472,34 @@ export function renderPluginRequestDialog(
           background: var(--primary-solid);
           color: var(--primary-solid-fg);
           font-weight: 500;
-          box-shadow: 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.18);
+          box-shadow: var(--solid-shadow);
         }
         .btn-approve:hover:not(:disabled) { background: var(--primary-solid-hover); }
         .btn-approve:active:not(:disabled) { background: var(--primary-solid-active); }
+        .btn-approve:focus-visible {
+          border-color: transparent;
+          box-shadow: var(--solid-shadow);
+          outline: 1.5px solid var(--focus-outline);
+          outline-offset: 2px;
+        }
         .btn-approve:disabled { opacity: 0.45; cursor: not-allowed; }
         @media (prefers-reduced-motion: reduce) {
           body,
+          .dialog-close,
           .btn { transition: none; }
+          .btn:active:not(:disabled) { transform: none; }
         }
         ${styles}
       </style>
     </head>
     <body data-testid="${testId}">
-      <header class="dialog-header">
-        <div class="dialog-badge ${badge}" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            ${badgePaths[badge]}
-          </svg>
-        </div>
-        <div class="dialog-titles">
-          <h1 class="dialog-title">${title}</h1>
-          <p class="dialog-subtitle">${subtitle}</p>
-        </div>
+      <header class="dialog-header${closeButton ? ' has-close' : ''}">
+        <h1 class="dialog-title">${title}</h1>
+        ${subtitle ? `<p class="dialog-subtitle">${subtitle}</p>` : ''}
       </header>
       <main class="dialog-body">${body}</main>
-      <footer class="dialog-footer">${footer}</footer>
+      ${footer ? `<footer class="dialog-footer">${footer}</footer>` : ''}
+      ${closeButtonHtml}
       ${script ? `<script>${script}</script>` : ''}
     </body>
     </html>

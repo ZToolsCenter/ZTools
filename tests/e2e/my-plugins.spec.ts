@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { clickSettingConfirmation } from './fixtures/setting-dialog'
 
 /**
  * 在真实设置 WebContentsView 中读取界面或触发用户操作。
@@ -422,18 +423,14 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
       await settings(app, api + '.deleteMarketInstallHistory("history-user", ["history-0"])')
     ).toMatchObject({ removed: 0, installed: 1 })
     const deleteSingle = `document.querySelector('[aria-label="删除历史插件乙的安装记录"]')`
-    const prompt = 'document.querySelector("[role=alertdialog] .dialog-message")?.textContent'
-    const confirmButton = 'document.querySelector("[role=alertdialog] .btn-danger")'
     await settings(app, deleteSingle + '.click()')
-    await expect.poll(() => settings(app!, prompt)).toContain('历史插件乙')
-    await settings(app, 'document.querySelector("[role=alertdialog] .btn-secondary").click()')
+    await clickSettingConfirmation(app, '取消', '历史插件乙')
     await expect.poll(() => settings(app!, deleteSingle + '.disabled')).toBe(false)
     expect(await settings(app, api + '.getMarketInstallHistory()')).toContainEqual(
       expect.objectContaining({ name: 'history-1' })
     )
     await settings(app, deleteSingle + '.click()')
-    await expect.poll(() => settings(app!, prompt)).toContain('历史插件乙')
-    await settings(app, confirmButton + '.click()')
+    await clickSettingConfirmation(app, '删除', '历史插件乙')
     await expect.poll(() => settings(app!, 'Boolean(' + deleteSingle + ')')).toBe(false)
 
     // 单项删除会刷新列表，等剩余插件可下载后再验证全选计数。
@@ -445,12 +442,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
     await expect.poll(() => settings(app!, batchDeleteButton + '.innerText')).toContain('2')
     expect(await settings(app, batchInstallButton + '.innerText')).toContain('1')
     await expect
-      .poll(() =>
-        settings(
-          app!,
-          'Boolean(document.querySelector("[role=alertdialog], [role=dialog], .toast-content"))'
-        )
-      )
+      .poll(() => settings(app!, 'Boolean(document.querySelector(".toast-content"))'))
       .toBe(false)
     const deletionScreenshot = await app.evaluate(async ({ webContents }) => {
       const view = webContents
@@ -463,8 +455,7 @@ test('个人中心保留市场安装历史，支持批量重装以及删除未�
       Buffer.from(deletionScreenshot, 'base64')
     )
     await settings(app, batchDeleteButton + '.click()')
-    await expect.poll(() => settings(app!, prompt)).toContain('2 个插件')
-    await settings(app, confirmButton + '.click()')
+    await clickSettingConfirmation(app, '删除', '2 个插件')
     await expect
       .poll(() =>
         settings(

@@ -4,27 +4,23 @@
     tabindex="0"
     @keydown="handleKeydown"
   >
-    <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无白圈品牌圆形图标与标题，右侧为阶段徽标 -->
+    <!-- 顶栏：对齐 ZDialog 原生子窗精简风格，可拖拽标题、阶段徽标与说明 -->
     <header
-      class="header window-drag-region flex h-[44px] shrink-0 items-center justify-between gap-2 px-4 [-webkit-app-region:drag]"
+      class="header window-drag-region flex shrink-0 flex-col gap-1 px-5 pt-4 pb-2 text-left [-webkit-app-region:drag]"
     >
-      <div class="flex min-w-0 items-center gap-2">
-        <img
-          :src="logo"
-          alt="ZTools"
-          class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
-          draggable="false"
-        />
-        <h1 class="truncate text-[14px] leading-none font-semibold text-fg">检测到旧版本数据</h1>
+      <div class="flex min-w-0 items-center justify-between gap-2">
+        <h1 class="m-0 truncate text-[16px] leading-snug font-semibold text-fg">
+          检测到旧版本数据
+        </h1>
+        <ZBadge tone="neutral" size="sm" class="shrink-0">3.0 数据初始化</ZBadge>
       </div>
-
-      <ZBadge tone="neutral" size="sm" class="shrink-0">3.0 数据初始化</ZBadge>
+      <p class="m-0 text-[13px] leading-relaxed text-fg-secondary">选择要从 2.x 迁移的数据范围。</p>
     </header>
 
     <!-- 正文：迁移模式选择与 L1 毛玻璃详情卡片 -->
-    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-0.5 pb-3">
-      <p class="text-[13px] leading-[1.6] text-fg-secondary">选择要从 2.x 迁移的数据范围。</p>
-
+    <main
+      class="content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-2.5 pb-4 [-webkit-app-region:no-drag]"
+    >
       <ZRadioGroup
         :model-value="mode"
         :options="migrationModeOptions"
@@ -39,7 +35,7 @@
       />
 
       <section
-        class="migration-details flex flex-1 flex-col rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
+        class="migration-details flex flex-1 flex-col rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5"
       >
         <div class="text-[13px] font-semibold text-fg">
           {{ mode === 'full' ? '完整迁移内容' : mode === 'compact' ? '精简迁移内容' : '全新开始' }}
@@ -80,16 +76,16 @@
 
     <!-- 底栏：左辅状态提示，右主确认操作按钮 -->
     <footer
-      class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-4 py-3"
+      class="footer flex shrink-0 items-center justify-between gap-3 border-t border-solid border-divider px-5 py-3.5 [-webkit-app-region:no-drag]"
     >
       <span class="text-[12px] text-fg-muted">
         {{ isImporting ? '正在迁移数据，请稍候...' : '旧版本数据目录将保持原样' }}
       </span>
-      <div class="flex shrink-0 items-center justify-end gap-2 [-webkit-app-region:no-drag]">
+      <div class="flex shrink-0 items-center justify-end gap-2">
         <ZButton
           variant="solid"
           size="md"
-          class="min-w-[96px]"
+          class="min-w-[88px]"
           :loading="isImporting"
           :disabled="isImporting"
           @click="confirmChoice"
@@ -107,7 +103,6 @@ import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import ZRadioGroup, { type ZRadioOption, type ZRadioValue } from '@ui/components/ZRadioGroup.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '@shared/assets/icons/ztools-logo.png'
 
 type LegacyMigrationMode = 'full' | 'compact' | 'fresh'
 

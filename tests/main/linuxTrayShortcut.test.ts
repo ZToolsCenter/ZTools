@@ -19,8 +19,10 @@ vi.mock('electron', () => ({
     setToolTip = vi.fn()
     on = vi.fn()
     setContextMenu = vi.fn()
-  },
-  dialog: { showMessageBox: vi.fn() }
+  }
+}))
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  showApplicationMessageBox: vi.fn(async () => ({ response: 0 }))
 }))
 vi.mock('../../src/main/core/dndManager.js', () => ({ default: { manualEnabled: false } }))
 vi.mock('../../src/main/core/doubleTapManager.js', () => ({

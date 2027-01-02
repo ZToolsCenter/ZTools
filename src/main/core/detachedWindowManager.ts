@@ -15,7 +15,6 @@ import { activateWindowsPluginView } from './pluginViewVisibility'
 import { GLOBAL_SCROLLBAR_CSS } from './globalStyles.js'
 import devToolsShortcut, { getDevToolsMode } from '../utils/devToolsShortcut'
 import { WINDOW_WIDTH } from '../common/constants'
-import { registerExternalLinkInterceptor } from './pluginExternalLinks'
 import pluginWindowManager from './pluginWindowManager'
 import { getDetachedWindowSizeKey } from '../../shared/pluginRuntimeNamespace'
 import { getPreloadPath, getRendererPath } from '../utils/appBundlePath'
@@ -628,9 +627,6 @@ class DetachedWindowManager {
       pluginView.webContents.on('blur', () => {
         devToolsShortcut.unregister()
       })
-
-      // 拦截外部链接跳转，使用系统默认浏览器打开
-      registerExternalLinkInterceptor(pluginView.webContents)
 
       // 窗口失焦时快照焦点状态（此时 lastFocusTarget 还是正确的）
       win.on('blur', () => {

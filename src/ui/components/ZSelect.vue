@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, type HTMLAttributes } from 'vue'
+import { computed, ref, watch, type HTMLAttributes } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import type { GlassContextMenuItem } from '@shared/contextMenu'
 import { useGlassContextMenu } from '../composables/useGlassContextMenu'
@@ -43,16 +43,28 @@ const emit = defineEmits<{
   change: [value: ZSelectValue]
 }>()
 
-const nativeOpen = ref(false)
-const { showGlassContextMenu } = useGlassContextMenu({
-  isOpen: nativeOpen,
+const triggerEl = ref<HTMLButtonElement | null>(null)
+const isOpen = ref(false)
+const { showGlassContextMenu, closeGlassContextMenu } = useGlassContextMenu({
   logTag: 'ZSelect'
 })
-const triggerGuard = useOverlayTriggerGuard(nativeOpen)
+const triggerGuard = useOverlayTriggerGuard(isOpen)
 
 // 查找当前选中项，支持空字符串值并保留 string 与 number 类型区分。
 const selectedOption = computed<ZSelectOption | undefined>(() =>
   props.options.find((option) => option.value === props.modelValue)
+)
+
+watch(
+  () => props.disabled,
+  /**
+   * 禁用控件时关闭仍在测量或显示的单选菜单。
+   * @param disabled 控件是否已禁用。
+   * @returns 无返回值。
+   */
+  (disabled) => {
+    if (disabled && isOpen.value) void closeGlassContextMenu?.()
+  }
 )
 
 /**
@@ -70,9 +82,9 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
   // 捕获打开瞬间的不可变选项快照，避免展开期间 options 异步变化导致按索引错选。
   const snapshot = props.options.map((opt) => ({ value: opt.value, disabled: opt.disabled }))
 
-  // 仅向 IPC 传递纯数据条目与触发器几何信息，确保跨窗口宽度与勾选态准确。
+  // 保留触发器的 CSS 尺寸精度，主进程会与锚点一起换算为 DIP。
   const rect = trigger.getBoundingClientRect()
-  const triggerWidth = Math.round(rect.width)
+  const triggerWidth = rect.width
   const items: GlassContextMenuItem[] = props.options.map((opt, index) => ({
     id: String(index),
     label: opt.label,
@@ -82,7 +94,7 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
     disabled: opt.disabled
   }))
 
-  nativeOpen.value = true
+  isOpen.value = true
   let selectedId: string | null = null
   try {
     selectedId = await showGlassContextMenu(items, {
@@ -97,7 +109,7 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
     console.error('[ZSelect] 打开菜单失败:', error)
   } finally {
     // 先恢复触发器状态再转发选择；仅在失焦/取消关闭时启用防重开窗口，选中后允许立即重开。
-    nativeOpen.value = false
+    isOpen.value = false
     triggerGuard.markClosed(selectedId === null)
   }
 
@@ -116,19 +128,19 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
 /**
  * 响应原生玻璃触发器点击并展开单选菜单窗口。
  *
- * @param event 按钮点击事件。
  * @returns 无返回值。
  */
-function handleNativeTriggerClick(event: MouseEvent): void {
-  if (triggerGuard.consumeSuppressedClick()) return
-  const trigger = event.currentTarget
-  if (trigger instanceof HTMLElement) {
-    void openNativeMenu(trigger)
+function handleNativeTriggerClick(): void {
+  // 同一次点击既不重开已失焦的菜单，也可以取消仍在测量的菜单。
+  if (triggerGuard.consumeSuppressedClick()) {
+    if (isOpen.value) void closeGlassContextMenu?.()
+    return
   }
+  if (triggerEl.value) void openNativeMenu(triggerEl.value)
 }
 
 /**
- * 支持通过回车、空格与上下方向键展开原生玻璃单选菜单窗口。
+ * 支持通过回车、空格与上下方向键展开单选下拉列表。
  *
  * @param event 按钮键盘事件。
  * @returns 无返回值。
@@ -143,23 +155,21 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
     event.key === 'ArrowUp'
   ) {
     event.preventDefault()
-    const trigger = event.currentTarget
-    if (trigger instanceof HTMLElement) {
-      void openNativeMenu(trigger)
-    }
+    if (triggerEl.value) void openNativeMenu(triggerEl.value)
   }
 }
 </script>
 
 <template>
   <button
+    ref="triggerEl"
     v-bind="$attrs"
     type="button"
     role="combobox"
     aria-haspopup="listbox"
-    :aria-expanded="nativeOpen"
+    :aria-expanded="isOpen"
     :aria-disabled="disabled ? 'true' : undefined"
-    :data-state="nativeOpen ? 'open' : 'closed'"
+    :data-state="isOpen ? 'open' : 'closed'"
     :data-placeholder="selectedOption ? undefined : ''"
     :disabled="disabled"
     :class="
@@ -168,7 +178,7 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
           size,
           surface: 'control',
           focusMode: 'visible',
-          open: nativeOpen
+          open: isOpen
         }),
         TRIGGER_BASE_CLASSES,
         props.class
@@ -183,7 +193,8 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
       {{ selectedOption ? selectedOption.label : placeholder }}
     </span>
     <ChevronDown
-      class="size-3.5 text-[var(--z-fg-secondary)] shrink-0 transition-transform duration-150 ease-out group-data-[state=open]:rotate-180"
+      class="size-3.5 text-[var(--z-fg-secondary)] shrink-0 transition-transform duration-150 ease-out"
+      :class="isOpen && 'rotate-180'"
     />
   </button>
 </template>

@@ -4,36 +4,27 @@
     tabindex="0"
     @keydown.esc="quitApp"
   >
-    <!-- 顶栏：紧凑型可拖拽标题栏，左侧为无白圈品牌圆形图标与标题，右侧为阶段徽标 -->
+    <!-- 顶栏：对齐 ZDialog 原生子窗精简风格，可拖拽标题与阶段徽标 -->
     <header
-      class="header window-drag-region flex h-[44px] shrink-0 items-center justify-between gap-2 px-4 [-webkit-app-region:drag]"
+      class="header window-drag-region flex shrink-0 items-center justify-between gap-2 px-5 pt-4 pb-2 text-left [-webkit-app-region:drag]"
     >
-      <div class="flex min-w-0 items-center gap-2">
-        <img
-          :src="logo"
-          alt="ZTools"
-          class="size-[22px] shrink-0 rounded-full object-cover ring-1 ring-black/8 shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:ring-white/14"
-          draggable="false"
-        />
-        <h1 class="truncate text-[14px] leading-none font-semibold text-fg">
-          需要开启辅助功能权限
-        </h1>
-      </div>
-
+      <h1 class="m-0 truncate text-[16px] leading-snug font-semibold text-fg">
+        需要开启辅助功能权限
+      </h1>
       <ZBadge tone="neutral" size="sm" class="shrink-0">启动权限检查</ZBadge>
     </header>
 
     <!-- 正文：L1 毛玻璃权限说明卡片与实时状态条 -->
-    <main class="content flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-0.5 pb-3">
-      <section
-        class="rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5 shadow-card"
-      >
-        <div class="flex flex-col gap-1.5 text-[14px] leading-[1.62] text-fg">
-          <p>需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
-          <p>请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
+    <main
+      class="content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-2.5 pb-4 [-webkit-app-region:no-drag]"
+    >
+      <section class="rounded-[10px] border border-solid border-card-border bg-surface px-4 py-3.5">
+        <div class="flex flex-col gap-1.5 text-[13px] leading-relaxed text-fg">
+          <p class="m-0">需要辅助功能权限以响应快捷键并完成键盘与窗口操作。</p>
+          <p class="m-0">请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 ZTools。</p>
         </div>
         <p
-          class="mt-2.5 border-t border-solid border-divider pt-2.5 text-[12px] leading-[1.55] text-fg-secondary"
+          class="mt-2.5 mb-0 border-t border-solid border-divider pt-2.5 text-[12px] leading-relaxed text-fg-secondary"
         >
           若系统设置已开启但仍无法授权，可重置旧记录；应用重启后需要重新授权。
         </p>
@@ -58,9 +49,9 @@
 
     <!-- 底栏：左辅重置权限，右主退出与打开系统设置按钮 -->
     <footer
-      class="footer flex shrink-0 items-center justify-between gap-2 border-t border-solid border-divider px-4 py-3"
+      class="footer flex shrink-0 items-center justify-between gap-2 border-t border-solid border-divider px-5 py-3.5 [-webkit-app-region:no-drag]"
     >
-      <div class="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+      <div class="flex shrink-0 items-center">
         <ZButton
           :variant="isConfirmingReset ? 'danger-solid' : 'danger'"
           size="md"
@@ -72,11 +63,11 @@
         </ZButton>
       </div>
 
-      <div class="flex shrink-0 items-center justify-end gap-2 [-webkit-app-region:no-drag]">
+      <div class="flex shrink-0 items-center justify-end gap-2">
         <ZButton
           variant="default"
           size="md"
-          class="min-w-[84px]"
+          class="min-w-[80px]"
           :disabled="isResetting"
           @click="quitApp"
         >
@@ -85,7 +76,7 @@
         <ZButton
           variant="solid"
           size="md"
-          class="min-w-[112px]"
+          class="min-w-[108px]"
           :disabled="isResetting"
           @click="openSettings"
         >
@@ -102,7 +93,6 @@ import ZAlert, { type ZAlertTone } from '@ui/components/ZAlert.vue'
 import ZBadge from '@ui/components/ZBadge.vue'
 import ZButton from '@ui/components/ZButton.vue'
 import { useWindowBootstrap } from '@ui/composables/useWindowBootstrap'
-import logo from '@shared/assets/icons/ztools-logo.png'
 
 // 引导页加载时通用设置和材质 IPC 尚未注册。
 useWindowBootstrap({

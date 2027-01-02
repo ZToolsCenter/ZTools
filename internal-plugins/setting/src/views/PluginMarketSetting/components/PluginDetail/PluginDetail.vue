@@ -73,6 +73,45 @@ const deletingId = ref<number | null>(null)
 const highlightedCommentId = ref<number | null>(null)
 const pendingAnchorId = ref<number | null>(props.targetCommentId || null)
 const currentUsername = ref('')
+const marketPlatforms = ref<string[] | null>(null)
+const marketPlatformsLoading = ref(false)
+let marketPlatformsRequestId = 0
+let isUnmounted = false
+
+/**
+ * 仅在市场插件详情中按插件名异步查询市场可用平台，并使用请求序号防止切项串显。
+ * @param pluginName 当前展示的市场插件唯一名称。
+ * @returns 查询及状态更新完成后结束的 Promise。
+ */
+async function loadMarketPlatforms(pluginName?: string): Promise<void> {
+  // 每次切换插件递增序号并先清空旧结果，避免上一插件的平台短暂残留或滞后覆盖。
+  const requestId = ++marketPlatformsRequestId
+  const normalizedName = typeof pluginName === 'string' ? pluginName.trim() : ''
+  marketPlatforms.value = null
+
+  // 插件名无效或宿主暂未提供查询接口时直接保持未知态。
+  const fetcher = window.ztools?.internal?.fetchPluginMarketPlatforms
+  if (!normalizedName || typeof fetcher !== 'function') {
+    marketPlatformsLoading.value = false
+    return
+  }
+
+  marketPlatformsLoading.value = true
+  try {
+    const result = await fetcher(normalizedName)
+    if (isUnmounted || requestId !== marketPlatformsRequestId) return
+    marketPlatforms.value = Array.isArray(result) ? result : null
+  } catch (err) {
+    if (isUnmounted || requestId !== marketPlatformsRequestId) return
+    console.warn('获取插件市场可用平台失败:', err)
+    marketPlatforms.value = null
+  } finally {
+    // 过期请求或已卸载组件不得提前结束当前插件的加载态。
+    if (!isUnmounted && requestId === marketPlatformsRequestId) {
+      marketPlatformsLoading.value = false
+    }
+  }
+}
 
 onMounted(() => {
   void loadLoginDefaults()
@@ -83,8 +122,18 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  isUnmounted = true
+  marketPlatformsRequestId++
   window.removeEventListener(ACCOUNT_CHANGED_EVENT, handleAccountChanged)
 })
+
+watch(
+  () => props.plugin?.name,
+  (pluginName) => {
+    void loadMarketPlatforms(pluginName)
+  },
+  { immediate: true }
+)
 
 watch(
   () => props.plugin?.name,
@@ -367,6 +416,10 @@ function highlightComment(commentId: number): void {
     :show-data="false"
     :show-size="true"
     :show-download-count="true"
+    :show-platforms="true"
+    :platforms="marketPlatforms"
+    :platforms-loading="marketPlatformsLoading"
+    platforms-label="市场可用平台"
     :initial-tab="initialTab"
     @back="$emit('back')"
     @open="$emit('open')"

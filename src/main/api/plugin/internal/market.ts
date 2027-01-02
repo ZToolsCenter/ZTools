@@ -38,6 +38,12 @@ export function registerMarket(context: InternalRegistrarContext): void {
   })
 
   handleProtectedInternal(
+    'internal:fetch-plugin-market-platforms',
+    (_event, name: string) => pluginsAPI.market.fetchPluginMarketPlatforms(name),
+    'bundled-setting'
+  )
+
+  handleProtectedInternal(
     'internal:fetch-plugin-market-recommendations',
     async (_event, limit?: number) => {
       return await pluginsAPI.market.fetchPluginMarketRecommendations(limit)

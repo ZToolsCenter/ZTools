@@ -1,4 +1,5 @@
-import { onScopeDispose, ref, type Ref } from 'vue'
+import { getCurrentInstance, onScopeDispose, ref, type Ref } from 'vue'
+import { useDialogWindowContext } from './useDialogWindowContext'
 
 export interface UseClipboardCopyOptions {
   /** 复制成功后保持 copied 状态为 true 的持续毫秒数，默认 1500ms。 */
@@ -16,31 +17,28 @@ export interface UseClipboardCopyReturn {
  * 通过隐藏只读 textarea 执行 legacy 剪贴板写入，并显式校验 execCommand 返回值。
  *
  * @param text 待写入系统剪贴板的纯文本。
+ * @param targetDocument 可选的目标文档（在独立子窗内复制时指向子窗文档）。
  * @returns execCommand('copy') 明确返回 true 时返回 true，否则返回 false。
  */
-function copyViaExecCommand(text: string): boolean {
-  if (
-    typeof document === 'undefined' ||
-    !document.body ||
-    typeof document.execCommand !== 'function'
-  ) {
+function copyViaExecCommand(text: string, targetDocument?: Document | null): boolean {
+  const doc = targetDocument ?? (typeof document !== 'undefined' ? document : null)
+  if (!doc || !doc.body || typeof doc.execCommand !== 'function') {
     return false
   }
 
   // 保存当前选区与焦点元素，确保临时 textarea 复制完成后恢复用户现场。
-  const selection = document.getSelection?.() ?? null
+  const selection = doc.getSelection?.() ?? null
   const previousRanges: Range[] = []
   if (selection) {
     for (let index = 0; index < selection.rangeCount; index += 1) {
       previousRanges.push(selection.getRangeAt(index))
     }
   }
+  const activeCandidate = doc.activeElement as (Element & { focus?: HTMLElement['focus'] }) | null
   const previousActive =
-    typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
+    activeCandidate && typeof activeCandidate.focus === 'function' ? activeCandidate : null
 
-  const textarea = document.createElement('textarea')
+  const textarea = doc.createElement('textarea')
   textarea.value = text
   textarea.setAttribute('readonly', '')
   textarea.style.position = 'fixed'
@@ -48,14 +46,14 @@ function copyViaExecCommand(text: string): boolean {
   textarea.style.pointerEvents = 'none'
   textarea.style.top = '-9999px'
   textarea.style.left = '-9999px'
-  document.body.appendChild(textarea)
+  doc.body.appendChild(textarea)
 
   try {
     textarea.focus({ preventScroll: true })
     textarea.select()
     textarea.setSelectionRange(0, textarea.value.length)
     // 严格检查浏览器返回值，禁止在 execCommand 返回 false 时误报成功。
-    return document.execCommand('copy') === true
+    return doc.execCommand('copy') === true
   } catch {
     return false
   } finally {
@@ -76,16 +74,23 @@ function copyViaExecCommand(text: string): boolean {
  *
  * @param text 待复制的文本内容。
  * @param shouldFallback 可选守卫，异步 Clipboard API 失败后进入同步降级写入前再次确认请求未过时。
+ * @param targetWindow 可选的目标 window（独立子窗内复制时优先使用聚焦子窗的 clipboard）。
+ * @param targetDocument 可选的目标 document（独立子窗内降级复制时使用子窗文档）。
  * @returns 复制确实成功时返回 true，两种方式均失败或请求已过时时返回 false。
  */
 export async function copyTextToClipboard(
   text: string,
-  shouldFallback?: () => boolean
+  shouldFallback?: () => boolean,
+  targetWindow?: Window | null,
+  targetDocument?: Document | null
 ): Promise<boolean> {
-  // 优先走异步 Clipboard API，兼容现代浏览器与标准焦点窗口。
-  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+  // 优先走当前聚焦窗口的异步 Clipboard API，兼容独立子窗与标准窗口。
+  const clipboard =
+    targetWindow?.navigator?.clipboard ??
+    (typeof navigator !== 'undefined' ? navigator.clipboard : undefined)
+  if (typeof clipboard?.writeText === 'function') {
     try {
-      await navigator.clipboard.writeText(text)
+      await clipboard.writeText(text)
       return true
     } catch {
       // 异步写入失败前若已有更新请求接管或作用域已销毁，禁止用旧内容执行降级覆盖剪贴板。
@@ -96,7 +101,7 @@ export async function copyTextToClipboard(
     }
   }
 
-  return copyViaExecCommand(text)
+  return copyViaExecCommand(text, targetDocument)
 }
 
 /**
@@ -108,6 +113,7 @@ export async function copyTextToClipboard(
 export function useClipboardCopy(options: UseClipboardCopyOptions = {}): UseClipboardCopyReturn {
   const copiedDuring = options.copiedDuring ?? 1500
   const copied = ref(false)
+  const dialogContext = getCurrentInstance() ? useDialogWindowContext() : null
   let resetTimer: ReturnType<typeof setTimeout> | null = null
   // 递增请求序号，用于丢弃并发复制中乱序返回的过时结果。
   let copySeq = 0
@@ -136,7 +142,12 @@ export function useClipboardCopy(options: UseClipboardCopyOptions = {}): UseClip
     // 分配本次请求序号并先清理既有复位定时器。
     const requestSeq = ++copySeq
     clearResetTimer()
-    const ok = await copyTextToClipboard(text, () => !disposed && requestSeq === copySeq)
+    const ok = await copyTextToClipboard(
+      text,
+      () => !disposed && requestSeq === copySeq,
+      dialogContext?.targetWindow.value,
+      dialogContext?.targetDocument.value
+    )
 
     // 若等待期间作用域已销毁或有更新的复制请求产生，直接忽略本次状态变更。
     if (disposed || requestSeq !== copySeq) {

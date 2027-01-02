@@ -449,7 +449,58 @@ electron.ipcRenderer.on('plugin:scheduled-tasks:run', async (_event, { callId, t
   }
 })
 
+const isSettingDialogHost =
+  process.isMainFrame && process.argv.includes('--ztools-setting-dialog-host')
+if (isSettingDialogHost) {
+  /**
+   * 将原生窗口销毁通知转发给原设置页面中对应的会话。
+   * @param {Electron.IpcRendererEvent} _event 私有 IPC 事件，仅在 preload 内使用。
+   * @param {string[]} names 按嵌套窗口从上到下排列的窗口名。
+   * @returns {void} 无返回值。
+   */
+  function notifySettingDialogsClosed(_event, names) {
+    // 同步通知整个批次，使内层确认框的取消回调先于外层表单执行。
+    for (const name of names) {
+      window.dispatchEvent(new CustomEvent('ztools-setting-dialog-closed', { detail: name }))
+    }
+  }
+
+  electron.ipcRenderer.on('setting-dialog:closed', notifySettingDialogsClosed)
+}
+
 window.ztools = {
+  // 只在内置设置主视图提供私有消息桥，身份和窗口归属由主进程再次校验。
+  ...(isSettingDialogHost
+    ? {
+        /**
+         * 查询该设置子窗初始化后实际启用的材质。
+         * @param {string} name 当前设置文档创建的窗口名。
+         * @returns {Promise<'acrylic' | 'none' | undefined>} 子窗材质，窗口失效时为 undefined。
+         */
+        __settingDialogMaterial(name) {
+          // 主进程按发送框架和窗口名校验归属。
+          return electron.ipcRenderer.invoke('setting-dialog:material', name)
+        },
+        /**
+         * 通知主进程正文就绪，或更新已挂载窗口的尺寸。
+         * @param {string} name 原设置页面创建的子窗名称。
+         * @param {number} width 期望宽度，单位为 CSS 像素。
+         * @param {number} height 期望高度，单位为 CSS 像素。
+         * @returns {void} 无返回值。
+         */
+        __settingDialogReady(name, width, height) {
+          electron.ipcRenderer.send('setting-dialog:ready', name, width, height)
+        },
+        /**
+         * 仅在原设置页面确认关闭后请求销毁子窗。
+         * @param {string} name 当前页面的子窗名称。
+         * @returns {void} 无返回值。
+         */
+        __settingDialogClose(name) {
+          electron.ipcRenderer.send('setting-dialog:close', name)
+        }
+      }
+    : {}),
   scheduledTasks: {
     create: (options) =>
       electron.ipcRenderer.invoke('plugin:scheduled-tasks:create', toIpcCloneable(options)),
@@ -1258,6 +1309,8 @@ window.ztools = {
       electron.ipcRenderer.invoke('internal:merge-local-market-install-history', username),
     fetchPluginMarket: async () =>
       await electron.ipcRenderer.invoke('internal:fetch-plugin-market'),
+    fetchPluginMarketPlatforms: async (name) =>
+      await electron.ipcRenderer.invoke('internal:fetch-plugin-market-platforms', name),
     fetchPluginMarketRecommendations: async (limit) =>
       await electron.ipcRenderer.invoke('internal:fetch-plugin-market-recommendations', limit),
     fetchPluginMarketComments: async (pluginName, page, pageSize, anchorId) =>

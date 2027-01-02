@@ -35,15 +35,15 @@ export function showWeChatPaymentWindow(
       testId: 'wechat-payment-window',
       title: '微信支付',
       subtitle: description,
-      badge: 'payment',
+      closeButton: { attr: 'data-payment-close', label: '关闭窗口' },
       dataImages: true,
       styles: `
         .dialog-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .payment { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; padding-block: 8px; text-align: center; }
-        .amount { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
-        .qr-frame { display: inline-flex; padding: 8px; border-radius: 10px; background: #ffffff; border: 1px solid var(--border); box-shadow: var(--card-shadow); }
+        .payment { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; padding-block: 4px; text-align: center; }
+        .amount { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+        .qr-frame { display: inline-flex; padding: 8px; border-radius: 10px; background: #ffffff; border: 1px solid var(--border); }
         .qr-frame img { display: block; width: 176px; height: 176px; border-radius: 4px; image-rendering: pixelated; }
-        .status { font-size: 12px; color: var(--text-secondary); }
+        .status { font-size: 13px; color: var(--text-secondary); }
       `,
       body: `<div class="payment"><p class="amount">¥${amount}</p>
         <div class="qr-frame"><img src="${image}" alt="微信支付二维码"></div>

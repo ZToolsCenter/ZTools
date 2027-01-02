@@ -4,14 +4,23 @@ import { InternalPluginAPI, PermissionDeniedError } from '../../src/main/api/plu
 import { getRegisteredInternalApiChannels } from '../../src/main/core/internalPlugins'
 import type { PluginManager } from '../../src/main/managers/pluginManager'
 
-const { invokeHandlers, syncHandlers, getCaller, deleteMarketHistory, mergeMarketHistory } =
-  vi.hoisted(() => ({
-    invokeHandlers: new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>(),
-    syncHandlers: new Map<string, (event: IpcMainEvent) => void>(),
-    getCaller: vi.fn(),
-    deleteMarketHistory: vi.fn(),
-    mergeMarketHistory: vi.fn()
-  }))
+const {
+  invokeHandlers,
+  syncHandlers,
+  getCaller,
+  deleteMarketHistory,
+  mergeMarketHistory,
+  getPlugins,
+  getAllPlugins
+} = vi.hoisted(() => ({
+  invokeHandlers: new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>(),
+  syncHandlers: new Map<string, (event: IpcMainEvent) => void>(),
+  getCaller: vi.fn(),
+  deleteMarketHistory: vi.fn(),
+  mergeMarketHistory: vi.fn(),
+  getPlugins: vi.fn(),
+  getAllPlugins: vi.fn()
+}))
 
 vi.mock('electron', () => ({
   app: {},
@@ -33,6 +42,8 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/api/renderer/plugins.js', () => ({
   default: {
+    getPlugins,
+    getAllPlugins,
     deleteMarketInstallHistory: deleteMarketHistory,
     mergeLocalMarketInstallHistory: mergeMarketHistory
   }
@@ -43,6 +54,7 @@ vi.mock('../../src/main/api/shared/database', () => ({
 vi.mock('../../src/main/managers/windowManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/managers/clipboardManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({ default: {} }))
+vi.mock('../../src/main/managers/plugin/pluginViewFactory', () => ({ getSettingDialogs: vi.fn() }))
 vi.mock('../../src/main/core/detachedWindowManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/dndManager.js', () => ({ default: {} }))
 vi.mock('../../src/main/core/logCollector.js', () => ({ default: {} }))
@@ -93,9 +105,13 @@ describe('internal plugin API facade', () => {
       'internal:update-search-preferences',
       'internal:get-plugins',
       'internal:fetch-plugin-market',
+      'internal:fetch-plugin-market-platforms',
       'internal:providers-get-all',
       'internal:register-global-shortcut',
       'internal:get-window-background',
+      'internal:floating-popover-open',
+      'internal:floating-popover-sync',
+      'internal:floating-popover-close',
       'internal:get-scheduled-tasks',
       'internal:http-server-status',
       'internal:get-super-panel-state'
@@ -146,7 +162,33 @@ describe('internal plugin API facade', () => {
     expect(syncEvent.returnValue).toBeNull()
   })
 
-  it('requires bundled setting identity for both market history writes', () => {
+  it('opts into manifest platform reads only for the bundled setting plugin', async () => {
+    const list = invokeHandlers.get('internal:get-plugins')!
+    const listAll = invokeHandlers.get('internal:get-all-plugins')!
+
+    getCaller.mockReturnValue({
+      name: 'setting',
+      isBundledInternal: true,
+      canUseInternalApi: true
+    })
+    await list(event)
+    await listAll(event)
+    expect(getPlugins).toHaveBeenLastCalledWith(true)
+    expect(getAllPlugins).toHaveBeenLastCalledWith(true)
+
+    getCaller.mockReturnValue({
+      name: 'system',
+      isBundledInternal: true,
+      canUseInternalApi: true
+    })
+    await list(event)
+    await listAll(event)
+    expect(getPlugins).toHaveBeenLastCalledWith(false)
+    expect(getAllPlugins).toHaveBeenLastCalledWith(false)
+  })
+
+  it('requires bundled setting identity for platform checks and market history writes', () => {
+    const platforms = invokeHandlers.get('internal:fetch-plugin-market-platforms')!
     const remove = invokeHandlers.get('internal:delete-market-install-history')!
     const merge = invokeHandlers.get('internal:merge-local-market-install-history')!
     for (const [name, isBundledInternal] of [
@@ -154,6 +196,7 @@ describe('internal plugin API facade', () => {
       ['system', true]
     ]) {
       getCaller.mockReturnValue({ name, isBundledInternal, canUseInternalApi: true })
+      expect(() => platforms(event, 'demo')).toThrow(PermissionDeniedError)
       expect(() => remove(event, 'user', ['one'])).toThrow(PermissionDeniedError)
       expect(() => merge(event, 'user')).toThrow(PermissionDeniedError)
     }

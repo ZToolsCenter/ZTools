@@ -22,8 +22,8 @@
             <div class="app-icon-wrap relative mb-2 flex size-9">
               <!-- 展开时直接加载首屏，远处的选中项仍待进入视口附近再优先请求。 -->
               <ZAppIcon
-                :src="app.icon"
-                :name="app.name"
+                :src="commandIcon(app)"
+                :name="commandTitle(app)"
                 :size="36"
                 :loading="index < eagerIconCount ? 'eager' : 'lazy'"
                 :fetchpriority="index < GRID_COLUMNS || index === selectedIndex ? 'high' : 'auto'"
@@ -47,7 +47,7 @@
             <!-- eslint-disable vue/no-v-html -->
             <span
               class="app-name line-clamp-2 h-[34px] w-full px-1 text-center text-[13px] leading-[17px] font-normal break-all [line-clamp:2]"
-              v-html="getHighlightedName(app)"
+              v-html="highlightedCommandTitle(app, searchQuery)"
             ></span>
             <!-- eslint-enable vue/no-v-html -->
           </div>
@@ -71,7 +71,7 @@ import { Search } from 'lucide-vue-next'
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useDraggable, type UseDraggableOptions } from 'vue-draggable-plus'
 import type { Command } from '../../stores/commandDataStore'
-import { highlightMatch } from '../../utils/highlight'
+import { commandIcon, commandTitle, highlightedCommandTitle } from '../../stores/commandAppearances'
 import { GRID_COLUMNS } from '../search/navigationGrid'
 import ZAppIcon from '@ui/components/ZAppIcon.vue'
 import ZIcon from '@ui/components/ZIcon.vue'
@@ -190,16 +190,6 @@ watch(
 )
 
 /**
- * 将服务端高亮区间转换为显示名称的安全 HTML。
- *
- * @param app 服务端显示项。
- * @returns 高亮后的名称 HTML。
- */
-function getHighlightedName(app: Command): string {
-  return highlightMatch(app.name, props.searchQuery, app.highlightRanges)
-}
-
-/**
  * 获取列表项悬浮提示文案。
  *
  * @param app 当前指令条目。
@@ -212,8 +202,8 @@ function getTitleText(app: Command): string {
     return title ? `${app.pluginExplain}\n插件应用【${title}】` : app.pluginExplain
   }
 
-  // 其他类型：显示名称
-  return app.name
+  // 其他类型与网格中的展示名称保持一致。
+  return commandTitle(app)
 }
 
 // 暴露方法供父组件调用

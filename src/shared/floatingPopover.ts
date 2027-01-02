@@ -43,6 +43,8 @@ export type FloatingPopoverPayload =
 export interface FloatingPopoverOpenRequest {
   /** 调用方为每次打开生成的唯一标识。 */
   sessionId: string
+  /** 内置设置主文档请求定位的栈顶子窗名称。 */
+  dialogName?: string
   anchor: FloatingPopoverAnchor
   align?: FloatingPopoverAlign
   sideOffset?: number

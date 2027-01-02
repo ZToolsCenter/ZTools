@@ -4,6 +4,7 @@ import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEven
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
 import type { ReservedQuickLaunchDigits, SearchPreferences } from '@shared/searchPreferences'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingDialogHostBridge, FloatingDialogWindowBridge } from '@shared/floatingDialog'
 import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
@@ -71,6 +72,7 @@ interface PluginMarketDownloadProgress {
 
 declare global {
   interface Window {
+    floatingDialog: FloatingDialogWindowBridge
     electron: {
       ipcRenderer: {
         send: (channel: string, ...args: any[]) => void
@@ -100,6 +102,7 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
+      floatingDialog: FloatingDialogHostBridge
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {
