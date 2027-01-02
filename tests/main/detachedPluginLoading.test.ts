@@ -90,7 +90,9 @@ it.each([
   { platform: 'win32', success: true, visible: true, shouldHide: true },
   { platform: 'win32', success: true, visible: false, shouldHide: false },
   { platform: 'win32', success: false, visible: true, shouldHide: false },
-  { platform: 'darwin', success: true, visible: true, shouldHide: false },
+  { platform: 'darwin', success: true, visible: true, shouldHide: true },
+  { platform: 'darwin', success: true, visible: false, shouldHide: false },
+  { platform: 'darwin', success: false, visible: true, shouldHide: false },
   { platform: 'linux', success: true, visible: true, shouldHide: false }
 ])(
   '$platform 手动分离：成功=$success，主窗口可见=$visible，补充隐藏=$shouldHide',
@@ -100,6 +102,7 @@ it.each([
     try {
       const manager = new PluginManager()
       const hideWindow = vi.fn()
+      const notifyBackToSearch = vi.fn()
       const bounds = { x: 0, y: 52, width: 800, height: 315 }
       const view = {
         getBounds: () => bounds,
@@ -122,17 +125,21 @@ it.each([
         webContents: { isFocused: () => true, executeJavaScript: async () => false, send: vi.fn() }
       } as unknown as Electron.BrowserWindow)
       Object.assign(manager, {
-        host: { mainWindow: { notifyBackToSearch: vi.fn(), hideWindow } },
+        host: { mainWindow: { notifyBackToSearch, hideWindow } },
         currentPluginPath: pluginPath,
         pluginView: view,
         pluginViews: [{ path: pluginPath, name: 'demo', view }]
       })
       if (!success) vi.mocked(detachedWindowManager.createDetachedWindow).mockReturnValueOnce(null)
 
-      // 失焦可能被菜单保护吞掉，也可能已正常收起；不能重复隐藏或抢回新窗口焦点。
+      // 等待首帧或菜单抑制失焦时，须先收起主窗再返回搜索，避免显示搜索页。
       await expect(manager.detachCurrentPlugin()).resolves.toMatchObject({ success })
-      if (shouldHide) expect(hideWindow).toHaveBeenCalledExactlyOnceWith(false)
-      else expect(hideWindow).not.toHaveBeenCalled()
+      if (shouldHide) {
+        expect(hideWindow).toHaveBeenCalledExactlyOnceWith(false)
+        expect(hideWindow).toHaveBeenCalledBefore(notifyBackToSearch)
+      } else {
+        expect(hideWindow).not.toHaveBeenCalled()
+      }
       expect(contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view)
       if (success) {
         expect(contentView.addChildView).not.toHaveBeenCalled()
@@ -142,7 +149,8 @@ it.each([
         expect(contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
         expect(manager.getCurrentPluginView()).toBe(view)
         expect(view.setBounds).toHaveBeenCalledWith(bounds)
-        expect(view.setVisible).toHaveBeenLastCalledWith(true)
+        if (platform === 'win32') expect(view.setVisible).toHaveBeenLastCalledWith(true)
+        expect(notifyBackToSearch).not.toHaveBeenCalled()
         expect(view.webContents.focus).toHaveBeenCalledOnce()
         expect(sendPluginLifecycle).not.toHaveBeenCalled()
       }

@@ -2512,19 +2512,18 @@ export class PluginManager extends MainWindowClient {
         this.pluginViews.splice(index, 1)
       }
 
-      // 通知渲染进程插件已关闭
-      main.webContents.send('plugin-closed')
-      this.host.mainWindow.notifyBackToSearch()
-
-      // 清空当前引用
+      // 先解除主窗口对正文的引用，避免隐藏事件为已迁移的插件启动关闭计时。
       this.pluginView = null
       this.currentPluginPath = null
       this.releaseMainWindowLaunch()
 
-      // Windows 菜单的失焦保护可能吞掉新窗口获焦时的 blur。分离成功后补收主窗，不抢回焦点。
-      if (process.platform === 'win32' && main.isVisible()) {
+      // macOS 会等待独立标题栏首帧，Windows 菜单可能抑制失焦。先收起主窗再重置搜索页。
+      if ((process.platform === 'darwin' || process.platform === 'win32') && main.isVisible()) {
         this.host.mainWindow.hideWindow(false)
       }
+
+      main.webContents.send('plugin-closed')
+      this.host.mainWindow.notifyBackToSearch()
 
       console.log('[Plugin] 插件已分离到独立窗口:', {
         pluginName: cached.name
