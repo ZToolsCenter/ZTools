@@ -10,7 +10,7 @@ import type {
   ClipboardHistoryPage,
   ClipboardType
 } from '../../shared/ipc/contracts'
-import { ClipboardHistoryIndex, HISTORY_PREFIX } from './clipboard/historyIndex'
+import { ClipboardHistoryIndex, HISTORY_PREFIX, historyKey } from './clipboard/historyIndex'
 import { getClipboardPath } from '../core/appData/appDataPaths'
 import {
   hasClipboardFiles,
@@ -123,10 +123,10 @@ class ClipboardManager {
   private lastCopiedSequence = 0
   private lastCopiedSequenceWaiters = new Map<number, Set<(content: LastCopiedContent) => void>>()
 
-  // 上一次保存到历史的 hash，用于连续重复内容去重
-  private lastSavedHash: string | null = null
-  // 同步采集剪贴板快照，按通知顺序串行判重与落库。
-  private pendingSave = Promise.resolve()
+  // 按类型和内容区分连续复制，避免把文件误判成路径文本。
+  private lastSavedKey: string | null = null
+  // 复制时同步采集快照，保存和清空按请求顺序执行。
+  private pendingHistory: Promise<void> = Promise.resolve()
 
   /**
    * 配置剪贴板存储和系统监听器。
@@ -357,10 +357,7 @@ class ClipboardManager {
         record.appName = this.currentWindow.app
         record.bundleId = this.currentWindow.bundleId
       }
-      this.pendingSave = this.pendingSave
-        .then(() => this.saveItem(history, record, imageBuffer))
-        .catch((error) => console.error('[Clipboard] 保存剪贴板失败:', error))
-      await this.pendingSave
+      await this.enqueueHistory(() => this.saveItem(history, record, imageBuffer))
     } catch (error) {
       console.error('[Clipboard] 处理剪贴板失败:', error)
     }
@@ -405,9 +402,10 @@ class ClipboardManager {
    */
   private handleFile(files: FileItem[]): ClipboardItem | null {
     try {
-      // 用规范化的文件列表识别应用内写入，历史记录继续使用已保存的哈希格式。
+      // 回写识别和历史去重使用相同的路径编码，兼容文件名中的分隔符。
       const filePaths = files.map((file) => file.path)
-      if (this.writebackGuard.consumeIfSuppressed(`file:${computeFilePathsHash(filePaths)}`)) {
+      const hash = computeFilePathsHash(filePaths)
+      if (this.writebackGuard.consumeIfSuppressed(`file:${hash}`)) {
         return null
       }
       this.publishLastCopiedContent('file', files)
@@ -430,7 +428,7 @@ class ClipboardManager {
         id: randomUUID(),
         type: 'file',
         timestamp: Date.now(),
-        hash: computeTextHash(filePaths.join('|')),
+        hash,
         files,
         preview
       }
@@ -556,9 +554,25 @@ class ClipboardManager {
     if (!this.historyIndex || this.historyIndex.db !== db) {
       // 构建完成后再切换索引和去重状态，读取失败时允许下次重试。
       this.historyIndex = new ClipboardHistoryIndex(db)
-      this.lastSavedHash = this.historyIndex.latestHash
+      this.lastSavedKey = this.historyIndex.latestKey
     }
     return this.historyIndex
+  }
+
+  /**
+   * 将历史写入和清空串行化，使清空只覆盖在它之前入队的复制。
+   * @param task 到达队首后执行的历史操作。
+   * @returns 保留本次操作返回值或失败原因的 Promise。
+   * @throws 操作失败时由返回的 Promise 将错误传给调用方。
+   */
+  private enqueueHistory<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.pendingHistory.then(task)
+    // 调用方处理本次错误，队列本身必须继续接受后续操作。
+    this.pendingHistory = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
   }
 
   /**
@@ -575,9 +589,16 @@ class ClipboardManager {
     imageBuffer?: Buffer
   ): Promise<void> {
     // 排队期间账号可能已切换。连续重复仍发布复制状态，但不写盘或通知插件。
-    if (history.db !== storageManager.getAccountDb() || item.hash === this.lastSavedHash) return
+    const key = historyKey(item.type, item.hash, !!imageBuffer)
+    if (history.db !== storageManager.getAccountDb() || key === this.lastSavedKey) return
 
-    const duplicateIds = history.idsForHash(item.hash)
+    // 超限提示不能替换已保存的原图。放宽限制后允许完整图片替换之前的提示。
+    const duplicateIds = history.idsForKey(key)
+    if (item.type === 'image') {
+      if (!imageBuffer && history.idsForKey(historyKey('image', item.hash)).length) return
+      if (imageBuffer)
+        duplicateIds.push(...history.idsForKey(historyKey('image', item.hash, false)))
+    }
     try {
       if (imageBuffer) {
         item.imagePath = path.join(this.IMAGE_DIR, `${item.timestamp}-${item.id}.png`)
@@ -598,8 +619,8 @@ class ClipboardManager {
       if (item.imagePath) await fs.unlink(item.imagePath).catch(() => {})
       throw error
     }
-    history.add(item)
-    this.lastSavedHash = item.hash
+    history.add({ id: item.id, type: item.type, timestamp: item.timestamp, key })
+    this.lastSavedKey = key
 
     // 复用统一删除流程，避免重复项和过期项交叠时二次清理。
     await this.deleteItems(history, duplicateIds)
@@ -741,8 +762,9 @@ class ClipboardManager {
       if (!doc || !history.db.remove(docId).ok) return false
       history.remove(id)
       // 删除最后保存的记录后，允许用户立即重新复制相同内容。
-      if (doc.hash === this.lastSavedHash && history.latestHash !== doc.hash) {
-        this.lastSavedHash = null
+      const key = historyKey(doc.type, doc.hash, !!doc.imagePath)
+      if (key === this.lastSavedKey && history.latestKey !== key) {
+        this.lastSavedKey = null
       }
       if (doc.type === 'image' && doc.imagePath) {
         await fs.unlink(doc.imagePath).catch(() => {})
@@ -763,17 +785,21 @@ class ClipboardManager {
   public async clear(type?: ClipboardType): Promise<number> {
     try {
       const history = this.getHistoryIndex()
-      const ids = history
-        .query(type)
-        .map((entry) => entry.id)
-        .reverse()
-      const count = await this.deleteItems(history, ids)
+      // 在请求时绑定账号，到达队首才读取快照，避免漏掉仍在写盘的记录。
+      return await this.enqueueHistory(async () => {
+        if (history.db !== storageManager.getAccountDb()) return 0
+        const ids = history
+          .query(type)
+          .map((entry) => entry.id)
+          .reverse()
+        const count = await this.deleteItems(history, ids)
 
-      // 清空图片时一起移除无历史记录的缓存文件。
-      if (!type || type === 'image') await this.thumbnails.clearThumbnails()
-
-      console.log(`清空了 ${count} 条记录`)
-      return count
+        // 分批清理期间切换账号时，不再清扫缩略图目录。
+        if ((!type || type === 'image') && history.db === storageManager.getAccountDb()) {
+          await this.thumbnails.clearThumbnails()
+        }
+        return count
+      })
     } catch (error) {
       console.error('[Clipboard] 清空历史失败:', error)
       return 0
@@ -844,8 +870,11 @@ class ClipboardManager {
       const markHistoryWritebackSucceeded = (): void => {
         // 系统可能合并通知，不能在此提前删除记录和图片。
         this.writebackGuard.clearSuppressedHashes()
-        if (history === this.historyIndex && this.lastSavedHash === item.hash) {
-          this.lastSavedHash = null
+        if (
+          history === this.historyIndex &&
+          this.lastSavedKey === historyKey(item.type, item.hash, !!item.imagePath)
+        ) {
+          this.lastSavedKey = null
         }
       }
 

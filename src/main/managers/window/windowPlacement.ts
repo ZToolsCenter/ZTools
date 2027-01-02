@@ -11,7 +11,6 @@ export class WindowPlacement {
   private layoutSize = { width: WINDOW_WIDTH, height: WINDOW_DEFAULT_HEIGHT }
   private dragging = false
   private lastDragPosition: Point | null = null
-  private lastDragDisplayId: number | null = null
   private windowPositionsByDisplay: Record<number, { x: number; y: number }> = {}
   private windowPositionStrategy: string = 'remember' // 窗口呼出位置策略
 
@@ -28,7 +27,7 @@ export class WindowPlacement {
    * @returns 适合当前工作区的初始窗口边界。
    */
   public getInitialBounds(height: number): Rectangle {
-    this.dragging = false
+    this.clearSizeLock()
     this.requestedHeight = height
     return this.resolveBounds(this.getDisplayAtCursor())
   }
@@ -226,7 +225,6 @@ export class WindowPlacement {
     if (this.dragging === lock) return
     this.dragging = lock
     this.lastDragPosition = null
-    this.lastDragDisplayId = lock ? this.getCurrentDisplayId() : null
     if (!lock) this.fitCurrentDisplay()
   }
 
@@ -237,7 +235,6 @@ export class WindowPlacement {
   public clearSizeLock(): void {
     this.dragging = false
     this.lastDragPosition = null
-    this.lastDragDisplayId = null
   }
 
   /**
@@ -251,31 +248,26 @@ export class WindowPlacement {
     const window = this.getWindow()
     if (!window) return
 
-    // 跳过重复坐标，减少高频拖动时的无意义原生窗口调用。
-    if (this.lastDragPosition && this.lastDragPosition.x === x && this.lastDragPosition.y === y) {
-      return
-    }
-    this.lastDragPosition = { x, y }
+    // 只在同一轮拖动内去重，避免程序主动定位时沿用过期坐标。
+    if (this.lastDragPosition?.x === x && this.lastDragPosition.y === y) return
 
-    // Windows 同屏且尺寸未漂移时改用 setPosition（SWP_NOSIZE），避免每次平移重算 DWM 亚克力表面导致卡顿。
     if (platform.isWindows || this.dragging) {
       const current = window.getBounds()
-      const currentDisplayId = screen.getDisplayMatching(current).id
-      const sameDisplay =
-        this.lastDragDisplayId !== null && currentDisplayId === this.lastDragDisplayId
-      const sameSize =
-        current.width === this.layoutSize.width && current.height === this.layoutSize.height
-
-      if (sameDisplay && sameSize) {
+      const target = { x, y, ...this.layoutSize }
+      // 首次跨屏就按目标边界判断，不能等下一次鼠标移动才处理 DPI 变化。
+      const sameSize = current.width === target.width && current.height === target.height
+      if (
+        sameSize &&
+        screen.getDisplayMatching(current).id === screen.getDisplayMatching(target).id
+      ) {
         window.setPosition(x, y, false)
-        return
+      } else {
+        window.setBounds(target)
       }
-
-      this.lastDragDisplayId = currentDisplayId
-      window.setBounds({ x, y, ...this.layoutSize })
     } else {
       window.setPosition(x, y, false)
     }
+    if (this.dragging) this.lastDragPosition = { x, y }
   }
 
   /**

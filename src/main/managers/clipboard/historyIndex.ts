@@ -8,7 +8,19 @@ interface HistoryEntry {
   id: string
   type: ClipboardType
   timestamp: number
-  hash?: string
+  key?: string
+}
+
+/**
+ * 构造仅在内存中使用的历史去重键，保留数据库和插件接口的原始哈希。
+ * @param type 剪贴板内容类型。
+ * @param hash 该类型的内容哈希。
+ * @param hasImage 是否持有可保存或已保存的原图，对其他类型无影响。
+ * @returns 含类型前缀的键，未保存原图的占位记录单独分组。
+ */
+export function historyKey(type: ClipboardType, hash: string, hasImage = true): string {
+  // 文件路径与同名文本可以拥有相同的内容哈希，但不能相互替换。
+  return `${type === 'image' && !hasImage ? 'image-preview' : type}:${hash}`
 }
 
 /**
@@ -32,7 +44,7 @@ function matchesKeyword(doc: DbDoc | null, keyword: string): boolean {
 /** 每个账号的历史按时间倒序排列，内存中只保留定位记录所需的元数据。 */
 export class ClipboardHistoryIndex {
   private readonly entries: HistoryEntry[] = []
-  private readonly idsByHash = new Map<string, Set<string>>()
+  private readonly idsByKey = new Map<string, Set<string>>()
   private lastQuery?: { type?: ClipboardType; keyword: string; matches: HistoryEntry[] }
 
   /**
@@ -46,47 +58,50 @@ export class ClipboardHistoryIndex {
       if (typeof doc?._id !== 'string' || !doc._id.startsWith(HISTORY_PREFIX)) continue
       const id = doc._id.slice(HISTORY_PREFIX.length)
       if (!id) continue
-      const hash = typeof doc.hash === 'string' && doc.hash ? doc.hash : undefined
+      const key =
+        typeof doc.hash === 'string' && doc.hash
+          ? historyKey(doc.type, doc.hash, !!doc.imagePath)
+          : undefined
       this.entries.push({
         id,
         type: doc.type,
-        hash,
+        key,
         // 缺失、非正或非有限的时间无法判断过期，保留在末尾供用户处理。
         timestamp: Number.isFinite(doc.timestamp) && doc.timestamp > 0 ? doc.timestamp : -Infinity
       })
-      if (hash) this.indexHash(hash, id)
+      if (key) this.indexKey(key, id)
     }
     this.entries.sort((a, b) => b.timestamp - a.timestamp)
   }
 
   /**
-   * 取最新记录的哈希，避免跳过无哈希的最新记录而误用更早的值。
-   * @returns 最新记录的哈希，无可靠记录时为 null。
+   * 恢复最新记录的去重键，缺少哈希时不回退到旧记录。
+   * @returns 最新记录的去重键，无可靠记录时为 null。
    */
-  get latestHash(): string | null {
+  get latestKey(): string | null {
     const latest = this.entries[0]
-    return latest && Number.isFinite(latest.timestamp) ? (latest.hash ?? null) : null
+    return latest && Number.isFinite(latest.timestamp) ? (latest.key ?? null) : null
   }
 
   /**
    * 登记同一内容的所有历史 ID，兼容升级前存在多份副本的情况。
-   * @param hash 记录内容哈希。
+   * @param key 记录的去重键。
    * @param id 记录 ID。
    * @returns 无返回值。
    */
-  private indexHash(hash: string, id: string): void {
-    const ids = this.idsByHash.get(hash)
+  private indexKey(key: string, id: string): void {
+    const ids = this.idsByKey.get(key)
     if (ids) ids.add(id)
-    else this.idsByHash.set(hash, new Set([id]))
+    else this.idsByKey.set(key, new Set([id]))
   }
 
   /**
    * 在插入新记录前取得旧副本的稳定快照。
-   * @param hash 待写入内容的哈希。
-   * @returns 同哈希的已有记录 ID。
+   * @param key 待写入内容的去重键。
+   * @returns 同类型同内容的已有记录 ID。
    */
-  idsForHash(hash: string): string[] {
-    return Array.from(this.idsByHash.get(hash) ?? [])
+  idsForKey(key: string): string[] {
+    return Array.from(this.idsByKey.get(key) ?? [])
   }
 
   /**
@@ -94,21 +109,21 @@ export class ClipboardHistoryIndex {
    * @param item 新保存的记录。
    * @returns 无返回值。
    */
-  add({ id, type, timestamp, hash }: HistoryEntry): void {
+  add({ id, type, timestamp, key }: HistoryEntry): void {
     // 仅保存索引字段，避免长期持有剪贴板正文或图片数据。
     const position = this.entries.findIndex((entry) => entry.timestamp <= timestamp)
     this.entries.splice(position < 0 ? this.entries.length : position, 0, {
       id,
       type,
       timestamp,
-      hash
+      key
     })
-    if (hash) this.indexHash(hash, id)
+    if (key) this.indexKey(key, id)
     this.lastQuery = undefined
   }
 
   /**
-   * 删除、过期清理与历史写回共用此入口。
+   * 手动删除、过期清理与重复记录替换共用此入口。
    * @param id 已从数据库移除的记录 ID。
    * @returns 无返回值。
    */
@@ -116,12 +131,12 @@ export class ClipboardHistoryIndex {
     // 清理过期记录时从最旧的一端开始，避免每次删除都扫描整个列表。
     const index = this.entries.findLastIndex((entry) => entry.id === id)
     if (index < 0) return
-    const [{ hash }] = this.entries.splice(index, 1)
-    // 保留尚未删除的同哈希副本，供下次保存时重试清理。
-    if (hash) {
-      const ids = this.idsByHash.get(hash)
+    const [{ key }] = this.entries.splice(index, 1)
+    // 保留尚未删除的同类型同内容副本，供下次保存时重试清理。
+    if (key) {
+      const ids = this.idsByKey.get(key)
       ids?.delete(id)
-      if (!ids?.size) this.idsByHash.delete(hash)
+      if (!ids?.size) this.idsByKey.delete(key)
     }
     this.lastQuery = undefined
   }

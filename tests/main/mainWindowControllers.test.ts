@@ -272,3 +272,38 @@ describe('主窗口控制器', () => {
     expect(recreated.destroy).toHaveBeenCalledOnce()
   })
 })
+
+it('跨屏首帧应按目标屏幕保留布局尺寸', async () => {
+  const { platform } = await import('@electron-toolkit/utils')
+  const original = platform.isWindows
+  Object.assign(platform, { isWindows: true })
+  try {
+    const primary = { id: 1, scaleFactor: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }
+    const secondary = {
+      id: 2,
+      scaleFactor: 1.5,
+      workArea: { x: 1920, y: 0, width: 1920, height: 1080 }
+    }
+    screen.getDisplayMatching.mockImplementation(({ x }) => (x >= 1920 ? secondary : primary))
+    screen.getDisplayNearestPoint.mockReturnValue(primary)
+    const setBounds = vi.fn()
+    const setPosition = vi.fn()
+    const win = {
+      getBounds: () => ({ x: 100, y: 100, width: WINDOW_WIDTH, height: 500 }),
+      setBounds,
+      setPosition
+    }
+    const placement = new WindowPlacement(() => win as unknown as BrowserWindow)
+    placement.getInitialBounds(500)
+    placement.setSizeLock(true)
+    // 同屏仍只平移，跨屏时不能等下一帧才补写尺寸。
+    placement.applyMainWindowPosition(200, 50)
+    placement.applyMainWindowPosition(200, 50)
+    expect(setPosition).toHaveBeenCalledExactlyOnceWith(200, 50, false)
+    placement.applyMainWindowPosition(2100, 50)
+    expect(setPosition).toHaveBeenCalledOnce()
+    expect(setBounds).toHaveBeenCalledWith({ x: 2100, y: 50, width: WINDOW_WIDTH, height: 500 })
+  } finally {
+    Object.assign(platform, { isWindows: original })
+  }
+})

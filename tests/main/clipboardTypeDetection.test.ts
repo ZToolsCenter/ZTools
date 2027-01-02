@@ -156,7 +156,6 @@ describe('clipboard type detection', () => {
     clipboardState.imageEmpty = true
     clipboardState.text = ''
     ;(clipboardManager as any).lastCopiedContent = null
-    ;(clipboardManager as any).lastSavedHash = null
   })
 
   it('treats a real image copy as an image', async () => {
@@ -321,7 +320,6 @@ describe('clipboard paste writeback', () => {
     clipboardState.pngBuffer = Buffer.from('fake-png')
     ;(clipboardManager as any).lastCopiedContent = null
     ;(clipboardManager as any).lastCopiedSequence = 0
-    ;(clipboardManager as any).lastSavedHash = null
     const input = new PluginInputAPI()
     input.init({} as never, { hideWindow: vi.fn() } as never, clipboardManager)
   })
@@ -438,9 +436,14 @@ describe('clipboard paste writeback', () => {
   it('allows a history writeback to re-save an item previously pasted by a plugin', async () => {
     const text = 'existing text from history'
     const hash = computeTextHash(text)
-    const doc = { _id: 'CLIPBOARD/existing', type: 'text', content: text, hash }
+    const doc = {
+      _id: 'CLIPBOARD/existing',
+      type: 'text',
+      content: text,
+      hash,
+      timestamp: Date.now()
+    }
     account.docs.set(doc._id, doc)
-    ;(clipboardManager as any).lastSavedHash = hash
     clipboardManager.suppressNextWriteback(hash, 'text')
     expect(await clipboardManager.writeToClipboard('existing')).toBe(true)
 
@@ -505,7 +508,7 @@ describe('clipboard history deduplication and retention', () => {
       hash
     })
     await (clipboardManager as any).init()
-    expect((clipboardManager as any).lastSavedHash).toBe(hash)
+    expect((clipboardManager as any).lastSavedKey).toBe(`text:${hash}`)
     clipboardState.text = 'latest'
     await triggerClipboardChange()
     expect(account.put).not.toHaveBeenCalled()
@@ -771,5 +774,97 @@ describe('clipboard history projection and thumbnail cleanup', () => {
     expect(clearThumbnails).not.toHaveBeenCalled()
     await clipboardManager.clear('image')
     expect(clearThumbnails).toHaveBeenCalledOnce()
+  })
+})
+
+describe('剪贴板历史类型隔离与写入顺序', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    clipboardState.imageEmpty = true
+    clipboardState.text = ''
+    clipboardState.pngBuffer = Buffer.from('bitmap')
+    vi.mocked(hasClipboardFiles).mockReturnValue(false)
+    vi.mocked(readClipboardFiles).mockReturnValue([])
+    clipboardManager.updateConfig({ maxImageSize: 1024 })
+  })
+
+  afterEach(() => {
+    clipboardManager.updateConfig({ maxImageSize: 10 * 1024 * 1024 })
+    vi.restoreAllMocks()
+  })
+
+  it.each([true, false])('文件和相同路径的文本应独立保存（连续复制 %s）', async (consecutive) => {
+    const filePath = path.resolve('sample.txt')
+    vi.mocked(hasClipboardFiles).mockReturnValueOnce(true)
+    vi.mocked(readClipboardFiles).mockReturnValueOnce([
+      { path: filePath, name: 'sample.txt', isDirectory: false }
+    ])
+    await triggerClipboardChange()
+    if (!consecutive) {
+      clipboardState.text = 'other'
+      await triggerClipboardChange()
+    }
+    clipboardState.text = filePath
+    await triggerClipboardChange()
+    const { items } = await clipboardManager.getHistory()
+    expect(items[0]).toMatchObject({ type: 'text', content: filePath })
+    expect(items.at(-1)).toMatchObject({ type: 'file', hash: items[0].hash })
+  })
+
+  it('收紧图片大小限制后再复制同图，不应以占位记录替换已保存的原图', async () => {
+    const cleanup = vi
+      .spyOn(ClipboardThumbnailCache.prototype, 'removeThumbnail')
+      .mockResolvedValue()
+    clipboardState.imageEmpty = false
+    await triggerClipboardChange()
+    const [original] = (await clipboardManager.getHistory()).items
+    expect(original.imagePath).toBeTruthy()
+    clipboardState.imageEmpty = true
+    clipboardState.text = 'other'
+    await triggerClipboardChange()
+    clipboardManager.updateConfig({ maxImageSize: 4 })
+    clipboardState.imageEmpty = false
+    clipboardState.text = ''
+    await triggerClipboardChange()
+
+    const { items } = await clipboardManager.getHistory()
+    expect(items.filter((item) => item.type === 'image')).toEqual([original])
+    expect(fs.unlink).not.toHaveBeenCalledWith(original.imagePath)
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+
+  it('放宽大小限制后连续复制同一张图，可以用原图替换占位记录', async () => {
+    clipboardManager.updateConfig({ maxImageSize: 4 })
+    clipboardState.imageEmpty = false
+    await triggerClipboardChange()
+    expect((await clipboardManager.getHistory()).items[0].imagePath).toBeUndefined()
+    clipboardManager.updateConfig({ maxImageSize: 1024 })
+    await triggerClipboardChange()
+    expect((await clipboardManager.getHistory()).items).toMatchObject([
+      { type: 'image', imagePath: expect.any(String) }
+    ])
+  })
+
+  it('清空文本历史覆盖已入队的文本，并保留随后复制的文本和其他类型', async () => {
+    // 模拟图片写入延迟，清空和后一次复制均发生在图片写入完成之前。
+    const gate = Promise.withResolvers<void>()
+    vi.mocked(fs.writeFile).mockReturnValueOnce(gate.promise)
+    clipboardState.imageEmpty = false
+    const image = triggerClipboardChange()
+    await Promise.resolve()
+    expect(fs.writeFile).toHaveBeenCalledOnce()
+    clipboardState.imageEmpty = true
+    clipboardState.text = 'before'
+    const before = triggerClipboardChange()
+    const cleared = clipboardManager.clear('text')
+    clipboardState.text = 'after'
+    const after = triggerClipboardChange()
+    gate.resolve()
+    await Promise.all([image, before, cleared, after])
+    expect(await cleared).toBe(1)
+    expect((await clipboardManager.getHistory()).items).toMatchObject([
+      { type: 'text', content: 'after' },
+      { type: 'image' }
+    ])
   })
 })

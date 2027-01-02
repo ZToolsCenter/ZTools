@@ -61,46 +61,38 @@ export function useSearchBoxMenusAndWindow(
   }
 
   /**
-   * 发送拖动坐标并在高回报率鼠标下按显示帧率合并中间移动，减少 Windows 亚克力拖动卡顿。
+   * 提交最后一次移动，供首帧、动画帧和正常松手共用。
+   * @returns 无返回值。
+   */
+  function flushDragPosition(): void {
+    const next = pendingDragPosition
+    pendingDragPosition = null
+    // 取消拖动后不再移动窗口，指针回到上次位置时也不重复发送。
+    if (!isDragging || !next) return
+    if (lastSentDragPosition?.x === next.x && lastSentDragPosition.y === next.y) return
+    lastSentDragPosition = next
+    window.ztools.setWindowPosition(next.x, next.y)
+  }
+
+  /**
+   * 首次移动立即发送，帧内只保留最后一次移动以减少高频 IPC。
    * @param x 目标窗口横坐标。
    * @param y 目标窗口纵坐标。
    * @returns 无返回值。
    */
   function scheduleWindowDragPosition(x: number, y: number): void {
-    const roundedX = Math.round(x)
-    const roundedY = Math.round(y)
+    pendingDragPosition = { x: Math.round(x), y: Math.round(y) }
+    if (dragRafId !== null) return
 
-    // 当前没有挂起的帧节流窗口时立即发送，兼顾首帧跟手与同步测试语义。
-    if (dragRafId === null) {
-      if (
-        !lastSentDragPosition ||
-        lastSentDragPosition.x !== roundedX ||
-        lastSentDragPosition.y !== roundedY
-      ) {
-        lastSentDragPosition = { x: roundedX, y: roundedY }
-        window.ztools.setWindowPosition(roundedX, roundedY)
-      }
-      if (typeof requestAnimationFrame !== 'function') return
-
-      dragRafId = requestAnimationFrame(() => {
-        dragRafId = null
-        if (!isDragging || !pendingDragPosition) return
-        const next = pendingDragPosition
-        pendingDragPosition = null
-        if (
-          !lastSentDragPosition ||
-          lastSentDragPosition.x !== next.x ||
-          lastSentDragPosition.y !== next.y
-        ) {
-          lastSentDragPosition = next
-          window.ztools.setWindowPosition(next.x, next.y)
-        }
-      })
+    // 第一帧跟随指针，后续移动由帧回调合并。
+    if (!lastSentDragPosition || typeof requestAnimationFrame !== 'function') {
+      flushDragPosition()
       return
     }
-
-    // 同一渲染帧内后续鼠标事件只保留最新位置，待下一帧统一提交。
-    pendingDragPosition = { x: roundedX, y: roundedY }
+    dragRafId = requestAnimationFrame(() => {
+      dragRafId = null
+      flushDragPosition()
+    })
   }
 
   /**
@@ -138,7 +130,12 @@ export function useSearchBoxMenusAndWindow(
    */
   function onDragEnd(event: MouseEvent): void {
     if (!isDragging && !dragReady) return
-    cancelDrag()
+    // 正常松手先提交最后一帧再释放尺寸锁，失焦或取消仍直接丢弃待发坐标。
+    try {
+      flushDragPosition()
+    } finally {
+      cancelDrag()
+    }
 
     // 避免从原生文本选择和右侧操作栏抢走焦点。
     const target = event.target as HTMLElement

@@ -283,3 +283,65 @@ describe('搜索框顶部栏生命周期', () => {
     expect(unsubscribeAi).toHaveBeenCalledOnce()
   })
 })
+
+it.each(['mouseup', 'pointercancel'])(
+  '同帧内多次移动后，仅正常松手提交最终坐标（%s）',
+  async (reason) => {
+    const doc = Object.assign(new EventTarget(), { hidden: false, closest: () => null })
+    vi.stubGlobal('document', doc)
+    const setWindowPosition = vi.fn()
+    const setWindowSizeLock = vi.fn()
+    // 在下一帧执行前松手，验证最后一个待发坐标能否送到主进程。
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn(() => 1)
+    )
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal(
+      'window',
+      Object.assign(new EventTarget(), {
+        electron: { ipcRenderer: { on: () => vi.fn() } },
+        ztools: {
+          getWindowPosition: async () => ({ x: 10, y: 10 }),
+          onContextMenuCommand: () => vi.fn(),
+          setWindowSizeLock,
+          setWindowPosition
+        }
+      })
+    )
+    const { state, unmount } = mountComposable(() =>
+      useSearchBoxMenusAndWindow(
+        {},
+        {
+          currentPlugin: null,
+          setAiRequestStatus: vi.fn(),
+          availableUpdateInfo: { hasUpdate: false },
+          dismissUpdateNotification: vi.fn()
+        },
+        shallowRef<HTMLInputElement>(),
+        'win32',
+        vi.fn()
+      )
+    )
+    try {
+      await state.handleMouseDown({
+        target: doc,
+        screenX: 20,
+        screenY: 30
+      } as unknown as MouseEvent)
+      for (const screenX of [40, 90])
+        doc.dispatchEvent(
+          Object.assign(new Event('mousemove'), { screenX, screenY: 60, buttons: 1 })
+        )
+      expect(setWindowPosition).toHaveBeenCalledExactlyOnceWith(30, 40)
+      doc.dispatchEvent(Object.assign(new Event(reason), { screenX: 90, screenY: 60, buttons: 0 }))
+      expect(setWindowPosition).toHaveBeenLastCalledWith(reason === 'mouseup' ? 80 : 30, 40)
+      expect(setWindowSizeLock).toHaveBeenLastCalledWith(false)
+      expect(setWindowPosition.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        setWindowSizeLock.mock.invocationCallOrder.at(-1)!
+      )
+    } finally {
+      unmount()
+    }
+  }
+)
