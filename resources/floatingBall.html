@@ -415,12 +415,12 @@
         }
         if (!isRelease) return
 
-        // 未配置时立即切换；已配置时第二击只启动指令，不先隐藏当前窗口。
+        // 等原生指针捕获释放后再切换前台；双击仍沿用原来的判定间隔。
         if (!doubleClickEnabled) {
-          ipcRenderer.send('floating-ball-click')
+          setTimeout(() => ipcRenderer.send('floating-ball-click'), 0)
         } else if (pendingClick !== null) {
           cancelPendingClick()
-          ipcRenderer.send('floating-ball-double-click')
+          setTimeout(() => ipcRenderer.send('floating-ball-double-click'), 0)
         } else {
           pendingClick = setTimeout(() => {
             pendingClick = null

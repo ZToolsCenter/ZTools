@@ -52,7 +52,12 @@ vi.mock('../../src/main/bootstrap/windowBackground', () => ({
   updateWindowBackground: vi.fn()
 }))
 vi.mock('../../src/main/core/floatingBallManager', () => ({
-  default: { isEnabled: vi.fn(), setEnabled: vi.fn(), updateThemeAppearance: vi.fn() }
+  default: {
+    isEnabled: vi.fn(),
+    raiseAboveMainWindow: vi.fn(),
+    setEnabled: vi.fn(),
+    updateThemeAppearance: vi.fn()
+  }
 }))
 vi.mock('../../src/main/core/applicationMessageBox', () => ({
   setApplicationMessageBoxHost: vi.fn()
@@ -129,6 +134,11 @@ describe('main process host wiring', () => {
     expect(superPanelManager.openAtCursor).toHaveBeenCalledOnce()
     vi.mocked(floatingBallManager.isEnabled).mockReturnValue(true)
     expect(windowHost.isFloatingBallEnabled()).toBe(true)
+    windowHost.raiseFloatingBallAboveMainWindow(window)
+    expect(floatingBallManager.raiseAboveMainWindow).toHaveBeenCalledWith(window)
+    expect(vi.mocked(floatingBallManager.raiseAboveMainWindow).mock.contexts[0]).toBe(
+      floatingBallManager
+    )
     await windowHost.toggleFloatingBall()
     expect(floatingBallManager.setEnabled).toHaveBeenCalledWith(false)
     const theme = { primaryColor: 'custom', customColor: '#112233' }

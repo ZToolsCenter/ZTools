@@ -43,6 +43,8 @@ export function wireHosts(): void {
     handleGlobalShortcutTrigger: api.handleGlobalShortcutTrigger.bind(api),
     openSuperPanelAtCursor: superPanelManager.openAtCursor.bind(superPanelManager),
     isFloatingBallEnabled: floatingBallManager.isEnabled.bind(floatingBallManager),
+    raiseFloatingBallAboveMainWindow:
+      floatingBallManager.raiseAboveMainWindow.bind(floatingBallManager),
     /**
      * 按悬浮球的实时状态切换启用开关。
      * @returns 设置更新后结束的 Promise。
