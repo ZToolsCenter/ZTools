@@ -24,8 +24,10 @@ export const SKIP_FOLDERS = [
 // 要跳过的快捷方式名称关键词（不区分大小写）
 // 仅按名称过滤，不按目标类型/路径/扩展名过滤
 // 因为扫描范围仅限开始菜单和桌面，这些位置的快捷方式都是有意放置的
+// “文档”仅排除已知的在线文档应用前缀（腾讯/石墨/金山），其余“XX文档”说明类快捷方式仍然过滤
+// 因为这些应用名本身以“文档”结尾，不能被通用的“文档”规则误伤
 export const SKIP_NAME_PATTERN =
-  /^uninstall|^卸载|卸载$|website|网站|帮助|help|readme|read me|文档|manual|license|documentation/i
+  /^uninstall|^卸载|卸载$|website|网站|帮助|help|readme|read me|(?<!腾讯|石墨|金山)文档|manual|license|documentation/i
 
 // ========== 辅助函数 ==========
 

@@ -27,6 +27,15 @@ describe('shouldSkipShortcut（仅按名称过滤）', () => {
     expect(shouldSkipShortcut('readme')).toBe(true)
     expect(shouldSkipShortcut('Documentation')).toBe(true)
     expect(shouldSkipShortcut('用户文档')).toBe(true)
+    expect(shouldSkipShortcut('产品文档')).toBe(true)
+    expect(shouldSkipShortcut('API文档')).toBe(true)
+    expect(shouldSkipShortcut('快速入门文档')).toBe(true)
+  })
+
+  it('不应跳过名称以“文档”结尾的正常应用（如腾讯文档）', () => {
+    expect(shouldSkipShortcut('腾讯文档')).toBe(false)
+    expect(shouldSkipShortcut('石墨文档')).toBe(false)
+    expect(shouldSkipShortcut('金山文档')).toBe(false)
   })
 
   it('不应跳过正常应用名称', () => {
