@@ -67,13 +67,15 @@ export class ClipboardWritebackGuard {
   /**
    * 消费仍在有效期内的匹配写入。
    * @param hash 系统剪贴板当前内容的哈希。
+   * @param alternateHash 同一次通知附带的另一种格式的哈希。
    * @returns 命中待识别写入时为 true。
    */
-  public consumeIfSuppressed(hash: string): boolean {
+  public consumeIfSuppressed(hash: string, alternateHash?: string): boolean {
     const writeback = this.activeWriteback
-    // 任意已观察到的状态都会结束等待，避免后续用户复制被旧登记吞掉。
+    // 一次通知只能消费一次登记，双格式截图需同时匹配图片和文件两种写入。
     this.clearSuppressedHashes()
-    return !!writeback && writeback.expiresAt > Date.now() && writeback.hashes.has(hash)
+    if (!writeback || writeback.expiresAt <= Date.now()) return false
+    return writeback.hashes.has(hash) || (!!alternateHash && writeback.hashes.has(alternateHash))
   }
 
   /**

@@ -10,6 +10,8 @@ export class WindowPlacement {
   private requestedHeight = WINDOW_DEFAULT_HEIGHT
   private layoutSize = { width: WINDOW_WIDTH, height: WINDOW_DEFAULT_HEIGHT }
   private dragging = false
+  private lastDragPosition: Point | null = null
+  private lastDragDisplayId: number | null = null
   private windowPositionsByDisplay: Record<number, { x: number; y: number }> = {}
   private windowPositionStrategy: string = 'remember' // 窗口呼出位置策略
 
@@ -223,6 +225,8 @@ export class WindowPlacement {
     // 原生失焦和渲染进程可能先后解锁，只在状态实际切换时调整尺寸。
     if (this.dragging === lock) return
     this.dragging = lock
+    this.lastDragPosition = null
+    this.lastDragDisplayId = lock ? this.getCurrentDisplayId() : null
     if (!lock) this.fitCurrentDisplay()
   }
 
@@ -232,6 +236,8 @@ export class WindowPlacement {
    */
   public clearSizeLock(): void {
     this.dragging = false
+    this.lastDragPosition = null
+    this.lastDragDisplayId = null
   }
 
   /**
@@ -245,8 +251,27 @@ export class WindowPlacement {
     const window = this.getWindow()
     if (!window) return
 
-    // 移动时使用布局请求的尺寸，不反复写回原生边界的 DPI 舍入误差。
+    // 跳过重复坐标，减少高频拖动时的无意义原生窗口调用。
+    if (this.lastDragPosition && this.lastDragPosition.x === x && this.lastDragPosition.y === y) {
+      return
+    }
+    this.lastDragPosition = { x, y }
+
+    // Windows 同屏且尺寸未漂移时改用 setPosition（SWP_NOSIZE），避免每次平移重算 DWM 亚克力表面导致卡顿。
     if (platform.isWindows || this.dragging) {
+      const current = window.getBounds()
+      const currentDisplayId = screen.getDisplayMatching(current).id
+      const sameDisplay =
+        this.lastDragDisplayId !== null && currentDisplayId === this.lastDragDisplayId
+      const sameSize =
+        current.width === this.layoutSize.width && current.height === this.layoutSize.height
+
+      if (sameDisplay && sameSize) {
+        window.setPosition(x, y, false)
+        return
+      }
+
+      this.lastDragDisplayId = currentDisplayId
       window.setBounds({ x, y, ...this.layoutSize })
     } else {
       window.setPosition(x, y, false)
