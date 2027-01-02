@@ -1,5 +1,9 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { setupPluginSession } from '../../src/main/managers/plugin/pluginViewFactory'
+import {
+  registerMainWindowPluginEvents,
+  setupPluginSession
+} from '../../src/main/managers/plugin/pluginViewFactory'
 
 const { session, applyProxyToSession, registerIconProtocolForSession } = vi.hoisted(() => ({
   session: { getPreloads: vi.fn(() => []), setPreloads: vi.fn() },
@@ -11,7 +15,7 @@ vi.mock('electron', () => ({
   session: { fromPartition: () => session },
   WebContentsView: class {}
 }))
-vi.mock('../../src/main/api/shared/database', () => ({ default: {} }))
+vi.mock('../../src/main/api/shared/database', () => ({ default: { dbGet: () => ({}) } }))
 vi.mock('../../src/main/core/iconProtocol', () => ({ registerIconProtocolForSession }))
 vi.mock('../../src/main/core/internalPlugins', () => ({ isBundledInternalPlugin: () => true }))
 vi.mock('../../src/main/core/pluginExternalLinks', () => ({}))
@@ -28,6 +32,39 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+it.each(['control', 'meta'])('主窗只处理当前视图的 %s+D/Q，分离后放行按键和焦点', (modifier) => {
+  const webContents = new EventEmitter()
+  const view = { webContents } as unknown as Electron.WebContentsView
+  const callbacks = {
+    isCurrentView: vi.fn(() => true),
+    canOpenDevTools: () => true,
+    toggleDevTools: vi.fn(),
+    focus: vi.fn(),
+    detach: vi.fn(),
+    kill: vi.fn(),
+    renderExit: vi.fn()
+  }
+  registerMainWindowPluginEvents(view, '/plugins/demo', callbacks)
+  const event = { preventDefault: vi.fn() }
+  for (const key of ['d', 'q']) {
+    webContents.emit('before-input-event', event, { type: 'keyDown', [modifier]: true, key })
+  }
+  expect(event.preventDefault).toHaveBeenCalledTimes(2)
+  expect(callbacks.detach).toHaveBeenCalledOnce()
+  expect(callbacks.kill).toHaveBeenCalledOnce()
+
+  // 复用原页面，不重新注册监听器。分离后不能拦截快捷键或更新主窗口焦点。
+  callbacks.isCurrentView.mockReturnValue(false)
+  webContents.emit('focus')
+  for (const key of ['D', 'Q']) {
+    webContents.emit('before-input-event', event, { type: 'keyDown', [modifier]: true, key })
+  }
+  expect(callbacks.focus).not.toHaveBeenCalled()
+  expect(event.preventDefault).toHaveBeenCalledTimes(2)
+  expect(callbacks.detach).toHaveBeenCalledOnce()
+  expect(callbacks.kill).toHaveBeenCalledOnce()
 })
 
 it('代理配置卡住时 3 秒内解除等待，并继续注册插件图标协议', async () => {

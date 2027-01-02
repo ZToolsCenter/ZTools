@@ -18,6 +18,7 @@ class MockDetachedWindow extends EventEmitter {
     addChildView: vi.fn((view: Electron.View) => this.contentView.children.push(view))
   }
   readonly loadURL = loadTitlebar
+  readonly destroy = vi.fn(() => this.emit('closed'))
   readonly getContentBounds = vi.fn(() => ({ x: 0, y: 0, width: 820, height: 10 }))
   readonly isDestroyed = vi.fn(() => false)
   readonly isMaximized = vi.fn(() => false)
@@ -294,6 +295,27 @@ describe('Linux 分离窗口正文加载与布局', () => {
     expect(databaseAPI.dbPut).toHaveBeenCalledExactlyOnceWith('detached-window-sizes', {
       [getDetachedWindowSizeKey('demo')]: { width: 860, height: 458 }
     })
+  })
+
+  it('宿主初始化同步失败时销毁半成品窗口，释放监听并保留正文供主窗口回挂', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const view = new MockPluginView()
+    // 注册窗口映射、IPC 和正文焦点监听后再模拟同步异常，区别于异步导航失败。
+    loadTitlebar.mockImplementationOnce(() => {
+      throw new Error('标题栏导航未能启动')
+    })
+    const result = detachedWindowManager.createDetachedWindow(
+      '/plugins/demo',
+      'demo',
+      view as unknown as Electron.WebContentsView,
+      { width: 820, height: 420, title: 'Demo' }
+    )
+    expect(result).toBeNull()
+    expect((loadTitlebar.mock.contexts[0] as MockDetachedWindow).destroy).toHaveBeenCalledOnce()
+    expect(detachedWindowManager.getAllWindows()).toHaveLength(0)
+    expect(view.webContents.close).not.toHaveBeenCalled()
+    expect(view.webContents.listenerCount('focus')).toBe(0)
+    expect(view.webContents.listenerCount('blur')).toBe(0)
   })
 
   it('标题栏加载失败时仍挂载正文并同步落定后的尺寸', async () => {

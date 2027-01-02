@@ -35,6 +35,7 @@ export function getSettingDialogs(
 }
 
 interface MainWindowViewEvents {
+  isCurrentView(): boolean
   canOpenDevTools(): boolean
   toggleDevTools(): void
   focus(): void
@@ -151,6 +152,8 @@ export function registerMainWindowPluginEvents(
   })
 
   view.webContents.on('focus', () => {
+    // 分离会复用页面，之后的焦点跟踪由独立宿主接管。
+    if (!callbacks.isCurrentView()) return
     callbacks.focus()
     if (!view.webContents.isDestroyed()) {
       devToolsShortcut.register(view.webContents, callbacks.toggleDevTools)
@@ -158,11 +161,13 @@ export function registerMainWindowPluginEvents(
   })
 
   view.webContents.on('blur', () => {
-    devToolsShortcut.unregister()
+    if (callbacks.isCurrentView()) devToolsShortcut.unregister()
   })
 
   // Cmd+D / Ctrl+D 和 Cmd+Q / Ctrl+Q 快捷键。
   view.webContents.on('before-input-event', (event, input) => {
+    // 不能按路径判断：同一路径可能另有主窗口实例。也不要吞掉分离页面自己的按键。
+    if (!callbacks.isCurrentView()) return
     if (
       input.type === 'keyDown' &&
       (input.key === 'd' || input.key === 'D') &&

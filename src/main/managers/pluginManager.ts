@@ -1268,6 +1268,7 @@ export class PluginManager extends MainWindowClient {
 
       // 视图负责监听 Electron 事件，实例状态变更仍在管理器内执行。
       registerMainWindowPluginEvents(view, pluginPath, {
+        isCurrentView: () => this.pluginView === view,
         canOpenDevTools: () => this.getPluginDevToolsPermission(pluginPath).allowed,
         toggleDevTools: () => void this.togglePluginDevTools(view.webContents, pluginPath),
         focus: () => this.host.mainWindow.updateFocusTarget('plugin'),
@@ -1722,24 +1723,32 @@ export class PluginManager extends MainWindowClient {
     }
   }
 
-  // 设置子输入框 placeholder
-  public setSubInputPlaceholder(placeholder: string): void {
-    if (!this.pluginView) return
-
-    // 更新缓存中的 placeholder
-    const cached = this.pluginViews.find((v) => v.view === this.pluginView)
-    if (cached) {
-      cached.subInputPlaceholder = placeholder
-    }
+  /**
+   * 只有已挂载正文或正在冷启动的实例可以操作主窗口输入框。
+   * @param sender 发起请求的插件正文。
+   * @returns 当前主窗口是否属于该实例。
+   */
+  public ownsMainSubInput(sender: WebContents): boolean {
+    if (this.pluginView) return this.pluginView.webContents === sender
+    // setSubInput 经常在页面脚本顶层调用，早于视图挂载。
+    return this.pluginViews.some(
+      ({ path, view }) => path === this.activeLaunch?.pluginPath && view.webContents === sender
+    )
   }
 
-  // 设置子输入框可见性
-  public setSubInputVisible(pluginPath: string, visible: boolean): void {
-    const cached = this.pluginViews.find((v) => v.path === pluginPath)
-    if (cached) {
-      cached.subInputVisible = visible
-      console.log(`更新插件 ${pluginPath} 的子输入框可见性:`, visible)
-    }
+  /**
+   * 只同步指定主窗口实例的输入框配置，允许后台预加载页面提前登记。
+   * @param sender 注册输入框的插件正文。
+   * @param visible 是否显示输入框。
+   * @param placeholder 新占位符，隐藏时保留原值。
+   * @returns 是否找到对应实例并更新配置。
+   */
+  public setSubInputVisible(sender: WebContents, visible: boolean, placeholder?: string): boolean {
+    const cached = this.pluginViews.find((v) => v.view.webContents === sender)
+    if (!cached) return false
+    cached.subInputVisible = visible
+    if (placeholder !== undefined) cached.subInputPlaceholder = placeholder
+    return true
   }
 
   // 设置子输入框值
@@ -2398,13 +2407,14 @@ export class PluginManager extends MainWindowClient {
    * @returns 分离是否成功以及可选错误信息
    */
   public async detachCurrentPlugin(): Promise<{ success: boolean; error?: string }> {
-    if (!this.mainWindow || !this.pluginView || !this.currentPluginPath) {
+    const main = this.mainWindow
+    if (!main || !this.pluginView || !this.currentPluginPath) {
       return { success: false, error: '没有正在运行的插件' }
     }
 
     try {
-      // 获取当前插件信息
-      const cached = this.pluginViews.find((v) => v.path === this.currentPluginPath)
+      // 按视图身份迁移，不能用同路径的其他实例代替。
+      const cached = this.pluginViews.find((v) => v.view === this.pluginView)
       if (!cached) {
         return { success: false, error: '插件信息未找到' }
       }
@@ -2423,8 +2433,8 @@ export class PluginManager extends MainWindowClient {
       // 先记录主窗口焦点，再在同一分离操作中查询搜索框焦点。
       let shouldAutoFocusSubInput = false
       try {
-        const isMainWindowFocused = this.mainWindow.webContents.isFocused()
-        const isInputFocused = await this.mainWindow.webContents.executeJavaScript(
+        const isMainWindowFocused = main.webContents.isFocused()
+        const isInputFocused = await main.webContents.executeJavaScript(
           'document.activeElement?.classList.contains("search-input")'
         )
         shouldAutoFocusSubInput = isMainWindowFocused && isInputFocused
@@ -2437,59 +2447,73 @@ export class PluginManager extends MainWindowClient {
         console.error('[Plugin] 检测输入框聚焦状态失败:', error)
       }
 
-      // 异步焦点查询期间可能发生切换，只能分离仍属于本次操作的当前视图。
-      if (this.pluginView !== cached.view || this.activeLaunch !== request) {
+      const { view } = cached
+      /**
+       * 避免焦点查询或窗口事件期间发生切换后，迁移或恢复已经过期的视图。
+       * @returns 本次请求是否仍拥有有效的主窗口和插件正文。
+       */
+      const isCurrent = (): boolean =>
+        this.mainWindow === main &&
+        !main.isDestroyed() &&
+        this.pluginView === view &&
+        this.activeLaunch === request &&
+        !view.webContents.isDestroyed()
+      if (!isCurrent()) {
         return { success: false, error: '当前插件已切换' }
       }
       // 浮层和模态窗口绑定原宿主，迁移插件前结束相应会话。
-      getSettingDialogs(cached.view)?.closeAll()
-      floatingOverlayWindowManager.closeForWebContents(cached.view.webContents)
-      sendPluginLifecycle(cached.view, 'PluginDetach')
+      getSettingDialogs(view)?.closeAll()
+      floatingOverlayWindowManager.closeForWebContents(view.webContents)
+      clearWebContentsHover(view.webContents)
 
-      // macOS 会在新窗口首帧前迁移页面，先清除原宿主留下的悬停。
-      clearWebContentsHover(cached.view.webContents)
-
-      // 先显式摘除，让旧窗口的移除流程复位自身状态，再交给分离窗口挂载。
-      this.mainWindow.contentView.removeChildView(cached.view)
-
-      // 使用新的分离窗口管理器创建窗口（使用缓存的搜索框状态）
-      const detachedWindow = detachedWindowManager.createDetachedWindow(
-        cached.path,
-        cached.name,
-        cached.view,
-        {
-          width: windowWidth,
-          height: viewHeight,
-          title: pluginConfig.title || pluginConfig.name,
-          logo: cached.logo,
-          single: cached.single,
-          searchQuery: cached.subInputValue || '',
-          searchPlaceholder: cached.subInputPlaceholder || '搜索...',
-          subInputVisible: cached.subInputVisible !== undefined ? cached.subInputVisible : true,
-          autoFocusSubInput: shouldAutoFocusSubInput, // 只有主窗口输入框聚焦时才自动聚焦
-          // 独立标题栏可能晚于请求开始加载，因此初始化时同步当前聚合状态。
-          aiRequestStatus: aiRequestStatusTracker.get(cached.view.webContents.id),
-          toggleDevTools: (webContents, currentPluginPath) =>
-            this.togglePluginDevTools(webContents, currentPluginPath)
+      // 记录真实布局而非历史独立窗口尺寸。仍先摘再挂，避免改变 Windows 合成时序。
+      const bounds = view.getBounds()
+      let detachedWindow: BrowserWindow | null = null
+      main.contentView.removeChildView(view)
+      try {
+        detachedWindow = detachedWindowManager.createDetachedWindow(
+          cached.path,
+          cached.name,
+          view,
+          {
+            width: windowWidth,
+            height: viewHeight,
+            title: pluginConfig.title || pluginConfig.name,
+            logo: cached.logo,
+            single: cached.single,
+            searchQuery: cached.subInputValue || '',
+            searchPlaceholder: cached.subInputPlaceholder || '搜索...',
+            subInputVisible: cached.subInputVisible ?? true,
+            autoFocusSubInput: shouldAutoFocusSubInput,
+            aiRequestStatus: aiRequestStatusTracker.get(view.webContents.id),
+            toggleDevTools: (webContents, currentPluginPath) =>
+              this.togglePluginDevTools(webContents, currentPluginPath)
+          }
+        )
+      } finally {
+        // 创建失败或同步异常时，只有原请求仍持有该页面才可回挂，不能抢走其他窗口的焦点。
+        if (!detachedWindow && isCurrent()) {
+          main.contentView.addChildView(view)
+          view.setBounds(bounds)
+          activateWindowsPluginView(main, view)
+          if (main.isFocused()) {
+            if (shouldAutoFocusSubInput) main.webContents.focus()
+            else view.webContents.focus()
+          }
         }
-      )
-
-      if (!detachedWindow) {
-        return { success: false, error: '创建独立窗口失败' }
       }
+      if (!detachedWindow) return { success: false, error: '创建独立窗口失败' }
 
-      // macOS 已迁移页面，其余平台仍在标题栏加载完成后挂载正文。
-      if (process.platform !== 'darwin') this.mainWindow.contentView.removeChildView(cached.view)
-
-      // 分离窗口有自己的生命周期，原主窗口的延时关闭不再适用。
+      // 只有新宿主接管成功才通知插件，失败不应产生虚假的分离生命周期。
+      sendPluginLifecycle(view, 'PluginDetach')
       this.cancelPluginClose(cached)
-      const index = this.pluginViews.findIndex((v) => v.path === this.currentPluginPath)
+      const index = this.pluginViews.indexOf(cached)
       if (index !== -1) {
         this.pluginViews.splice(index, 1)
       }
 
       // 通知渲染进程插件已关闭
-      this.mainWindow.webContents.send('plugin-closed')
+      main.webContents.send('plugin-closed')
       this.host.mainWindow.notifyBackToSearch()
 
       // 清空当前引用
@@ -2498,7 +2522,7 @@ export class PluginManager extends MainWindowClient {
       this.releaseMainWindowLaunch()
 
       // Windows 菜单的失焦保护可能吞掉新窗口获焦时的 blur。分离成功后补收主窗，不抢回焦点。
-      if (process.platform === 'win32' && this.mainWindow.isVisible()) {
+      if (process.platform === 'win32' && main.isVisible()) {
         this.host.mainWindow.hideWindow(false)
       }
 

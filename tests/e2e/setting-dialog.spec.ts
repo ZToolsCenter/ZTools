@@ -107,10 +107,19 @@ test('设置登录框支持按钮和 ESC 关闭，缓存视图强制销毁原生
     expect(await nativeHost.evaluate((win) => win.isVisible())).toBe(true)
     expect(await nativeHost.evaluate((win) => win.getSize())).toEqual(hostSize)
 
+    // 子文档独立切换触摸保护，不将标记写到父设置页，也能在鼠标移动时复位。
+    const cancel = form.getByRole('button', { name: '取消', exact: true })
+    await cancel.dispatchEvent('pointerdown', { pointerType: 'touch' })
+    await cancel.dispatchEvent('pointerup', { pointerType: 'touch' })
+    await expect(dialog.locator('html')).toHaveAttribute('data-z-touch', '')
+    await expect(settings.locator('html')).not.toHaveAttribute('data-z-touch', '')
+    await cancel.dispatchEvent('pointermove', { pointerType: 'mouse' })
+    await expect(dialog.locator('html')).not.toHaveAttribute('data-z-touch', '')
+
     // 通过子窗输入和点击；取消后原设置仍可进行下一次操作。
     await input.fill('e2e-native-dialog')
     await expect(input).toHaveValue('e2e-native-dialog')
-    await form.getByRole('button', { name: '取消', exact: true }).click()
+    await cancel.click()
     await expect.poll(() => dialog.isClosed()).toBe(true)
     await expect.poll(() => nativeHost.evaluate((win) => win.isFocused())).toBe(true)
     await trigger.click()

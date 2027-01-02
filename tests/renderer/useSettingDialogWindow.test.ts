@@ -18,10 +18,16 @@ const close = vi.fn()
 function makeWindow(mounted = true): EventTarget & {
   closed: boolean
   devicePixelRatio: number
-  document: { documentElement: { setAttribute: ReturnType<typeof vi.fn> } }
+  document: EventTarget & {
+    documentElement: { setAttribute: ReturnType<typeof vi.fn>; hasAttribute(name: string): boolean }
+  }
 } {
-  // 宿主使用亚克力，子窗通过桥接单独报告实色降级。
+  // 各文档有独立的事件目标和触摸属性，不能复用宿主的事件监听。
+  const flags = new Set<string>()
   const documentElement = {
+    hasAttribute: (name: string) => flags.has(name),
+    toggleAttribute: (name: string, enabled: boolean) =>
+      enabled ? flags.add(name) : flags.delete(name),
     className: 'os-windows',
     classList: { contains: (name: string) => name === 'os-windows' },
     style: { length: 0, removeProperty: vi.fn() },
@@ -31,7 +37,7 @@ function makeWindow(mounted = true): EventTarget & {
   return Object.assign(new EventTarget(), {
     closed: false,
     devicePixelRatio: 1,
-    document: {
+    document: Object.assign(new EventTarget(), {
       documentElement,
       head: { childNodes: [], appendChild: vi.fn() },
       body: { style: { length: 0 }, appendChild: vi.fn() },
@@ -40,7 +46,7 @@ function makeWindow(mounted = true): EventTarget & {
           setAttribute: vi.fn(),
           contains: () => mounted
         })
-    }
+    })
   })
 }
 
@@ -108,6 +114,23 @@ it('首层开窗失败仍可使用页内弹窗', async () => {
   const { dialog, onNativeClose } = await mountDialog()
   expect(dialog.fallbackToModal.value).toBe(true)
   expect(onNativeClose).not.toHaveBeenCalled()
+})
+
+it('嵌套子窗各自跟踪触摸和鼠标切换，不改写父窗的悬停状态', async () => {
+  const parent = makeWindow()
+  const child = makeWindow()
+  open.mockReturnValueOnce(parent).mockReturnValueOnce(child)
+  await mountDialog()
+  await mountDialog()
+
+  // 触摸期间即使收到另一文档的鼠标移动，也不解除子窗的触摸保护。
+  child.document.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }))
+  parent.document.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse' }))
+  expect(document.documentElement.hasAttribute('data-z-touch')).toBe(false)
+  expect(parent.document.documentElement.hasAttribute('data-z-touch')).toBe(false)
+  expect(child.document.documentElement.hasAttribute('data-z-touch')).toBe(true)
+  child.document.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: '' }))
+  expect(child.document.documentElement.hasAttribute('data-z-touch')).toBe(false)
 })
 
 it('仅缩放发生变化时重新上报 CSS 尺寸，普通 resize 不重复上报', async () => {

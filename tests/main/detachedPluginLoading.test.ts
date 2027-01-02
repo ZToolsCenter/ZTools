@@ -100,10 +100,25 @@ it.each([
     try {
       const manager = new PluginManager()
       const hideWindow = vi.fn()
-      const view = { webContents: { id: 42, isDestroyed: () => false, sendInputEvent: vi.fn() } }
+      const bounds = { x: 0, y: 52, width: 800, height: 315 }
+      const view = {
+        getBounds: () => bounds,
+        setBounds: vi.fn(),
+        setVisible: vi.fn(),
+        webContents: {
+          id: 42,
+          isDestroyed: () => false,
+          sendInputEvent: vi.fn(),
+          focus: vi.fn(),
+          executeJavaScriptInIsolatedWorld: vi.fn().mockResolvedValue(true)
+        }
+      }
+      const contentView = { removeChildView: vi.fn(), addChildView: vi.fn(), children: [view] }
       manager.init({
         isVisible: () => visible,
-        contentView: { removeChildView: vi.fn() },
+        isDestroyed: () => false,
+        isFocused: () => true,
+        contentView,
         webContents: { isFocused: () => true, executeJavaScript: async () => false, send: vi.fn() }
       } as unknown as Electron.BrowserWindow)
       Object.assign(manager, {
@@ -118,6 +133,19 @@ it.each([
       await expect(manager.detachCurrentPlugin()).resolves.toMatchObject({ success })
       if (shouldHide) expect(hideWindow).toHaveBeenCalledExactlyOnceWith(false)
       else expect(hideWindow).not.toHaveBeenCalled()
+      expect(contentView.removeChildView).toHaveBeenCalledExactlyOnceWith(view)
+      if (success) {
+        expect(contentView.addChildView).not.toHaveBeenCalled()
+        expect(sendPluginLifecycle).toHaveBeenCalledWith(view, 'PluginDetach')
+      } else {
+        // 失败后仍是原实例，正文布局、焦点和 Windows 可见性均应恢复。
+        expect(contentView.addChildView).toHaveBeenCalledExactlyOnceWith(view)
+        expect(manager.getCurrentPluginView()).toBe(view)
+        expect(view.setBounds).toHaveBeenCalledWith(bounds)
+        expect(view.setVisible).toHaveBeenLastCalledWith(true)
+        expect(view.webContents.focus).toHaveBeenCalledOnce()
+        expect(sendPluginLifecycle).not.toHaveBeenCalled()
+      }
     } finally {
       Object.defineProperty(process, 'platform', original)
     }

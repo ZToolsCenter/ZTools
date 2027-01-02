@@ -8,6 +8,7 @@ import {
   watch,
   type ComputedRef
 } from 'vue'
+import { setupDesktopHover } from '../utils/desktopHover'
 import { provideDialogWindowContext } from './useDialogWindowContext'
 
 export interface SettingDialogBridge {
@@ -910,6 +911,8 @@ export function useSettingDialogWindow(
 
       // 同步宿主主题和背景变量，Windows 子窗在首次排版前单独查询实际材质。
       syncDocumentAppearance(document, childDoc)
+      // 子窗指针事件不会冒泡到宿主，不能依赖宿主的触摸标记。
+      setupDesktopHover(childDoc)
 
       // 复制宿主 head 中的全部 <style>（Vite dev）与 <link rel="stylesheet">（生产），并跟踪加载完成态。
       const mirroredStyles = new WeakMap<Node, HTMLElement>()

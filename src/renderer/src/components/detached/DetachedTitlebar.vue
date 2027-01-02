@@ -55,7 +55,7 @@
           v-model="searchQuery"
           type="text"
           class="search-input h-9 w-full rounded-[6px] border border-solid border-control-border bg-control px-2.5 text-[14px] text-fg shadow-control placeholder:text-fg-placeholder outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:border-border-strong hover:bg-control-hover focus:border-accent focus:bg-control focus:shadow-[0_0_0_2.5px_var(--z-accent-ring)] motion-reduce:transition-none"
-          placeholder="搜索..."
+          :placeholder="searchPlaceholder"
           @input="handleSearchInput"
           @keydown="handleKeydown"
           @keyup="handleKeyup"
@@ -229,6 +229,7 @@ const pluginId = ref('') // 插件的实际 name（用于数据库操作，与�
 const pluginPath = ref('')
 const pluginLogo = ref<string | undefined>(undefined)
 const searchQuery = ref('')
+const searchPlaceholder = ref('搜索...')
 const subInputVisible = ref(true) // 子输入框是否可见
 
 // 分离窗口标题栏聚焦时，同步修饰键按下与抬起给插件。
@@ -480,8 +481,9 @@ onMounted(() => {
       document.title = data.title
     }
 
-    // 设置搜索框初始值
+    // 首载和重载都使用实例最新的搜索内容和占位符。
     searchQuery.value = data.searchQuery || ''
+    searchPlaceholder.value = data.searchPlaceholder || '搜索...'
 
     // 设置子输入框可见性
     if (data.subInputVisible !== undefined) {
@@ -507,13 +509,13 @@ onMounted(() => {
     if (message) showErrorToast(message)
   })
 
-  // 监听插件设置子输入框占位符
-  window.electron.ipcRenderer.on('update-sub-input-placeholder', (data: any) => {
-    console.log('更新搜索框占位符:', data)
-    // 清空搜索内容
-    searchQuery.value = ''
-    // 可以在这里更新 placeholder，如果需要的话
-  })
+  // 与主窗口一致，修改占位符不应覆盖已有搜索内容。
+  window.electron.ipcRenderer.on(
+    'update-sub-input-placeholder',
+    (data: { placeholder: string }) => {
+      searchPlaceholder.value = data.placeholder || '搜索...'
+    }
+  )
 
   // 监听插件设置子输入框的值
   window.electron.ipcRenderer.on('set-sub-input-value', (text: string) => {

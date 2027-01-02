@@ -56,6 +56,12 @@ export interface DetachedWindowInfo {
   waitingForFirstPaint: boolean
   hiddenByPlugin?: boolean
   titlebarReady: boolean
+  // 每个实例独立保留最新输入，标题栏首载和重载都从此处恢复。
+  subInput: {
+    searchQuery: string
+    searchPlaceholder: string
+    subInputVisible: boolean
+  }
   pendingPluginLoadError?: string
   pendingFocus?: DetachedFocusRequest
   isClosing: boolean
@@ -379,6 +385,8 @@ class DetachedWindowManager {
       ) => { success: boolean; error?: string }
     }
   ): BrowserWindow | null {
+    let createdWindow: BrowserWindow | undefined
+    let ownsView = false
     try {
       const windowId = randomUUID()
 
@@ -448,6 +456,7 @@ class DetachedWindowManager {
       }
 
       const win = new BrowserWindow(windowConfig)
+      createdWindow = win
       installWindowHoverReset(win)
 
       if (isWindows) {
@@ -504,9 +513,7 @@ class DetachedWindowManager {
           pluginLogo: options.logo,
           platform: process.platform,
           title: options.title, // 窗口标题
-          searchQuery: options.searchQuery || '', // 搜索框初始值
-          searchPlaceholder: options.searchPlaceholder || '搜索...', // 搜索框占位符
-          subInputVisible: options.subInputVisible !== undefined ? options.subInputVisible : true, // 子输入框可见性
+          ...windowInfo.subInput,
           aiRequestStatus: options.aiRequestStatus ?? 'idle',
           compactWindowHeader: this.compactWindowHeader
         })
@@ -567,6 +574,11 @@ class DetachedWindowManager {
         isAlwaysOnTop: false,
         waitingForFirstPaint: true,
         titlebarReady: false,
+        subInput: {
+          searchQuery: options.searchQuery ?? '',
+          searchPlaceholder: options.searchPlaceholder || '搜索...',
+          subInputVisible: options.subInputVisible ?? true
+        },
         pendingFocus: options.autoFocusSubInput ? 'focus-sub-input' : 'plugin',
         isClosing: false,
         lastFocusTarget: options.autoFocusSubInput ? 'titlebar' : 'plugin',
@@ -591,6 +603,8 @@ class DetachedWindowManager {
         // 同路径的其他实例可能仍在运行，只清理当前页面持有的窗口和计时器。
         clearTimeout(windowInfo.terminationTimer)
         clearTimeout(windowInfo.idleClose?.timer)
+        // 创建失败时只销毁未完成的宿主，原正文及其子窗口仍归调用方。
+        if (!ownsView) return
         pluginWindowManager.closeByParentWebContents(pluginView.webContents)
         // 销毁插件视图的 webContents
         if (!pluginView.webContents.isDestroyed()) {
@@ -611,7 +625,11 @@ class DetachedWindowManager {
         windowInfo.lastFocusTarget = 'titlebar'
       })
 
-      pluginView.webContents.on('focus', () => {
+      /**
+       * 只在独立宿主持有视图时接管正文焦点与开发者工具。
+       * @returns 无返回值。
+       */
+      const onPluginFocus = (): void => {
         windowInfo.lastFocusTarget = 'plugin'
         if (!pluginView.webContents.isDestroyed()) {
           devToolsShortcut.register(pluginView.webContents, () => {
@@ -630,10 +648,18 @@ class DetachedWindowManager {
             }
           })
         }
-      })
-
-      pluginView.webContents.on('blur', () => {
-        devToolsShortcut.unregister()
+      }
+      /**
+       * 释放独立窗口正文的开发者工具快捷键。
+       * @returns 无返回值。
+       */
+      const onPluginBlur = (): void => devToolsShortcut.unregister()
+      pluginView.webContents.on('focus', onPluginFocus)
+      pluginView.webContents.on('blur', onPluginBlur)
+      win.once('closed', () => {
+        // 回滚时正文继续存活，不要让失败的宿主继续接收它的焦点事件。
+        pluginView.webContents.off('focus', onPluginFocus)
+        pluginView.webContents.off('blur', onPluginBlur)
       })
 
       // 窗口失焦时快照焦点状态（此时 lastFocusTarget 还是正确的）
@@ -696,10 +722,19 @@ class DetachedWindowManager {
       })
       if (!isMac) showWindow()
 
+      // 到此才接管正文的销毁责任；后续异步标题栏失败仍由上面的降级流程处理。
+      ownsView = true
       console.log(`[DetachedWindow] 创建分离窗口成功: ${pluginName}`)
       return win
     } catch (error) {
       console.error('[DetachedWindow] 创建分离窗口失败:', error)
+      // 构造完成后的同步初始化也可能失败。macOS 此时可能已经挂载了正文。
+      if (createdWindow && !createdWindow.isDestroyed()) {
+        if (createdWindow.contentView.children.includes(pluginView)) {
+          createdWindow.contentView.removeChildView(pluginView)
+        }
+        createdWindow.destroy()
+      }
       return null
     }
   }
@@ -760,9 +795,15 @@ class DetachedWindowManager {
       }
     }
 
-    const handleSearchInput = (_event: Electron.IpcMainEvent, value: string): void => {
-      // 验证事件来自这个窗口
-      if (_event.sender.id !== win.webContents.id) return
+    /**
+     * 只同步本标题栏的用户输入，重载时不回放旧的程序赋值。
+     * @param event 标题栏的输入事件。
+     * @param value 当前文本，包含清空时的空字符串。
+     * @returns 无返回值。
+     */
+    const handleSearchInput = (event: Electron.IpcMainEvent, value: string): void => {
+      if (win.isDestroyed() || event.sender !== win.webContents || !windowInfo.titlebarReady) return
+      windowInfo.subInput.searchQuery = value
       if (!pluginView.webContents.isDestroyed()) {
         // 发送对象格式，和主窗口保持一致
         pluginView.webContents.send('sub-input-change', { text: value })
@@ -1117,7 +1158,7 @@ class DetachedWindowManager {
    * @param webContentsId 插件页面 ID。
    * @returns 窗口信息，找不到时返回 null。
    */
-  private getInfoByPluginWebContents(webContentsId: number): DetachedWindowInfo | null {
+  public getInfoByPluginWebContents(webContentsId: number): DetachedWindowInfo | null {
     for (const windowInfo of this.detachedWindowMap.values()) {
       if (windowInfo.view.webContents.id === webContentsId) {
         return windowInfo
