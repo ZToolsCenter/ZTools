@@ -31,8 +31,8 @@ English | [简体中文](./README_CN.md)
 ## 📸 Preview
 
 <div align="center">
-  <img src="./.github/assets/demo.gif" alt="ZTools Demo" width="600">
-  <p><i>Quick launch and search functionality demo</i></p>
+  <img src="./.github/assets/demo.gif" alt="ZTools opening the plugin market, switching to dark mode, and searching for apps" width="740">
+  <p><i>Find the plugin market with “cj”, browse productivity tools, then switch to dark mode and search for apps.</i></p>
 </div>
 
 ### Interface Showcase

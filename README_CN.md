@@ -31,8 +31,8 @@ _uTools 的开源实现 | 支持 macOS 和 Windows_
 ## 📸 预览
 
 <div align="center">
-  <img src="./.github/assets/demo.gif" alt="ZTools 演示" width="600">
-  <p><i>快速启动应用和搜索功能演示</i></p>
+  <img src="./.github/assets/demo.gif" alt="ZTools 打开插件市场、切换深色主题并搜索应用的演示" width="740">
+  <p><i>输入「cj」找到插件市场，浏览效率工具，再切换到深色主题搜索应用。</i></p>
 </div>
 
 ### 界面展示
