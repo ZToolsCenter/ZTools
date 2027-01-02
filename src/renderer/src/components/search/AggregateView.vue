@@ -105,6 +105,7 @@
         :empty-text="''"
         :draggable="false"
         @select="$emit('select-window', $event)"
+        @contextmenu="(app, event) => $emit('contextmenu', app, 'window', event)"
       />
     </div>
   </div>
@@ -144,7 +145,7 @@ interface Props {
   recommendationsExpanded?: boolean
 }
 
-type ContextMenuSource = 'history' | 'pinned' | 'search' | 'recommendation'
+type ContextMenuSource = 'history' | 'pinned' | 'search' | 'recommendation' | 'window'
 
 const props = withDefaults(defineProps<Props>(), {
   recentExpanded: false,

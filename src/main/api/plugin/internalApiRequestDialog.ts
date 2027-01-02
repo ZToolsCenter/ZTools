@@ -111,6 +111,17 @@ class InternalApiRequestDialogManager {
   }
 
   /**
+   * 移除已卸载插件的待展示申请并关闭当前弹窗。
+   * @param pluginName 插件有效名称
+   * @returns 无返回值
+   */
+  public removePlugin(pluginName: string): void {
+    // 先移除排队项，关闭当前窗口时控制器将自动展示下一条。
+    this.queue = this.queue.filter((item) => item.pluginName !== pluginName)
+    if (this.currentPluginName === pluginName) this.closeCurrentDialog()
+  }
+
+  /**
    * 处理弹窗页面回传的用户动作。
    * @param payload 弹窗动作（批准所选 / 拒绝 / 稍后处理）
    * @returns 处理完成后结束的 Promise
@@ -309,28 +320,32 @@ class InternalApiRequestDialogManager {
         testId: 'permission-popup',
         title: '高级 API 授权申请',
         subtitle: `插件 <span class="plugin-name">${safePluginName}</span> 请求以下权限`,
-        badge: 'shield',
+        closeButton: { attr: 'data-dialog-close', label: '关闭' },
         styles: `
           .reason-block {
             background: var(--surface-subtle);
             border: 1px solid var(--divider);
-            border-radius: 8px;
-            padding: 9px 12px;
-            font-size: 12px;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 13px;
             color: var(--text-secondary);
-            line-height: 1.6;
+            line-height: 1.55;
             margin-bottom: 12px;
             user-select: text;
             -webkit-user-select: text;
           }
-          .section-label { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
-          .api-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
+          .section-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+          }
+          .api-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
           .api-chip {
             display: flex; align-items: center; gap: 10px;
             background: var(--card-bg);
             border: 1px solid var(--border);
-            border-radius: 8px;
-            box-shadow: var(--card-shadow);
+            border-radius: 10px;
             padding: 9px 12px;
             cursor: pointer;
             user-select: none;
@@ -347,7 +362,7 @@ class InternalApiRequestDialogManager {
             width: 16px;
             height: 16px;
             border-radius: 5px;
-            border: 1px solid var(--control-border);
+            border: 1px solid var(--check-border);
             background: var(--control-bg);
             box-shadow: var(--control-shadow);
             position: relative;
@@ -357,12 +372,12 @@ class InternalApiRequestDialogManager {
           }
           .api-chip input[type='checkbox']:hover {
             background: var(--control-hover);
-            border-color: var(--border-strong);
+            border-color: var(--check-border-hover);
           }
           .api-chip input[type='checkbox']:checked {
             background: var(--primary-solid);
             border-color: var(--primary-solid);
-            box-shadow: none;
+            box-shadow: var(--solid-shadow);
           }
           .api-chip input[type='checkbox']:checked:hover {
             background: var(--primary-solid-hover);
@@ -381,9 +396,8 @@ class InternalApiRequestDialogManager {
             transform: rotate(42deg);
           }
           .api-chip input[type='checkbox']:focus-visible {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 2.5px var(--primary-ring);
+            outline: 1.5px solid var(--focus-outline);
+            outline-offset: 2px;
           }
           .api-chip-name {
             font-family: var(--font-mono);
@@ -393,13 +407,14 @@ class InternalApiRequestDialogManager {
             -webkit-user-select: text;
           }
           .risk-note {
-            margin-top: 12px;
-            font-size: 11px;
-            color: var(--text-secondary);
-            line-height: 1.6;
-            padding-bottom: 4px;
+            margin-top: 10px;
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.55;
+            padding-bottom: 2px;
           }
           .btn-later {
+            min-width: auto;
             margin-right: auto;
             background: transparent;
             border-color: transparent;
@@ -415,7 +430,7 @@ class InternalApiRequestDialogManager {
           }
           .btn-reject {
             background: var(--control-bg);
-            border-color: var(--danger-border);
+            border-color: var(--control-border);
             color: var(--danger);
             box-shadow: var(--control-shadow);
           }

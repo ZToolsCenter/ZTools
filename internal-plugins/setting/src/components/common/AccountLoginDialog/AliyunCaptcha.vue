@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import { OFFICIAL_SYNC_SERVER_URL } from '@shared/syncServerUrl'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const captchaScriptUrl = 'https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js'
 
@@ -92,6 +92,10 @@ onBeforeUnmount(() => {
   rejectPending('验证码组件已卸载')
 })
 
+/**
+ * 在验证码控件实际所在的文档内初始化验证服务。
+ * @returns 配置与脚本初始化结束的 Promise。
+ */
 async function bootstrap(): Promise<void> {
   try {
     const result = await window.ztools.internal.syncGetCaptchaConfig({ serverUrl: props.serverUrl })
@@ -107,15 +111,20 @@ async function bootstrap(): Promise<void> {
     if (!nextConfig.prefix || (!nextConfig.sceneId && !nextConfig.encryptedSceneId)) {
       throw new Error('验证码配置不完整')
     }
-    window.AliyunCaptchaConfig = {
+    // 配置启用后才渲染挂载点，跨窗表单的组件脚本仍在设置主页面执行。
+    await nextTick()
+    const target = buttonRef.value?.ownerDocument.defaultView
+    if (!target || target.closed) return
+    target.AliyunCaptchaConfig = {
       region: nextConfig.region || 'cn',
       prefix: nextConfig.prefix
     }
-    await loadCaptchaScript()
-    if (!window.initAliyunCaptcha) {
+    await loadCaptchaScript(target)
+    if (target.closed || buttonRef.value?.ownerDocument.defaultView !== target) return
+    if (!target.initAliyunCaptcha) {
       throw new Error('阿里云验证码脚本初始化失败')
     }
-    window.initAliyunCaptcha({
+    target.initAliyunCaptcha({
       SceneId: nextConfig.sceneId || '',
       EncryptedSceneId: nextConfig.encryptedSceneId,
       mode: 'popup',
@@ -196,13 +205,20 @@ function execute<T>(business: (captchaVerifyParam?: string) => Promise<T>): Prom
   })
 }
 
-function loadCaptchaScript(): Promise<void> {
+/**
+ * 在登录表单所在窗口加载或复用验证码脚本。
+ * @param target 登录表单所属窗口。
+ * @returns 脚本加载完成的 Promise，网络失败时拒绝。
+ */
+function loadCaptchaScript(target: Window): Promise<void> {
   if (scriptPromise) return scriptPromise
 
+  // SDK 通过选择器定位按钮，脚本与按钮必须属于同一个文档。
+  const doc = target.document
   scriptPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(`script[src="${captchaScriptUrl}"]`)
+    const existing = doc.querySelector<HTMLScriptElement>(`script[src="${captchaScriptUrl}"]`)
     if (existing) {
-      if (window.initAliyunCaptcha) {
+      if (target.initAliyunCaptcha) {
         resolve()
         return
       }
@@ -213,13 +229,13 @@ function loadCaptchaScript(): Promise<void> {
       return
     }
 
-    const script = document.createElement('script')
+    const script = doc.createElement('script')
     script.type = 'text/javascript'
     script.src = captchaScriptUrl
     script.async = true
     script.onload = () => resolve()
     script.onerror = () => reject(new Error('阿里云验证码脚本加载失败'))
-    document.head.appendChild(script)
+    doc.head.appendChild(script)
   })
 
   return scriptPromise

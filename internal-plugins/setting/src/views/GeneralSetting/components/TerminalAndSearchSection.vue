@@ -2,6 +2,7 @@
 import { ZButton, ZIcon, ZInput, ZSelect, ZSettingGroup, ZSettingRow, ZSwitch, ZTooltip } from '@ui'
 import { computed } from 'vue'
 import { DEFAULT_AVATAR, DEFAULT_PLACEHOLDER } from '@/constants'
+import type { ListQuickLaunchModifier } from '@shared/searchPreferences'
 import { useGeneralSettingsContext } from '../useGeneralSettings'
 
 const {
@@ -10,7 +11,11 @@ const {
   terminalCustomCommand,
   placeholder,
   avatar,
+  showSearchPlaceholder,
+  showSearchLogo,
   searchMode,
+  listQuickLaunchModifier,
+  gridRowWrap,
   showRecentInSearch,
   showMatchRecommendation,
   recentRows,
@@ -43,6 +48,30 @@ const searchModeOptions = [
   { label: '聚合模式', value: 'aggregate' },
   { label: '列表模式', value: 'list' }
 ]
+
+// 列表模式数字快捷启动修饰键选项（macOS 使用系统修饰键命名并提供 Command）
+const listQuickLaunchModifierOptions = computed(() => {
+  if (platform.value === 'darwin') {
+    return [
+      { label: '关闭', value: 'off' },
+      { label: 'Option', value: 'alt' },
+      { label: 'Control', value: 'ctrl' },
+      { label: 'Command', value: 'meta' }
+    ]
+  }
+  return [
+    { label: '关闭', value: 'off' },
+    { label: 'Alt', value: 'alt' },
+    { label: 'Ctrl', value: 'ctrl' }
+  ]
+})
+
+// 非 macOS 平台若读到同步而来的 meta 修饰键，在下拉展示层面回退为关闭避免空白占位。
+const displayedListQuickLaunchModifier = computed<ListQuickLaunchModifier>(() =>
+  platform.value !== 'darwin' && listQuickLaunchModifier.value === 'meta'
+    ? 'off'
+    : listQuickLaunchModifier.value
+)
 
 const tabKeyFunctionOptions = [
   { label: '切换选中', value: 'navigate' },
@@ -173,6 +202,43 @@ async function handleSearchModeChange(): Promise<void> {
   } catch (err) {
     console.error('保存搜索框模式配置失败:', err)
   }
+}
+
+/**
+ * 持久化并向主渲染进程同步四项搜索偏好（右侧 Logo、输入提示文案、列表数字快启修饰键与聚合网格同行循环）。
+ *
+ * @returns 设置保存与主渲染进程同步完成后结束的 Promise。
+ */
+async function handleSearchPreferencesChange(): Promise<void> {
+  try {
+    // 先确认数据库写入成功，避免落库失败时向主窗口同步未持久化状态。
+    const saved = await saveSettings()
+    if (!saved) return
+    // 将完整搜索偏好快照同步给宿主主窗口。
+    await window.ztools.internal.updateSearchPreferences({
+      listQuickLaunchModifier: listQuickLaunchModifier.value,
+      gridRowWrap: gridRowWrap.value,
+      showSearchLogo: showSearchLogo.value,
+      showSearchPlaceholder: showSearchPlaceholder.value
+    })
+  } catch (err) {
+    console.error('保存搜索偏好配置失败:', err)
+  }
+}
+
+/**
+ * 校验并更新列表模式数字快捷启动修饰键，然后持久化并同步搜索偏好。
+ *
+ * @param value 下拉选择器提交的修饰键值。
+ * @returns 设置保存与同步完成后结束的 Promise。
+ */
+async function handleListQuickLaunchModifierChange(value: string | number): Promise<void> {
+  // 仅接受契约定义的修饰键枚举，过滤无效事件值。
+  if (value !== 'off' && value !== 'alt' && value !== 'ctrl' && value !== 'meta') {
+    return
+  }
+  listQuickLaunchModifier.value = value
+  await handleSearchPreferencesChange()
 }
 
 /**
@@ -358,7 +424,22 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
 
   <!-- ==================== 搜索 ==================== -->
   <ZSettingGroup title="搜索">
-    <ZSettingRow label="搜索框提示文字" description="自定义搜索框的占位提示文字">
+    <ZSettingRow
+      label="显示输入提示文字"
+      description="仅作用于主搜索页，关闭后隐藏空白输入框中的提示文案"
+    >
+      <ZSwitch
+        v-model="showSearchPlaceholder"
+        aria-label="显示输入提示文字"
+        @change="handleSearchPreferencesChange"
+      />
+    </ZSettingRow>
+
+    <ZSettingRow
+      v-if="showSearchPlaceholder"
+      label="搜索框提示文字"
+      description="自定义搜索框的占位提示文字"
+    >
       <div class="flex items-center gap-2">
         <ZInput
           v-model="placeholder"
@@ -375,7 +456,18 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
       </div>
     </ZSettingRow>
 
-    <ZSettingRow label="搜索框头像" description="自定义搜索框右侧显示的头像">
+    <ZSettingRow
+      label="显示搜索框右侧 Logo"
+      description="关闭后隐藏主搜索页的头像，插件页仍保留图标与菜单"
+    >
+      <ZSwitch
+        v-model="showSearchLogo"
+        aria-label="显示搜索框右侧 Logo"
+        @change="handleSearchPreferencesChange"
+      />
+    </ZSettingRow>
+
+    <ZSettingRow v-if="showSearchLogo" label="搜索框头像" description="自定义搜索框右侧显示的头像">
       <div class="flex items-center gap-2.5">
         <img
           v-if="avatar"
@@ -402,6 +494,32 @@ async function applyTabTargetPreset(preset: string): Promise<void> {
         class="w-[156px]"
         :options="searchModeOptions"
         @change="handleSearchModeChange"
+      />
+    </ZSettingRow>
+
+    <ZSettingRow
+      v-if="searchMode === 'list'"
+      label="列表数字快捷启动"
+      description="按住修饰键，当前可见的前 9 项会显示编号，滚动后按新编号启动"
+    >
+      <ZSelect
+        :model-value="displayedListQuickLaunchModifier"
+        class="w-[156px]"
+        :options="listQuickLaunchModifierOptions"
+        aria-label="列表数字快捷启动"
+        @change="handleListQuickLaunchModifierChange"
+      />
+    </ZSettingRow>
+
+    <ZSettingRow
+      v-if="searchMode === 'aggregate'"
+      label="网格同行左右循环"
+      description="聚合模式下按左右方向键到达行首或行尾时，在同一行内循环切换"
+    >
+      <ZSwitch
+        v-model="gridRowWrap"
+        aria-label="网格同行左右循环"
+        @change="handleSearchPreferencesChange"
       />
     </ZSettingRow>
 

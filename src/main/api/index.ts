@@ -132,7 +132,9 @@ class APIManager {
       () => windowManager.showWindow(),
       () => windowManager.ensureMainWindowReady()
     )
-    pluginsAPI.init(currentWindow, pluginManager)
+    pluginsAPI.init(currentWindow, pluginManager, (pluginName) =>
+      pluginInternalApiPermissionsAPI.clearPluginPermissions(pluginName)
+    )
     pluginsAPI.setCommandsCacheInvalidator(() => appsAPI.invalidateCommandsCache(false))
     windowAPI.init(currentWindow)
     settingsAPI.init(currentWindow, pluginManager)

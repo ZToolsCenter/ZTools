@@ -50,6 +50,35 @@ describe('plugin preload internal api bridge', () => {
     delete require.cache[preloadPath]
     moduleLoader._load = originalLoad
     delete (globalThis as any).window
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true]
+  ])('仅标记的设置主框架暴露私有弹窗消息桥（主框架 %s，标记 %s）', (main, marked) => {
+    vi.stubGlobal(
+      'process',
+      Object.create(process, {
+        isMainFrame: { value: main },
+        argv: { value: marked ? ['--ztools-setting-dialog-host'] : [] }
+      })
+    )
+    require(preloadPath)
+    const api = (globalThis as any).window.ztools
+    if (!main || !marked) {
+      expect(api.__settingDialogMaterial).toBeUndefined()
+      expect(api.__settingDialogReady).toBeUndefined()
+      expect(api.__settingDialogClose).toBeUndefined()
+      return
+    }
+    api.__settingDialogMaterial('dialog')
+    expect(ipcInvoke).toHaveBeenCalledWith('setting-dialog:material', 'dialog')
+    api.__settingDialogReady('dialog', 480, 300)
+    api.__settingDialogClose('dialog')
+    expect(ipcSend).toHaveBeenCalledWith('setting-dialog:ready', 'dialog', 480, 300)
+    expect(ipcSend).toHaveBeenCalledWith('setting-dialog:close', 'dialog')
   })
 
   it('exposes updateDevProjectsOrder for internal plugin runtimes', async () => {

@@ -4,6 +4,7 @@ import { useEscapeHandler } from '@/composables'
 
 interface Props {
   visible: boolean
+  forceInPage?: boolean
   title?: string
   maxWidth?: string
   closeOnOverlay?: boolean
@@ -74,6 +75,7 @@ useEscapeHandler(handleEscape, { enabled: () => props.visible, priority: 300 })
 <template>
   <ZDialog
     :open="visible"
+    :force-in-page="forceInPage"
     :title="title"
     :description="subtitle"
     :width="maxWidth"

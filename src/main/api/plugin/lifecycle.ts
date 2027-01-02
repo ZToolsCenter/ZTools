@@ -1,7 +1,6 @@
 import { MainWindowClient, type MainWindowSource } from '../../common/mainWindowClient'
 import { ipcMain } from 'electron'
 import type { PluginManager } from '../../managers/pluginManager'
-import windowManager from '../../managers/windowManager'
 import { getPluginInstanceContext } from '../../core/commands/pluginLaunchContext'
 
 /**
@@ -30,28 +29,12 @@ export class PluginLifecycleAPI extends MainWindowClient {
     // 插件进入事件
     ipcMain.handle('onPluginEnter', (event) => getPluginInstanceContext(event.sender))
 
-    // 退出插件
-    ipcMain.handle('out-plugin', (event, isKill: boolean = false) => {
-      console.log('[PluginLifecycle] out-plugin', isKill)
-      const pluginInfo = this.pluginManager?.getPluginInfoByWebContents(event.sender)
-      console.log('[PluginLifecycle] pluginInfo', pluginInfo)
-      if (!pluginInfo) {
-        return false
-      }
-
-      this.pluginManager?.hidePluginView()
-      windowManager.notifyBackToSearch()
-      // 主窗口获取焦点（确保前端的 focus() 调用能生效）
-      this.mainWindow?.webContents.focus()
-
-      if (isKill) {
-        return this.pluginManager?.killPlugin(pluginInfo.path)
-      } else {
-        // 发送插件退出事件（isKill=false 表示正常退出）
-        event.sender.send('plugin-out', false)
-        return true
-      }
-    })
+    // 让视图管理器按发起请求的实例处理退出和搜索页切换。
+    ipcMain.handle(
+      'out-plugin',
+      (event, isKill: boolean = false) =>
+        this.pluginManager?.outPlugin(event.sender, isKill) ?? false
+    )
   }
 }
 

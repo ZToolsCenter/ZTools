@@ -8,6 +8,7 @@ import {
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { clickSettingConfirmation } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 const SETTINGS_ORIGIN = 'http://127.0.0.1:15177'
@@ -197,9 +198,7 @@ test('快捷键设置新增超级面板 tab，仅管理面板内容并支持添�
 
     // 删除内容需要确认，确认后持久化列表清空。
     await list.locator('.pinned-row').last().locator('.delete-btn').click()
-    const dialog = settings.locator('[role="alertdialog"]')
-    await expect(dialog.locator('.dialog-message')).toContainText(secondCommandName)
-    await dialog.locator('.btn-danger').click()
+    await clickSettingConfirmation(app, '删除', secondCommandName)
     await expect(list.locator('.pinned-row')).toHaveCount(1)
     await expect
       .poll(() =>

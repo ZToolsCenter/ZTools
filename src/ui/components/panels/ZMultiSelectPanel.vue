@@ -143,14 +143,24 @@ function handleListboxUpdate(rawKeys: unknown): void {
 }
 
 /**
+ * 读取当前面板实际归属的文档对象，兼容跨文档 Teleport 与普通单文档环境。
+ *
+ * @returns 面板所属的 Document 对象；非浏览器环境返回 null。
+ */
+function resolvePanelDocument(): Document | null {
+  return panelRootRef.value?.ownerDocument ?? (typeof document !== 'undefined' ? document : null)
+}
+
+/**
  * 复位文档根节点的滚动位置，避免隐藏浮层窗口在选项滚入视口时发生外层偏移。
  *
  * @returns 无返回值。
  */
 function resetDocumentScroll(): void {
-  if (typeof document === 'undefined') return
-  if (document.documentElement) document.documentElement.scrollTop = 0
-  if (document.body) document.body.scrollTop = 0
+  const doc = resolvePanelDocument()
+  if (!doc) return
+  if (doc.documentElement) doc.documentElement.scrollTop = 0
+  if (doc.body) doc.body.scrollTop = 0
 }
 
 /**
@@ -160,7 +170,8 @@ function resetDocumentScroll(): void {
  */
 function resolveFocusedOptionKey(): string | null {
   const root = panelRootRef.value
-  const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+  const doc = resolvePanelDocument()
+  const activeEl = doc ? doc.activeElement : null
   if (!root || !activeEl || !root.contains?.(activeEl)) return null
 
   const optionEl =
@@ -229,7 +240,8 @@ function focusOptionAtIndex(targetIndex: number, scrollIntoView: boolean): boole
     highlightItem?: (value: string) => void
   } | null
   listboxInstance?.highlightItem?.(targetKey)
-  if (typeof document === 'undefined' || document.activeElement !== target) {
+  const doc = resolvePanelDocument()
+  if (!doc || doc.activeElement !== target) {
     target.focus({ preventScroll: true })
   }
 
@@ -249,8 +261,9 @@ function restorePreservedOptionFocus(preservedKey: string): void {
   if (!root) return
 
   // 若焦点已离开当前面板至其他外部元素，不再强行抢回焦点。
-  const currentActive = typeof document !== 'undefined' ? document.activeElement : null
-  const body = typeof document !== 'undefined' ? document.body : null
+  const doc = resolvePanelDocument()
+  const currentActive = doc ? doc.activeElement : null
+  const body = doc ? doc.body : null
   if (currentActive && currentActive !== body && !root.contains?.(currentActive)) {
     return
   }

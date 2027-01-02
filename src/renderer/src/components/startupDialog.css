@@ -1,4 +1,4 @@
-/* 启动引导与权限检查子窗口共享外壳样式：对齐 UpdateWindow.vue 与 frontend-design-system.md。 */
+/* 启动引导与权限检查子窗口共享外壳样式：对齐 ZDialog / ZConfirmDialog 原生子窗精简风格。 */
 @layer base {
   #legacy-import-app,
   #accessibility-permission-app {
@@ -15,7 +15,6 @@
 
 .startup-dialog-window {
   border: 1px solid var(--z-card-border);
-  box-shadow: var(--z-specular);
 }
 
 .os-windows[data-material='acrylic'] .startup-dialog-window,

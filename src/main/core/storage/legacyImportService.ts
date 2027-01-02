@@ -23,7 +23,7 @@ export interface LegacyImportDetection {
   initialized: boolean
   legacyLmdbFound: boolean
   shouldPrompt: boolean
-  legacyLmdbPath: string
+  legacyLmdbPath: string | null
 }
 
 export interface LegacyImportOptions {
@@ -104,9 +104,17 @@ export class LegacyImportService {
     writeDataVersion({ importedFromLegacy: false }, this.pathOptions)
   }
 
+  /**
+   * 按用户选择将旧版文档、附件和资源导入当前数据目录。
+   * @param options 需导入的数据范围。
+   * @returns 导入模式和文档、附件与资源目录的处理结果。
+   * @throws 当前模式停用导入，或读写数据失败时抛出错误。
+   */
   importSelected(options: LegacyImportOptions): LegacyImportResult {
     const mode = options.mode || 'compact'
+    // 准备当前数据目录，再校验旧数据来源是否可用。
     const layout = ensure3Layout(this.pathOptions)
+    if (!layout.legacyLmdbPath) throw new Error('当前数据目录未启用旧版数据导入')
     if (!fs.existsSync(layout.legacyLmdbPath)) {
       const copiedDirs = copyLegacyDataDirs(layout)
       return {
@@ -258,7 +266,13 @@ function normalizePluginNames(value: unknown): string[] {
     .filter(Boolean)
 }
 
+/**
+ * 复制旧版资源目录中尚未导入的文件。
+ * @param layout 当前及旧版的数据目录布局。
+ * @returns 已复制内容的目录名。
+ */
 function copyLegacyDataDirs(layout: ReturnType<typeof getZToolsDataLayout>): string[] {
+  if (!layout.legacyUserDataPath) return []
   const copied: string[] = []
   const pairs = [
     ['plugins', layout.pluginsPath],
@@ -267,6 +281,7 @@ function copyLegacyDataDirs(layout: ReturnType<typeof getZToolsDataLayout>): str
     ['extends', layout.extendsPath]
   ] as const
 
+  // 保留已存在的目标文件，允许用户重试导入。
   for (const [dirName, targetPath] of pairs) {
     const sourcePath = path.join(layout.legacyUserDataPath, dirName)
     if (!fs.existsSync(sourcePath)) continue

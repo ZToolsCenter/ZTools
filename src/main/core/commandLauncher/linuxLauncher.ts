@@ -1,5 +1,5 @@
 import { spawn, exec } from 'child_process'
-import { dialog } from 'electron'
+import { showApplicationMessageBox } from '../applicationMessageBox'
 import { WindowManager } from '../native'
 import type { ConfirmDialogOptions } from './types'
 import fs from 'fs'
@@ -70,25 +70,22 @@ function readProcessCmdline(pid: string): string {
   }
 }
 
+/**
+ * 在 Linux 激活现有应用窗口，或启动可执行目标。
+ * @param appPath 应用路径及可选的命令行参数。
+ * @param confirmDialog 启动前可选的确认文案与操作。
+ * @returns 启动或取消后结束的 Promise。
+ * @throws 启动进程失败时拒绝 Promise。
+ */
 export async function launchApp(
   appPath: string,
   confirmDialog?: ConfirmDialogOptions
 ): Promise<void> {
-  // 如果需要确认，先显示确认对话框
+  // 仅在用户选择了有效的非取消按钮后继续启动。
   if (confirmDialog) {
-    const result = await dialog.showMessageBox({
-      type: confirmDialog.type,
-      buttons: confirmDialog.buttons,
-      defaultId: confirmDialog.defaultId ?? 0,
-      cancelId: confirmDialog.cancelId ?? 0,
-      title: confirmDialog.title,
-      message: confirmDialog.message,
-      detail: confirmDialog.detail,
-      noLink: true
-    })
-
-    // 如果用户点击取消按钮，则不执行
-    if (result.response === confirmDialog.cancelId) {
+    const cancelId = confirmDialog.cancelId ?? 0
+    const { response } = await showApplicationMessageBox({ ...confirmDialog, cancelId })
+    if (response < 0 || response === cancelId) {
       console.log('[Launcher] 用户取消了操作')
       return
     }

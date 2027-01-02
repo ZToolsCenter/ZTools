@@ -21,8 +21,8 @@
         class="input-wrapper relative order-1 flex min-w-0 flex-1 items-center"
       >
         <span ref="measureRef" class="measure-text"></span>
-        <!-- 独立的占位符显示 -->
-        <div v-if="!modelValue && !isComposing" class="placeholder-text">
+        <!-- 独立的占位符显示（主搜索页受 showSearchPlaceholder 控制，插件子输入框始终保留） -->
+        <div v-if="shouldShowPlaceholder" class="placeholder-text" aria-hidden="true">
           {{ currentPlaceholder }}
         </div>
         <input
@@ -30,6 +30,7 @@
           type="text"
           :value="modelValue"
           placeholder=""
+          :aria-label="inputAriaLabel"
           class="search-input h-12 w-auto border-none bg-transparent leading-[1.3] outline-none select-text [-webkit-app-region:no-drag]"
           @input="onInput"
           @compositionstart="onCompositionStart"
@@ -146,14 +147,16 @@
       </div>
     </div>
 
-    <!-- 操作栏 -->
+    <!-- 操作栏（无可见项时通过样式收起空位，同时保留 ref 供输入框宽度测量使用） -->
     <div
       ref="searchActionsRef"
       class="search-actions flex shrink-0 items-center gap-2 [-webkit-app-region:no-drag]"
+      :class="{ 'is-empty': !hasVisibleSearchActions }"
+      :aria-hidden="!hasVisibleSearchActions ? 'true' : undefined"
     >
       <!-- Tab 键功能提示 -->
       <div
-        v-if="tabHintText && currentView !== 'plugin' && modelValue"
+        v-if="showTabHint"
         class="tab-target-hint flex items-center gap-[5px] whitespace-nowrap select-none"
       >
         <span class="tab-target-text">{{ tabHintText }}</span>
@@ -240,27 +243,38 @@
           </div>
         </ZTooltip>
       </div>
-      <!-- 头像按钮（无更新或插件模式时显示） -->
-      <div
-        v-if="!windowStore.shouldShowUpdateNotification"
-        class="avatar-wrapper relative inline-flex items-center justify-center gap-1.5"
-        :class="{
-          loading: isPluginLoading,
-          'is-default': isDefaultAvatar,
-          'ai-active': windowStore.aiRequestStatus !== 'idle',
-          'ai-sending': windowStore.aiRequestStatus === 'sending',
-          'ai-receiving': windowStore.aiRequestStatus === 'receiving'
-        }"
+      <!-- 头像按钮（插件页、加载反馈或 AI 活跃时始终保留；主搜索页空闲态受 showSearchLogo 控制） -->
+      <button
+        v-if="shouldShowAvatarButton"
+        type="button"
+        class="avatar-wrapper relative m-0 inline-flex cursor-pointer appearance-none items-center justify-center gap-1.5 border-0 bg-transparent p-0 outline-none focus-ring:shadow-[0_0_0_2px_var(--z-accent)]"
+        :class="[
+          isPluginMode ? 'rounded-[8px]' : 'rounded-full',
+          {
+            loading: isPluginLoading,
+            'is-default': isDefaultAvatar,
+            'ai-active': windowStore.aiRequestStatus !== 'idle',
+            'ai-sending': windowStore.aiRequestStatus === 'sending',
+            'ai-receiving': windowStore.aiRequestStatus === 'receiving'
+          }
+        ]"
+        :aria-label="avatarActionLabel"
+        :aria-haspopup="isPluginMode ? 'menu' : undefined"
+        :aria-busy="isPluginLoading ? 'true' : undefined"
         @click="handleSettingsClick"
       >
         <!-- 插件模式下显示操作提示图标 -->
-        <div v-if="windowStore.currentPlugin" class="action-indicator">
+        <div v-if="windowStore.currentPlugin" class="action-indicator" aria-hidden="true">
           <ZIcon name="more-vertical" :size="16" class="-mx-1" />
         </div>
         <!-- 头像容器（包含头像、动画层、加载动画）-->
         <div class="avatar-container relative flex size-[38px] items-center justify-center">
           <!-- AI 状态动画层 -->
-          <div v-if="windowStore.aiRequestStatus !== 'idle'" class="ai-animation-layer">
+          <div
+            v-if="windowStore.aiRequestStatus !== 'idle'"
+            class="ai-animation-layer"
+            aria-hidden="true"
+          >
             <!-- 蒙版层：双轨 dark 变体响应显式 html.dark 与系统暗色 -->
             <div class="ai-mask bg-white/70 dark:bg-black/35"></div>
             <!-- AI 文字 -->
@@ -301,7 +315,7 @@
             />
           </svg>
         </div>
-      </div>
+      </button>
     </div>
   </div>
 </template>
@@ -435,6 +449,17 @@ const isDefaultAvatar = computed(() => {
 
 const isPluginLoading = computed(() => windowStore.pluginLoading)
 
+// 插件视图或已加载插件上下文均视为插件页，避免加载切换期间误触发主搜索页隐藏开关。
+const isPluginMode = computed(
+  () => props.currentView === 'plugin' || Boolean(windowStore.currentPlugin)
+)
+
+// 主搜索页隐藏输入提示文案时，仍通过 aria-label 为读屏工具保留完整无障碍名称。
+const inputAriaLabel = computed(() => currentPlaceholder.value || '搜索')
+
+// 右侧头像/插件菜单按钮的无障碍标签。
+const avatarActionLabel = computed(() => (isPluginMode.value ? '插件操作菜单' : '打开设置'))
+
 // Tab 键功能提示文字
 const tabHintText = computed(() => {
   if (windowStore.tabKeyFunction === 'navigate') {
@@ -445,6 +470,21 @@ const tabHintText = computed(() => {
   if (!target) return ''
   const parts = target.split('/')
   return parts.length === 2 ? parts[1] : target
+})
+
+const showTabHint = computed(() =>
+  Boolean(tabHintText.value && props.currentView !== 'plugin' && props.modelValue)
+)
+
+// 判断是否展示右侧头像/Logo 按钮：插件页、加载反馈或 AI 活跃期间始终保留。
+const shouldShowAvatarButton = computed(() => {
+  if (windowStore.shouldShowUpdateNotification) {
+    return false
+  }
+  if (isPluginMode.value || isPluginLoading.value || windowStore.aiRequestStatus !== 'idle') {
+    return true
+  }
+  return windowStore.showSearchLogo !== false
 })
 
 const pasteDrop = useSearchBoxPasteDrop(props, emit, inputRef, searchBoxRef)
@@ -466,6 +506,17 @@ const { isComposing, onCompositionStart, onCompositionEnd, onInput, onKeydown, k
     pasteDrop
   )
 
+// 控制可视化输入提示文案：仅在主搜索页按用户开关隐藏，插件子输入框始终保留。
+const shouldShowPlaceholder = computed(() => {
+  if (props.modelValue || isComposing.value) {
+    return false
+  }
+  if (isPluginMode.value) {
+    return true
+  }
+  return windowStore.showSearchPlaceholder !== false
+})
+
 const {
   handleMouseDown,
   handleDoubleClick,
@@ -483,6 +534,15 @@ const {
   handleOpenPluginMarket,
   handleUpgradePlugin
 } = useSearchBoxPluginUpgrade(windowStore, showErrorToast)
+
+// 操作栏是否存在可见子项，为空时收起右侧空位与 flex 间距。
+const hasVisibleSearchActions = computed(
+  () =>
+    showTabHint.value ||
+    windowStore.shouldShowUpdateNotification ||
+    hasPluginUpdate.value ||
+    shouldShowAvatarButton.value
+)
 
 /**
  * 通过宿主非阻塞 Toast 展示错误提示，替代原生阻塞式 alert 弹窗。
@@ -812,6 +872,11 @@ defineExpose({
 
 .plugin-upgrade-control.error {
   border-color: var(--z-danger-border);
+}
+
+/* 主搜索页隐藏右侧 Logo 且无其他操作项时收起容器，消除右侧残留空位与 flex 间距。 */
+.search-actions.is-empty {
+  display: none;
 }
 
 /* Tab 键目标提示 */

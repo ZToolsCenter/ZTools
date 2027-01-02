@@ -15,6 +15,8 @@ import {
   readFileFromZpx
 } from '../../utils/zpxArchive.js'
 import { physicalFs } from '../../utils/physicalFs.js'
+import { pluginOperations } from '../../utils/pluginOperations'
+import { cancelPendingPluginPartitionCleanup } from '../../utils/pluginSessionStorage'
 import {
   assertSafePluginArtifactPart,
   createAsarArtifactPath,
@@ -97,7 +99,6 @@ export interface PluginInstallerDeps {
  */
 export class PluginInstallerAPI {
   private marketDownloadTasks = new Map<string, MarketDownloadTask>()
-  private installingPluginNames = new Set<string>()
 
   constructor(private deps: PluginInstallerDeps) {}
 
@@ -455,6 +456,7 @@ export class PluginInstallerAPI {
    * @returns 安装结果；成功时包含新的插件记录
    */
   public async installPluginFromNpm(packageName: string, useChinaMirror = false): Promise<any> {
+    let lockedName: string | undefined
     try {
       console.log('[Plugins] 开始从 npm 安装插件:', packageName)
 
@@ -563,8 +565,14 @@ export class PluginInstallerAPI {
       const pluginName = pluginConfig.name
       const targetPath = path.join(PLUGIN_DIR, pluginName)
 
+      // 读取真实插件名后互斥，覆盖安装直到完成注册。
+      if (pluginOperations.has(pluginName)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
+      lockedName = pluginName
+      pluginOperations.add(pluginName)
       // 8. 检查是否已安装（覆盖安装逻辑）
-      const existingPlugins: any[] = databaseAPI.dbGet('plugins') || []
+      const existingPlugins = [...this.deps.readInstalledPlugins()]
       const existingIndex = existingPlugins.findIndex((p: any) => p.name === pluginName)
 
       if (existingIndex !== -1) {
@@ -582,7 +590,7 @@ export class PluginInstallerAPI {
 
         // 从数据库中移除旧记录
         existingPlugins.splice(existingIndex, 1)
-        databaseAPI.dbPut('plugins', existingPlugins)
+        this.deps.writeInstalledPlugins(existingPlugins)
 
         // 删除旧目录
         try {
@@ -593,40 +601,57 @@ export class PluginInstallerAPI {
         }
       }
 
-      // 9. 移动到插件目录
-      await fs.mkdir(PLUGIN_DIR, { recursive: true })
-      await fs.rename(packageDir, targetPath)
-      invalidatePluginManifest(targetPath)
-
-      console.log('[Plugins] 插件已安装到:', targetPath)
-
-      // 10. 验证插件配置
-      const validation = this.deps.validatePluginConfig(pluginConfig, existingPlugins)
-      if (!validation.valid) {
-        // 安装失败，清理目录
-        await fs.rm(targetPath, { recursive: true, force: true })
-        await fs.rm(tempDir, { recursive: true, force: true })
-        return { success: false, error: validation.error }
-      }
-
-      // 11. 保存到数据库
-      const pluginInfo = this.persistPlugin(pluginConfig, targetPath, { installedFrom: 'npm' })
-
-      // 12. 清理临时文件
+      // 9. 移动到插件目录，并记录发布路径以便注册失败时回滚。
+      let publishedTargetPath: string | null = null
+      let npmRegistryCommitted = false
       try {
-        await fs.rm(tempDir, { recursive: true, force: true })
-      } catch (e) {
-        console.error('[Plugins] 清理临时文件失败:', e)
+        await fs.mkdir(PLUGIN_DIR, { recursive: true })
+        await fs.rename(packageDir, targetPath)
+        publishedTargetPath = targetPath
+        invalidatePluginManifest(targetPath)
+
+        console.log('[Plugins] 插件已安装到:', targetPath)
+
+        // 10. 验证插件配置
+        const validation = this.deps.validatePluginConfig(pluginConfig, existingPlugins)
+        if (!validation.valid) {
+          // 安装失败，清理目录
+          await fs.rm(targetPath, { recursive: true, force: true })
+          publishedTargetPath = null
+          await fs.rm(tempDir, { recursive: true, force: true })
+          return { success: false, error: validation.error }
+        }
+
+        // 11. 保存到数据库（persistPlugin 提交成功后自动撤销该插件的延迟分区清理）。
+        const pluginInfo = this.persistPlugin(pluginConfig, targetPath, { installedFrom: 'npm' })
+        npmRegistryCommitted = true
+
+        // 12. 清理临时文件
+        try {
+          await fs.rm(tempDir, { recursive: true, force: true })
+        } catch (e) {
+          console.error('[Plugins] 清理临时文件失败:', e)
+        }
+
+        // 13. 输出新增的指令
+        this.logInstalledFeatures(pluginConfig, `从 npm 安装插件成功\nnpm 包名: ${packageName}`)
+
+        this.deps.notifyPluginsChanged()
+        return { success: true, plugin: pluginInfo }
+      } catch (publishError) {
+        // 注册未提交前若已移动目录，必须回滚实体目录以免阻塞后续重试安装。
+        if (!npmRegistryCommitted && publishedTargetPath) {
+          await fs.rm(publishedTargetPath, { recursive: true, force: true }).catch(() => {})
+          invalidatePluginManifest(publishedTargetPath)
+        }
+        await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {})
+        throw publishError
       }
-
-      // 13. 输出新增的指令
-      this.logInstalledFeatures(pluginConfig, `从 npm 安装插件成功\nnpm 包名: ${packageName}`)
-
-      this.deps.notifyPluginsChanged()
-      return { success: true, plugin: pluginInfo }
     } catch (error: unknown) {
       console.error('[Plugins] 从 npm 安装插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '安装失败' }
+    } finally {
+      if (lockedName) pluginOperations.delete(lockedName)
     }
   }
 
@@ -778,6 +803,7 @@ export class PluginInstallerAPI {
     storageKind: PluginStorageKind,
     extra?: Record<string, any>
   ): any {
+    // 仅记录清单声明的平台，缺失时保留未知状态。
     return {
       name: config.name,
       title: config.title,
@@ -789,6 +815,7 @@ export class PluginInstallerAPI {
       main: config.main,
       preload: config.preload,
       features: config.features,
+      ...(config.platform !== undefined ? { platform: config.platform } : {}),
       path: pluginPath,
       storageKind,
       sourceType:
@@ -807,13 +834,13 @@ export class PluginInstallerAPI {
    * @param pluginPath 插件目录路径
    * @param extra 安装来源等附加字段
    * @returns 已写入注册表的插件记录
+   * @throws 分区状态更新或注册表读取、写入失败时抛出异常
    */
   private persistPlugin(config: any, pluginPath: string, extra?: Record<string, any>): any {
     const pluginInfo = this.buildPluginInfo(config, pluginPath, 'directory', extra)
-    let plugins: any = databaseAPI.dbGet('plugins')
-    if (!plugins) plugins = []
-    plugins.push(pluginInfo)
-    databaseAPI.dbPut('plugins', plugins)
+    // 发布完成后以最新注册表为准，先提交注册表再撤销延迟分区清理，避免写入失败丢失标记。
+    this.deps.writeInstalledPlugins([...this.deps.readInstalledPlugins(), pluginInfo])
+    cancelPendingPluginPartitionCleanup(pluginInfo.name)
     return pluginInfo
   }
 
@@ -869,6 +896,9 @@ export class PluginInstallerAPI {
       }
 
       // 同名已注册时等价 no-op，直接返回既有记录。
+      if (pluginOperations.has(pluginConfig.name)) {
+        return { success: false, error: '插件正在安装或卸载' }
+      }
       const existingPlugins = this.deps.readInstalledPlugins()
       const existingIndex = existingPlugins.findIndex(
         (p: any) => p?.name === pluginConfig.name || p?.path === resolved
@@ -889,6 +919,8 @@ export class PluginInstallerAPI {
         isAsarFile ? 'asar' : 'directory'
       )
       this.deps.writeInstalledPlugins([...existingPlugins, pluginInfo])
+      // 注册表提交后再撤销延迟分区清理，避免写入失败时提前丢失清理标记。
+      cancelPendingPluginPartitionCleanup(pluginConfig.name)
       // 同步落盘的实体重新登记后，运行时应以当前清单声明为准。
       invalidatePluginManifest(resolved)
       try {
@@ -924,11 +956,11 @@ export class PluginInstallerAPI {
       return { success: false, error: '无效的插件文件：缺少 name 字段' }
     }
     // 同名安装不排队，直接拒绝重复请求。
-    if (this.installingPluginNames.has(previewName)) {
-      return { success: false, error: '该插件正在安装中' }
+    if (pluginOperations.has(previewName)) {
+      return { success: false, error: '该插件正在安装或卸载' }
     }
 
-    this.installingPluginNames.add(previewName)
+    pluginOperations.add(previewName)
     const operationId = randomUUID()
     const workDir = path.join(PLUGIN_DIR, '.installing', operationId)
     let publishedPath = ''
@@ -999,12 +1031,15 @@ export class PluginInstallerAPI {
 
       // 用一次注册表写入替换同名插件记录，写入失败时旧记录保持有效。
       const pluginInfo = this.buildPluginInfo(authoritativeConfig, pluginPath, publishedKind, extra)
-      const nextPlugins = [...existingPlugins]
-      if (existingIndex >= 0) nextPlugins[existingIndex] = pluginInfo
+      const nextPlugins = [...this.deps.readInstalledPlugins()]
+      const latestIndex = nextPlugins.findIndex((plugin: any) => plugin.name === previewName)
+      if (latestIndex >= 0) nextPlugins[latestIndex] = pluginInfo
       else nextPlugins.push(pluginInfo)
 
       this.deps.writeInstalledPlugins(nextPlugins)
       registryCommitted = true
+      // 仅在注册表提交成功后撤销延迟分区清理，失败时保留原有清理标记。
+      cancelPendingPluginPartitionCleanup(previewName)
       // 切换后重新读取新旧路径的声明，覆盖 ZIP 在同一路径升级的情况。
       invalidatePluginManifest(pluginPath)
       if (previousPlugin?.path) invalidatePluginManifest(previousPlugin.path)
@@ -1048,12 +1083,13 @@ export class PluginInstallerAPI {
       console.error('[Plugins] 安装插件失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '安装失败' }
     } finally {
-      this.installingPluginNames.delete(previewName)
       // 正常、失败和提前返回都只清理本次工作目录。
       try {
         await artifactFs.rm(workDir, { recursive: true, force: true })
       } catch (error) {
         console.error('[Plugins] 清理安装临时目录失败:', error)
+      } finally {
+        pluginOperations.delete(previewName)
       }
     }
   }

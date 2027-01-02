@@ -4,6 +4,7 @@ import pluginUIAPI from '../api/plugin/ui'
 import settingsAPI from '../api/renderer/settings'
 import databaseAPI from '../api/shared/database'
 import updaterAPI from '../api/updater'
+import { setApplicationMessageBoxHost } from '../core/applicationMessageBox'
 import floatingBallManager from '../core/floatingBallManager'
 import floatingOverlayWindowManager from '../core/floatingOverlayWindowManager'
 import pluginWindowManager from '../core/pluginWindowManager'
@@ -42,6 +43,8 @@ export function wireHosts(): void {
     handleGlobalShortcutTrigger: api.handleGlobalShortcutTrigger.bind(api),
     openSuperPanelAtCursor: superPanelManager.openAtCursor.bind(superPanelManager),
     isFloatingBallEnabled: floatingBallManager.isEnabled.bind(floatingBallManager),
+    raiseFloatingBallAboveMainWindow:
+      floatingBallManager.raiseAboveMainWindow.bind(floatingBallManager),
     /**
      * 按悬浮球的实时状态切换启用开关。
      * @returns 设置更新后结束的 Promise。
@@ -63,6 +66,14 @@ export function wireHosts(): void {
     mainWindow: windowManager,
     superPanel: superPanelManager,
     getWindowBackground: getCurrentWindowBackground
+  })
+  // 消息框使用相同的实时外观，按需取得当前主窗的临时失焦保护。
+  setApplicationMessageBoxHost({
+    getMainWindow: windowManager.getMainWindow.bind(windowManager),
+    getAppearance: floatingOverlayWindowManager.getWindowAppearance.bind(
+      floatingOverlayWindowManager
+    ),
+    acquireBlurProtection: windowManager.acquireBlurHideSuppression.bind(windowManager)
   })
 
   // 宿主依赖就绪后，注册独立于功能 API 的窗口外观通道。

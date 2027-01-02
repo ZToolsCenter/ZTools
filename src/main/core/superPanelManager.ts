@@ -1337,6 +1337,8 @@ class SuperPanelManager extends MainWindowClient {
             path: command.path || '',
             icon: command.icon || '',
             type: command.type,
+            // 保留直接入口的来源，避免同路径的应用和本地启动项共用外观。
+            subType: command.subType,
             featureCode: command.featureCode || '',
             pluginName: command.pluginName || '',
             pluginExplain: command.pluginExplain || '',

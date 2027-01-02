@@ -1,7 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { rendererClipboardContracts, windowContracts } from '@shared/ipc/contracts'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { ReservedQuickLaunchDigits, SearchPreferences } from '@shared/searchPreferences'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingDialogHostBridge } from '@shared/floatingDialog'
 import type { CommandServiceClient, PanelSearchSnapshot } from '@shared/commandService'
 import type {
   FloatingPopoverBridge,
@@ -475,6 +477,43 @@ const api = {
   mainSearchReady: () => ipcRenderer.send('main-search-ready'),
   hideWindow: () => ipcRenderer.send('hide-window'),
   resizeWindow: (height: number) => ipcRenderer.send('resize-window', height),
+  /**
+   * 同步主搜索外观弹窗状态，交由宿主控制失焦隐藏和应用快捷键。
+   * @param editing 是否正在编辑指令外观
+   * @returns 无返回值
+   */
+  floatingDialog: {
+    /**
+     * 请求主进程打开独立弹窗。
+     * @param request 本次弹窗数据及标识。
+     * @returns 无返回值。
+     */
+    open: (request) => ipcRenderer.send('floating-dialog:open', request),
+    /**
+     * 宿主切换上下文时取消当前弹窗。
+     * @param id 要关闭的请求标识。
+     * @returns 无返回值。
+     */
+    close: (id) => ipcRenderer.send('floating-dialog:host-close', id),
+    /**
+     * 报告宿主保存操作的完成状态。
+     * @param result 对应请求的保存结果。
+     * @returns 无返回值。
+     */
+    finishSubmit: (result) => ipcRenderer.send('floating-dialog:submit-result', result),
+    /**
+     * 订阅独立窗口的保存请求。
+     * @param callback 接收外观草稿的回调。
+     * @returns 解除本次订阅的函数。
+     */
+    onSubmit: (callback) => listenForFloatingOverlay('floating-dialog:host-submit', callback),
+    /**
+     * 订阅独立窗口的关闭结果。
+     * @param callback 接收会话关闭信息的回调。
+     * @returns 解除本次订阅的函数。
+     */
+    onClosed: (callback) => listenForFloatingOverlay('floating-dialog:closed', callback)
+  } satisfies FloatingDialogHostBridge,
   updateLaunchContext: (context: {
     searchQuery: string
     pastedImage: string | null
@@ -712,8 +751,8 @@ const api = {
   getDisabledPlugins: () => ipcRenderer.invoke('get-disabled-plugins'),
   setPluginMainPushEnabled: (pluginName: string, enabled: boolean) =>
     ipcRenderer.invoke('set-plugin-main-push-enabled', pluginName, enabled),
-  killPluginAndReturn: (pluginPath: string) =>
-    ipcRenderer.invoke('kill-plugin-and-return', pluginPath),
+  killPluginAndReturn: (pluginPath: string, options?: { mainWindowOnly?: boolean }) =>
+    ipcRenderer.invoke('kill-plugin-and-return', pluginPath, options),
   pluginUpdates: {
     /**
      * 检查当前插件是否存在市场新版本。
@@ -972,6 +1011,56 @@ const api = {
   },
   onUpdateSearchMode: (callback: (mode: string) => void) => {
     ipcRenderer.on('update-search-mode', (_event, mode) => callback(mode))
+  },
+  /**
+   * 订阅主进程已占用的列表数字键并请求初始快照。
+   * @param callback 接收按修饰键分组的占用数字。
+   * @returns 移除本次订阅的函数。
+   */
+  onReservedQuickLaunchDigits: (callback: (digits: ReservedQuickLaunchDigits) => void) => {
+    /**
+     * 仅转发快捷键占用状态。
+     * @param _event 主进程消息事件。
+     * @param digits 各修饰键已占用的数字。
+     * @returns 无返回值。
+     */
+    const handler = (_event: Electron.IpcRendererEvent, digits: ReservedQuickLaunchDigits): void =>
+      callback(digits)
+    // 初始值和注册变更使用相同通道，避免异步初始值覆盖后续变更。
+    ipcRenderer.on('reserved-quick-launch-digits', handler)
+    ipcRenderer.send('request-reserved-quick-launch-digits')
+    /**
+     * 随搜索页卸载解除订阅。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      ipcRenderer.removeListener('reserved-quick-launch-digits', handler)
+    }
+  },
+  /**
+   * 订阅宿主主搜索偏好的实时更新。
+   * @param callback 接收完整偏好快照的回调。
+   * @returns 移除此订阅的清理函数。
+   */
+  onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void): (() => void) => {
+    /**
+     * 转发搜索偏好快照，隔离原生 IPC 事件。
+     * @param _event Electron 发出的 IPC 事件。
+     * @param preferences 已规范化的搜索偏好。
+     * @returns 无返回值。
+     */
+    const handler = (_event: Electron.IpcRendererEvent, preferences: SearchPreferences): void => {
+      callback(preferences)
+    }
+    // 订阅和解绑使用同一个函数引用。
+    ipcRenderer.on('update-search-preferences', handler)
+    /**
+     * 清理此次注册的搜索偏好监听。
+     * @returns 无返回值。
+     */
+    return (): void => {
+      ipcRenderer.removeListener('update-search-preferences', handler)
+    }
   },
   /**
    * 监听宿主的主色变化。
@@ -1299,7 +1388,12 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
+      floatingDialog: FloatingDialogHostBridge
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
+      onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void) => () => void
+      onReservedQuickLaunchDigits: (
+        callback: (digits: ReservedQuickLaunchDigits) => void
+      ) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {
         searchQuery: string
@@ -1330,7 +1424,10 @@ declare global {
         pluginName: string,
         enabled: boolean
       ) => Promise<{ success: boolean; error?: string }>
-      killPluginAndReturn: (pluginPath: string) => Promise<{ success: boolean; error?: string }>
+      killPluginAndReturn: (
+        pluginPath: string,
+        options?: { mainWindowOnly?: boolean }
+      ) => Promise<{ success: boolean; error?: string }>
       pluginUpdates: {
         check: (pluginName: string, pluginPath: string) => Promise<PluginUpdateCheckResult>
         upgrade: (

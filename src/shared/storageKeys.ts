@@ -11,6 +11,7 @@ export const HOST_STORAGE_KEYS = {
   appShortcuts: 'app-shortcuts',
   scheduledTasks: 'scheduled-tasks',
   commandAliases: 'command-aliases',
+  commandAppearances: 'command-appearances',
   disabledCommands: 'disable-commands',
   pluginCenterPinned: 'plugin-center-pinned',
   commandHistory: 'command-history',

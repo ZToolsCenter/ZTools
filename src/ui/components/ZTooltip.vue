@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, type HTMLAttributes } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, type HTMLAttributes } from 'vue'
 import {
+  Primitive,
   TooltipContent,
   TooltipPortal,
   TooltipProvider,
@@ -8,6 +9,7 @@ import {
   TooltipTrigger,
   injectTooltipProviderContext
 } from 'reka-ui'
+import { useDialogWindowContext } from '../composables/useDialogWindowContext'
 import { cn } from '../utils/cn'
 
 const props = withDefaults(
@@ -42,10 +44,229 @@ const props = withDefaults(
 // 检测是否存在外层 ZTooltipProvider，存在时直接复用以共享连续移动 skip-delay。
 const hasAncestorProvider = injectTooltipProviderContext(null) !== null
 
+const dialogContext = useDialogWindowContext()
+const isChildWindowMode = computed(() =>
+  Boolean(
+    dialogContext?.isChildWindow.value &&
+    dialogContext.portalContainer.value &&
+    dialogContext.targetWindow.value &&
+    dialogContext.targetDocument.value
+  )
+)
+
 const isTooltipDisabled = computed(() => props.disabled || !props.content.trim())
 const fallbackDelayDuration = computed(() => props.delayDuration ?? 320)
 
 const skipExitAnimation = ref(false)
+const localOpen = ref(false)
+const localTooltipRef = ref<HTMLElement | null>(null)
+const localTooltipStyle = ref<Record<string, string>>({ visibility: 'hidden' })
+let activeTriggerEl: HTMLElement | null = null
+let openTimer: ReturnType<typeof setTimeout> | null = null
+let cleanupLocalListeners: (() => void) | null = null
+
+/**
+ * 取消挂起的子窗悬停提示延迟定时器。
+ *
+ * @returns 无返回值。
+ */
+function clearOpenTimer(): void {
+  if (openTimer !== null) {
+    clearTimeout(openTimer)
+    openTimer = null
+  }
+}
+
+/**
+ * 释放子窗提示打开期间绑定的滚动与 ESC 清理监听。
+ *
+ * @returns 无返回值。
+ */
+function releaseLocalListeners(): void {
+  cleanupLocalListeners?.()
+  cleanupLocalListeners = null
+}
+
+/**
+ * 立即关闭子窗内的局部提示气泡。
+ *
+ * @returns 无返回值。
+ */
+function closeLocalTooltip(): void {
+  clearOpenTimer()
+  releaseLocalListeners()
+  localOpen.value = false
+  localTooltipStyle.value = { visibility: 'hidden' }
+}
+
+/**
+ * 按触发元素在子窗视口中的边界计算提示气泡位置，并在贴边溢出时自动翻转与限位。
+ *
+ * @returns 无返回值。
+ */
+function updateLocalTooltipPosition(): void {
+  const trigger = activeTriggerEl
+  const tip = localTooltipRef.value
+  const childWin = dialogContext?.targetWindow.value
+  if (!trigger || !tip || !childWin) return
+
+  const rect = trigger.getBoundingClientRect()
+  const tipRect = tip.getBoundingClientRect()
+  const vw = childWin.innerWidth
+  const vh = childWin.innerHeight
+  const pad = 8
+  const offset = props.sideOffset
+
+  // 按首选方向判断可用空间，不足时翻转到对侧。
+  let side = props.side
+  if (
+    side === 'top' &&
+    rect.top - offset - tipRect.height < pad &&
+    rect.bottom + offset + tipRect.height <= vh - pad
+  ) {
+    side = 'bottom'
+  } else if (
+    side === 'bottom' &&
+    rect.bottom + offset + tipRect.height > vh - pad &&
+    rect.top - offset - tipRect.height >= pad
+  ) {
+    side = 'top'
+  } else if (
+    side === 'left' &&
+    rect.left - offset - tipRect.width < pad &&
+    rect.right + offset + tipRect.width <= vw - pad
+  ) {
+    side = 'right'
+  } else if (
+    side === 'right' &&
+    rect.right + offset + tipRect.width > vw - pad &&
+    rect.left - offset - tipRect.width >= pad
+  ) {
+    side = 'left'
+  }
+
+  let left = rect.left + (rect.width - tipRect.width) / 2
+  let top = rect.top - tipRect.height - offset
+
+  if (side === 'top' || side === 'bottom') {
+    top = side === 'top' ? rect.top - tipRect.height - offset : rect.bottom + offset
+    if (props.align === 'start') left = rect.left
+    else if (props.align === 'end') left = rect.right - tipRect.width
+    else left = rect.left + (rect.width - tipRect.width) / 2
+  } else {
+    left = side === 'left' ? rect.left - tipRect.width - offset : rect.right + offset
+    if (props.align === 'start') top = rect.top
+    else if (props.align === 'end') top = rect.bottom - tipRect.height
+    else top = rect.top + (rect.height - tipRect.height) / 2
+  }
+
+  const clampedLeft = Math.max(
+    pad,
+    Math.min(Math.round(left), Math.max(pad, Math.floor(vw - pad - tipRect.width)))
+  )
+  const clampedTop = Math.max(
+    pad,
+    Math.min(Math.round(top), Math.max(pad, Math.floor(vh - pad - tipRect.height)))
+  )
+  localTooltipStyle.value = {
+    left: `${clampedLeft}px`,
+    top: `${clampedTop}px`,
+    visibility: 'visible'
+  }
+}
+
+/**
+ * 立即在独立子窗内显示局部提示气泡并绑定滚动/失焦/ESC 自动收起监听。
+ *
+ * @param trigger 触发提示的 DOM 元素。
+ * @returns 无返回值。
+ */
+function showLocalTooltip(trigger: HTMLElement): void {
+  const childWin = dialogContext?.targetWindow.value
+  const childDoc = dialogContext?.targetDocument.value
+  if (isTooltipDisabled.value || !childWin || !childDoc || !dialogContext) return
+
+  activeTriggerEl = trigger
+  localTooltipStyle.value = { visibility: 'hidden', left: '0px', top: '0px' }
+  localOpen.value = true
+
+  releaseLocalListeners()
+  const unregisterOverlay = dialogContext.registerOverlay(() => {
+    if (!localOpen.value) return false
+    closeLocalTooltip()
+    return true
+  })
+  const handleDismiss = (): void => {
+    closeLocalTooltip()
+  }
+  childDoc.addEventListener('scroll', handleDismiss, true)
+  childWin.addEventListener('blur', handleDismiss)
+  cleanupLocalListeners = () => {
+    unregisterOverlay()
+    childDoc.removeEventListener('scroll', handleDismiss, true)
+    childWin.removeEventListener('blur', handleDismiss)
+  }
+
+  void nextTick(() => {
+    if (!localOpen.value) return
+    updateLocalTooltipPosition()
+  })
+}
+
+/**
+ * 跨文档检测目标是否为元素节点，避免跨 window 的 instanceof HTMLElement 误判为 false。
+ *
+ * @param target 事件目标候选值。
+ * @returns 为元素节点时返回 HTMLElement，否则返回 null。
+ */
+function asElementNode(target: EventTarget | null): HTMLElement | null {
+  if (!target || typeof target !== 'object') return null
+  return (target as Partial<Node>).nodeType === 1 ? (target as HTMLElement) : null
+}
+
+/**
+ * 子窗内指针移入触发器时按延迟时间排程显示提示。
+ *
+ * @param event 指针移入事件。
+ * @returns 无返回值。
+ */
+function handleLocalPointerEnter(event: PointerEvent): void {
+  if (isTooltipDisabled.value || event.pointerType === 'touch') return
+  const trigger = asElementNode(event.currentTarget)
+  if (!trigger) return
+  clearOpenTimer()
+  openTimer = setTimeout(() => {
+    openTimer = null
+    showLocalTooltip(trigger)
+  }, fallbackDelayDuration.value)
+}
+
+/**
+ * 子窗内仅响应键盘聚焦（:focus-visible）显示提示，避免程序回焦误弹。
+ *
+ * @param event 聚焦事件。
+ * @returns 无返回值。
+ */
+function handleLocalFocusIn(event: FocusEvent): void {
+  if (isTooltipDisabled.value) return
+  const trigger = asElementNode(event.currentTarget)
+  if (!trigger) return
+  try {
+    if (!trigger.matches(':focus-visible')) return
+  } catch {
+    return
+  }
+  clearOpenTimer()
+  showLocalTooltip(trigger)
+}
+
+watch(isTooltipDisabled, (disabled) => {
+  if (disabled && localOpen.value) closeLocalTooltip()
+})
+
+onBeforeUnmount(() => {
+  closeLocalTooltip()
+})
 
 /**
  * 将宿主清理悬停时的 mouseleave 转给依赖 pointerleave 的 Reka UI。
@@ -77,8 +298,47 @@ const contentClasses = computed(() =>
 </script>
 
 <template>
+  <template v-if="isChildWindowMode">
+    <span
+      v-if="wrapTrigger"
+      class="inline-flex shrink-0"
+      @pointerenter="handleLocalPointerEnter"
+      @pointerleave="closeLocalTooltip"
+      @pointerdown="closeLocalTooltip"
+      @focusin="handleLocalFocusIn"
+      @focusout="closeLocalTooltip"
+    >
+      <slot />
+    </span>
+    <Primitive
+      v-else
+      as-child
+      @pointerenter="handleLocalPointerEnter"
+      @pointerleave="closeLocalTooltip"
+      @pointerdown="closeLocalTooltip"
+      @focusin="handleLocalFocusIn"
+      @focusout="closeLocalTooltip"
+    >
+      <slot />
+    </Primitive>
+    <Teleport
+      v-if="localOpen && dialogContext?.portalContainer.value"
+      :to="dialogContext.portalContainer.value"
+    >
+      <div
+        ref="localTooltipRef"
+        role="tooltip"
+        data-state="instant-open"
+        :style="localTooltipStyle"
+        :class="cn('fixed', contentClasses)"
+      >
+        {{ content }}
+      </div>
+    </Teleport>
+  </template>
+
   <TooltipRoot
-    v-if="hasAncestorProvider"
+    v-else-if="hasAncestorProvider"
     :delay-duration="delayDuration"
     :disabled="isTooltipDisabled"
   >

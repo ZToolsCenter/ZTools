@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
   }
 })
 
+vi.mock('../../src/main/core/applicationMessageBox', () => ({ showApplicationMessageBox: vi.fn() }))
 vi.mock('electron', () => ({
   app: { getPreferredSystemLanguages: () => ['en-US'] },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -582,6 +583,12 @@ describe('AppsAPI 应用缓存刷新', () => {
     const show = vi.fn()
     const notify = vi.fn()
     const createPluginView = vi.fn()
+    const reuseDetachedSingletonIfExists = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+    const createPluginInDetachedWindow = vi.fn(async () => ({
+      success: false,
+      error: '模拟分离失败'
+    }))
+    const getMainWindowLaunchState = vi.fn(() => ({ mode: 'enter', subInputValue: '' }))
     const launcher = new LaunchController(() => win, notify, {
       addToHistory: vi.fn(),
       updateUsageStats: vi.fn(),
@@ -590,18 +597,27 @@ describe('AppsAPI 应用缓存刷新', () => {
     launcher.setWindowCallbacks(show, async () => win)
     launcher.setPluginManager({
       getMainWindowExitVersion: () => 0,
-      reuseDetachedSingletonIfExists: vi.fn().mockReturnValueOnce(true).mockReturnValue(false),
-      createPluginInDetachedWindow: async () => ({ success: false, error: '模拟分离失败' }),
-      getMainWindowLaunchState: () => ({ mode: 'enter', subInputValue: '' }),
+      reuseDetachedSingletonIfExists,
+      createPluginInDetachedWindow,
+      getMainWindowLaunchState,
       shouldKeepMainWindowHidden: () => false,
       createPluginView
     } as unknown as Parameters<LaunchController['setPluginManager']>[0])
     const options = {
       type: 'plugin' as const,
       path: pluginPath,
-      featureCode: 'ui.router?router=GeneralSetting'
+      featureCode: 'ui.router?router=GeneralSetting',
+      launchSource: 'global-shortcut' as const
     }
+    const snapshot = { code: options.featureCode }
     await launcher.launch(options)
+    expect(reuseDetachedSingletonIfExists).toHaveBeenCalledExactlyOnceWith(
+      pluginPath,
+      options.featureCode,
+      'launch-precheck',
+      snapshot,
+      options.launchSource
+    )
     expect(show).not.toHaveBeenCalled()
     expect(notify).not.toHaveBeenCalled()
     expect(createPluginView).not.toHaveBeenCalled()
@@ -609,7 +625,26 @@ describe('AppsAPI 应用缓存刷新', () => {
     // 第二次没有可复用窗口，自动分离失败后必须走完整的普通唤出路径。
     await launcher.launch(options)
     expect(show).toHaveBeenCalledOnce()
-    expect(createPluginView).toHaveBeenCalledOnce()
+    expect(createPluginInDetachedWindow).toHaveBeenCalledExactlyOnceWith(
+      pluginPath,
+      options.featureCode,
+      snapshot,
+      options.launchSource
+    )
+    expect(getMainWindowLaunchState).toHaveBeenCalledExactlyOnceWith(
+      pluginPath,
+      options.featureCode,
+      snapshot,
+      options.launchSource
+    )
+    expect(createPluginView).toHaveBeenCalledExactlyOnceWith(
+      pluginPath,
+      options.featureCode,
+      undefined,
+      snapshot,
+      'enter',
+      options.launchSource
+    )
     expect(show.mock.invocationCallOrder[0]).toBeLessThan(
       createPluginView.mock.invocationCallOrder[0]
     )

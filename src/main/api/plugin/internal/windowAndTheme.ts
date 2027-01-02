@@ -1,5 +1,7 @@
+import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import windowManager from '../../../managers/windowManager.js'
 import floatingOverlayWindowManager from '../../../core/floatingOverlayWindowManager'
+import { getSettingDialogs } from '../../../managers/plugin/pluginViewFactory'
 import detachedWindowManager from '../../../core/detachedWindowManager.js'
 import settingsAPI from '../../renderer/settings.js'
 import windowAPI from '../../renderer/window.js'
@@ -13,6 +15,19 @@ import type {
 } from '@shared/floatingPopover'
 import type { GlassContextMenuItem, GlassContextMenuShowOptions } from '@shared/contextMenu'
 import type { InternalRegistrarContext } from './types'
+
+/**
+ * 将已鉴权的浮层请求解析到原视图或对应的可信设置栈顶子窗。
+ * @param event 已经通过通道权限检查的 IPC 事件。
+ * @param dialogName 设置主文档提交的子窗名称。
+ * @returns 可用于定位的页面，子窗请求不可信或已失效时返回 null。
+ */
+function resolveOverlayAnchor(event: IpcMainInvokeEvent, dialogName?: string): WebContents | null {
+  if (dialogName === undefined) return event.sender
+  // 子窗坐标只允许原设置视图的顶层文档使用，事件和会话仍由该原视图持有。
+  if (typeof dialogName !== 'string' || event.senderFrame !== event.sender.mainFrame) return null
+  return getSettingDialogs(event.sender)?.resolveOverlayAnchor(dialogName) ?? null
+}
 
 /**
  * 注册宿主窗口外观、主题和插件浮层相关的内部 API。
@@ -98,8 +113,10 @@ export function registerWindowAndTheme(context: InternalRegistrarContext): void 
      * @throws 调用方没有此内部 API 的权限时抛出权限错误。
      */
     async (event, items: GlassContextMenuItem[], options?: GlassContextMenuShowOptions) => {
-      // 通过内部通道授权后才允许菜单接管窗口焦点。
-      return floatingOverlayWindowManager.showMenu(event.sender, items, options)
+      // 通过已登记的宿主定位和移交焦点，会话仍绑定原有调用方。
+      const anchor = resolveOverlayAnchor(event, options?.dialogName)
+      if (!anchor) return null
+      return floatingOverlayWindowManager.showMenu(event.sender, items, options, undefined, anchor)
     }
   )
   handleProtectedInternal(
@@ -126,8 +143,9 @@ export function registerWindowAndTheme(context: InternalRegistrarContext): void 
      * @throws 调用方未获授权时抛出 PermissionDeniedError。
      */
     (event, request: FloatingPopoverOpenRequest) => {
-      // 与独立菜单共用内部权限规则，按注册通道鉴权。
-      return floatingOverlayWindowManager.openPopover(event.sender, request)
+      // 时间、颜色和多选共用同一个受信子窗锚点。
+      const anchor = resolveOverlayAnchor(event, request?.dialogName)
+      return !!anchor && floatingOverlayWindowManager.openPopover(event.sender, request, anchor)
     }
   )
   handleProtectedInternal(

@@ -244,6 +244,31 @@ export class SettingsAPI extends MainWindowClient {
     globalShortcut.unregister(toElectronAccelerator(shortcut, process.platform))
   }
 
+  /**
+   * 向当前搜索窗口发送数字键占用快照，窗口重建时由新页面重新请求。
+   * @param changedShortcut 本次变更的快捷键，省略时强制发送完整快照。
+   * @returns 无返回值。
+   */
+  private publishReservedQuickLaunchDigits(changedShortcut?: string): void {
+    // 启动恢复时跳过无关快捷键，避免对每条配置都遍历注册表并发送 IPC。
+    if (changedShortcut && !/\+[1-9]$/.test(changedShortcut)) return
+    const contents = this.mainWindow?.webContents
+    if (!contents || contents.isDestroyed()) return
+    try {
+      // 注册表在预解析结束后才持有 preparation，失败和注销都会清理该项。
+      const keys = this.globalShortcutPreparations.keys()
+      const digits = windowManager.getReservedQuickLaunchDigits(keys)
+      contents.send('reserved-quick-launch-digits', digits)
+    } catch (error) {
+      // 窗口销毁期间通知失败不能改变已经提交的快捷键注册结果。
+      console.error('[Settings] 同步列表数字键占用状态失败:', error)
+    }
+  }
+
+  /**
+   * 注册宿主设置和快捷键的 IPC 入口。
+   * @returns 无返回值。
+   */
   private setupIPC(): void {
     // 主题
     ipcMain.handle('set-theme', (_event, theme: string) => this.setTheme(theme))
@@ -255,6 +280,15 @@ export class SettingsAPI extends MainWindowClient {
     ipcMain.handle('get-launch-at-login', () => this.getLaunchAtLogin())
 
     // 快捷键
+    /**
+     * 搜索页挂载时向当前主窗口补发注册快照。
+     * @param event 请求快照的渲染进程事件。
+     * @returns 无返回值。
+     */
+    ipcMain.on('request-reserved-quick-launch-digits', (event) => {
+      // 只允许主窗口请求自身的快捷键占用状态。
+      if (event.sender === this.mainWindow?.webContents) this.publishReservedQuickLaunchDigits()
+    })
     ipcMain.handle('update-shortcut', (_event, shortcut: string) => this.updateShortcut(shortcut))
     ipcMain.handle('get-current-shortcut', () => this.getCurrentShortcutValue())
     ipcMain.handle(
@@ -571,6 +605,9 @@ export class SettingsAPI extends MainWindowClient {
     } catch (error: unknown) {
       console.error('[Settings] 更新快捷键失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
+    } finally {
+      // 注册失败时旧绑定可能已回滚，按最终状态刷新。
+      this.publishReservedQuickLaunchDigits()
     }
   }
 
@@ -717,6 +754,11 @@ export class SettingsAPI extends MainWindowClient {
       }
       console.error('[Settings] 注册全局快捷键失败:', error)
       return { success: false, error: error instanceof Error ? error.message : '未知错误' }
+    } finally {
+      // 同步所有后端的成功、失败和回滚结果，忽略被新操作取代的注册。
+      if (this.isCurrentGlobalShortcutRevision(shortcut, revision)) {
+        this.publishReservedQuickLaunchDigits(shortcut)
+      }
     }
   }
 
@@ -734,6 +776,7 @@ export class SettingsAPI extends MainWindowClient {
       this.globalShortcutConfigs.delete(shortcut)
       this.globalShortcutTargets.delete(shortcut)
       this.globalShortcutPreparations.delete(shortcut)
+      this.publishReservedQuickLaunchDigits(shortcut)
       console.log(`成功注销全局快捷键: ${shortcut}`)
       return { success: true }
     } catch (error: unknown) {
@@ -1200,13 +1243,19 @@ export class SettingsAPI extends MainWindowClient {
     }
   }
 
-  // 注册应用快捷键
+  /**
+   * 注册应用快捷键并更新搜索列表可用的数字键。
+   * @param shortcut 内部格式的快捷键。
+   * @param target 绑定的目标指令。
+   * @returns 注册结果及失败原因。
+   */
   public registerAppShortcut(shortcut: string, target: string): any {
     try {
       const success = windowManager.registerAppShortcut(shortcut, target)
       if (!success) {
         return { success: false, error: '应用快捷键注册失败' }
       }
+      this.publishReservedQuickLaunchDigits(shortcut)
       return { success: true }
     } catch (error: unknown) {
       console.error('[Settings] 注册应用快捷键失败:', error)
@@ -1214,10 +1263,15 @@ export class SettingsAPI extends MainWindowClient {
     }
   }
 
-  // 注销应用快捷键
+  /**
+   * 解除应用快捷键并刷新仍由其他绑定占用的数字键。
+   * @param shortcut 内部格式的快捷键。
+   * @returns 注销结果及失败原因。
+   */
   public unregisterAppShortcut(shortcut: string): any {
     try {
       windowManager.unregisterAppShortcut(shortcut)
+      this.publishReservedQuickLaunchDigits(shortcut)
       console.log(`成功注销应用快捷键: ${shortcut}`)
       return { success: true }
     } catch (error: unknown) {

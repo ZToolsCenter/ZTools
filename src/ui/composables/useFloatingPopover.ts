@@ -9,6 +9,7 @@ import type {
   FloatingPopoverValue
 } from '@shared/floatingPopover'
 import { useOverlayTriggerGuard } from './useOverlayTriggerGuard'
+import { useDialogWindowContext } from './useDialogWindowContext'
 import { resolveZToolsBridge } from '../utils/bridge'
 
 type PayloadForValue<Value extends FloatingPopoverValue> = Value extends string
@@ -141,6 +142,7 @@ function isSamePayload(prev: FloatingPopoverPayload | null, next: FloatingPopove
   if (prev.kind === 'multi-select' && next.kind === 'multi-select') {
     return (
       prev.emptyText === next.emptyText &&
+      prev.mono === next.mono &&
       prev.minWidth === next.minWidth &&
       prev.maxWidth === next.maxWidth &&
       prev.maxHeight === next.maxHeight &&
@@ -183,9 +185,11 @@ export function useFloatingPopover<Value extends FloatingPopoverValue = string>(
 ): UseFloatingPopoverReturn<Value> {
   const open = ref(false)
   const triggerGuard = useOverlayTriggerGuard(open)
+  const dialogContext = useDialogWindowContext()
   let activeSessionId: string | null = null
   let lastKnownPayload: FloatingPopoverPayload | null = null
   let unsubscribeEvent: (() => void) | null = null
+  let unregisterOverlay: (() => void) | undefined
 
   /**
    * 清理当前会话的事件订阅与本地追踪状态。
@@ -196,6 +200,8 @@ export function useFloatingPopover<Value extends FloatingPopoverValue = string>(
     // 统一释放 IPC 监听，避免旧会话事件串扰后续打开。
     unsubscribeEvent?.()
     unsubscribeEvent = null
+    unregisterOverlay?.()
+    unregisterOverlay = undefined
     activeSessionId = null
     lastKnownPayload = null
     open.value = false
@@ -270,10 +276,13 @@ export function useFloatingPopover<Value extends FloatingPopoverValue = string>(
 
     // 必须先订阅事件再调用 openFloatingPopover，防止错过首包事件。
     unsubscribeEvent = bridge.onFloatingPopoverEvent(handleBridgeEvent)
+    const dialogName = dialogContext?.targetWindow.value?.name
+    if (dialogName) unregisterOverlay = dialogContext?.registerOverlay(cancelForEscape)
 
     try {
       const accepted = await bridge.openFloatingPopover({
         sessionId,
+        dialogName,
         anchor: {
           left: rect.left,
           top: rect.top,
@@ -340,6 +349,16 @@ export function useFloatingPopover<Value extends FloatingPopoverValue = string>(
     void bridge.closeFloatingPopover(sessionId).catch((error) => {
       console.error('[useFloatingPopover] 关闭跨窗浮层失败:', error)
     })
+  }
+
+  /**
+   * 子窗仍持有焦点时先关闭待显示的浮层，避免 ESC 取消整张表单。
+   * @returns 已消费活动浮层的 ESC 时为 true。
+   */
+  function cancelForEscape(): boolean {
+    if (!activeSessionId) return false
+    close()
+    return true
   }
 
   onBeforeUnmount(() => {

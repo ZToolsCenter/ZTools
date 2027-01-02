@@ -22,12 +22,23 @@ export interface ZToolsDataLayout {
   extendsPath: string
   tempPath: string
   logsPath: string
-  legacyLmdbPath: string
-  legacyUserDataPath: string
+  legacyLmdbPath: string | null
+  legacyUserDataPath: string | null
+}
+
+let portableDataRoot: string | undefined
+
+/**
+ * 记录启动时已通过写入校验的便携目录，供后续主进程模块使用。
+ * @param root 便携数据目录的实际路径。
+ * @returns 无返回值。
+ */
+export function setPortableDataRoot(root: string): void {
+  portableDataRoot = root
 }
 
 /**
- * 获取 ZTools 数据根目录，测试进程可通过显式配置隔离真实用户数据。
+ * 按显式配置、便携目录、用户主目录的顺序获取 ZTools 数据根目录。
  *
  * @param options 数据目录解析选项。
  * @returns ZTools 数据根目录绝对路径。
@@ -36,6 +47,7 @@ export function getZToolsRoot(options: AppDataPathOptions = {}): string {
   return (
     options.dataRoot ||
     process.env.ZTOOLS_DATA_ROOT ||
+    portableDataRoot ||
     path.join(options.homeDir || os.homedir(), '.ztools')
   )
 }
@@ -104,12 +116,24 @@ export function getLogsPath(options: AppDataPathOptions = {}): string {
   return path.join(getZToolsRoot(options), 'logs')
 }
 
-export function getLegacyUserDataPath(options: AppDataPathOptions = {}): string {
+/**
+ * 获取旧版数据目录，便携模式下停用宿主机旧数据来源。
+ * @param options 数据目录解析选项。
+ * @returns 旧版数据目录路径，或表示停用导入的 null。
+ */
+export function getLegacyUserDataPath(options: AppDataPathOptions = {}): string | null {
+  if (portableDataRoot) return null
   return options.legacyUserDataPath || getDefaultLegacyUserDataPath(options)
 }
 
-export function getLegacyLmdbPath(options: AppDataPathOptions = {}): string {
-  return path.join(getLegacyUserDataPath(options), 'lmdb')
+/**
+ * 获取旧版 LMDB 数据库位置。
+ * @param options 数据目录解析选项。
+ * @returns 旧版 LMDB 路径，或表示停用导入的 null。
+ */
+export function getLegacyLmdbPath(options: AppDataPathOptions = {}): string | null {
+  const legacyUserDataPath = getLegacyUserDataPath(options)
+  return legacyUserDataPath ? path.join(legacyUserDataPath, 'lmdb') : null
 }
 
 export function getZToolsDataLayout(options: AppDataPathOptions = {}): ZToolsDataLayout {
@@ -134,8 +158,14 @@ export function hasZToolsRoot(options: AppDataPathOptions = {}): boolean {
   return fs.existsSync(getZToolsRoot(options))
 }
 
+/**
+ * 检查当前模式是否有可供检测的旧版 LMDB 目录。
+ * @param options 数据目录解析选项。
+ * @returns 允许导入且旧版 LMDB 路径存在时返回 true。
+ */
 export function hasLegacyLmdb(options: AppDataPathOptions = {}): boolean {
-  return fs.existsSync(getLegacyLmdbPath(options))
+  const legacyLmdbPath = getLegacyLmdbPath(options)
+  return legacyLmdbPath !== null && fs.existsSync(legacyLmdbPath)
 }
 
 export function ensure3Layout(options: AppDataPathOptions = {}): ZToolsDataLayout {

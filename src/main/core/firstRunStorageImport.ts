@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, screen } from 'electron'
 import { getPreloadPath } from '../utils/appBundlePath'
 import { loadBootstrapWindow } from './accessibilityPermissionGate'
+import { showApplicationMessageBox } from './applicationMessageBox'
 import {
   getWindowsHostWindowOptions,
   initializeWindowsHostWindowMaterial
@@ -17,38 +18,46 @@ export function isLegacyImportWindowActive(): boolean {
   return legacyImportWindowActive
 }
 
+/**
+ * 首次启动时处理旧数据导入，并等待用户关闭结果提示。
+ * @returns 导入流程结束后的 Promise。
+ * @throws 导入窗口创建或新数据初始化失败时拒绝 Promise。
+ */
 export async function handleFirstRunStorageImport(): Promise<void> {
   const state = storageManager.getInitState()
   if (!state.firstRun || !state.legacyLmdbFound) return
 
-  const result = await showLegacyImportWindow()
+  // 导入窗口与结果提示先后成为唯一窗口，两者关闭期间都要阻止自动退出。
+  legacyImportWindowActive = true
+  try {
+    const result = await showLegacyImportWindow()
+    if (result.action === 'import') {
+      await showApplicationMessageBox(
+        {
+          type: 'info',
+          title: '旧数据导入完成',
+          message: '旧数据导入完成',
+          detail: `迁移模式：${result.imported.mode === 'full' ? '完整迁移' : '精简迁移'}。已导入 ${result.imported.importedDocs} 条数据库记录、${result.imported.importedAttachments} 个附件，复制 ${result.imported.copiedDirs.length} 个数据目录，跳过 ${result.imported.skippedDocs} 条记录、${result.imported.skippedAttachments} 个附件。旧目录已保留不变。`,
+          buttons: ['确定']
+        },
+        null
+      )
+      return
+    }
 
-  if (result.action === 'import') {
-    await dialog.showMessageBox({
-      type: 'info',
-      title: '旧数据导入完成',
-      message: '旧数据导入完成',
-      detail: `迁移模式：${result.imported.mode === 'full' ? '完整迁移' : '精简迁移'}。已导入 ${result.imported.importedDocs} 条数据库记录、${result.imported.importedAttachments} 个附件，复制 ${result.imported.copiedDirs.length} 个数据目录，跳过 ${result.imported.skippedDocs} 条记录、${result.imported.skippedAttachments} 个附件。旧目录已保留不变。`,
-      buttons: ['确定'],
-      noLink: true
-    })
-    return
-  }
+    if (result.action === 'error') {
+      // 启动异常不能依赖另一个渲染页面，写入初始化标记前先向用户报告失败。
+      dialog.showErrorBox('旧数据导入失败', result.error)
+    }
 
-  if (result.action === 'error') {
-    await dialog.showMessageBox({
-      type: 'error',
-      title: '旧数据导入失败',
-      message: '旧数据导入失败',
-      detail: result.error,
-      buttons: ['确定'],
-      noLink: true
-    })
+    // 用户跳过导入或已关闭失败提示时，继续初始化新数据。
     legacyImportService.startFresh()
-    return
+  } finally {
+    // 等待最后一个启动窗口关闭触发的事件全部派发完毕。
+    setTimeout(() => {
+      legacyImportWindowActive = false
+    }, 0)
   }
-
-  legacyImportService.startFresh()
 }
 
 type LegacyImportWindowResult =
@@ -62,8 +71,7 @@ type LegacyImportWindowResult =
  * @throws 创建 Electron 窗口失败时抛出原始错误。
  */
 function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
-  legacyImportWindowActive = true
-
+  // 选择导入方式的启动窗口继续使用其独立入口。
   const width = 600
   const height = 590
   const { workArea } = screen.getPrimaryDisplay()
@@ -158,9 +166,6 @@ function showLegacyImportWindow(): Promise<LegacyImportWindowResult> {
 
     importWindow.on('closed', () => {
       finish({ action: 'fresh' })
-      setTimeout(() => {
-        legacyImportWindowActive = false
-      }, 0)
     })
   })
 }

@@ -21,6 +21,7 @@ describe('主窗口嵌入插件布局', () => {
     manager.init({ getContentBounds, isDestroyed: () => false } as unknown as BrowserWindow)
     manager.setHost({
       mainWindow: {
+        acquireBlurHideSuppression: vi.fn(),
         getMainWindowHeaderHeight,
         notifyBackToSearch: vi.fn(),
         updateFocusTarget: vi.fn(),

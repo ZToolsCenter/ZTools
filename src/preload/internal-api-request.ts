@@ -37,6 +37,10 @@ function bindDialogActions(): void {
   document.querySelector('[data-testid="popup-later"]')?.addEventListener('click', () => {
     ipcRenderer.send(DIALOG_RESOLVE_CHANNEL, { action: 'later' })
   })
+  // 顶角关闭按钮与「稍后处理」共用同一动作，保留待审申请。
+  document.querySelector('[data-dialog-close]')?.addEventListener('click', () => {
+    ipcRenderer.send(DIALOG_RESOLVE_CHANNEL, { action: 'later' })
+  })
 
   // Escape 与「稍后处理」共用动作，保留待审申请。
   document.addEventListener('keydown', (event) => {

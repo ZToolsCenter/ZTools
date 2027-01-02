@@ -1,9 +1,4 @@
-import {
-  BrowserWindow,
-  session,
-  type BrowserWindowConstructorOptions,
-  type WebFrameMain
-} from 'electron'
+import type { BrowserWindow, BrowserWindowConstructorOptions, WebFrameMain } from 'electron'
 import path from 'path'
 import mainPreload from '../../../resources/preload.js?asset'
 import proxyManager from '../managers/proxyManager'
@@ -11,6 +6,8 @@ import { GLOBAL_SCROLLBAR_CSS } from './globalStyles'
 import { buildPluginThemeCSS, getCurrentPluginThemeState } from './pluginTheme'
 import { resolvePluginWindowUrl } from '../utils/pluginUrl'
 import { ensurePluginSessionPreload } from './pluginSessionPreload'
+import { createPluginBrowserWindow } from './pluginWindowOpacity'
+import { openPluginSession } from '../utils/pluginSessionStorage'
 
 /**
  * 插件可用的 BrowserWindow / WebContents 方法白名单
@@ -241,7 +238,7 @@ class PluginWindowManager {
     }
 
     // 使用插件名称创建 session，确保和插件主视图共享同一个 session
-    const sess = session.fromPartition(sessionPartition)
+    const sess = openPluginSession(pluginName)
     ensurePluginSessionPreload(sess, mainPreload)
 
     // 应用代理配置到插件 session
@@ -254,7 +251,7 @@ class PluginWindowManager {
         )
       })
 
-    const win = new BrowserWindow({
+    const win = createPluginBrowserWindow({
       ...options,
       webPreferences: {
         ...options?.webPreferences,
@@ -387,6 +384,21 @@ class PluginWindowManager {
   }
 
   /**
+   * 查找创建指定子窗口的插件页面，用于实例级生命周期操作。
+   * @param contents 发起请求的窗口页面。
+   * @returns 创建该子窗口的页面，找不到时返回 null。
+   */
+  public getParentWebContents(contents: Electron.WebContents): Electron.WebContents | null {
+    // 比较原生页面对象，区分同一插件路径下创建子窗口的不同实例。
+    for (const info of this.windowInfoMap.values()) {
+      if (!info.window.isDestroyed() && info.window.webContents === contents) {
+        return info.parentWebContents
+      }
+    }
+    return null
+  }
+
+  /**
    * 根据 webContentsId 获取插件名称
    */
   public getPluginNameByWebContentsId(webContentsId: number): string | null {
@@ -424,13 +436,38 @@ class PluginWindowManager {
   }
 
   /**
-   * 检查指定插件是否有打开的窗口
+   * 获取卸载前仍由插件拥有的子窗口页面。
+   * @param pluginPath 插件实体路径
+   * @returns 当前存活的子窗口页面
    */
-  public hasWindowsByPlugin(pluginPath: string): boolean {
-    for (const windowInfo of this.windowInfoMap.values()) {
-      if (windowInfo.pluginPath === pluginPath && !windowInfo.window.isDestroyed()) {
-        return true
-      }
+  public getContentsByPlugin(pluginPath: string): Electron.WebContents[] {
+    return [...this.windowInfoMap.values()]
+      .filter((info) => info.pluginPath === pluginPath && !info.window.isDestroyed())
+      .map((info) => info.window.webContents)
+  }
+
+  /**
+   * 关闭由指定插件页面创建的子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 无返回值。
+   */
+  public closeByParentWebContents(parent: Electron.WebContents): void {
+    // 销毁窗口可能同步触发 closed 事件，先移除记录，再释放原生窗口。
+    for (const [id, info] of [...this.windowInfoMap]) {
+      if (info.parentWebContents !== parent) continue
+      this.windowInfoMap.delete(id)
+      if (!info.window.isDestroyed()) info.window.destroy()
+    }
+  }
+
+  /**
+   * 检查指定插件实例是否还持有活动子窗口。
+   * @param parent 插件实例的正文页面。
+   * @returns 存在由该实例创建的活动子窗口时返回 true。
+   */
+  public hasWindowsByParentWebContents(parent: Electron.WebContents): boolean {
+    for (const info of this.windowInfoMap.values()) {
+      if (info.parentWebContents === parent && !info.window.isDestroyed()) return true
     }
     return false
   }

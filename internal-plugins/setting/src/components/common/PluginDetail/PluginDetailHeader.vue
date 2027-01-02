@@ -13,17 +13,34 @@ import {
   ZTooltip
 } from '@ui'
 import PluginUpgradeButton from '@/components/common/PluginUpgradeButton.vue'
+import { PluginPlatforms, type PluginPlatformInput } from '@/components/common/PluginPlatforms'
 import type { PluginDownloadState, PluginItem } from './types'
 
-const props = defineProps<{
-  plugin: PluginItem
-  isLoading?: boolean
-  downloadState?: PluginDownloadState
-  canUpgrade: boolean
-  showSize?: boolean
-  showDownloadCount?: boolean
-  showSourceBadge: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    plugin: PluginItem
+    isLoading?: boolean
+    downloadState?: PluginDownloadState
+    canUpgrade: boolean
+    showSize?: boolean
+    showDownloadCount?: boolean
+    showSourceBadge: boolean
+    /** 是否展示支持平台元信息栏 */
+    showPlatforms?: boolean
+    /** 显式传入的平台列表；未传入时回退读取 plugin.platform */
+    platforms?: PluginPlatformInput
+    /** 平台信息是否处于异步加载态 */
+    platformsLoading?: boolean
+    /** 支持平台元信息栏标题 */
+    platformsLabel?: string
+  }>(),
+  {
+    showPlatforms: true,
+    platforms: undefined,
+    platformsLoading: false,
+    platformsLabel: '支持平台'
+  }
+)
 
 const emit = defineEmits<{
   (e: 'download'): void
@@ -74,6 +91,11 @@ const providerLabels = computed(() =>
 
 const formattedDownloadCount = computed(() =>
   Number(props.plugin.downloadCount || 0).toLocaleString('zh-CN')
+)
+
+// 显式传入 platforms（含 null）时优先使用调用方结果，避免市场异步态混入本地字段。
+const resolvedPlatforms = computed<PluginPlatformInput>(() =>
+  props.platforms !== undefined ? props.platforms : props.plugin.platform
 )
 
 function formatSize(bytes?: number): string {
@@ -254,6 +276,22 @@ function openRepository(): void {
         </template>
 
         <slot name="meta-extra" />
+      </div>
+
+      <!-- 平台兼容性信息栏 -->
+      <div
+        v-if="showPlatforms"
+        class="plugin-platforms-row flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-solid border-[var(--z-divider)] px-4 py-2.5"
+      >
+        <div class="flex items-center gap-1.5 text-[12px] font-medium text-[var(--z-fg-secondary)]">
+          <ZIcon name="monitor" :size="14" class="text-[var(--z-fg-muted)]" />
+          <span>{{ platformsLabel }}</span>
+        </div>
+        <PluginPlatforms
+          :platforms="resolvedPlatforms"
+          :loading="platformsLoading"
+          variant="detail"
+        />
       </div>
     </ZCard>
   </div>

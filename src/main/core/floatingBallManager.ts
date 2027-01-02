@@ -329,8 +329,12 @@ class FloatingBallManager {
       }
     })
 
-    // macOS 上设置窗口层级为浮动面板（高于普通窗口）
-    this.ballWindow.setAlwaysOnTop(true, 'floating')
+    // macOS 要高于主窗口的 modal-panel + 1；其他平台保留任务栏下方的浮动层级。
+    if (process.platform === 'darwin') {
+      this.ballWindow.setAlwaysOnTop(true, 'modal-panel', 2)
+    } else {
+      this.ballWindow.setAlwaysOnTop(true, 'floating')
+    }
     // 所有工作空间都可见（跳过进程类型变换，避免异步变换隐藏/重排窗口）
     this.ballWindow.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: true,
@@ -380,7 +384,40 @@ class FloatingBallManager {
       }
     })
 
+    // 主窗口已可见时立即把新建悬浮球排到其上方，避免首次开启即被活动主窗口压住。
+    const mainWindow = windowManager.getMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      this.raiseAboveMainWindow(mainWindow)
+    }
+
     console.log('[FloatingBall] 悬浮球窗口已创建')
+  }
+
+  /**
+   * 在主窗口显示或激活后，将可见悬浮球移到主窗口上方。
+   * @param mainWindow 已显示或激活的主窗口。
+   * @returns 无返回值。
+   */
+  public raiseAboveMainWindow(mainWindow: BrowserWindow): void {
+    const win = this.ballWindow
+    if (!this.enabled || !win || win.isDestroyed() || !win.isVisible()) return
+    if (mainWindow.isDestroyed() || !mainWindow.isVisible()) return
+
+    // Windows 只相对主窗口调整位置，既高于活动主窗口，又让任务栏和已打开的菜单留在上方。
+    if (process.platform === 'win32') {
+      if (typeof win.moveAbove !== 'function' || typeof mainWindow.getMediaSourceId !== 'function')
+        return
+      try {
+        win.moveAbove(mainWindow.getMediaSourceId())
+      } catch (error) {
+        // 系统可能已回收原生窗口句柄，保留当前层级以便下次激活时重试。
+        console.warn('[FloatingBall] 无法调整悬浮球层级:', error)
+      }
+      return
+    }
+
+    // macOS 在独立面板层级内重排，Linux 由 X11 窗口管理器处理。
+    win.moveTop()
   }
 
   /**

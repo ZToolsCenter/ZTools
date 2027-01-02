@@ -35,12 +35,11 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
-const nativeOpen = ref(false)
-const { showGlassContextMenu } = useGlassContextMenu({
-  isOpen: nativeOpen,
+const isOpen = ref(false)
+const { showGlassContextMenu, closeGlassContextMenu } = useGlassContextMenu({
   logTag: 'ZDropdown'
 })
-const triggerGuard = useOverlayTriggerGuard(nativeOpen)
+const triggerGuard = useOverlayTriggerGuard(isOpen)
 
 /**
  * 以指定触发器元素为锚点打开 Electron 原生玻璃菜单并转发选中结果。
@@ -75,7 +74,7 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
     separatorBefore: item.separatorBefore
   }))
 
-  nativeOpen.value = true
+  isOpen.value = true
   emit('update:open', true)
   let selectedKey: string | null = null
   try {
@@ -88,7 +87,7 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
     console.error('[ZDropdown] 打开菜单失败:', error)
   } finally {
     // 先恢复触发器状态，再执行所选操作；仅在失焦/取消关闭时启动防重开窗口，选中条目后可立即重开。
-    nativeOpen.value = false
+    isOpen.value = false
     triggerGuard.markClosed(selectedKey === null)
     emit('update:open', false)
   }
@@ -96,22 +95,36 @@ async function openNativeMenu(trigger: HTMLElement): Promise<void> {
 }
 
 /**
- * 响应触发器点击并打开原生玻璃菜单。
+ * 跨文档检测事件目标是否为元素节点，避免独立子窗中 instanceof HTMLElement 失效。
+ *
+ * @param target 事件目标候选值。
+ * @returns 为元素节点时返回 HTMLElement，否则返回 null。
+ */
+function asElementNode(target: EventTarget | null): HTMLElement | null {
+  if (!target || typeof target !== 'object') return null
+  return (target as Partial<Node>).nodeType === 1 ? (target as HTMLElement) : null
+}
+
+/**
+ * 响应触发器点击并打开原生下拉菜单。
  *
  * @param event 触发器的点击事件。
  * @returns 无返回值。
  */
 function handleNativeTriggerClick(event: MouseEvent): void {
-  // 点击原按钮使菜单失焦后，阻止同一次点击立刻重新打开它。
-  if (triggerGuard.consumeSuppressedClick()) return
-  const trigger = event.currentTarget
-  if (trigger instanceof HTMLElement) {
+  const trigger = asElementNode(event.currentTarget)
+  // 同一次点击既不重开已失焦的菜单，也可以取消仍在测量的菜单。
+  if (triggerGuard.consumeSuppressedClick()) {
+    if (isOpen.value) void closeGlassContextMenu?.()
+    return
+  }
+  if (trigger) {
     void openNativeMenu(trigger)
   }
 }
 
 /**
- * 支持通过上下方向键在聚焦触发器上展开原生玻璃菜单，并阻止页面默认滚动。
+ * 支持通过上下方向键在聚焦触发器上展开菜单，并阻止页面默认滚动。
  *
  * @param event 触发器的键盘按下事件。
  * @returns 无返回值。
@@ -120,16 +133,16 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
   triggerGuard.handleTriggerPointerCancel()
   // 与 ZSelect 保持一致，拦截上下方向键展开菜单而不触发外层滚动。
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  const trigger = event.currentTarget
+  const trigger = asElementNode(event.currentTarget)
   if (
-    !(trigger instanceof HTMLElement) ||
+    !trigger ||
     trigger.hasAttribute('disabled') ||
     trigger.getAttribute('aria-disabled') === 'true'
   ) {
     return
   }
   event.preventDefault()
-  if (!nativeOpen.value) {
+  if (!isOpen.value) {
     void openNativeMenu(trigger)
   }
 }
@@ -139,8 +152,8 @@ function handleNativeTriggerKeydown(event: KeyboardEvent): void {
   <Primitive
     as-child
     aria-haspopup="menu"
-    :aria-expanded="nativeOpen"
-    :data-state="nativeOpen ? 'open' : 'closed'"
+    :aria-expanded="isOpen"
+    :data-state="isOpen ? 'open' : 'closed'"
     @pointerdown.capture="triggerGuard.handleTriggerPointerDown"
     @pointercancel.capture="triggerGuard.handleTriggerPointerCancel"
     @keydown.capture="handleNativeTriggerKeydown"

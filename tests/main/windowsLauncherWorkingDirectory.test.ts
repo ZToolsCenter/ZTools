@@ -40,8 +40,10 @@ const {
 
 vi.mock('child_process', () => ({ spawn: mockSpawn }))
 vi.mock('electron', () => ({
-  dialog: { showMessageBox: mockShowMessageBox },
   shell: { openPath: mockOpenPath, openExternal: mockOpenExternal }
+}))
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  showApplicationMessageBox: mockShowMessageBox
 }))
 vi.mock('../../src/main/core/native', () => ({
   UwpManager: { launchUwpApp: mockUwpLaunch },
@@ -132,10 +134,19 @@ describe('launchApp 传递工作目录 (#603)', () => {
     expect(opts.workingDirectory).toBeUndefined()
   })
 
-  it('PATH 中的裸 exe 走 shell.openPath，不进入原生启动器', async () => {
+  it('PATH 中的裸 exe 通过 Explorer 启动且不覆盖工作目录', async () => {
     await launchApp('calc.exe')
 
-    expect(mockLaunch).not.toHaveBeenCalled()
+    expect(mockLaunch).toHaveBeenCalledOnce()
+    expect(mockLaunch.mock.calls[0][0].target).toBe('calc.exe')
+    expect(mockLaunch.mock.calls[0][0].workingDirectory).toBeUndefined()
+    expect(mockOpenPath).not.toHaveBeenCalled()
+  })
+
+  it('Explorer 启动裸 exe 失败后回退 shell.openPath', async () => {
+    mockLaunch.mockResolvedValueOnce({ success: false, hresult: -1, stage: 'launch' })
+    await launchApp('calc.exe')
+    expect(mockLaunch).toHaveBeenCalledOnce()
     expect(mockOpenPath).toHaveBeenCalledWith('calc.exe')
   })
 })

@@ -2,7 +2,9 @@
 
 import type { CommonKeyboardModifier } from '@renderer/utils/convertKeyboardEvent'
 import type { SearchWallpaperConfig } from '@shared/searchWallpaper'
+import type { ReservedQuickLaunchDigits, SearchPreferences } from '@shared/searchPreferences'
 import type { AiRequestStatusChange } from '@shared/aiRequestStatus'
+import type { FloatingDialogHostBridge, FloatingDialogWindowBridge } from '@shared/floatingDialog'
 import type { FloatingPopoverBridge } from '@shared/floatingPopover'
 import type { PanelSearchSnapshot } from '@shared/commandService'
 import type { PluginMainWindowLaunchState } from '@shared/pluginLaunch'
@@ -70,6 +72,7 @@ interface PluginMarketDownloadProgress {
 
 declare global {
   interface Window {
+    floatingDialog: FloatingDialogWindowBridge
     electron: {
       ipcRenderer: {
         send: (channel: string, ...args: any[]) => void
@@ -99,6 +102,7 @@ declare global {
       mainSearchReady: () => void
       hideWindow: () => void
       resizeWindow: (height: number) => void
+      floatingDialog: FloatingDialogHostBridge
       onUpdateCompactMainWindowHeader: (callback: (enabled: boolean) => void) => () => void
       onUpdateHideMainWindowOnPluginEsc: (callback: (enabled: boolean) => void) => () => void
       updateLaunchContext: (context: {
@@ -138,7 +142,10 @@ declare global {
         pluginName: string,
         enabled: boolean
       ) => Promise<{ success: boolean; error?: string }>
-      killPluginAndReturn: (pluginPath: string) => Promise<{ success: boolean; error?: string }>
+      killPluginAndReturn: (
+        pluginPath: string,
+        options?: { mainWindowOnly?: boolean }
+      ) => Promise<{ success: boolean; error?: string }>
       pluginUpdates: {
         check: (pluginName: string, pluginPath: string) => Promise<PluginUpdateCheckResult>
         upgrade: (
@@ -311,6 +318,10 @@ declare global {
       onUpdateSpaceOpenCommand: (callback: (enabled: boolean) => void) => void
       onUpdateFloatingBallDoubleClickCommand?: (callback: (command: string) => void) => void
       onUpdateSearchMode: (callback: (mode: string) => void) => void
+      onUpdateSearchPreferences: (callback: (preferences: SearchPreferences) => void) => () => void
+      onReservedQuickLaunchDigits: (
+        callback: (digits: ReservedQuickLaunchDigits) => void
+      ) => () => void
       onUpdatePrimaryColor: (
         callback: (data: { primaryColor: string; customColor?: string }) => void
       ) => () => void

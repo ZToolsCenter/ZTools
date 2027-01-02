@@ -138,6 +138,33 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 仅向仍挂载的帧发送子输入框消息，避免窗口关闭时向已释放的帧发送 IPC。
+   * @param contents 当前接收消息的宿主或插件页面。
+   * @param channel 子输入框消息名称。
+   * @param args 该消息的参数。
+   * @returns 是否向有效帧发出了消息。
+   */
+  private sendSubInput(
+    contents: Electron.WebContents,
+    channel: string,
+    ...args: unknown[]
+  ): boolean {
+    // 导航或退出期间 WebContents 仍可能存活，检查和发送必须使用同一帧。
+    if (contents.isDestroyed() || contents.isCrashed()) return false
+    const frame = contents.mainFrame
+    if (!frame || frame.isDestroyed() || frame.detached) return false
+    frame.send(channel, ...args)
+    return true
+  }
+
+  /**
+   * 显示插件子输入框并同步宿主状态。
+   * @param placeholder 输入框占位文字。
+   * @param isFocus 是否同时请求焦点。
+   * @param event 发起操作的插件事件。
+   * @returns 是否成功提交显示和占位文字更新。
+   */
   private setSubInput(
     placeholder?: string,
     isFocus?: boolean,
@@ -149,17 +176,18 @@ export class PluginUIAPI extends MainWindowClient {
         ? detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
         : this.mainWindow
 
-      if (!targetWindow) {
-        console.warn('[PluginUI] 无法找到目标窗口')
+      if (!targetWindow || targetWindow.isDestroyed()) return false
+
+      // 两次发送分别校验帧，失败时不写入插件的可见性缓存。
+      const contents = targetWindow.webContents
+      if (!this.sendSubInput(contents, 'update-sub-input-visible', true)) return false
+      if (
+        !this.sendSubInput(contents, 'update-sub-input-placeholder', {
+          placeholder: placeholder || '搜索'
+        })
+      ) {
         return false
       }
-
-      // 调用 setSubInput 时，显示输入框
-      targetWindow.webContents.send('update-sub-input-visible', true)
-
-      targetWindow.webContents.send('update-sub-input-placeholder', {
-        placeholder: placeholder || '搜索'
-      })
 
       // 如果插件在主窗口，更新 pluginManager 的状态
       if (targetWindow === this.mainWindow) {
@@ -187,6 +215,11 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 隐藏子输入框并同步主窗口插件的可见性。
+   * @param event 发起操作的插件事件。
+   * @returns 是否已向有效宿主提交隐藏请求。
+   */
   private removeSubInput(event?: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
     try {
       // 判断插件是在主窗口还是分离窗口
@@ -194,13 +227,12 @@ export class PluginUIAPI extends MainWindowClient {
         ? detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
         : this.mainWindow
 
-      if (!targetWindow) {
-        console.warn('[PluginUI] 无法找到目标窗口')
-        return false
-      }
+      if (!targetWindow || targetWindow.isDestroyed()) return false
 
       // 发送事件到目标窗口渲染进程，隐藏子输入框
-      targetWindow.webContents.send('update-sub-input-visible', false)
+      if (!this.sendSubInput(targetWindow.webContents, 'update-sub-input-visible', false)) {
+        return false
+      }
       console.log('[PluginUI] 隐藏子输入框')
 
       // 如果插件在主窗口，更新 pluginManager 的状态
@@ -218,6 +250,12 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 缓存输入内容并通知对应插件。
+   * @param text 最新输入内容。
+   * @param event 发起变更的页面事件。
+   * @returns 无返回值。
+   */
   private notifySubInputChange(
     text: string,
     event?: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent
@@ -232,7 +270,7 @@ export class PluginUIAPI extends MainWindowClient {
       const detachedWindow = detachedWindowManager.getWindowByPluginWebContents(event.sender.id)
       if (detachedWindow) {
         // 如果是分离窗口的插件，直接发送到插件 webContents
-        event.sender.send('sub-input-change', { text })
+        this.sendSubInput(event.sender, 'sub-input-change', { text })
       } else {
         // 否则是主窗口调用，发送到主窗口的插件
         if (this.pluginManager) {
@@ -245,6 +283,12 @@ export class PluginUIAPI extends MainWindowClient {
     }
   }
 
+  /**
+   * 更新宿主输入内容，成功后通知插件并请求焦点。
+   * @param text 目标输入内容。
+   * @param event 发起操作的插件事件。
+   * @returns 是否成功提交输入内容。
+   */
   private setSubInputValue(
     text: string,
     event?: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent
@@ -255,13 +299,10 @@ export class PluginUIAPI extends MainWindowClient {
         ? detachedWindowManager.getWindowByPluginWebContents(event.sender.id) || this.mainWindow
         : this.mainWindow
 
-      if (!targetWindow) {
-        console.warn('[PluginUI] 无法找到目标窗口')
-        return false
-      }
+      if (!targetWindow || targetWindow.isDestroyed()) return false
 
       // 发送事件到目标窗口渲染进程，设置输入框的值
-      targetWindow.webContents.send('set-sub-input-value', text)
+      if (!this.sendSubInput(targetWindow.webContents, 'set-sub-input-value', text)) return false
       console.log('[PluginUI] 设置子输入框值:', text)
 
       // 触发插件的 onChange 回调
@@ -290,16 +331,13 @@ export class PluginUIAPI extends MainWindowClient {
       }
       const targetWindow = this.mainWindow
 
-      if (!targetWindow) {
-        console.warn('[PluginUI] 无法找到目标窗口')
-        return false
-      }
+      if (!targetWindow || targetWindow.isDestroyed()) return false
 
       targetWindow.webContents.focus()
       console.log('[PluginUI] 目标窗口获取焦点')
 
       // 发送事件到目标窗口渲染进程，聚焦输入框
-      targetWindow.webContents.send('focus-sub-input')
+      if (!this.sendSubInput(targetWindow.webContents, 'focus-sub-input')) return false
       console.log('[PluginUI] 请求聚焦子输入框')
 
       return true
@@ -352,15 +390,10 @@ export class PluginUIAPI extends MainWindowClient {
       }
       const targetWindow = this.mainWindow
 
-      if (!targetWindow) {
-        console.warn('[PluginUI] 无法找到目标窗口')
-        return false
-      }
+      if (!targetWindow || targetWindow.isDestroyed()) return false
 
       targetWindow.webContents.focus()
-      targetWindow.webContents.send('select-sub-input')
-
-      return true
+      return this.sendSubInput(targetWindow.webContents, 'select-sub-input')
     } catch (error: unknown) {
       console.error('[PluginUI] 选中子输入框失败:', error)
       return false

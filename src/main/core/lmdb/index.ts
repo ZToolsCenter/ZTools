@@ -140,6 +140,16 @@ export default class LmdbDatabase extends EventEmitter {
   }
 
   /**
+   * 严格读取指定文档。
+   * @param id 文档 ID
+   * @returns 文档，键不存在时返回 null
+   * @throws 存储读取或解析失败时抛出异常
+   */
+  getStrict(id: string): DbDoc | null {
+    return this.syncApi.getStrict(id)
+  }
+
+  /**
    * 删除文档（同步）
    * @param docOrId 文档对象或文档 ID
    * @returns 操作结果

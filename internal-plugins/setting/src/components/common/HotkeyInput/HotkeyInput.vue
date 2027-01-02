@@ -43,7 +43,8 @@ import { useEscapeHandler } from '@/composables'
 import {
   DOUBLE_TAP_INTERVAL,
   formatShortcutForDisplay,
-  getDoubleTapModifier
+  getDoubleTapModifier,
+  normalizeShortcutModifiers
 } from '@shared/shortcut'
 
 interface Props {
@@ -137,8 +138,15 @@ const recordedKeys = ref<string[]>([])
 const lastModifierOnlyTap = ref<{ modifier: string; time: number } | null>(null)
 const doubleTapTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const mainKeyPressed = ref(false)
+const altModifier = computed(() => (props.platform === 'darwin' ? 'Option' : 'Alt'))
 
+/**
+ * 将左右修饰键映射为当前平台的录制名称。
+ * @param code 键盘事件的物理按键编码。
+ * @returns 修饰键名称，未知按键返回空字符串。
+ */
 function getModifierName(code: string): string {
+  // 组合键和双击录制共用同一套键名。
   switch (code) {
     case 'MetaLeft':
     case 'MetaRight':
@@ -148,7 +156,7 @@ function getModifierName(code: string): string {
       return 'Ctrl'
     case 'AltLeft':
     case 'AltRight':
-      return props.platform === 'win32' ? 'Alt' : 'Option'
+      return altModifier.value
     case 'ShiftLeft':
     case 'ShiftRight':
       return 'Shift'
@@ -258,7 +266,13 @@ function confirmShortcut(shortcut: string): void {
   stopRecording()
 }
 
+/**
+ * 收集当前按下的修饰键与主键，等待释放时确认录制。
+ * @param e 当前按键按下事件。
+ * @returns 无返回值。
+ */
 function handleKeyDown(e: KeyboardEvent): void {
+  // 录制期间避免按键触发页面的其他操作。
   e.preventDefault()
   e.stopPropagation()
 
@@ -267,7 +281,7 @@ function handleKeyDown(e: KeyboardEvent): void {
   const keys: string[] = []
   if (e.metaKey) keys.push('Command')
   if (e.ctrlKey) keys.push('Ctrl')
-  if (e.altKey) keys.push(props.platform === 'win32' ? 'Alt' : 'Option')
+  if (e.altKey) keys.push(altModifier.value)
   if (e.shiftKey) keys.push('Shift')
 
   if (!isModifierKey) {
@@ -321,14 +335,8 @@ function handleKeyUp(e: KeyboardEvent): void {
       return
     }
 
-    const activeModifiers: string[] = []
-    if (e.metaKey) activeModifiers.push('Command')
-    if (e.ctrlKey) activeModifiers.push('Ctrl')
-    if (e.altKey) activeModifiers.push(props.platform === 'win32' ? 'Alt' : 'Option')
-    if (e.shiftKey) activeModifiers.push('Shift')
-
     // 只在所有修饰键都释放时才计为一次 tap
-    if (activeModifiers.length > 0) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
       return
     }
 
@@ -393,7 +401,8 @@ function handleHotkeyRecorded(shortcut: string): void {
   // 仅在当前实例处于有效录制状态时消费后端快捷键通知。
   if (isRecording.value && !props.disabled) {
     console.log('收到后端快捷键录制事件:', shortcut)
-    confirmShortcut(shortcut)
+    // 后端临时绑定也可能以 Option+Space 回传 Linux 的 Alt 键。
+    confirmShortcut(normalizeShortcutModifiers(shortcut, props.platform))
   }
 }
 

@@ -1,4 +1,4 @@
-import { dialog } from 'electron'
+import { dialog, type WebContents } from 'electron'
 import windowManager from '../../../managers/windowManager.js'
 import detachedWindowManager from '../../../core/detachedWindowManager.js'
 import pluginsAPI from '../../renderer/plugins.js'
@@ -17,9 +17,20 @@ export function registerPlugins(context: InternalRegistrarContext): void {
   // 所有异步通道共用门面的鉴权和注册表。
   const { handleProtectedInternal } = context
 
+  /**
+   * 判断是否应为设置插件补全已安装插件的平台。
+   * @param sender 发起列表读取的 WebContents。
+   * @returns 调用方是否为内置设置插件。
+   */
+  const shouldReadManifestPlatform = (sender: WebContents): boolean => {
+    // 保留现有通道权限，仅为设置插件调用增加磁盘读取。
+    const caller = context.getPluginManager()?.getInternalApiCallerInfo(sender)
+    return caller?.name === 'setting' && caller.isBundledInternal
+  }
+
   // ==================== 插件管理 API ====================
-  handleProtectedInternal('internal:get-plugins', async (_event) => {
-    return await pluginsAPI.getPlugins()
+  handleProtectedInternal('internal:get-plugins', async (event) => {
+    return await pluginsAPI.getPlugins(shouldReadManifestPlatform(event.sender))
   })
 
   handleProtectedInternal('internal:get-disabled-plugins', async (_event) => {
@@ -33,8 +44,8 @@ export function registerPlugins(context: InternalRegistrarContext): void {
     }
   )
 
-  handleProtectedInternal('internal:get-all-plugins', async (_event) => {
-    return await pluginsAPI.getAllPlugins()
+  handleProtectedInternal('internal:get-all-plugins', async (event) => {
+    return await pluginsAPI.getAllPlugins(shouldReadManifestPlatform(event.sender))
   })
 
   handleProtectedInternal(

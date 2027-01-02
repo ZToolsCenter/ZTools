@@ -24,10 +24,8 @@ vi.mock('child_process', () => ({
   execFile: mockExecFile
 }))
 
-vi.mock('electron', () => ({
-  dialog: {
-    showMessageBox: mockShowMessageBox
-  }
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  showApplicationMessageBox: mockShowMessageBox
 }))
 
 vi.mock('../../src/main/core/native', () => ({
@@ -177,7 +175,7 @@ describe('trashService', () => {
     expect(outcome).toEqual({ success: true, alreadyEmpty: false, cancelled: true })
     expect(acquireBlurHideSuppression).toHaveBeenCalledTimes(1)
     expect(releaseBlur).toHaveBeenCalledTimes(1)
-    expect(mockShowMessageBox).toHaveBeenCalledWith(fakeParent, expect.any(Object))
+    expect(mockShowMessageBox).toHaveBeenCalledWith(expect.any(Object), fakeParent)
     expect(mockNativeEmpty).not.toHaveBeenCalled()
     expect(onConfirmed).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -481,7 +479,8 @@ describe('trashService', () => {
         title: '清空本地回收站',
         buttons: ['取消', '清空本地回收站'],
         detail: expect.stringContaining('不包括其他挂载卷')
-      })
+      }),
+      null
     )
     expect(mockExecFile).toHaveBeenCalledTimes(1)
     expect(read).toHaveBeenCalledTimes(3)

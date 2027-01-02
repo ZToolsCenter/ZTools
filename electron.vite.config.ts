@@ -56,6 +56,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          'floating-dialog': resolve(__dirname, 'src/preload/floating-dialog.ts'),
           'internal-api-request': resolve(__dirname, 'src/preload/internal-api-request.ts'),
           'scheduled-task-request': resolve(__dirname, 'src/preload/scheduled-task-request.ts'),
           toast: resolve(__dirname, 'src/preload/toast.ts'),
@@ -86,6 +87,7 @@ export default defineConfig({
           'detached-titlebar': resolve(__dirname, 'src/renderer/detached-titlebar.html'),
           'super-panel': resolve(__dirname, 'src/renderer/super-panel.html'),
           'floating-overlay': resolve(__dirname, 'src/renderer/floating-overlay.html'),
+          'floating-dialog': resolve(__dirname, 'src/renderer/floating-dialog.html'),
           updater: resolve(__dirname, 'src/renderer/updater.html'),
           'legacy-import': resolve(__dirname, 'src/renderer/legacy-import.html'),
           'accessibility-permission': resolve(

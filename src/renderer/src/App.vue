@@ -15,7 +15,7 @@
         class="search-wallpaper-layer pointer-events-none absolute z-0 bg-cover bg-center bg-no-repeat select-none"
         :style="searchWallpaperStyle"
       ></div>
-      <div class="search-window relative z-[1] flex size-full flex-col">
+      <div class="search-window relative z-[1] flex size-full flex-col" :inert="appearanceOpen">
         <div class="search-box-wrapper shrink-0">
           <SearchBox
             ref="searchBoxRef"
@@ -42,6 +42,7 @@
           @height-changed="updateWindowHeight"
           @focus-input="handleFocusInput"
           @restore-match="handleRestoreMatch"
+          @edit-appearance="editAppearance"
         />
 
         <!-- 插件占位区域 -->
@@ -58,10 +59,15 @@
 
 <script setup lang="ts">
 import ZTooltipProvider from '@ui/components/ZTooltipProvider.vue'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import SearchBox from './components/search/SearchBox.vue'
 import SearchResults from './components/search/SearchResults.vue'
-import { useCommandDataStore } from './stores/commandDataStore'
+import { useCommandDataStore, type Command } from './stores/commandDataStore'
+import {
+  getCommandAppearance,
+  saveCommandAppearance,
+  useCommandAppearances
+} from './stores/commandAppearances'
 import { useWindowStore } from './stores/windowStore'
 import {
   NavDirectionKey,
@@ -69,6 +75,7 @@ import {
   readModifiers
 } from '@renderer/utils/convertKeyboardEvent'
 import { createModifierForwarder } from '@renderer/utils/modifierForwarding'
+import type { FloatingDialogClosed, FloatingDialogSubmit } from '@shared/floatingDialog'
 import type { MainSearchInput } from '@shared/mainSearch'
 
 // FileItem 接口（从剪贴板管理器返回的格式）
@@ -93,11 +100,14 @@ let searchFocusVersion = 0
 const searchBoxRef = ref<{ focus: () => void; selectAll: () => void } | null>(null)
 const searchResultsRef = ref<{
   handleKeydown: (e: KeyboardEvent) => void
+  handleListQuickLaunchKeydown: (event: KeyboardEvent) => boolean
+  handleListQuickLaunchKeyup: (event: KeyboardEvent) => void
   resetSelection: () => void
   resetCollapseState: () => void
 } | null>(null)
 let removeAutoCheckUpdateChangedListener: (() => void) | null = null
 let removeSearchWallpaperListener: (() => void) | null = null
+let removeSearchPreferencesListener: (() => void) | null = null
 let removeCompactMainWindowHeaderListener: (() => void) | null = null
 let removeHideMainWindowOnPluginEscListener: (() => void) | null = null
 
@@ -198,9 +208,108 @@ watch([searchQuery, pastedImageData, pastedFilesData, pastedTextData], () => {
 })
 
 let scheduledHeightUpdate: Promise<void> | undefined
+useCommandAppearances()
+const appearanceTarget = shallowRef<Command>()
+const appearanceOpen = computed(() => appearanceTarget.value !== undefined)
+const appearanceDialog = window.ztools.floatingDialog
+let appearanceRequestId = 0
+let appearanceSaving = false
 
 /**
- * 在搜索展示提交后测量高度，跳过插件页面和查询等待期间的尺寸更新。
+ * 将开发服务器下已显示的本地图标转换为沙箱子窗可加载的预览。
+ * @param icon 指令原始图标地址。
+ * @returns 仅供本次预览的 PNG，其他来源保持原地址。
+ */
+function getAppearancePreviewIcon(icon?: string): string | undefined {
+  if (!import.meta.env.DEV || !icon?.startsWith('file:')) return icon
+  // HTTP 开发页不能在沙箱中直接引用 file:，复用宿主已解码的图标，避免阻塞弹窗。
+  const image = new Image()
+  image.src = icon
+  if (!image.complete || !image.naturalWidth || !image.naturalHeight) return icon
+  try {
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight))
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) return icon
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/png')
+  } catch {
+    // 预览失败不影响编辑标题和上传新图标。
+    return icon
+  }
+}
+
+/**
+ * 以右键命中的原始指令打开外观编辑器。
+ * @param app 搜索或主页中的指令
+ * @returns 无返回值
+ */
+function editAppearance(app: Command): void {
+  if (appearanceOpen.value || appearanceSaving) return
+  // 作废唤出时尚未返回的自动粘贴，避免编辑期间切换搜索结果。
+  searchFocusVersion++
+  appearanceTarget.value = app
+  const appearance = getCommandAppearance(app)
+  appearanceDialog.open({
+    id: ++appearanceRequestId,
+    payload: {
+      kind: 'command-appearance',
+      name: app.name,
+      icon: getAppearancePreviewIcon(app.icon),
+      appearance: appearance && { ...appearance }
+    }
+  })
+}
+
+/**
+ * 保存或恢复外观，失败时保留编辑状态。
+ * @param request 当前独立窗口提交的草稿，null 表示恢复默认。
+ * @returns 保存尝试完成后结束的 Promise
+ */
+async function saveAppearance({ id, value }: FloatingDialogSubmit): Promise<void> {
+  const target = appearanceTarget.value
+  if (!target || id !== appearanceRequestId || appearanceSaving) return
+  // 保留启动编辑时的原始指令，同时避免前一次写入尚未完成时打开新编辑。
+  appearanceSaving = true
+  try {
+    await saveCommandAppearance(target, value)
+    appearanceDialog.finishSubmit({ id })
+  } catch (error) {
+    appearanceDialog.finishSubmit({
+      id,
+      error: (error instanceof Error && error.message) || '保存指令外观失败'
+    })
+  } finally {
+    appearanceSaving = false
+  }
+}
+
+/**
+ * 结束当前窗口会话，在宿主可见且仍处于搜索时恢复输入焦点。
+ * @param result 主进程返回的关闭状态。
+ * @returns 无返回值。
+ */
+function finishEditingAppearance(result: FloatingDialogClosed): void {
+  if (result.id !== appearanceRequestId) return
+  // 先恢复宿主交互，再在 DOM 更新后聚焦仍可用的搜索输入。
+  appearanceTarget.value = undefined
+  if (result.error) console.error(result.error)
+  if (result.restoreFocus && currentView.value === ViewMode.Search) void nextTick(handleFocusInput)
+}
+
+const removeAppearanceSubmit = appearanceDialog.onSubmit(saveAppearance)
+const removeAppearanceClosed = appearanceDialog.onClosed(finishEditingAppearance)
+onUnmounted(() => {
+  // 宿主卸载后不再消费当前会话的消息。
+  removeAppearanceSubmit()
+  removeAppearanceClosed()
+  if (appearanceOpen.value) appearanceDialog.close(appearanceRequestId)
+})
+
+/**
+ * 测量搜索内容，等待查询结果期间保留上次高度。
  * @returns DOM 更新与高度调整完成的 Promise
  */
 function updateWindowHeight(): Promise<void> {
@@ -209,11 +318,11 @@ function updateWindowHeight(): Promise<void> {
   scheduledHeightUpdate = nextTick(() => {
     scheduledHeightUpdate = undefined
     // 插件高度由主进程和插件 API 控制，丢弃切换前已排队的搜索测量。
-    if (currentView.value !== ViewMode.Search || commandDataStore.searchPending) return
+    if (currentView.value !== ViewMode.Search) return
+    if (commandDataStore.searchPending) return
     const container = document.querySelector('.app-container')
     if (container) {
-      const height = container.scrollHeight
-      window.ztools.resizeWindow(height + 1)
+      window.ztools.resizeWindow(container.scrollHeight + 1)
     }
   })
   return scheduledHeightUpdate
@@ -238,9 +347,15 @@ function handleRestoreMatch(state: any): void {
   })
 }
 
-// 处理输入法组合状态
+/**
+ * 同步输入法组合状态并结束可能已经按下的列表快捷键。
+ * @param composing 搜索输入框是否正在进行输入法组合。
+ * @returns 无返回值。
+ */
 function handleComposing(composing: boolean): void {
+  // 组合期间数字键可能用于选词，立即收起列表快捷编号。
   isComposing.value = composing
+  if (composing) windowStore.listQuickLaunchActive = false
 }
 
 // 关闭插件，返回搜索页（胶囊标签关闭按钮）
@@ -370,13 +485,38 @@ watch(currentView, (newView) => {
 })
 
 /**
+ * 将弹窗内的按键留给弹窗，避免宿主提前分发数字快捷键等搜索操作。
+ * @param event 键盘事件对象。
+ * @returns 无返回值。
+ */
+function handleHostKeydown(event: KeyboardEvent): void {
+  // 独立弹窗和页内回退弹窗均应隔离宿主按键。
+  if (
+    appearanceOpen.value ||
+    (event.target instanceof Element && event.target.closest('[role="dialog"]'))
+  ) {
+    return
+  }
+  void handleKeydown(event)
+}
+
+/**
  * 分发快捷键、Tab 导航和分步退出；退格仅在按键前输入已为空时进入退出流程。
  * @param event 键盘事件对象。
  * @returns 操作完成后的 Promise。
  */
 async function handleKeydown(event: KeyboardEvent): Promise<void> {
-  // 如果正在输入法组合中,忽略所有键盘事件
-  if (isComposing.value) {
+  // 在组合开始通知和原生按键时序不一致时也保护输入法。
+  if (isComposing.value || event.isComposing || event.keyCode === 229) {
+    windowStore.listQuickLaunchActive = false
+    return
+  }
+
+  // 搜索列表先处理数字快捷键，其余按键沿用宿主和插件分发。
+  if (
+    currentView.value === ViewMode.Search &&
+    searchResultsRef.value?.handleListQuickLaunchKeydown(event)
+  ) {
     return
   }
 
@@ -409,7 +549,9 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
       // 终止插件并返回搜索页面（与右上角菜单"结束运行"相同）
       console.log('终止插件并返回搜索页面')
       try {
-        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin.path)
+        const result = await window.ztools.killPluginAndReturn(windowStore.currentPlugin.path, {
+          mainWindowOnly: true
+        })
         if (!result.success) {
           console.error('终止插件失败:', result.error)
         }
@@ -527,25 +669,40 @@ async function handleKeydown(event: KeyboardEvent): Promise<void> {
 }
 
 /**
- * 处理子输入框的修饰键抬起，同步给插件以结束按下状态。
+ * 将修饰键释放交给当前搜索列表或插件子输入框。
  * @param event 键盘事件对象。
  * @returns 无返回值。
  */
 function handleKeyup(event: KeyboardEvent): void {
-  if (isSubInputEventTarget(event)) {
+  // 根据当前视图清理按键状态，避免搜索快捷键进入插件。
+  if (currentView.value === ViewMode.Search) {
+    searchResultsRef.value?.handleListQuickLaunchKeyup(event)
+  } else if (isSubInputEventTarget(event)) {
     modifierForwarder.handleKeyup(event)
   }
 }
 
 /**
- * 子输入框失焦时清空宿主侧按键记录，不合成 keyup 触发插件回焦。
+ * 搜索框或子输入框失焦时清空宿主侧按键记录。
  * @param event 焦点事件。
  * @returns 无返回值。
  */
 function handleSubInputFocusout(event: FocusEvent): void {
   if (event.target instanceof HTMLInputElement && event.target.classList.contains('search-input')) {
+    // 焦点可能转到插件 WebContents，后续释放事件无法送达当前输入框。
     modifierForwarder.clear()
+    windowStore.listQuickLaunchActive = false
   }
+}
+
+/**
+ * 在宿主失焦或卸载时清除搜索和子输入框的修饰键状态。
+ * @returns 无返回值。
+ */
+function clearHostModifiers(): void {
+  // 失焦后系统可能把松键发给其他窗口，因此同时清理两种视图的按键状态。
+  modifierForwarder.clear()
+  windowStore.listQuickLaunchActive = false
 }
 
 /**
@@ -561,6 +718,7 @@ function enterSearch(input?: MainSearchInput): void {
   windowStore.updateSubInputVisible(false)
   windowStore.subInputPlaceholder = '搜索'
   isComposing.value = false
+  windowStore.listQuickLaunchActive = false
 
   // 同一轮更新中替换粘贴态，防止上一份文本或图片参与匹配。
   searchQuery.value = input?.type === 'text' ? input.text : input ? previousQuery : ''
@@ -658,8 +816,10 @@ onMounted(async () => {
    */
   window.ztools.onShowPluginPlaceholder((state) => {
     console.log('显示插件占位区域')
+    if (appearanceOpen.value) appearanceDialog.close(appearanceRequestId)
     searchFocusVersion++
     currentView.value = ViewMode.Plugin
+    windowStore.listQuickLaunchActive = false
     // 搜索词与进入行为使用同一快照；此时不向尚未切换完成的插件发送搜索通知。
     searchQuery.value = state.subInputValue
     pastedImageData.value = null
@@ -674,6 +834,9 @@ onMounted(async () => {
    * @returns 本次搜索布局请求完成后结束的 Promise。
    */
   window.ztools.onFocusSearch(async (windowInfo, input) => {
+    // 从文件选择框回焦时保留正在编辑的指令和原搜索上下文。
+    if (appearanceOpen.value && !input) return
+    if (appearanceOpen.value) appearanceDialog.close(appearanceRequestId)
     const version = ++searchFocusVersion
     console.log('窗口聚焦事件:', windowInfo)
     // 更新窗口信息
@@ -842,6 +1005,11 @@ onMounted(async () => {
     windowStore.updateSearchMode(mode as 'aggregate' | 'list')
   })
 
+  // 设置页保存后立即同步宿主的键盘与外观偏好。
+  removeSearchPreferencesListener = window.ztools.onUpdateSearchPreferences(
+    windowStore.updateSearchPreferences
+  )
+
   // 监听主题色更新事件
   window.ztools.onUpdatePrimaryColor((data: { primaryColor: string; customColor?: string }) => {
     console.log('更新主题色:', data)
@@ -950,10 +1118,10 @@ onMounted(async () => {
   windowStore.checkUpdateStatus()
 
   // 全局键盘事件监听
-  window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('keydown', handleHostKeydown)
   window.addEventListener('keyup', handleKeyup)
   // 窗口失焦时清空记录，不发送合成 keyup 以免触发插件回焦。
-  window.addEventListener('blur', modifierForwarder.clear)
+  window.addEventListener('blur', clearHostModifiers)
   window.addEventListener('focusout', handleSubInputFocusout)
 
   // 焦点和启动监听已注册，先恢复休眠输入与自动清空设置，再允许宿主处理唤出。
@@ -990,15 +1158,17 @@ onUnmounted(() => {
   removeAutoCheckUpdateChangedListener = null
   removeSearchWallpaperListener?.()
   removeSearchWallpaperListener = null
+  removeSearchPreferencesListener?.()
+  removeSearchPreferencesListener = null
   removeCompactMainWindowHeaderListener?.()
   removeCompactMainWindowHeaderListener = null
   removeHideMainWindowOnPluginEscListener?.()
   removeHideMainWindowOnPluginEscListener = null
-  window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('keydown', handleHostKeydown)
   window.removeEventListener('keyup', handleKeyup)
-  window.removeEventListener('blur', modifierForwarder.clear)
+  window.removeEventListener('blur', clearHostModifiers)
   window.removeEventListener('focusout', handleSubInputFocusout)
-  modifierForwarder.clear()
+  clearHostModifiers()
 })
 </script>
 

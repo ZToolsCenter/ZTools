@@ -1,6 +1,6 @@
 import { spawn } from 'child_process'
 import { app, dialog, shell } from 'electron'
-import './core/appData/configureAppDataRoot'
+import { configureAppDataRoot } from './core/appData/configureAppDataRoot'
 import { isWindows11 } from './utils/windowUtils'
 import {
   checkRuntimeCompatibility,
@@ -71,13 +71,6 @@ if (needsX11Reexec()) {
   app.exit(0)
 }
 
-const gotTheLock = app.requestSingleInstanceLock()
-const runtimeCompatibility = checkRuntimeCompatibility({
-  platform: process.platform,
-  isPackaged: app.isPackaged,
-  runtimeElectronVersion: process.versions.electron
-})
-
 async function showBlockingRuntimePrompt(): Promise<void> {
   try {
     await app.whenReady()
@@ -101,14 +94,41 @@ async function showBlockingRuntimePrompt(): Promise<void> {
   }
 }
 
-if (!gotTheLock) {
-  app.exit(0)
-} else if (runtimeCompatibility.blocked) {
-  console.error(
-    `[Bootstrap] 阻止启动: ${runtimeCompatibility.reason}; target=${EXPECTED_ELECTRON_VERSION}`
-  )
-  void showBlockingRuntimePrompt()
-} else {
+/**
+ * 配置数据目录、按该目录申请单实例锁，然后启动主程序。
+ * @returns 无返回值。
+ */
+function startApplication(): void {
+  let portableRoot: string | undefined
+  try {
+    // Electron 用 userData 标识单实例，必须先发布有效路径再申请锁。
+    portableRoot = configureAppDataRoot()
+  } catch (error) {
+    console.error('[Bootstrap] 配置数据目录失败:', error)
+    dialog.showErrorBox('无法启动 ZTools', error instanceof Error ? error.message : String(error))
+    app.exit(1)
+    return
+  }
+
+  if (!app.requestSingleInstanceLock()) {
+    app.exit(0)
+    return
+  }
+
+  // 保留发行包运行时检查，兼容性校验通过后才能打开数据库并加载主程序。
+  const runtimeCompatibility = checkRuntimeCompatibility({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    runtimeElectronVersion: process.versions.electron
+  })
+  if (runtimeCompatibility.blocked) {
+    console.error(
+      `[Bootstrap] 阻止启动: ${runtimeCompatibility.reason}; target=${EXPECTED_ELECTRON_VERSION}`
+    )
+    void showBlockingRuntimePrompt()
+    return
+  }
+
   void import('./appMain')
     .then(async () => {
       const { default: floatingOverlayWindowManager } =
@@ -118,6 +138,13 @@ if (!gotTheLock) {
     })
     .catch((error) => {
       console.error('[Bootstrap] 加载主程序失败:', error)
+      // 目录可写后仍可能因数据库文件权限等问题启动失败，显示便携目录供排查。
+      if (portableRoot) {
+        const detail = error instanceof Error ? error.message : String(error)
+        dialog.showErrorBox('无法启动 ZTools', `便携数据目录 ${portableRoot}\n${detail}`)
+      }
       app.exit(1)
     })
 }
+
+startApplication()

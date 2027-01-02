@@ -12,6 +12,7 @@ import {
   registerWindowBackgroundIpc,
   updateWindowBackground
 } from '../../src/main/bootstrap/windowBackground'
+import { setApplicationMessageBoxHost } from '../../src/main/core/applicationMessageBox'
 import floatingBallManager from '../../src/main/core/floatingBallManager'
 import floatingOverlayWindowManager from '../../src/main/core/floatingOverlayWindowManager'
 import pluginWindowManager from '../../src/main/core/pluginWindowManager'
@@ -51,10 +52,18 @@ vi.mock('../../src/main/bootstrap/windowBackground', () => ({
   updateWindowBackground: vi.fn()
 }))
 vi.mock('../../src/main/core/floatingBallManager', () => ({
-  default: { isEnabled: vi.fn(), setEnabled: vi.fn(), updateThemeAppearance: vi.fn() }
+  default: {
+    isEnabled: vi.fn(),
+    raiseAboveMainWindow: vi.fn(),
+    setEnabled: vi.fn(),
+    updateThemeAppearance: vi.fn()
+  }
+}))
+vi.mock('../../src/main/core/applicationMessageBox', () => ({
+  setApplicationMessageBoxHost: vi.fn()
 }))
 vi.mock('../../src/main/core/floatingOverlayWindowManager', () => ({
-  default: { setHost: vi.fn() }
+  default: { setHost: vi.fn(), getWindowAppearance: vi.fn() }
 }))
 vi.mock('../../src/main/core/pluginWindowManager', () => ({
   default: { getPluginNameByWebContentsId: vi.fn() }
@@ -66,7 +75,13 @@ vi.mock('../../src/main/managers/pluginManager', () => ({
   default: { getPluginInfoByWebContents: vi.fn(), setHost: vi.fn() }
 }))
 vi.mock('../../src/main/managers/windowManager', () => ({
-  default: { setHost: vi.fn(), setOnThemeInfoChanged: vi.fn(), setQuitting: vi.fn() }
+  default: {
+    setHost: vi.fn(),
+    setOnThemeInfoChanged: vi.fn(),
+    setQuitting: vi.fn(),
+    getMainWindow: vi.fn(),
+    acquireBlurHideSuppression: vi.fn()
+  }
 }))
 vi.mock('../../src/main/utils/windowBlur', () => ({ registerWindowBlurIpc: vi.fn() }))
 
@@ -84,7 +99,8 @@ describe('main process host wiring', () => {
       windowManager.setHost,
       windowManager.setOnThemeInfoChanged,
       pluginManager.setHost,
-      floatingOverlayWindowManager.setHost
+      floatingOverlayWindowManager.setHost,
+      setApplicationMessageBoxHost
     ]) {
       expect(bind).toHaveBeenCalledBefore(registerWindowBackgroundIpc)
       expect(bind).toHaveBeenCalledBefore(registerWindowBlurIpc)
@@ -92,6 +108,11 @@ describe('main process host wiring', () => {
 
     // 用启动后创建的窗口与插件发送方验证回调没有捕获旧窗口。
     const window = {} as BrowserWindow
+    const [messageBoxHost] = vi.mocked(setApplicationMessageBoxHost).mock.calls[0]
+    vi.mocked(windowManager.getMainWindow).mockReturnValue(window)
+    expect(messageBoxHost.getMainWindow()).toBe(window)
+    messageBoxHost.getAppearance(window)
+    expect(floatingOverlayWindowManager.getWindowAppearance).toHaveBeenCalledWith(window)
     const sender = { id: 42 } as WebContents
     const [windowHost] = vi.mocked(windowManager.setHost).mock.calls[0]
     windowHost.bindRecreatedMainWindow(window)
@@ -113,6 +134,11 @@ describe('main process host wiring', () => {
     expect(superPanelManager.openAtCursor).toHaveBeenCalledOnce()
     vi.mocked(floatingBallManager.isEnabled).mockReturnValue(true)
     expect(windowHost.isFloatingBallEnabled()).toBe(true)
+    windowHost.raiseFloatingBallAboveMainWindow(window)
+    expect(floatingBallManager.raiseAboveMainWindow).toHaveBeenCalledWith(window)
+    expect(vi.mocked(floatingBallManager.raiseAboveMainWindow).mock.contexts[0]).toBe(
+      floatingBallManager
+    )
     await windowHost.toggleFloatingBall()
     expect(floatingBallManager.setEnabled).toHaveBeenCalledWith(false)
     const theme = { primaryColor: 'custom', customColor: '#112233' }

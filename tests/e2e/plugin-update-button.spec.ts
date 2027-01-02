@@ -2,6 +2,7 @@ import { expect, test, _electron as electron, type ElectronApplication } from '@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { clickSettingConfirmation } from './fixtures/setting-dialog'
 
 const projectRoot = path.resolve(__dirname, '../..')
 
@@ -184,7 +185,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       label: '升级到 v2.0.0',
       width: '28px',
       height: '28px',
-      borderRadius: '6px',
+      borderRadius: '7px',
       iconWidth: '15',
       paths: ['M12 16V8.5M12 8.5L8.75 11.75M12 8.5L15.25 11.75']
     })
@@ -432,15 +433,7 @@ test('更新标签可直接升级插件，防止重复提交并允许失败重�
       electronApp,
       `document.querySelector('.plugin-card .upgrade-icon-btn').click()`
     )
-    await expect
-      .poll(() =>
-        executeInSettings(electronApp!, `document.querySelector('.dialog-message')?.textContent`)
-      )
-      .toContain('发现新版本')
-    await executeInSettings(
-      electronApp,
-      `document.querySelector('.dialog-footer .btn-warning').click()`
-    )
+    await clickSettingConfirmation(electronApp, '升级', '发现新版本')
     await expect
       .poll(() =>
         electronApp!.evaluate(() => (globalThis as any).__updateButtonFixture.calls.length)

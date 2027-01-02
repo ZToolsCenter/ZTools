@@ -7,6 +7,7 @@ import {
 } from '@ui/utils/theme'
 import defaultAvatar from '@shared/assets/icons/ztools-logo.png'
 import { normalizeSearchWallpaperConfig, type SearchWallpaperConfig } from '@shared/searchWallpaper'
+import { normalizeSearchPreferences } from '@shared/searchPreferences'
 import {
   resolveVisibleAiRequestStatus,
   type AiRequestStatus,
@@ -113,6 +114,13 @@ export const useWindowStore = defineStore('window', () => {
   const pinnedRows = ref(2)
   // 搜索框模式
   const searchMode = ref<SearchMode>('aggregate')
+  const defaultSearchPreferences = normalizeSearchPreferences(undefined)
+  const listQuickLaunchModifier = ref(defaultSearchPreferences.listQuickLaunchModifier)
+  const listQuickLaunchActive = ref(false)
+  const gridRowWrap = ref(defaultSearchPreferences.gridRowWrap)
+  const showSearchLogo = ref(defaultSearchPreferences.showSearchLogo)
+  const showSearchPlaceholder = ref(defaultSearchPreferences.showSearchPlaceholder)
+  let searchPreferencesVersion = 0
 
   const theme = ref('system') // system, light, dark
   const primaryColor = ref('green') // blue, purple, green, orange, red, pink, custom
@@ -245,6 +253,31 @@ export const useWindowStore = defineStore('window', () => {
 
   function updateSearchMode(mode: SearchMode): void {
     searchMode.value = mode
+  }
+
+  /**
+   * 将完整搜索偏好快照应用于宿主视图。
+   * @param value 设置文档或设置页同步的偏好快照。
+   * @returns 无返回值。
+   */
+  function updateSearchPreferences(value: unknown): void {
+    const preferences = normalizeSearchPreferences(value)
+    // 跨平台同步的 Command 配置只在 macOS 生效，不占用 Windows 或 Linux 系统键。
+    if (
+      preferences.listQuickLaunchModifier === 'meta' &&
+      window.ztools.getPlatform() !== 'darwin'
+    ) {
+      preferences.listQuickLaunchModifier = 'off'
+    }
+    searchPreferencesVersion++
+    // 更换快捷修饰键后，等待新按键的首次按下。
+    if (preferences.listQuickLaunchModifier !== listQuickLaunchModifier.value) {
+      listQuickLaunchActive.value = false
+    }
+    listQuickLaunchModifier.value = preferences.listQuickLaunchModifier
+    gridRowWrap.value = preferences.gridRowWrap
+    showSearchLogo.value = preferences.showSearchLogo
+    showSearchPlaceholder.value = preferences.showSearchPlaceholder
   }
 
   function updateTabTargetCommand(value: string): void {
@@ -517,8 +550,11 @@ export const useWindowStore = defineStore('window', () => {
    */
   async function loadSettings(): Promise<void> {
     const wallpaperVersion = searchWallpaperValidationId
+    const preferencesVersion = searchPreferencesVersion
     try {
       const data = await window.ztools.dbGet('settings-general')
+      // 初始化读取期间若收到更新，保留设置页发布的更新快照。
+      if (preferencesVersion === searchPreferencesVersion) updateSearchPreferences(data)
       if (data) {
         if (data.placeholder) {
           placeholder.value = data.placeholder
@@ -649,6 +685,12 @@ export const useWindowStore = defineStore('window', () => {
     updatePinnedRows,
     searchMode,
     updateSearchMode,
+    listQuickLaunchModifier,
+    listQuickLaunchActive,
+    gridRowWrap,
+    showSearchLogo,
+    showSearchPlaceholder,
+    updateSearchPreferences,
     tabKeyFunction,
     updateTabKeyFunction,
     tabTargetCommand,

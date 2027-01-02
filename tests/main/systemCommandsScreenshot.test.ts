@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   showNotification: vi.fn()
 }))
 
+vi.mock('../../src/main/core/applicationMessageBox', () => ({ showApplicationMessageBox: vi.fn() }))
 vi.mock('electron', () => ({
   BrowserWindow: vi.fn(),
   clipboard: { writeImage: mocks.writeImage },

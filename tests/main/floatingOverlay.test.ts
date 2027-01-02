@@ -45,6 +45,20 @@ vi.mock('electron', async () => {
   }
 
   class TestWindow extends EventEmitter {
+    private parent: TestWindow | null = null
+    /**
+     * 查询复用浮层当前所属的窗口。
+     * @returns 当前父窗口，无绑定时为 null。
+     */
+    getParentWindow = vi.fn(() => this.parent)
+    /**
+     * 模拟浮层展示时绑定宿主、隐藏时解除绑定。
+     * @param parent 当前宿主或用于解绑的 null。
+     * @returns 无返回值。
+     */
+    setParentWindow = vi.fn((parent: TestWindow | null) => {
+      this.parent = parent
+    })
     visible: boolean
     bounds = workArea
     readonly webContents = new TestContents()
@@ -445,7 +459,7 @@ describe('浮层窗口会话', () => {
       expect(root.setBounds).toHaveBeenLastCalledWith({ x: 120, y: 286, ...size })
       expect(root.webContents.send).toHaveBeenLastCalledWith('floating-popover:window-sync', {
         sessionId,
-        payload: updatedPayload,
+        payload: { ...updatedPayload, minWidth: 180, maxWidth: 330 },
         workArea: { width: 300, height: 450 }
       })
       ipcMain.emit('floating-popover:ready', sender, { sessionId, width: 160, height: 170 })
@@ -859,6 +873,117 @@ describe('浮层原生开合', () => {
     screen.emit('display-metrics-changed', {}, {}, ['scaleFactor'])
     expect(manager.isOpen()).toBe(false)
     expect(screen.listenerCount('display-metrics-changed')).toBe(0)
+  })
+
+  it.each([0.75, 1.25])('根菜单在子窗页面缩放为 %s 时按锚点倍率换算宽度', async (zoom) => {
+    const dialog = new BrowserWindow()
+    try {
+      // 调用方、锚点页面与显示器使用不同倍率，只有锚点页面参与 CSS 像素换算。
+      vi.mocked(host.webContents.getZoomFactor).mockReturnValue(1.5)
+      vi.mocked(dialog.webContents.getZoomFactor).mockReturnValue(zoom)
+      vi.mocked(screen.getDisplayNearestPoint).mockReturnValueOnce({
+        workArea: { x: 0, y: 0, width: 600, height: 400 },
+        scaleFactor: 2
+      } as Electron.Display)
+      const result = manager.showMenu(
+        host.webContents,
+        [{ id: 'item', label: '条目' }],
+        {
+          anchor: { left: 80, top: 120, right: 160, bottom: 160 },
+          align: 'start',
+          minWidth: 80,
+          maxWidth: 320.5
+        },
+        undefined,
+        dialog.webContents
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      const root = BrowserWindow.getAllWindows()[0]
+      const request: ContextMenuOpen = vi.mocked(root.webContents.send).mock.calls.at(-1)?.[1]
+      const width = 80 * zoom
+      expect(request).toMatchObject({ minWidth: width, maxWidth: 320.5 * zoom })
+
+      // 面板返回浮层窗口测量值，定位时应直接使用其宽度。
+      const measuredSize = { ...size, width }
+      ipcMain.emit(
+        'context-menu:ready',
+        { sender: root.webContents },
+        { ...request, ...measuredSize }
+      )
+      expect(root.getBounds()).toEqual({ x: 80 * zoom, y: 160 * zoom + 4, ...measuredSize })
+      expect(manager.closeMenu(host.webContents)).toBe(true)
+      await expect(result).resolves.toBeNull()
+    } finally {
+      dialog.destroy()
+    }
+  })
+
+  it('多选面板持续跟随设置子窗移动和调整尺寸，关闭后解除两种监听', async () => {
+    const dialog = new BrowserWindow()
+    try {
+      const caller = host.webContents
+      const viewport = dialog.webContents
+      vi.mocked(viewport.getZoomFactor).mockReturnValue(1.5)
+      const request: FloatingPopoverOpenRequest = {
+        ...pluginPopoverRequest,
+        align: 'start',
+        payload: { kind: 'multi-select', options: [], values: [], minWidth: 60, maxWidth: 360 }
+      }
+      expect(manager.openPopover(caller, request, viewport)).toBe(true)
+
+      // 首次测量前已移动的子窗应使用最新原点。
+      const contentBounds = dialog.getContentBounds()
+      vi.mocked(dialog.getContentBounds).mockReturnValue({ ...contentBounds, x: 12, y: 8 })
+      dialog.emit('move')
+      await vi.advanceTimersByTimeAsync(0)
+      const root = BrowserWindow.getAllWindows()[0]
+      const opened = vi.mocked(root.webContents.send).mock.calls.at(-1)
+      if (!opened) throw new Error('浮层未收到打开请求')
+      const { sessionId, payload }: FloatingPopoverWindowOpen = opened[1]
+      expect(payload).toMatchObject({ minWidth: 90, maxWidth: 540 })
+      const measuredSize = { width: 90, height: 80 }
+      ipcMain.emit(
+        'floating-popover:ready',
+        { sender: root.webContents },
+        {
+          sessionId,
+          ...measuredSize
+        }
+      )
+      expect(root.getBounds()).toEqual({ x: 132, y: 252, ...measuredSize })
+
+      // 每类宿主事件连续触发两次，浮层始终跟随且复用相同的 DIP 尺寸。
+      vi.mocked(root.webContents.send).mockClear()
+      for (const [event, x, y] of [
+        ['move', 20, 10],
+        ['resize', 40, 20],
+        ['move', 60, 30],
+        ['resize', 80, 40]
+      ] as const) {
+        vi.mocked(dialog.getContentBounds).mockReturnValue({ ...contentBounds, x, y })
+        dialog.emit(event)
+        expect(root.getBounds()).toEqual({ x: 120 + x, y: 244 + y, ...measuredSize })
+        expect(root.webContents.send).not.toHaveBeenCalled()
+      }
+      // 页面倍率变化仍需按原始宽度更新，不能被纯位移优化吞掉。
+      vi.mocked(viewport.getZoomFactor).mockReturnValue(1)
+      dialog.emit('resize')
+      expect(root.webContents.send).toHaveBeenLastCalledWith('floating-popover:window-sync', {
+        sessionId,
+        payload: { ...payload, minWidth: 60, maxWidth: 360 }
+      })
+      expect(root.show).toHaveBeenCalledOnce()
+      expect(root.focus).toHaveBeenCalledOnce()
+      expect(dialog.listenerCount('move')).toBe(1)
+      expect(dialog.listenerCount('resize')).toBe(1)
+      expect(manager.closePopover(caller, request.sessionId)).toBe(true)
+      expect(dialog.listenerCount('move')).toBe(0)
+      expect(dialog.listenerCount('resize')).toBe(0)
+      expect(root.isVisible()).toBe(false)
+      expect(root.getParentWindow()).toBeNull()
+    } finally {
+      dialog.destroy()
+    }
   })
 
   it('鼠标菜单沿用指定坐标，显示器添加时关闭可见菜单并释放订阅', async () => {
